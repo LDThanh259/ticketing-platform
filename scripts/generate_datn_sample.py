@@ -952,8 +952,8 @@ def add_chapter3(doc):
         "Bảo mật hạ tầng: mọi port chỉ bind loopback, TLS ở lớp proxy, secret không nằm trong image.",
     ]:
         add_bullet(doc, t)
-    add_figure(doc, FIG_DIR / "fig-3-6-deployment.png",
-               "Hình 3.6. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
+    add_figure(doc, FIG_DIR / "fig-3-5-deployment.png",
+               "Hình 3.5. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
     add_note(doc,
         "Nguồn: production/docker-compose.yml, .github/workflows/ci.yml, docs/runbooks/, "
         "docs/00-tong-quan/van-hanh-chung.md.")
