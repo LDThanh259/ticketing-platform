@@ -1,0 +1,102 @@
+# Tuần 8 — Hoàn thiện và checklist nghiệm thu
+
+## 1. Đã làm
+
+| Việc | Trạng thái |
+|---|---|
+| Sửa `OUT_PATH` thành đường dẫn tương đối theo repo | ✅ |
+| Thêm `add_figure()` nhúng ảnh thật, giữ `add_figure_placeholder()` cho ảnh chưa có | ✅ |
+| Viết lại Chương I (5 mục) | ✅ |
+| Viết lại Chương II (6 mục, 3 bảng, 1 hình) | ✅ |
+| Viết lại Chương III (7 mục, 3 bảng, 3 hình) | ✅ |
+| Viết lại Kết luận / Hạn chế / Hướng phát triển | ✅ |
+| Bổ sung 3 tài liệu tham khảo (SignalR, k6, OWASP ASVS) | ✅ |
+| Phụ lục A sinh động từ `ENDPOINT-COVERAGE.csv` | ✅ |
+| Sửa 3 số dòng lệch trong `TRACEABILITY.md` | ✅ |
+| Tạo 3 sơ đồ còn thiếu (kiến trúc, ERD, triển khai) | ✅ |
+| Sửa lỗi đánh số hình (3.5) | ✅ |
+| Xuất PDF | ❌ **Chưa làm được** |
+
+## 2. Số liệu sau khi hoàn thiện
+
+| Chỉ số | Trước | Sau |
+|---|---:|---:|
+| Paragraph | 256 | 285 |
+| Bảng | 14 | 14 |
+| Hình nhúng | **0** | **4** |
+| Caption | 19 | 20 |
+| Chỗ chờ ảnh (screenshot) | 9 | 4 |
+| Lỗi "minh họa" trong nội dung | 8 | **0** |
+| Khẳng định sai (.NET 9, VNPay, cổng 5080) | 5 | **0** |
+
+## 3. Vướng mắc: chưa xuất được PDF
+
+Môi trường hiện tại không có công cụ chuyển DOCX → PDF:
+
+| Công cụ | Trạng thái |
+|---|---|
+| Microsoft Word (COM) | Có cài, nhưng `Documents.Open` bị treo trong session không tương tác —timeout 120s |
+| LibreOffice | Không cài |
+| pandoc / xelatex / wkhtmltopdf | Không cài |
+
+**File `docs/DATN-BaoCaoMau.pdf` hiện tại là bản cũ** (sinh trước các thay đổi tuần 5–7), **không khớp với DOCX**.
+
+### Cách xuất PDF thủ công
+
+1. Mở `docs/DATN-BaoCaoMau.docx` bằng Microsoft Word.
+2. Nhấp chuột phải vào mục lục → **Update Field** → chọn *Update entire table*.
+3. **File → Save As** (hoặc *Export*) → chọn định dạng **PDF**.
+4. Ghi đè `docs/DATN-BaoCaoMau.pdf`.
+
+## 4. Checklist nghiệm thu
+
+### 4.1. Nội dung
+
+- [x] Mỗi khẳng định kỹ thuật có nguồn trong repo hoặc ghi rõ giới hạn
+- [x] Không trình bày tính năng mô phỏng/legacy như production
+- [x] Không còn khẳng định sai về phiên bản, provider, cổng
+- [x] Ghi rõ VNPAY đang hoãn, PayPal là provider MVP
+- [x] Ghi rõ NFR là mục tiêu thiết kế, chưa đo
+- [x] Ghi rõ số test là số đếm được, không phải kết quả chạy
+
+### 4.2. Hình và bảng
+
+- [x] Đánh số hình liên tục: 2.1, 3.1–3.5, C.1–C.4
+- [x] Đánh số bảng: 1, 2, 2.1–2.3, 3.1–3.3, A.1, D.1
+- [x] Mỗi hình/bảng có caption
+- [x] Mỗi hình có ghi chú nguồn
+- [ ] Kiểm tra độ phân giải PNG khi in A4 (≥ 150 DPI)
+- [ ] Kiểm tra bảng không bị tràn lề
+
+### 4.3. Còn phải làm thủ công
+
+- [ ] Điền thông tin cá nhân (họ tên, mã SV, lớp, khóa, ngành, GVHD)
+- [ ] Dán nhận xét GVHD và phản biện có chữ ký
+- [ ] Chụp 8 ảnh giao diện: 2 ảnh ở mục 3.4, 4 ảnh ở Phụ lục C
+- [ ] Cập nhật mục lục (Update Field)
+- [ ] Xuất PDF
+- [ ] Kiểm tra quy định trình bày của khoa khi có
+
+## 5. So sánh với tiêu chí hoàn tất trong kế hoạch
+
+| Tiêu chí | Đạt? | Ghi chú |
+|---|---|---|
+| Mỗi nội dung kỹ thuật có nguồn | ✅ | Có mục "Nguồn" ở cuối các phần |
+| Mỗi diagram truy được về file nguồn | ✅ | Ghi trong caption/note |
+| Không trình bày mô phỏng như production | ✅ | Có mục Hạn chế + bảng sự thật |
+| DOCX/PDF có mục lục, đánh số, chú thích nhất quán | 🟡 | DOCX đạt; PDF chưa xuất |
+| Không còn placeholder vô tình | ✅ | Còn 8 chỗ chờ ảnh là có chủ đích |
+| Thông tin cá nhân/nhận xét được đánh dấu | ✅ | Giữ `[......]` có chủ đích |
+
+## 6. Commit
+
+| Tuần | Commit |
+|---|---|
+| 1 | `docs: inventory DATN materials` |
+| 2 | `docs: verify DATN project facts` |
+| 3 | `docs: audit DATN use case diagrams` |
+| 4 | `docs: audit DATN sequence and class diagrams` |
+| 5 | `docs: complete DATN chapters I and II` |
+| 6 | `docs: complete DATN chapter III design and diagrams` |
+| 7 | `docs: complete DATN implementation, security, testing and conclusion` |
+| 8 | `docs: finalize DATN report` |
