@@ -14,6 +14,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [02-ma-tran-muc-bao-cao-nguon.md](02-ma-tran-muc-bao-cao-nguon.md) | Ma trận `mục báo cáo → nguồn` trong repo | 1 |
 | [03-danh-muc-diagram.md](03-danh-muc-diagram.md) | Kiểm kê toàn bộ diagram và đề xuất sơ đồ đưa vào báo cáo | 1 |
 | [04-thong-tin-con-thieu.md](04-thong-tin-con-thieu.md) | Thông tin cần sinh viên/trường bổ sung | 1 |
+| [05-su-that-du-an.md](05-su-that-du-an.md) | Bảng sự thật dự án kèm bằng chứng, danh sách điều không được viết | 2 |
 
 ## Nguyên tắc làm việc
 
@@ -22,12 +23,21 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 3. **Tách commit:** mỗi tuần hoặc mỗi chương một commit, message một dòng.
 4. **Không bịa số liệu:** số liệu kiểm thử, hiệu năng, tỷ lệ pass chỉ lấy từ báo cáo có thật hoặc từ lần chạy thật.
 
+## Quyết định đã chốt
+
+| Vấn đề | Quyết định | Ngày |
+|---|---|---|
+| Nguồn sửa báo cáo | Sửa `scripts/generate_datn_sample.py` rồi sinh lại DOCX | Tuần 1 |
+| Quy định của khoa | Chưa có; theo mẫu hiện tại và đánh dấu chỗ cần xác nhận | Tuần 1 |
+| Hạn nộp | Chưa chốt; làm tuần tự | Tuần 1 |
+| Minh chứng | Được chạy test và chụp màn hình hệ thống | Tuần 1 |
+
 ## Trạng thái
 
 | Tuần | Nội dung | Trạng thái |
 |---|---|---|
 | 1 | Kiểm kê | ✅ Hoàn tất |
-| 2 | Xác minh sự thật dự án | ⬜ Chưa bắt đầu |
+| 2 | Xác minh sự thật dự án | ✅ Hoàn tất |
 | 3 | Rà use case diagram | ⬜ |
 | 4 | Rà sequence/class diagram | ⬜ |
 | 5 | Chương I + Chương II | ⬜ |
