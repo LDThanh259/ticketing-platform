@@ -769,7 +769,7 @@ def add_chapter2(doc):
         "được xác minh; mọi thao tác tài chính và phân quyền đều phải có audit.")
     fig_dir = REPO_ROOT / "docs" / "diagrams" / "usecase"
     add_figure(doc, fig_dir / "uc-full-he-thong-v1.png",
-               "Hình 2.1. Sơ đồ use case tổng quan của hệ thống", width_cm=17.0)
+               "Hình 2.1. Sơ đồ use case tổng quan của hệ thống", width_cm=16.0)
     add_note(doc,
         "Nguồn: docs/diagrams/usecase/uc-full-he-thong.drawio. Actor VNPAY chỉ hoạt động khi Payment:Vnpay:Enabled=true; "
         "ở cấu hình MVP hiện tại, provider đang dùng là PayPal.")
