@@ -799,6 +799,12 @@ def add_chapter3(doc):
     add_figure(doc, FIG_DIR / "fig-3-1-architecture.png",
                "Hình 3.1. Sơ đồ kiến trúc tổng thể", width_cm=16.5)
     add_note(doc, "Nguồn: production/docker-compose.yml, production/backend/src, docs/00-tong-quan/kien-trac-tong-the.md.")
+    add_figure(doc, FIG_DIR / "fig-class-overview.png",
+               "Hình 3.2. Sơ đồ lớp nghiệp vụ cốt lõi", width_cm=16.5)
+    add_note(doc,
+        "Nguồn: docs/diagrams/class/class-00-tong-quan-nghiep-vu.drawio, class-02-catalog, class-05-booking, "
+        "class-06-payment, class-07-ticketing, class-08-admission. Bản rút gọn có file .drawio riêng: "
+        "docs/datn/diagrams/class-overview.drawio.")
     add_h3(doc, "3.1.3. Luồng xử lý đặt vé")
     for t in [
         "Khách hàng chọn suất diễn và ghế/GA; frontend gọi API kiểm tra tồn kho.",
@@ -810,6 +816,11 @@ def add_chapter3(doc):
         "Tại cổng, nhân viên quét QR; admission service kiểm tra vé, chống quét trùng và ghi check-in.",
     ]:
         add_bullet(doc, t)
+    add_figure(doc, REPO_ROOT / "docs" / "diagrams" / "sequence" / "by-usecase" / "seq-UC11-05.png",
+               "Hình 3.3. Sequence tạo đơn mua vé từ giữ chỗ (UC11-05)", width_cm=16.5)
+    add_note(doc,
+        "Nguồn: docs/diagrams/sequence/by-usecase/seq-UC11-05.drawio — 144 message, 14 participant; "
+        "đối chiếu docs/diagrams/usecase/UC11-05-spec.md.")
 
     add_h2(doc, "3.2. Thiết kế cơ sở dữ liệu")
     add_h3(doc, "3.2.1. Mô hình dữ liệu tổng thể")
@@ -817,9 +828,11 @@ def add_chapter3(doc):
         "Cơ sở dữ liệu được thiết kế theo hướng chuẩn hóa, mỗi module sở hữu một DbContext và tập bảng riêng. Các tham chiếu xuyên module "
         "phần lớn là khóa Guid mềm, không dùng foreign key xuyên module; một số trường hợp đặc biệt dùng shadow entity để tạo FK thật "
         "(ví dụ OrderItemLink trong Ticketing, TicketPrincipal trong Admission).")
-    add_figure(doc, FIG_DIR / "fig-3-2-erd.png",
-               "Hình 3.2. Mô hình dữ liệu tổng quát theo 11 DbContext", width_cm=16.5)
-    add_note(doc, "Nguồn: docs/00-tong-quan/schema-du-lieu-production.md và docs/00-tong-quan/hop-dong-chung.md.")
+    add_figure(doc, FIG_DIR / "fig-erd-overview.png",
+               "Hình 3.4. Mô hình dữ liệu tổng quát theo 11 DbContext", width_cm=16.5)
+    add_note(doc,
+        "Nguồn: docs/00-tong-quan/schema-du-lieu-production.md, docs/00-tong-quan/hop-dong-chung.md; "
+        "file .drawio: docs/datn/diagrams/erd-overview.drawio.")
     add_h3(doc, "3.2.2. Các bảng chính")
     add_table(doc,
         ["Bảng", "Mô tả", "Khóa/ràng buộc chính"],
@@ -893,8 +906,8 @@ def add_chapter3(doc):
         "Trang quản trị: sự kiện, đơn hàng, người dùng, vai trò, audit.",
     ]:
         add_bullet(doc, t)
-    add_figure_placeholder(doc, "Hình 3.3. Giao diện chọn ghế")
-    add_figure_placeholder(doc, "Hình 3.4. Giao diện thanh toán")
+    add_figure_placeholder(doc, "Hình 3.5. Giao diện chọn ghế")
+    add_figure_placeholder(doc, "Hình 3.6. Giao diện thanh toán")
 
     add_h2(doc, "3.5. Bảo mật")
     add_body(doc,
@@ -952,8 +965,8 @@ def add_chapter3(doc):
         "Bảo mật hạ tầng: mọi port chỉ bind loopback, TLS ở lớp proxy, secret không nằm trong image.",
     ]:
         add_bullet(doc, t)
-    add_figure(doc, FIG_DIR / "fig-3-5-deployment.png",
-               "Hình 3.5. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
+    add_figure(doc, FIG_DIR / "fig-3-7-deployment.png",
+               "Hình 3.7. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
     add_note(doc,
         "Nguồn: production/docker-compose.yml, .github/workflows/ci.yml, docs/runbooks/, "
         "docs/00-tong-quan/van-hanh-chung.md.")

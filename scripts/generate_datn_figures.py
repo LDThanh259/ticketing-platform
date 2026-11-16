@@ -239,7 +239,7 @@ def fig_erd():
 # ---------------------------------------------------------------------------
 
 def fig_deployment():
-    fig, ax = canvas(15, 9.5, "Hình 3.5. Sơ đồ triển khai với Docker Compose")
+    fig, ax = canvas(15, 9.5, "Hình 3.7. Sơ đồ triển khai với Docker Compose")
     ax.set_xlim(0, 16)
     ax.set_ylim(0, 10)
 
@@ -293,7 +293,7 @@ def fig_deployment():
     ax.text(13.3, 7.0, "outbox", fontsize=7, color="#555555")
 
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "fig-3-5-deployment.png", dpi=200, bbox_inches="tight")
+    fig.savefig(OUT_DIR / "fig-3-7-deployment.png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
