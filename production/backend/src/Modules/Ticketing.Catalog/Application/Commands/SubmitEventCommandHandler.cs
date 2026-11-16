@@ -2,15 +2,16 @@ using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Exceptions;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Resources;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Infrastructure.Outbox;
 using Npgsql;
 
 namespace Ticketing.Catalog.Application.Commands;
 
 /// <summary>
-/// Submit Event cho review. Auto-approve nếu Catalog:AutoApproveEvents=true (mặc định).
+/// Submit Event cho admin review. Chỉ cấu hình AutoApproveEvents mới bật auto-approve.
 /// Khi publish, ghi EventPublishedIntegrationEvent (gộp toàn bộ TicketType) vào Outbox —
 /// Inventory khởi tạo tồn kho, Notification thông báo.
 /// </summary>
@@ -20,6 +21,7 @@ public sealed class SubmitEventCommandHandler
     private readonly IOutboxRepository _outbox;
     private readonly CatalogOptions _options;
     private readonly IMapVersionReader _mapVersions;
+    private readonly IEventPaymentCurrencySupport _paymentCurrencySupport;
     private readonly ILogger<SubmitEventCommandHandler> _logger;
 
     public SubmitEventCommandHandler(
@@ -27,12 +29,14 @@ public sealed class SubmitEventCommandHandler
         IOutboxRepository outbox,
         CatalogOptions options,
         IMapVersionReader mapVersions,
+        IEventPaymentCurrencySupport paymentCurrencySupport,
         ILogger<SubmitEventCommandHandler> logger)
     {
         _repository = repository;
         _outbox = outbox;
         _options = options;
         _mapVersions = mapVersions;
+        _paymentCurrencySupport = paymentCurrencySupport;
         _logger = logger;
     }
 
@@ -63,6 +67,8 @@ public sealed class SubmitEventCommandHandler
                     throw new ConflictException(BusinessErrorCodes.EventAlreadyPublished, "Event is already published.");
 
                 await ValidateMapSnapshotsAsync(current, ct);
+                if (_options.AutoApproveEvents)
+                    EventCurrencyPolicy.EnsureSupportedForPublishing(current.Currency, _paymentCurrencySupport);
                 try
                 {
                     current.SubmitForReview(autoApprove: _options.AutoApproveEvents);
@@ -92,32 +98,54 @@ public sealed class SubmitEventCommandHandler
             .Where(show => show.Status is not (Domain.Enums.ShowStatus.Cancelled or Domain.Enums.ShowStatus.Completed))
             .ToList();
         var hasReservedTickets = activeShows.Any(show =>
-            show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null));
+            show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
+                && ticket.Status is not Domain.Enums.TicketTypeStatus.Closed));
         if (eventAggregate.Mode != Domain.Enums.EventMode.Offline && !hasReservedTickets) return;
 
         foreach (var show in activeShows)
         {
+            var unconfiguredTicket = show.TicketTypes.FirstOrDefault(t =>
+                t.Status is not Domain.Enums.TicketTypeStatus.Closed && t.SalesMode == Domain.Enums.TicketSalesMode.Unconfigured);
+            if (unconfiguredTicket is not null)
+            {
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable,
+                    $"Hạng vé \"{unconfiguredTicket.Name}\" chưa được cấu hình chế độ bán trước khi gửi duyệt.");
+            }
+
             var needsSnapshot = eventAggregate.Mode == Domain.Enums.EventMode.Offline
-                || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null);
+                || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
+                    && ticket.Status is not Domain.Enums.TicketTypeStatus.Closed);
             if (!needsSnapshot) continue;
             if (show.MapVersionId is not { } versionId)
                 throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Mọi suất có reserved seating cần map version trước khi publish.");
             var map = await _mapVersions.GetMapAsync(versionId, ct);
             if (map is null || map.VenueId != eventAggregate.VenueId)
                 throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Map version không hợp lệ hoặc không thuộc venue của event.");
-            var liveRevision = eventAggregate.VenueId is { } venueId
-                ? await _mapVersions.GetLiveRevisionAsync(venueId, ct)
-                : 0;
-            if (map.Version != liveRevision)
-                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Bản đồ live đã thay đổi; hãy tạo lại snapshot trước khi publish.");
-            foreach (var ticket in show.TicketTypes.Where(t => t.SeatMapSectionId is not null))
+            foreach (var ticket in show.TicketTypes.Where(t =>
+                         t.SeatMapSectionId is not null
+                         && t.Status is not Domain.Enums.TicketTypeStatus.Closed))
             {
                 var sectionId = ticket.SeatMapSectionId!.Value;
                 var capacity = map.GetSectionCapacity(sectionId);
-                if (capacity is null || !map.IsTicketCapacityValid(sectionId, ticket.Capacity))
+                var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
+                if (capacity is null || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds.Length == 0 ? null : seatIds))
                     throw new ConflictException(BusinessErrorCodes.EventNotPublishable,
                         $"Hạng vé {ticket.Id} không còn hợp lệ với section trong map version.");
             }
+
+            var showAllocations = show.TicketTypes
+                .Where(ticket => ticket.Status is not Domain.Enums.TicketTypeStatus.Closed)
+                .Select(ticket =>
+                {
+                    var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
+                    return new ShowTicketAllocation(
+                        ticket.SeatMapSectionId,
+                        ticket.Capacity,
+                        seatIds.Length == 0 ? null : seatIds);
+                });
+            if (!map.AreShowTicketAllocationsValid(showAllocations))
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable,
+                    "Các hạng vé phải dùng ghế riêng biệt và tổng sức chứa mỗi khu vực không được vượt quá map.");
         }
     }
 
@@ -146,7 +174,10 @@ public sealed class SubmitEventCommandHandler
                         t.SeatMapSectionId,
                         s.MapVersionId,
                         t.SaleStartAt,
-                        t.SaleEndAt)))
+                        t.SaleEndAt,
+                        t.SeatAllocations.Count == 0
+                            ? null
+                            : t.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToList())))
                 .ToList(),
             DateTimeOffset.UtcNow);
 

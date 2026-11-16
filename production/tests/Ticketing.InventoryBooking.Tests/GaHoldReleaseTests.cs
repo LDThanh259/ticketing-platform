@@ -24,10 +24,10 @@ public class GaHoldReleaseTests(InventoryTestFixture db, ITestOutputHelper outpu
     {
         await using var uow = db.CreateUow();
         var dbNow = await uow.BeginAsync(CancellationToken.None);
-        var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier());
+        var service = new InventoryReservationService(db.CreateDb(), new NullAvailabilityNotifier(), uow);
         var result = await service.TryHoldGaCapacityAsync(
             Guid.Parse(InventoryTestFixture.ShowId), bucketId, qty, holdId,
-            expiresAt, dbNow, uow.Connection!, uow.Transaction, CancellationToken.None);
+            expiresAt, dbNow, CancellationToken.None);
         await uow.CommitAsync(CancellationToken.None);
         return result;
     }

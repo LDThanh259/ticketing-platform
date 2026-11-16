@@ -283,7 +283,7 @@ describe('NotificationConfigPage', () => {
     });
 
     render(<NotificationConfigPage />);
-    await screen.findByText('Đổi mật khẩu thành công');
+    expect(await screen.findAllByRole('button', { name: /Đổi mật khẩu thành công/ })).toHaveLength(1);
 
     expect(screen.queryByText('Booking thành công')).toBeNull();
     expect(screen.queryByText('Booking thất bại')).toBeNull();

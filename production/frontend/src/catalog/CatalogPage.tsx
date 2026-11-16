@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, Clock3, Filter, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { catalogApi } from '../shared/catalogApi';
@@ -39,7 +39,11 @@ export default function CatalogPage() {
   const navigate = useNavigate();
   const q = searchParams.get('q') ?? '';
   const category = searchParams.get('category') ?? '';
-  const categories = (searchParams.get('categories') ?? '').split(',').map((slug) => slug.trim()).filter(Boolean);
+  const categories = useMemo(
+    () => (searchParams.get('categories') ?? '').split(',').map((slug) => slug.trim()).filter(Boolean),
+    [searchParams]
+  );
+  const categoriesKey = categories.join(',');
   const featured = searchParams.get('featured') === 'true';
   const sort = searchParams.get('sort') === 'trending' ? 'trending' as const : undefined;
   const uncategorized = searchParams.get('uncategorized') === 'true';
@@ -50,7 +54,7 @@ export default function CatalogPage() {
   const invalidDates = Boolean(
     (searchParams.get('from') && !from) || (searchParams.get('to') && !to) || (from && to && from > to),
   );
-  const queryKey = [q, category, categories.join(','), featured, sort, uncategorized, from, to, pageSize, invalidDates].join('|');
+  const queryKey = [q, category, categoriesKey, featured, sort, uncategorized, from, to, pageSize, invalidDates].join('|');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,7 +105,7 @@ export default function CatalogPage() {
         setLoadingMore(false);
       });
     return () => controller.abort();
-  }, [attempt, queryKey, q, category, categories.join(','), featured, sort, uncategorized, from, to, requestedPage, pageSize, invalidDates]);
+  }, [attempt, queryKey, q, category, categories, featured, sort, uncategorized, from, to, requestedPage, pageSize, invalidDates, searchParams, setSearchParams]);
 
   const page = Math.min(requestedPage, Math.max(pageCount, 1));
 
@@ -114,7 +118,7 @@ export default function CatalogPage() {
     if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
   }, [loading, error, page, pageSize, searchParams, setSearchParams]);
 
-  function updateParam(key: string, value: string) {
+  const updateParam = useCallback((key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
@@ -127,12 +131,12 @@ export default function CatalogPage() {
     }
     if (key !== 'page') next.set('page', '1');
     setSearchParams(next);
-  }
+  }, [searchParams, setSearchParams]);
 
   const loadNextPage = useCallback(() => {
     if (!hasNext || loading || loadingMore || requestedPage >= pageCount) return;
     updateParam('page', String(requestedPage + 1));
-  }, [hasNext, loading, loadingMore, requestedPage, pageCount, searchParams, setSearchParams]);
+  }, [hasNext, loading, loadingMore, requestedPage, pageCount, updateParam]);
 
   useEffect(() => {
     const target = loadMoreRef.current;

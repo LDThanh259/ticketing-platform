@@ -17,6 +17,7 @@ import { ApiError } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { LoadingState } from '../../components/ui/LoadingState';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 
 export interface UserDto {
   id: string;
@@ -46,6 +47,7 @@ export interface UserPermissionAssignment {
 }
 
 export function UsersPage() {
+  const confirm = useConfirm();
   const [users, setUsers] = useState<UserDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +151,7 @@ export function UsersPage() {
   };
 
   const handleUnlock = async (user: UserDto) => {
-    if (!confirm(`Unlock user ${user.email}?`)) return;
+    if (!(await confirm({ title: 'Unlock user?', description: `Unlock ${user.email}?`, confirmLabel: 'Unlock' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/unlock`, { method: 'POST' });
       loadUsers();
@@ -173,7 +175,7 @@ export function UsersPage() {
   };
 
   const handleUnban = async (user: UserDto) => {
-    if (!confirm(`Unban user ${user.email}?`)) return;
+    if (!(await confirm({ title: 'Unban user?', description: `Remove the ban for ${user.email}?`, confirmLabel: 'Unban' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/unban`, { method: 'POST' });
       loadUsers();
@@ -197,7 +199,7 @@ export function UsersPage() {
   };
 
   const handleEnable = async (user: UserDto) => {
-    if (!confirm(`Enable user ${user.email}?`)) return;
+    if (!(await confirm({ title: 'Enable user?', description: `Enable ${user.email}?`, confirmLabel: 'Enable' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/enable`, { method: 'POST' });
       loadUsers();
@@ -207,7 +209,7 @@ export function UsersPage() {
   };
 
   const handleRevokeSessions = async (user: UserDto) => {
-    if (!confirm(`Revoke all active sessions for ${user.email}?`)) return;
+    if (!(await confirm({ title: 'Revoke active sessions?', description: `Sign ${user.email} out of all active sessions?`, confirmLabel: 'Revoke sessions', tone: 'danger' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/revoke-sessions`, { method: 'POST' });
       alert(`Sessions revoked for ${user.email}`);

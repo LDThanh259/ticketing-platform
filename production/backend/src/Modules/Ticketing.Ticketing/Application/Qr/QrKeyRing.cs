@@ -134,6 +134,11 @@ public sealed class QrKeyRing
                 : System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(pem));
 
             ecdsa.ImportFromPem(text);
+            if (!string.Equals(
+                    ecdsa.ExportParameters(false).Curve.Oid.Value,
+                    "1.2.840.10045.3.1.7",
+                    StringComparison.Ordinal))
+                throw new CryptographicException("QR signing keys must use P-256.");
             return ecdsa;
         }
         catch (Exception ex) when (ex is CryptographicException or ArgumentException or FormatException or IOException or UnauthorizedAccessException)

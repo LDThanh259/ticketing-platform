@@ -5,6 +5,7 @@ import { App } from './App';
 import { ErrorBoundary } from './shared/ErrorBoundary';
 import { AuthProvider } from './shared/auth';
 import { ToastProvider } from './components/ui/Toast';
+import { ConfirmProvider } from './components/ui/ConfirmDialog';
 import { ScrollToTop } from './components/scroll/ScrollToTop';
 import './tailwind.css';
 import './assets/css/App.css';
@@ -24,11 +25,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
       <ErrorBoundary>
-        <ScrollToTop>
-          <AuthProvider>
-            <ToastProvider><App /></ToastProvider>
-          </AuthProvider>
-        </ScrollToTop>
+        <ConfirmProvider>
+          <ScrollToTop>
+            <AuthProvider>
+              <ToastProvider><App /></ToastProvider>
+            </AuthProvider>
+          </ScrollToTop>
+        </ConfirmProvider>
       </ErrorBoundary>
     </BrowserRouter>
   </React.StrictMode>

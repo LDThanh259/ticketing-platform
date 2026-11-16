@@ -8,7 +8,7 @@
 
 **Mục tiêu:** Build, migrate, triển khai, smoke, rollback và seed có kiểm soát.
 
-**Phụ thuộc:** Docker Compose, PostgreSQL 16, RabbitMQ 3.13, .NET 9, Node 24, nginx, GitHub Actions.
+**Phụ thuộc:** Docker Compose, PostgreSQL 16, RabbitMQ 3.13, .NET 10, Node 24, nginx, GitHub Actions.
 
 **Rủi ro chi phối:** CI và solution gốc còn đường dẫn project cũ; migration script không khớp composition root hiện tại.
 
@@ -37,7 +37,7 @@
 **Luồng chuẩn**
 
 1. Khôi phục dependencies theo project đúng.
-2. Build API net9.0 và TypeScript frontend.
+2. Build API net10.0 và TypeScript frontend.
 3. Đóng gói immutable artifact.
 4. Chạy smoke tương thích API/SPA.
 

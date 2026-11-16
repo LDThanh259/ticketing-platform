@@ -65,12 +65,23 @@ export default function Header({
 
   const currentRoute = location.pathname
   const isCatalog = currentRoute === '/catalog'
+  const isAccountPage = currentRoute.startsWith('/account')
   const isControlled = searchValue !== undefined
   useEffect(() => {
     if (!isControlled && isCatalog) setLocalSearch(new URLSearchParams(location.search).get('q') ?? '')
   }, [isCatalog, isControlled, location.search])
   const query = isControlled ? (searchValue ?? '') : localSearch
-  const sessionName = session?.userName?.trim()
+  const [updatedAccountName, setUpdatedAccountName] = useState('')
+  useEffect(() => {
+    setUpdatedAccountName('')
+    const onProfileUpdated = (event: Event) => {
+      const name = (event as CustomEvent<{ displayName?: string | null }>).detail?.displayName?.trim()
+      if (name) setUpdatedAccountName(name)
+    }
+    window.addEventListener('ticketing:account-profile-updated', onProfileUpdated)
+    return () => window.removeEventListener('ticketing:account-profile-updated', onProfileUpdated)
+  }, [session?.subject])
+  const sessionName = updatedAccountName || session?.userName?.trim()
   const accountLabel = sessionName && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(sessionName)
     ? sessionName
     : 'Tài khoản'
@@ -300,7 +311,7 @@ export default function Header({
         </div>
 
         {/* -------- category nav (desktop) -------- */}
-        <nav className={`hidden border-t border-white/5 lg:block ${isCatalog ? '!hidden' : ''}`}>
+        <nav className={`hidden border-t border-white/5 lg:block ${isCatalog || isAccountPage ? '!hidden' : ''}`}>
           <div className="flex items-center justify-between gap-2">
             <ul className="no-scrollbar flex items-center gap-1 overflow-x-auto py-2">
               {navItems.map((item) => (

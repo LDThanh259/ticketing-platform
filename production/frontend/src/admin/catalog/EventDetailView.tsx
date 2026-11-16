@@ -13,6 +13,7 @@ import {
 export interface EventDetailViewProps {
   event: CatalogEventDto;
   canReview: boolean;
+  mfaBlocked: boolean;
   busy: boolean;
   onBack: () => void;
   onApprove: () => void;
@@ -72,6 +73,7 @@ function ReadOnly({ value, mono }: { value: React.ReactNode; mono?: boolean }) {
 export function EventDetailView({
   event,
   canReview,
+  mfaBlocked,
   busy,
   onBack,
   onApprove,
@@ -272,7 +274,9 @@ export function EventDetailView({
               {isPending
                 ? canReview
                   ? 'Duyệt sẽ chuyển sự kiện sang Đã xuất bản. Từ chối sẽ trả về Nháp kèm lý do.'
-                  : 'Cần xác thực MFA trước khi phê duyệt hoặc từ chối.'
+                  : mfaBlocked
+                    ? 'Cần xác thực MFA trước khi phê duyệt hoặc từ chối.'
+                    : 'Bạn chưa có quyền phê duyệt hoặc từ chối sự kiện.'
                 : `Sự kiện đang ở trạng thái ${eventStatusLabel(event.status)} — không có hành động phê duyệt.`}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>

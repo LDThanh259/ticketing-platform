@@ -3,6 +3,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { organizationHeaders } from '../../shared/organizationContext';
 import { ApiError } from '../../shared/apiTypes';
 import { useAuth } from '../../shared/auth';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { InputField } from '../../components/fields/InputField';
 import { EmailHtmlEditor } from './EmailHtmlEditor';
 import {
@@ -123,6 +124,7 @@ const DRAFT_FIELDS: { field: DraftTextField; label: string }[] = [
 ];
 
 export function NotificationConfigPage() {
+  const confirm = useConfirm();
   const { hasPermission } = useAuth();
 
   const [keys, setKeys] = useState<NotificationKeyDto[]>([]);
@@ -131,6 +133,11 @@ export function NotificationConfigPage() {
   const [scope, setScope] = useState<number>(SCOPE_SYSTEM);
   const [eventId, setEventId] = useState<string>('');
   const [selectedKey, setSelectedKey] = useState<string>('');
+  const selectedKeyRef = useRef(selectedKey);
+
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey;
+  }, [selectedKey]);
 
   const [config, setConfig] = useState<NotificationConfig | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -231,7 +238,7 @@ export function NotificationConfigPage() {
         // Chọn key VÀ phạm vi hợp lệ của key đó trong cùng một lần cập nhật. Nếu để
         // scope ban đầu lọt qua một nhịp rồi mới nhảy sang phạm vi đúng, `loadConfig`
         // chạy hai lần và lần thứ hai xoá mất thay đổi người dùng vừa gõ.
-        if (!selectedKey && first) {
+        if (!selectedKeyRef.current && first) {
           setScope(
             first.group === 0
               ? SCOPE_SYSTEM
@@ -365,32 +372,30 @@ export function NotificationConfigPage() {
   // ------------------------------------------------------------------
   // Đổi lựa chọn khi còn bản nháp chưa lưu
   // ------------------------------------------------------------------
-  // Đổi key / phạm vi / sự kiện sẽ khiến `loadConfig` nạp cấu hình mới rồi `setDirty(false)`
-  // — bản nháp đang soạn mất âm thầm. Cảnh báo `beforeunload` chỉ bắt được rời trang,
-  // không bắt được đổi lựa chọn. Dùng `confirm` thuần cho nhất quán với UsersPage /
-  // RolesPage / DeviceTokensPage. Effect tự sửa phạm vi gọi `setScope` trực tiếp nên
-  // không hỏi lại — nó chỉ chạy sau khi người dùng đã đồng ý đổi key.
-  const confirmLeaveDraft = (): boolean =>
-    !dirty ||
-    window.confirm(
-      'Bạn có thay đổi chưa lưu. Chuyển sang mục khác sẽ mất các thay đổi này. Tiếp tục?'
-    );
+  const confirmLeaveDraft = async (): Promise<boolean> =>
+    !dirty || await confirm({
+      title: 'Bỏ bản nháp chưa lưu?',
+      description: 'Chuyển sang mục khác sẽ làm mất các thay đổi hiện tại. Bạn có muốn tiếp tục?',
+      confirmLabel: 'Bỏ thay đổi',
+      cancelLabel: 'Tiếp tục chỉnh sửa',
+      tone: 'danger',
+    });
 
-  const selectKey = (key: string) => {
+  const selectKey = async (key: string) => {
     if (key === selectedKey) return;
-    if (!confirmLeaveDraft()) return;
+    if (!(await confirmLeaveDraft())) return;
     setSelectedKey(key);
   };
 
-  const selectScope = (value: number) => {
+  const selectScope = async (value: number) => {
     if (value === scope) return;
-    if (!confirmLeaveDraft()) return;
+    if (!(await confirmLeaveDraft())) return;
     setScope(value);
   };
 
-  const selectEvent = (value: string) => {
+  const selectEvent = async (value: string) => {
     if (value === eventId) return;
-    if (!confirmLeaveDraft()) return;
+    if (!(await confirmLeaveDraft())) return;
     setEventId(value);
   };
 
@@ -792,6 +797,17 @@ export function NotificationConfigPage() {
                     </div>
                   </div>
                 </fieldset>
+
+                {config?.preview && (
+                  <section className="ntfc-preview" aria-labelledby="ntfc-preview-title">
+                    <h3 id="ntfc-preview-title" className="t-lab">Xem trước theo cấu hình hiệu lực</h3>
+                    {config.preview.pushTitle && <p className="ntfc-preview-title">{config.preview.pushTitle}</p>}
+                    {config.preview.pushContent && <p>{config.preview.pushContent}</p>}
+                    {config.preview.emailSubject && <p><strong>Email:</strong> {config.preview.emailSubject}</p>}
+                    {config.preview.emailBody && <pre className="ntfc-preview-body">{config.preview.emailBody}</pre>}
+                    {config.preview.smsContent && <p><strong>SMS:</strong> {config.preview.smsContent}</p>}
+                  </section>
+                )}
 
                 {saveError && (
                   <div className="ui-error-banner" role="alert">

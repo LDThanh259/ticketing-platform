@@ -1,0 +1,176 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC26-16" name="SEQ-UC26-16" useCaseId="UC26-16" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-26-2">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="3200" pageHeight="2021" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC26-16 · Dọn dữ liệu idempotency / audit Admission quá hạn" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="3120" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="3120" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:99 — options.Value.RetentionDays &gt; 0">
+          <mxGeometry as="geometry" x="25" y="293" width="3150" height="423" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:106 — stale.Count &gt; 0">
+          <mxGeometry as="geometry" x="34" y="468" width="3132" height="193" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:115 — options.Value.OfflineBundleRetentionDays &gt; 0">
+          <mxGeometry as="geometry" x="25" y="708" width="3150" height="698" />
+        </mxCell>
+        <mxCell id="frame-3" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:122 — expired.Count &gt; 0">
+          <mxGeometry as="geometry" x="34" y="883" width="3132" height="468" />
+        </mxCell>
+        <mxCell id="frame-4" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:131 — unused.Count &gt; 0">
+          <mxGeometry as="geometry" x="43" y="1103" width="3114" height="193" />
+        </mxCell>
+        <mxCell id="frame-5" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:141 — options.Value.ScanAttemptRetentionDays &gt; 0">
+          <mxGeometry as="geometry" x="25" y="1398" width="3150" height="388" />
+        </mxCell>
+        <mxCell id="frame-6" value="loop" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:145 — true">
+          <mxGeometry as="geometry" x="34" y="1483" width="3132" height="248" />
+        </mxCell>
+        <mxCell id="lane-0" value="Timer / host startup" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="1811" />
+        </mxCell>
+        <mxCell id="lane-1" value="IdempotencyRetentionService" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="996.6666666666665" y="120" width="230" height="1811" />
+        </mxCell>
+        <mxCell id="lane-2" value="TimeProvider" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1973.333333333333" y="120" width="230" height="1811" />
+        </mxCell>
+        <mxCell id="lane-3" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2950.0" y="120" width="230" height="1811" />
+        </mxCell>
+        <mxCell id="annotation-0" value="Trigger thực: Timer / host startup. Actor UC tham gia với vai trò nhận kết quả / vận hành; không tự thêm request React." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="220" width="2960" height="36" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[options.Value.RetentionDays &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="301" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[stale.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="476" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="604" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="606" width="2942" height="35" />
+        </mxCell>
+        <mxCell id="divider-4" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="659" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="661" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[options.Value.OfflineBundleRetentionDays &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="716" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[expired.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="891" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[unused.Count &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1111" width="2924" height="40" />
+        </mxCell>
+        <mxCell id="divider-8" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1239" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-8" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1241" width="2924" height="35" />
+        </mxCell>
+        <mxCell id="divider-9" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1294" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-9" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1296" width="2942" height="35" />
+        </mxCell>
+        <mxCell id="divider-10" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1349" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-10" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="1351" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="annotation-11" value="[options.Value.ScanAttemptRetentionDays &gt; 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="1406" width="2960" height="40" />
+        </mxCell>
+        <mxCell id="annotation-12" value="[true]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="1491" width="2942" height="40" />
+        </mxCell>
+        <mxCell id="divider-13" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1729" width="3110" height="1" />
+        </mxCell>
+        <mxCell id="annotation-13" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="1731" width="2960" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. SweepOnceAsync(batchSize, ct)" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.07509663169519602;entryY=0.07509663169519602;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:93 — Ticketing.Admission.Application.IdempotencyRetentionService.SweepOnceAsync" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:93 — Ticketing.Admission.Application.IdempotencyRetentionService.SweepOnceAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. GetUtcNow()" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.12203202650469354;entryY=0.12203202650469354;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:101 — timeProvider.GetUtcNow()" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:101 — timeProvider.GetUtcNow()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. ToListAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.14688017669795694;entryY=0.14688017669795694;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:102 — db.IdempotencyRecords.AsNoTracking().Where(r =&gt; r.Status == IdempotencyStatus.Completed &amp;&amp; r.CompletedAt &lt; cutoff).OrderBy(r =&gt; r.CompletedAt).Select(r =&gt; r.Id).Take(batchSize).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:102 — db.IdempotencyRecords.AsNoTracking().Where(r =&gt; r.Status == IdempotencyStatus.Completed &amp;&amp; r.CompletedAt &lt; cutoff).OrderBy(r =&gt; r.CompletedAt).Select(r =&gt; r.Id).Take(batchSize).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. Kết quả ToListAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1717283268912203;entryY=0.1717283268912203;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:102 — db.IdempotencyRecords.AsNoTracking().Where(r =&gt; r.Status == IdempotencyStatus.Completed &amp;&amp; r.CompletedAt &lt; cutoff).OrderBy(r =&gt; r.CompletedAt).Select(r =&gt; r.Id).Take(batchSize).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:102 — db.IdempotencyRecords.AsNoTracking().Where(r =&gt; r.Status == IdempotencyStatus.Completed &amp;&amp; r.CompletedAt &lt; cutoff).OrderBy(r =&gt; r.CompletedAt).Select(r =&gt; r.Id).Take(batchSize).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. ExecuteDeleteAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.21866372170071782;entryY=0.21866372170071782;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:108 — db.IdempotencyRecords.Where(r =&gt; stale.Contains(r.Id)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:108 — db.IdempotencyRecords.Where(r =&gt; stale.Contains(r.Id)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. Kết quả ExecuteDeleteAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2435118718939812;entryY=0.2435118718939812;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:108 — db.IdempotencyRecords.Where(r =&gt; stale.Contains(r.Id)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:108 — db.IdempotencyRecords.Where(r =&gt; stale.Contains(r.Id)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-7" value="7. GetUtcNow()" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3511871893981226;entryY=0.3511871893981226;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:117 — timeProvider.GetUtcNow()" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:117 — timeProvider.GetUtcNow()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. ToListAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.37603533959138596;entryY=0.37603533959138596;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:119 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; x.ExpiresAt &lt; offlineCutoff).OrderBy(x =&gt; x.ExpiresAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:119 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; x.ExpiresAt &lt; offlineCutoff).OrderBy(x =&gt; x.ExpiresAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-9" value="9. Kết quả ToListAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4008834897846494;entryY=0.4008834897846494;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:119 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; x.ExpiresAt &lt; offlineCutoff).OrderBy(x =&gt; x.ExpiresAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:119 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; x.ExpiresAt &lt; offlineCutoff).OrderBy(x =&gt; x.ExpiresAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-10" value="10. ExecuteDeleteAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.44781888459414687;entryY=0.44781888459414687;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:124 — db.OfflineCheckInBundleTickets.Where(x =&gt; expired.Contains(x.BundleId)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:124 — db.OfflineCheckInBundleTickets.Where(x =&gt; expired.Contains(x.BundleId)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-11" value="11. Kết quả ExecuteDeleteAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4726670347874103;entryY=0.4726670347874103;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:124 — db.OfflineCheckInBundleTickets.Where(x =&gt; expired.Contains(x.BundleId)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:124 — db.OfflineCheckInBundleTickets.Where(x =&gt; expired.Contains(x.BundleId)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-12" value="12. ToListAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.49751518498067365;entryY=0.49751518498067365;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:127 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; expired.Contains(x.Id) &amp;&amp; !db.OfflineCheckInEvents.Any(scan =&gt; scan.BundleId == x.Id)).Select(x =&gt; x.Id).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:127 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; expired.Contains(x.Id) &amp;&amp; !db.OfflineCheckInEvents.Any(scan =&gt; scan.BundleId == x.Id)).Select(x =&gt; x.Id).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-13" value="13. Kết quả ToListAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5223633351739371;entryY=0.5223633351739371;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:127 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; expired.Contains(x.Id) &amp;&amp; !db.OfflineCheckInEvents.Any(scan =&gt; scan.BundleId == x.Id)).Select(x =&gt; x.Id).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:127 — db.OfflineCheckInBundles.AsNoTracking().Where(x =&gt; expired.Contains(x.Id) &amp;&amp; !db.OfflineCheckInEvents.Any(scan =&gt; scan.BundleId == x.Id)).Select(x =&gt; x.Id).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-14" value="14. ExecuteDeleteAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5692987299834346;entryY=0.5692987299834346;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:132 — db.OfflineCheckInBundles.Where(x =&gt; unused.Contains(x.Id)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:132 — db.OfflineCheckInBundles.Where(x =&gt; unused.Contains(x.Id)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-15" value="15. Kết quả ExecuteDeleteAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5941468801766979;entryY=0.5941468801766979;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:132 — db.OfflineCheckInBundles.Where(x =&gt; unused.Contains(x.Id)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:132 — db.OfflineCheckInBundles.Where(x =&gt; unused.Contains(x.Id)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-16" value="16. GetUtcNow()" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7321921590281613;entryY=0.7321921590281613;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:143 — timeProvider.GetUtcNow()" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:143 — timeProvider.GetUtcNow()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. ToListAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7791275538376587;entryY=0.7791275538376587;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:147 — db.ScanAttempts.AsNoTracking().Where(x =&gt; x.AttemptedAt &lt; scanCutoff).OrderBy(x =&gt; x.AttemptedAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:147 — db.ScanAttempts.AsNoTracking().Where(x =&gt; x.AttemptedAt &lt; scanCutoff).OrderBy(x =&gt; x.AttemptedAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. Kết quả ToListAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8039757040309221;entryY=0.8039757040309221;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:147 — db.ScanAttempts.AsNoTracking().Where(x =&gt; x.AttemptedAt &lt; scanCutoff).OrderBy(x =&gt; x.AttemptedAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:147 — db.ScanAttempts.AsNoTracking().Where(x =&gt; x.AttemptedAt &lt; scanCutoff).OrderBy(x =&gt; x.AttemptedAt).Select(x =&gt; x.Id).Take(batchSize).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-19" value="19. ExecuteDeleteAsync(ct)" edge="1" parent="1" source="lane-1" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8288238542241856;entryY=0.8288238542241856;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:152 — db.ScanAttempts.Where(x =&gt; staleAttempts.Contains(x.Id)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:152 — db.ScanAttempts.Where(x =&gt; staleAttempts.Contains(x.Id)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-20" value="20. Kết quả ExecuteDeleteAsync" edge="1" parent="1" source="lane-3" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.853672004417449;entryY=0.853672004417449;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:152 — db.ScanAttempts.Where(x =&gt; staleAttempts.Contains(x.Id)).ExecuteDeleteAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:152 — db.ScanAttempts.Where(x =&gt; staleAttempts.Contains(x.Id)).ExecuteDeleteAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-21" value="21. return removed" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9199337382661513;entryY=0.9199337382661513;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:161 — removed" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/IdempotencyRetentionService.cs:161 — removed">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="1956" width="3120" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

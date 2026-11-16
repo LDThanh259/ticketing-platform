@@ -34,8 +34,11 @@ public sealed record CurrencyDefinition(string Code, int MinorUnitDigits, string
 /// </summary>
 public static class CurrencyCatalog
 {
-    /// <summary>Currency mặc định: dữ liệu cũ chưa có cột currency đọc ra là VND.</summary>
-    public const string DefaultCode = "VND";
+    /// <summary>Currency mặc định cho event mới.</summary>
+    public const string DefaultCode = "USD";
+
+    /// <summary>Currency lịch sử dùng khi đọc payload cũ thiếu currency.</summary>
+    public const string LegacyDefaultCode = "VND";
 
     public static readonly CurrencyDefinition Vnd = new("VND", 0, "Vietnamese Dong");
     public static readonly CurrencyDefinition Usd = new("USD", 2, "US Dollar");

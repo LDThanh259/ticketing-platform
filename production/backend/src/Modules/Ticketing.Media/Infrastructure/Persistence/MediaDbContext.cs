@@ -32,6 +32,7 @@ public sealed class MediaDbContext : DbContext
             e.Property(x => x.ContentType).IsRequired().HasMaxLength(128);
             e.Property(x => x.SizeBytes).IsRequired();
             e.Property(x => x.Checksum).HasMaxLength(64);
+            e.Property(x => x.FailureReason).HasMaxLength(1000);
             e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.StorageProvider).IsRequired().HasMaxLength(32);
             e.Property(x => x.StorageKey).IsRequired().HasMaxLength(1024);

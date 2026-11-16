@@ -1,0 +1,372 @@
+Báo cáo thống nhất nghiệp vụ và UX: map, suất diễn, loại vé
+7 thg 11, 2026 · @hello
+1. Mục tiêu, phạm vi và quyết định chốt
+Đợt 1 chốt mô hình một loại vé gắn một khu vực trong mỗi suất diễn, và ban tổ chức hoàn tất mọi cấu hình ngay trong Map Editor.
+Luồng cần thống nhất theo thứ tự: tạo sự kiện, chọn địa điểm, tạo suất diễn và loại vé → lưu nháp → mở Map Editor để tạo/sửa map và gắn loại vé vào khu vực ngay tại đó.
+Sau khi vào Map Editor, ban tổ chức quản lý được map, suất diễn, loại vé và liên kết giữa chúng mà không phải quay về form tạo sự kiện.
+Báo cáo này thay thế toàn bộ các đề xuất trước, gồm cả đề xuất phân bổ từng ghế và chia một khu cho nhiều loại vé. Phần đánh giá dữ liệu dựa trên entity, EF mapping và migration trong repository; chưa đối chiếu schema của DB đang chạy. Đây là báo cáo thiết kế, chưa thực hiện thay đổi code hoặc migration, và chưa chia nhỏ công việc triển khai.
+Quyết định
+Nội dung
+Quan hệ vé và khu
+1 loại vé ↔ 1 khu, theo từng suất
+Khu ghế cố định
+Gắn toàn khu; số vé = số ghế đang sử dụng
+Khu GA
+Gắn toàn khu; số vé = số lượng của loại vé
+Chia một khu cho nhiều loại vé
+Không hỗ trợ ở đợt 1
+Một loại vé trải nhiều khu
+Không hỗ trợ ở đợt 1
+Map sự kiện
+Tách khỏi map mẫu của địa điểm
+Lưu cấu hình
+Một thao tác phía server, kiểm tra trạng thái cuối, ghi nhất quán
+2. Những vấn đề hiện tại
+Map Editor đang phục vụ chỉnh cấu trúc map nhưng được mở trong ngữ cảnh sự kiện, nên người dùng kỳ vọng chọn suất và gắn vé ngay trên map, điều mà hiện chưa làm được.
+Vấn đề
+Hệ quả
+Không có bộ chọn suất diễn rõ ràng
+Không biết đang cấu hình cho suất nào
+Tạo suất, loại vé và gắn khu nằm ở các màn hình khác nhau
+Phải rời map để hoàn tất công việc
+Map được chỉnh theo địa điểm
+Khó hiểu thay đổi có ảnh hưởng sự kiện khác không
+Lưu map có thể đồng bộ sang nhiều suất
+Phạm vi tác động không rõ qua nút “Lưu sơ đồ”
+Danh sách vé trong editor lấy theo sự kiện
+Có nguy cơ nhầm vé giữa các suất
+Chưa thể hiện rõ khu thuộc loại vé nào
+Khó kiểm tra kết quả
+Hướng dẫn dùng ID khu vực
+Đẩy chi tiết kỹ thuật sang ban tổ chức
+Lưu nhiều loại vé bằng các yêu cầu tuần tự
+Có thể lưu một phần hoặc lỗi do thứ tự cập nhật
+Cần sửa cả cách tổ chức thao tác và cơ chế lưu dữ liệu. Chỉ bổ sung một dropdown chọn suất là chưa đủ.
+3. Nguyên tắc nghiệp vụ thống nhất
+Sáu thành phần dưới đây có ranh giới riêng; mọi quy tắc phía sau dựa trên chúng.
+Thành phần
+Ý nghĩa
+Map địa điểm
+Mặt bằng mẫu để tái sử dụng
+Map sự kiện
+Bản cấu hình mặt bằng dùng cho sự kiện, khởi tạo từ map địa điểm hoặc tạo mới
+Phiên bản map
+Bản cấu trúc đã lưu, bất biến, được suất diễn sử dụng
+Suất diễn
+Một lần tổ chức, có thời gian, phiên bản map và các loại vé riêng
+Loại vé
+Sản phẩm bán của một suất, có giá, số lượng và liên kết tới một khu
+Liên kết vé–khu
+Quan hệ 1–1 giữa loại vé và khu vực trong một suất
+Các nguyên tắc:
+• Sửa map trong sự kiện không tự sửa map mẫu của địa điểm.
+• Chọn địa điểm không tự ghép loại vé với khu vực theo tên.
+• Mỗi suất có liên kết vé–khu riêng; sửa suất này không đổi suất khác.
+• Hai suất có thể dùng chung phiên bản map nhưng gắn loại vé khác nhau vào cùng một khu.
+• Map chưa hoàn thiện vẫn được lưu nháp; chưa đủ điều kiện thì chưa được xuất bản.
+• Mọi thao tác tạo/sửa liên quan phải thực hiện được trong Map Editor.
+4. Quy tắc liên kết loại vé và khu vực
+Mỗi loại vé gắn đúng một khu và mỗi khu nhận đúng một loại vé, trong phạm vi một suất diễn.
+Phương án
+Quyết định
+Một loại vé gắn một khu, số lượng khớp toàn khu
+Triển khai
+Nhiều loại vé cùng chia một khu
+Không hỗ trợ ở đợt 1
+Một loại vé trải trên nhiều khu
+Không hỗ trợ ở đợt 1
+Quy tắc áp dụng theo từng suất. Cùng một khu có thể gắn loại vé khác nhau ở hai suất.
+Suất
+Khu vực
+Loại vé
+Hợp lệ
+19:00
+Khu A
+VIP
+Có
+19:00
+Khu A
+Tiêu chuẩn, trong khi đã gắn VIP
+Không
+19:00
+Khu B
+VIP, trong khi VIP đã gắn khu A
+Không
+21:00
+Khu A
+Tiêu chuẩn
+Có
+Một khu được phép chưa gắn loại vé khi lưu nháp; khu đó chưa mở bán.
+4.1. Khu GA: số lượng loại vé quyết định sức chứa bán
+Ban tổ chức không nhập capacity GA riêng trên map. Họ tạo loại vé GA với số lượng, ví dụ 200 vé, rồi gắn vào khu GA trong Map Editor. Khu đó mở bán 200 chỗ trong suất này.
+Sửa số lượng loại vé từ 200 xuống 150 thì sức chứa bán của khu trong suất tương ứng thành 150. Không có hai ô nhập độc lập để người dùng phải giữ khớp.
+Sức chứa bán thuộc cấu hình của suất, không cập nhật map mẫu địa điểm hay suất khác. Nếu địa điểm có giới hạn an toàn vật lý, đó là một kiểm tra riêng (xem mục 13), không phải số ban tổ chức phải nhập lại.
+4.2. Khu ghế cố định: cấu trúc ghế quyết định số lượng vé
+Ban tổ chức vẫn tự cấu hình số hàng, số ghế mỗi hàng, tên hàng, số ghế, vị trí, và ghế sử dụng hay không sử dụng. Khi gắn loại vé, toàn bộ ghế đang sử dụng trong khu thuộc loại vé đó.
+Ví dụ: khu A có 5 hàng × 10 ghế, trong đó 2 ghế không sử dụng, thì loại vé gắn khu A có 48 vé.
+Không chọn một phần ghế của khu để chia cho loại vé khác. Muốn bán VIP và Tiêu chuẩn, ban tổ chức tạo hai khu riêng. Việc bật/tắt ghế nằm trong chế độ thiết kế map.
+4.3. Số lượng phải khớp
+Khi cấu hình hoàn tất, số lượng loại vé khớp toàn bộ khu đã gắn. Nguồn quyết định khác nhau theo loại khu:
+Loại khu
+Nguồn quyết định
+Giá trị tự đồng bộ
+GA
+Số lượng của loại vé
+Sức chứa bán của khu trong suất
+Ghế cố định
+Số ghế hoạt động do người dùng cấu hình
+Số lượng loại vé
+Số lượng dự kiến nhập ở bước tạo sự kiện chỉ để đối chiếu. Với ghế cố định, khi lưu cấu hình số lượng chính thức theo map; giao diện phải hiển thị cả số dự kiến và số chính thức, và cảnh báo khi hai số khác nhau.
+5. Luồng nghiệp vụ đầy đủ
+Luồng gồm 10 bước, từ tạo sự kiện đến xem trước; chỉ bước 1–2 diễn ra ngoài Map Editor.
+1. Tạo sự kiện và chọn địa điểm. Hệ thống cho biết địa điểm đã có map hay chưa. Có map thì xem trước và dùng làm mẫu; chưa có map vẫn tiếp tục tạo và lưu nháp. Không bắt buộc có map trước khi khai báo lịch diễn và loại vé.
+2. Khai báo suất diễn và loại vé ban đầu. Nhập thời gian bắt đầu/kết thúc từng suất; dưới mỗi suất nhập tên loại vé, giá, thời gian bán, giới hạn mua và số lượng dự kiến. Loại vé ở trạng thái chưa gắn khu là chưa cấu hình, không mặc định là GA chung.
+3. Lưu nháp và mở Map Editor. Có nút Lưu nháp và mở map. Editor có sẵn sự kiện, địa điểm, suất và loại vé. Nếu địa điểm có map thì khởi tạo bản nháp map sự kiện từ mẫu; nếu chưa có thì hiển thị canvas trống. Chọn suất đầu tiên hoặc khôi phục suất đang làm dở.
+4. Tạo hoặc chỉnh map trong editor. Tải ảnh nền; vẽ, đổi tên, di chuyển, xóa khu; tạo/sửa hàng, ghế, số ghế; bật/tắt vị trí sử dụng; tạo khu GA. Giao diện ghi rõ “Đang chỉnh map của sự kiện này”. Bản nháp lưu lên server; lưu trình duyệt chỉ để khôi phục tạm thời.
+5. Chọn hoặc quản lý suất. Bộ chọn suất luôn hiển thị ngày, giờ và trạng thái cấu hình. Tại đây có thể chọn suất khác, tạo thêm, sửa thời gian khi còn được phép, hủy/xóa theo điều kiện nghiệp vụ, và xem map suất đang dùng. Khi đổi suất mà có thay đổi chưa lưu: lưu nháp rồi chuyển, bỏ thay đổi hoặc tiếp tục chỉnh.
+6. Chọn hoặc quản lý loại vé của suất. Danh sách cạnh map chỉ hiện loại vé của suất đang chọn. Có thể tạo thêm, sửa tên, giá, thông tin bán, đóng hoặc xóa theo trạng thái cho phép. Mỗi loại vé hiện tên, giá, số lượng và trạng thái: chưa cấu hình, đã gắn khu, hoặc cần sửa.
+7. Gắn loại vé vào khu. Chọn suất, chọn khu, chọn loại vé, kiểm tra số lượng, lưu. Với vé GA chung không dùng map, ban tổ chức chủ động chọn Không dùng map.
+8. Kiểm tra trực tiếp trên map. Map hiển thị khu chưa gắn vé, khu thuộc từng loại vé và ghế không sử dụng. Chọn một khu thì thấy loại vé đang sở hữu. Không chỉ dùng màu: có chú giải, tên loại vé và chi tiết.
+9. Lưu nháp hoặc lưu cấu hình suất. Xem bảng bên dưới.
+10. Cấu hình suất tiếp theo và xem trước. Đổi suất ngay trong editor. Có thể Sao chép liên kết từ suất khác với suất nguồn và suất đích được chọn rõ; khu hoặc loại vé không tương ứng thì yêu cầu ánh xạ hoặc báo phần không sao chép được, không tự ghép theo tên. Xem trước theo từng suất, kiểm tra giá, danh sách lỗi còn lại và suất nào đã sẵn sàng.
+Thao tác
+Ý nghĩa
+Lưu nháp
+Giữ công việc đang làm, cho phép còn thiếu liên kết
+Lưu cấu hình suất
+Xác nhận cấu trúc và liên kết của suất hợp lệ
+Khi lưu cấu hình suất, server kiểm tra toàn bộ trạng thái cuối, tạo hoặc dùng phiên bản map phù hợp, gắn phiên bản map và lưu liên kết trong một giao dịch nhất quán. Chỉ báo thành công sau khi server xác nhận; không báo thành công nếu mới lưu được map mà chưa lưu được liên kết vé.
+Lưu cấu hình không đồng nghĩa đã mở bán. Điều kiện gửi duyệt và xuất bản được kiểm tra riêng.
+6. Bố cục Map Editor và quy tắc tương tác
+Một màn hình, hai chế độ dùng chung canvas; luồng phân bổ rút gọn thành chọn suất → chọn khu → chọn loại vé → kiểm tra số lượng → lưu.
+Chế độ
+Công việc
+Thiết kế map
+Vẽ khu, chỉnh hàng/ghế, bật/tắt ghế, ảnh nền, tạo khu GA
+Gắn vé
+Chọn suất, chọn khu, gắn/đổi/bỏ loại vé
+Sự kiện · Địa điểm
+[Thiết kế map] [Gắn vé]              [Lưu nháp] [Lưu cấu hình suất]
+
+Suất diễn: [19:00 ngày 10/11 ▼]      [+ Tạo suất] [Sửa suất]
+
+Loại vé của suất     Canvas map              Chi tiết khu đang chọn
+VIP                  Chọn khu                Loại khu: GA / ghế cố định
+Tiêu chuẩn                                   Loại vé đang gắn
+[+ Tạo loại vé]                              Số vé, cảnh báo
+                                             [Gắn] [Đổi] [Bỏ liên kết]
+
+Chú giải: Chưa gắn vé · VIP · Tiêu chuẩn · Không sử dụng
+Chuyển chế độ, mở form suất hoặc loại vé bằng panel/modal trong editor, không điều hướng sang trang khác.
+Quy tắc tương tác:
+• Danh sách loại vé chỉ có loại vé thuộc suất đang chọn.
+• Loại vé đã gắn khu khác không được chọn thêm.
+• Khu đã gắn vé không nhận thêm vé thứ hai.
+• Đổi loại vé thay thế liên kết hiện tại; Bỏ liên kết giữ nguyên cấu trúc khu và đưa khu về trạng thái chưa mở bán.
+• Panel khu hiển thị loại khu, loại vé đang gắn, số vé và số dự kiến.
+• Thay đổi chưa lưu luôn được báo trước khi đổi suất hoặc rời editor.
+7. Kết quả kiểm tra entity và DB hiện tại
+Lõi suất → phiên bản map → loại vé → khu/ghế đã có sẵn, nên không cần xây lại mô hình; phần thiếu nằm ở bản nháp, ý định bán vé, ràng buộc chiều ngược và cơ chế lưu.
+7.1. Phần đã đáp ứng
+Entity/bảng
+Khả năng hiện có
+Show / shows
+Có EventId, thời gian và MapVersionId
+TicketType / ticket_types
+Thuộc một suất qua ShowId; có giá, capacity, revision và SeatMapSectionId
+TicketTypeSeatAllocation
+Lưu ghế phân bổ cho loại vé trong một suất; khóa chính (ShowId, SeatDefinitionId)
+MapVersion / map_versions
+Lưu snapshot JSON bất biến của map
+Section, Row, SeatDefinition
+Lưu cấu trúc map địa điểm
+VenueMapRevision
+Có concurrency token cho map địa điểm
+TicketType.SeatMapSectionId đã phù hợp chiều một loại vé → một khu. Khóa chính của bảng phân bổ ghế ngăn một ghế thuộc hai loại vé trong cùng suất.
+Nguồn kiểm tra: CatalogDbContext.cs (Ticketing.Catalog) và MapDefinitionDbContext.cs (Ticketing.MapDefinition).
+7.2. Khoảng thiếu
+Khoảng thiếu
+Đánh giá
+Bản nháp map riêng cho sự kiện
+Các bảng map chỉnh sửa đang thuộc địa điểm; cần phạm vi sự kiện
+Lưu công việc chưa hoàn tất lên server
+Cần nơi lưu bản nháp chưa hợp lệ
+Phân biệt chưa cấu hình với GA chung
+SeatMapSectionId = null chưa thể hiện đủ ý nghĩa
+Một khu chỉ có một loại vé mỗi suất
+Chưa có ràng buộc chiều ngược lại
+Lưu cấu hình nhất quán
+Chưa có API lưu toàn bộ cấu hình của suất
+Chỉnh thời gian suất
+Entity chưa có phương thức cập nhật thời gian
+Quy tắc snapshot
+Đang đòi snapshot khớp revision live của địa điểm; cần điều chỉnh cho map sự kiện
+GaCapacity trong map
+Đang là nguồn sức chứa GA; cần đổi nguồn sang số lượng loại vé
+8. Thay đổi dữ liệu và API đề xuất
+Đợt 1 giữ phần lớn mô hình hiện tại và bổ sung bốn thứ: bản nháp theo sự kiện, ý định bán vé, ràng buộc 1–1 chiều ngược và revision cấu hình suất.
+Hạng mục
+Điều chỉnh
+Liên kết vé–khu
+Giữ SeatMapSectionId
+Một khu chỉ có một loại vé mỗi suất
+Thêm unique index có điều kiện trên (ShowId, SeatMapSectionId) cho liên kết có hiệu lực
+Chế độ bán vé
+Thêm thuộc tính: Unconfigured (chưa chọn), GeneralAdmission (GA chung, không dùng map), Mapped (gắn khu)
+Ghế cố định
+Backend tự xác định toàn bộ ghế hoạt động của khu; không nhận phân bổ tùy ý từng ghế
+Bảng ticket_type_seat_allocations
+Giữ cho các luồng downstream và để mở rộng sau; đồng bộ từ toàn khu
+GA
+Dùng TicketType.Capacity làm nguồn số lượng bán
+GaCapacity trong map
+Không còn là nguồn số lượng bán của sự kiện; điều chỉnh validation và các nơi đọc
+Bản nháp sự kiện
+Thêm entity/bảng: EventId, VenueId, Revision, DraftJson, UpdatedAt, UpdatedBy
+Revision cấu hình suất
+Thêm để phát hiện người khác đã đổi map hoặc liên kết trước khi lưu
+Snapshot map
+Cho phép tạo từ map sự kiện đã kiểm tra; có thể thêm SourceEventId
+Bản nháp. DraftJson chứa cấu trúc map đang chỉnh, thay đổi suất/loại vé và liên kết chưa hoàn tất. Có schema version, kiểm tra quyền, kích thước và cấu trúc. Dữ liệu chính thức của loại vé vẫn lấy từ Catalog; bản nháp chỉ giữ thay đổi chờ áp dụng và các revision làm căn cứ. Cách này tránh đưa dữ liệu chưa hợp lệ vào các bảng chính thức.
+Snapshot. Tiếp tục dùng map_versions. Quy tắc “snapshot phải bằng revision live của địa điểm” cần điều chỉnh: sự kiện đã chọn một bản map hợp lệ không nên mất tính hợp lệ chỉ vì map mẫu được sửa sau đó.
+Không lưu hai nơi. Không thêm sức chứa GA theo từng suất vào snapshot cấu trúc map vì đã có TicketType.Capacity.
+Hợp đồng API. API lưu cấu hình suất nhận danh sách liên kết (loại vé, khu) thay vì một SectionId đơn lẻ. Đợt 1 server vẫn ép 1–1; khi mở rộng chỉ cần nới ràng buộc, không đổi hợp đồng.
+Các nơi đang dùng GaCapacity, phân bổ ghế riêng và snapshot, gồm kiểm tra xuất bản, tạo inventory và hiển thị map, phải được cập nhật đồng bộ.
+9. Cơ chế lưu nháp, lưu cấu hình suất và xử lý đồng thời
+Frontend không tự điều phối chuỗi “lưu map → tạo snapshot → gắn từng suất → cập nhật từng vé → tự thử lại phần lỗi”; backend cung cấp một thao tác lưu cấu hình của suất và ghi nhất quán.
+Thao tác nhận:
+• Suất và revision mong đợi.
+• Map hoặc snapshot được áp dụng.
+• Toàn bộ thay đổi loại vé và liên kết vé–khu.
+Backend kiểm tra trạng thái cuối rồi ghi. Cách này xử lý được lỗi do thứ tự cập nhật, đổi khu giữa hai loại vé và trạng thái lưu được một phần.
+Transaction. Nếu Catalog và MapDefinition dùng DbContext khác nhau, phải kiểm tra khả năng dùng chung transaction. Nếu không được, snapshot có thể được tạo trước nhưng chỉ coi cấu hình đã áp dụng sau khi Catalog commit thành công; snapshot chưa được tham chiếu không làm thay đổi trạng thái người dùng. Đây là rủi ro kỹ thuật lớn nhất của đợt 1 và cần được xác minh sớm (mục 13).
+Đồng thời. Đợt 1 dùng cách đơn giản: kiểm tra revision khi lưu; nếu đã bị người khác đổi thì báo xung đột và giữ bản nháp của người đang sửa, không ghi đè. Chưa xây giao diện đối chiếu chi tiết.
+Thao tác
+Kiểm tra
+Lưu nháp
+Quyền, kích thước, schema, revision bản nháp
+Lưu cấu hình suất
+Mọi quy tắc 1–1, số lượng khớp, loại vé thuộc đúng suất, revision cấu hình suất
+Xuất bản
+Toàn bộ loại vé còn kinh doanh đã cấu hình hợp lệ, giới hạn an toàn địa điểm
+10. Quy tắc chỉnh sửa và phạm vi ảnh hưởng
+Mọi thay đổi chỉ tác động trong phạm vi sự kiện hoặc suất đang chọn; sao chép sang suất khác là thao tác chủ động.
+Thao tác
+Hành vi đề xuất
+Sửa map sự kiện
+Không đổi map mẫu địa điểm
+Áp dụng map mới
+Chọn rõ suất chịu ảnh hưởng
+Hai suất dùng chung map, sửa map cho một suất
+Tạo phiên bản map mới cho suất đó; suất kia giữ phiên bản bất biến cũ
+Xóa khu hoặc tắt ghế đã gắn vé
+Hiển thị loại vé bị ảnh hưởng, yêu cầu xử lý trước khi lưu cấu hình; số vé ghế cố định cập nhật theo ghế hoạt động
+Đổi số lượng vé GA
+Sức chứa bán của khu trong suất đổi theo; kiểm tra giới hạn an toàn
+Đổi địa điểm
+Lưu bản nháp, yêu cầu gắn lại; không âm thầm chuyển liên kết
+Sửa giờ suất khi nháp
+Thực hiện trong editor, kiểm tra khoảng thời gian sự kiện
+Xóa suất/loại vé khi nháp
+Theo điều kiện dữ liệu liên quan
+Sau xuất bản hoặc có giao dịch
+Khóa thay đổi cấu trúc và liên kết; cần luồng điều chỉnh riêng
+Sửa giá, giờ bán
+Theo trạng thái và quyền nghiệp vụ hiện hành
+Người khác sửa đồng thời
+Báo xung đột, giữ bản nháp (mục 9)
+Phân quyền
+Ai được sửa map, lưu cấu hình, gửi duyệt cần chốt (mục 13)
+11. Chuyển đổi dữ liệu cũ
+Migration phải bảo toàn dữ liệu đang chạy và không tự thay đổi cấu hình của sự kiện đã xuất bản.
+1. Giữ nguyên ID suất, loại vé, snapshot và phân bổ ghế.
+2. Backfill chế độ Mapped cho vé đang tham chiếu khu vực.
+3. Vé không tham chiếu khu vực: không thể suy ra chắc chắn “chưa cấu hình” hay “GA chủ đích”. Giữ hành vi cũ là GA và cho phép rà soát lại ở sự kiện nháp.
+4. Trước khi thêm unique index (ShowId, SeatMapSectionId), kiểm tra dữ liệu đang có nhiều loại vé cùng khu trong một suất. Không tự gộp hoặc xóa liên kết, đặc biệt với sự kiện đã xuất bản; giữ nguyên hoặc chuyển đổi có kiểm soát.
+5. Khởi tạo bản nháp sự kiện từ snapshot mà suất đang dùng, không thay bằng map live mới nhất.
+6. Nếu các suất đang dùng map khác nhau, giữ từng phiên bản, không tự hợp nhất.
+7. Kiểm tra dữ liệu legacy phân bổ ngầm cả khu trước khi chuyển sang phân bổ ghế tường minh.
+8. Đối chiếu nơi đang đọc GaCapacity để chuyển nguồn sang TicketType.Capacity mà không đổi kết quả của sự kiện đang bán.
+12. Giới hạn của đợt 1 và hướng mở rộng
+Mô hình 1–1 giảm mạnh độ phức tạp nhưng có hai giới hạn thực tế đã được chấp nhận cho đợt 1.
+Giới hạn
+Cách ban tổ chức xử lý ở đợt 1
+Hướng mở rộng sau
+Không chia một khu cho nhiều loại vé (ví dụ hàng 1–3 VIP, hàng 4–10 thường)
+Vẽ thành các khu riêng
+Phân bổ từng ghế/dải trong khu; cần thêm UX chọn ghế, lưu GA theo loại vé trong khu và khôi phục sức chứa GA của khu
+Không trải một loại vé trên nhiều khu
+Tạo nhiều loại vé cùng giá
+Bảng liên kết (ShowId, TicketTypeId, SectionId), giữ unique (ShowId, SectionId)
+Ước lượng nỗ lực tương đối, cần dev xác nhận: mô hình 1–1 là 1×; thêm một loại vé nhiều khu khoảng 1,3–1,5×; thêm một khu nhiều loại vé khoảng 2–3×.
+Để không phải làm lại: API dùng danh sách liên kết (loại vé, khu), và giữ bảng ticket_type_seat_allocations.
+Trước khi đầu tư mở rộng, nên khảo sát tỷ lệ sự kiện thực tế cần chia hạng vé trong cùng một khu; nhu cầu này thường giải được bằng cách vẽ khu nhỏ hơn.
+13. Rủi ro và câu hỏi cần chốt
+Ba mục đầu cần xác minh hoặc chốt trước khi bắt đầu triển khai; các mục còn lại chốt trong quá trình thiết kế chi tiết.
+#
+Vấn đề
+Vì sao cần chốt
+Hướng đề xuất
+1
+Transaction giữa Catalog và MapDefinition (hai DbContext)
+Quyết định “lưu nhất quán” có làm được trọn vẹn hay phải dùng cách dự phòng
+Làm thử kỹ thuật sớm; nếu không chung transaction thì dùng cách commit Catalog sau cùng (mục 9)
+2
+Nguồn sự thật số lượng vé và đồng bộ ghế hoạt động
+Số lượng suy ra từ ghế (ghế cố định) hoặc từ loại vé (GA); bảng phân bổ ghế được “đồng bộ từ toàn khu”
+Chốt: ghế cố định lấy cấu trúc map làm nguồn, bảng phân bổ chỉ là bản sao do server ghi; khi ghế hoạt động đổi sau khi đã gắn vé thì buộc lưu lại cấu hình
+3
+Giới hạn an toàn vật lý của địa điểm khi bỏ GaCapacity
+Cần nơi lưu và thời điểm kiểm tra
+Tổng số vé gắn vào khu GA không vượt giới hạn của khu trong map mẫu, kiểm tra khi lưu cấu hình và khi xuất bản
+4
+Kích thước và schema của DraftJson
+Có thể phình to với map lớn
+Giới hạn kích thước, version schema, quy tắc áp dụng bản nháp khi revision đã đổi
+5
+Xung đột đồng thời
+Chưa có giao diện đối chiếu
+Đợt 1 chỉ báo xung đột và giữ bản nháp; cân nhắc khóa sửa theo sự kiện
+6
+Số dự kiến khác số chính thức
+Ban tổ chức có thể đã lập kế hoạch theo số cũ
+Hiển thị cả hai và cảnh báo rõ khi lưu
+7
+Phân quyền
+Chưa xác định ai sửa map, lưu cấu hình, gửi duyệt
+Chốt với nghiệp vụ
+8
+Hiệu năng canvas và màn hình nhỏ
+Map hàng nghìn ghế
+Đặt mục tiêu hiệu năng đo được (mục 14)
+14. Tiêu chí nghiệm thu
+Luồng được coi là đáp ứng khi đạt cả nhóm chức năng và nhóm chất lượng dưới đây.
+14.1. Chức năng
+• Tạo sự kiện, suất và loại vé trước khi có map vẫn lưu nháp được.
+• Sau khi vào Map Editor, tạo/sửa map, suất, loại vé và liên kết vé–khu mà không rời trang.
+• Luôn nhìn thấy suất và loại vé đang thao tác; danh sách chỉ có loại vé thuộc đúng suất.
+• Một loại vé chỉ gắn một khu trong cùng suất; một khu chỉ gắn một loại vé trong cùng suất.
+• Không có thao tác chia một khu cho nhiều loại vé; muốn chia hạng vé phải tạo các khu riêng.
+• GA chỉ nhập số lượng tại loại vé; map hiển thị đúng số lượng đó.
+• Ghế cố định tự tính số lượng vé bằng toàn bộ ghế hoạt động của khu.
+• Cùng một khu được cấu hình độc lập giữa các suất.
+• Đổi loại vé hoặc bỏ liên kết lưu thành công theo cấu hình cuối, không phụ thuộc thứ tự thao tác.
+• Lưu nháp chưa hoàn thiện và tiếp tục được ở phiên khác.
+• Sửa map sự kiện và đổi số lượng GA không tác động map địa điểm hoặc sự kiện/suất khác.
+• Lỗi lưu không gây thông báo thành công giả hoặc liên kết dở dang.
+• Mở lại editor hiển thị đúng dữ liệu server đã lưu.
+• Xuất bản bị chặn khi còn loại vé chưa cấu hình hoặc liên kết không hợp lệ.
+• Dữ liệu hiện có được kiểm tra trước khi áp dụng ràng buộc unique mới.
+14.2. Chất lượng
+Tiêu chí
+Cách kiểm tra
+Hiệu năng mở editor với map lớn
+Đo thời gian mở và thao tác với map hàng nghìn ghế; ngưỡng cụ thể cần chốt
+Mất mạng giữa chừng khi lưu
+Không có trạng thái lưu một phần; mở lại thấy đúng dữ liệu server
+Hai người sửa cùng một sự kiện
+Người lưu sau nhận báo xung đột, không bị ghi đè âm thầm
+Migration
+Chạy thử trên bản sao dữ liệu thật; không đổi cấu hình sự kiện đã xuất bản
+Quyền truy cập
+Người không có quyền không đọc/ghi được bản nháp của sự kiện khác

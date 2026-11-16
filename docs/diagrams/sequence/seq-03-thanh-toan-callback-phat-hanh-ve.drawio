@@ -1,0 +1,265 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-03-thanh-toan-callback-phat-hanh-ve" name="seq-03-thanh-toan-callback-phat-hanh-ve">
+    <mxGraphModel dx="3600" dy="2400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3600" pageHeight="2400" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c54" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="42" y="1254" width="3516" height="282" />
+        </mxCell>
+        <mxCell id="c47" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="1086" width="3540" height="468" />
+        </mxCell>
+        <mxCell id="c34" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="42" y="714" width="3516" height="146" />
+        </mxCell>
+        <mxCell id="c30" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="590" width="3540" height="422" />
+        </mxCell>
+        <mxCell id="c25" value="opt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="436" width="3540" height="114" />
+        </mxCell>
+        <mxCell id="c1" value="SEQ-03 • Thanh toán, xác nhận máy chủ, phát hành vé và email" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=25;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="20" width="3520" height="38" />
+        </mxCell>
+        <mxCell id="c2" value="Hiện trạng source • Mũi tên đặc: gọi đồng bộ; nét đứt: trả về; mũi tên mở: thông điệp bất đồng bộ • 27/10/2026" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="62" width="3520" height="34" />
+        </mxCell>
+        <mxCell id="c3" value="Người mua vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="10.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c4" value="CheckoutPage /&#10;PaymentReturnPage" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/frontend/src/checkout/CheckoutPage.tsx :: CheckoutPage | production/frontend/src/payment/PayPalReturnPage.tsx :: PayPalReturnPage | production/frontend/src/payment/OrderStatusCard.tsx :: refresh" tooltip="production/frontend/src/checkout/CheckoutPage.tsx :: CheckoutPage | production/frontend/src/payment/PayPalReturnPage.tsx :: PayPalReturnPage | production/frontend/src/payment/OrderStatusCard.tsx :: refresh">
+          <mxGeometry as="geometry" x="235.33333333333337" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c5" value="PaymentEndpoints" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Payment/Api/PaymentEndpoints.cs :: CreateAttempt / CreatePayPalAttempt / VnpayIpn / PayPalWebhook" tooltip="production/backend/src/Modules/Ticketing.Payment/Api/PaymentEndpoints.cs :: CreateAttempt / CreatePayPalAttempt / VnpayIpn / PayPalWebhook">
+          <mxGeometry as="geometry" x="460.66666666666674" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c6" value="VNPAY / PayPal" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Payment/Infrastructure/VnpayAdapter.cs :: Verify | production/backend/src/Modules/Ticketing.Payment/Infrastructure/PayPalAdapter.cs :: VerifyWebhookAsync" tooltip="production/backend/src/Modules/Ticketing.Payment/Infrastructure/VnpayAdapter.cs :: Verify | production/backend/src/Modules/Ticketing.Payment/Infrastructure/PayPalAdapter.cs :: VerifyWebhookAsync">
+          <mxGeometry as="geometry" x="686.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c7" value="PaymentSettlementService" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Payment/Application/PaymentSettlementService.cs :: ApplyVerifiedPaymentSuccessAsync" tooltip="production/backend/src/Modules/Ticketing.Payment/Application/PaymentSettlementService.cs :: ApplyVerifiedPaymentSuccessAsync">
+          <mxGeometry as="geometry" x="911.3333333333334" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c8" value="InventoryReservationService" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Inventory/Application/InventoryReservationService.cs :: MarkSoldAsync" tooltip="production/backend/src/Modules/Ticketing.Inventory/Application/InventoryReservationService.cs :: MarkSoldAsync">
+          <mxGeometry as="geometry" x="1136.6666666666667" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c9" value="PostgreSQL&#10;Payment/Booking/Ticketing/Notification" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1362.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c10" value="OutboxWorker /&#10;RoutingOutboxPublisher" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Ticketing.Api/OutboxWorker.cs :: ExecuteAsync | production/backend/src/Ticketing.Infrastructure/Outbox/RoutingOutboxPublisher.cs :: PublishAsync" tooltip="production/backend/src/Ticketing.Api/OutboxWorker.cs :: ExecuteAsync | production/backend/src/Ticketing.Infrastructure/Outbox/RoutingOutboxPublisher.cs :: PublishAsync">
+          <mxGeometry as="geometry" x="1587.3333333333335" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c11" value="PaymentConfirmedOutboxPublisher" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/PaymentConfirmedOutboxPublisher.cs :: HandleAsync" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/PaymentConfirmedOutboxPublisher.cs :: HandleAsync">
+          <mxGeometry as="geometry" x="1812.6666666666667" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c12" value="RabbitMQ&#10;ticketing.ticket-issuance" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuanceRabbitOptions.cs :: Queue / RetryQueue / DeadLetterQueue" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuanceRabbitOptions.cs :: Queue / RetryQueue / DeadLetterQueue">
+          <mxGeometry as="geometry" x="2038.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c13" value="PaymentConfirmedRabbitMqWorker" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Ticketing/Workers/PaymentConfirmedRabbitMqWorker.cs :: IssueForPaidOrderAsync / BasicAckAsync" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Workers/PaymentConfirmedRabbitMqWorker.cs :: IssueForPaidOrderAsync / BasicAckAsync">
+          <mxGeometry as="geometry" x="2263.3333333333335" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c14" value="TicketIssuer" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuer.cs :: IssueCoreAsync" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketIssuer.cs :: IssueCoreAsync">
+          <mxGeometry as="geometry" x="2488.666666666667" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c15" value="BookingSucceededNotificationConsumer" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Notification/Application/BookingNotificationConsumer.cs :: HandleAsync / EventType = ticket.issued" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/BookingNotificationConsumer.cs :: HandleAsync / EventType = ticket.issued">
+          <mxGeometry as="geometry" x="2714.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c16" value="TicketDeliveryReader" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketDeliveryReader.cs :: GetIssuedOrderTicketsAsync" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketDeliveryReader.cs :: GetIssuedOrderTicketsAsync">
+          <mxGeometry as="geometry" x="2939.3333333333335" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c17" value="NotificationService" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs :: SendEssentialEmailAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Application/Services/NotificationService.cs :: SendEssentialEmailAsync">
+          <mxGeometry as="geometry" x="3164.666666666667" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c18" value="EmailService → Brevo API" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Email/EmailService.cs :: SendEmailAsync" tooltip="production/backend/src/Modules/Ticketing.Notification/Infrastructure/Email/EmailService.cs :: SendEmailAsync">
+          <mxGeometry as="geometry" x="3390.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c19" value="1. Chọn cổng thanh toán cho đơn&#10;PendingPayment" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.04608294930875576;entryX=0.5;entryY=0.04608294930875576;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c3" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c20" value="2. POST /api/payments/attempts (VNPAY) hoặc /api/payments/paypal/attempts + Idempotency-Key" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.07004608294930875;entryX=0.5;entryY=0.07004608294930875;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c21" value="3. Kiểm tra owner, order còn payable, deadline/currency; lưu PaymentAttempt=Pending; replay có guard" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.08571428571428572;entryX=0.5;entryY=0.08571428571428572;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c22" value="4. VNPay: tạo URL đã ký; PayPal: CreateCheckoutAsync" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.10138248847926268;entryX=0.5;entryY=0.10138248847926268;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c23" value="5. RedirectUrl / checkout URL" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.11705069124423963;entryX=0.5;entryY=0.11705069124423963;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c24" value="6. Browser chuyển sang cổng; người mua xác nhận" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.1327188940092166;entryX=0.5;entryY=0.1327188940092166;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c26" value="[PayPal browser quay về và cần capture]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="439" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c27" value="7. POST /api/payments/paypal/capture(orderToken)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.1640552995391705;entryX=0.5;entryY=0.1640552995391705;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c28" value="8. CapturePaymentAsync — không tự đánh Paid" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.17972350230414746;entryX=0.5;entryY=0.17972350230414746;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c29" value="Browser return chỉ hiển thị trạng thái đọc từ GET /api/booking/orders/{id}; query string không phải bằng chứng Paid." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="558" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c31" value="[VNPAY — route chỉ map khi Payment:Vnpay:Enabled=true]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="593" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c32" value="9. GET/POST /api/payments/webhooks/vnpay/ipn (giá trị đọc từ query)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.2350230414746544;entryX=0.5;entryY=0.2350230414746544;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c33" value="10. VnpayAdapter.Verify; so merchant/reference, amount ×100, currency" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.25069124423963135;entryX=0.5;entryY=0.25990783410138246;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c5">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="635.6666666666667" y="664" />
+              <mxPoint x="635.6666666666667" y="684" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c35" value="[chữ ký/tiền sai hoặc vnp_ResponseCode khác 00]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="717" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c36" value="11. RspCode=97 / 04; IPN thất bại hợp lệ: ghi event và ACK, không đổi trạng thái tài chính" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.2921658986175115;entryX=0.5;entryY=0.2921658986175115;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c37" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="57" y="776" width="3486" height="1" />
+        </mxCell>
+        <mxCell id="c38" value="[chữ ký/tiền hợp lệ và vnp_ResponseCode=00]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="781" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c39" value="Chuẩn bị VerifiedPaymentSuccess; tiếp tục settlement chung sau fragment provider." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="816" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c40" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="860" width="3510" height="1" />
+        </mxCell>
+        <mxCell id="c41" value="[PayPal webhook hợp lệ]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="865" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c42" value="12. POST /api/payments/webhooks/paypal" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.36129032258064514;entryX=0.5;entryY=0.36129032258064514;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c43" value="13. VerifyWebhookAsync — xác minh chữ ký với provider" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.37695852534562213;entryX=0.5;entryY=0.37695852534562213;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c44" value="Sai chữ ký/body → 400. CHECKOUT.ORDER.APPROVED có thể gọi CaptureApprovedPayPalOrderAsync; CAPTURE.COMPLETED đi vào settlement." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="968" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c45" value="14. ApplyVerifiedPaymentSuccessAsync(VerifiedPaymentSuccess) sau xác minh" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.4165898617511521;entryX=0.5;entryY=0.4165898617511521;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c46" value="15. BeginAsync; khóa payment_attempts; reserve unique ProviderEventKey; VerifyMoney" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.432258064516129;entryX=0.5;entryY=0.432258064516129;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c48" value="[callback lặp / attempt đã Paid hoặc Refunded]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="1089" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c49" value="16. Duplicate / AlreadyResolved; không ghi payment.confirmed lần hai" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.46359447004608295;entryX=0.5;entryY=0.46359447004608295;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c50" value="17. ACK theo contract cổng" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.4792626728110599;entryX=0.5;entryY=0.4792626728110599;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c51" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="1182" width="3510" height="1" />
+        </mxCell>
+        <mxCell id="c52" value="[xác nhận mới, tiền và reference khớp]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="1187" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c53" value="18. BookingPaymentState khóa order/hold; kiểm tra expiry và show còn bán" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5096774193548387;entryX=0.5;entryY=0.5096774193548387;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c55" value="[đơn hết hạn, show bị hủy hoặc inventory ownership đã mất]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="1257" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c56" value="19. ParkLateSuccessAsync: Attempt=UnknownPendingReconciliation; Order→LateSuccessRefundPending nếu chưa Paid; outbox payment.late_success_refund_pending" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5410138248847927;entryX=0.5;entryY=0.5410138248847927;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c57" value="20. ACK; không phát hành vé; chờ xử lý hoàn tiền" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5566820276497696;entryX=0.5;entryY=0.5566820276497696;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c58" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="57" y="1350" width="3486" height="1" />
+        </mxCell>
+        <mxCell id="c59" value="[đơn và hold còn hiệu lực]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="1355" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c60" value="21. MarkSoldAsync(holdId, dbNow, seats, buckets)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5870967741935483;entryX=0.5;entryY=0.5870967741935483;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c61" value="22. Đánh dấu tồn kho Sold; kiểm tra sở hữu đầy đủ trong transaction chung" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6027649769585254;entryX=0.5;entryY=0.6027649769585254;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c8" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c62" value="23. BookingPaymentState.MarkPaidAsync: Order=Paid, Hold=Converted; Attempt=Paid; outbox payment.confirmed; COMMIT" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6184331797235023;entryX=0.5;entryY=0.6184331797235023;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c63" value="24. ACK thành công sau commit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6341013824884792;entryX=0.5;entryY=0.6341013824884792;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c64" value="Phần bất đồng bộ dưới đây chỉ chạy khi có payment.confirmed đã commit. Sai tiền không Paid; AmountMismatch được lưu để review." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1562" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c65" value="25. ClaimPendingAsync — lấy outbox payment.confirmed" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6820276497695853;entryX=0.5;entryY=0.6820276497695853;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c10" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c66" value="26. HandleAsync(message)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.6976958525345622;entryX=0.5;entryY=0.6976958525345622;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c10" target="c11">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c67" value="27. PublishAsync(queue, messageId, TicketIssuanceEnvelope); publisher confirm" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.7133640552995392;entryX=0.5;entryY=0.7133640552995392;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c11" target="c12">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c68" value="28. Deliver payment.confirmed" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.7290322580645161;entryX=0.5;entryY=0.7290322580645161;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c12" target="c13">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c69" value="29. IssueForPaidOrderAsync(orderId, consumerName, messageId)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.744700460829493;entryX=0.5;entryY=0.744700460829493;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c13" target="c14">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c70" value="30. Inbox claim; khóa order Paid; vé Issued theo (OrderItemId, Ordinal); outbox ticket.issued; COMMIT" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.7603686635944701;entryX=0.5;entryY=0.7603686635944701;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c14" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c71" value="31. BasicAckAsync sau commit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.776036866359447;entryX=0.5;entryY=0.776036866359447;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c13" target="c12">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c72" value="Issuance lỗi tạm thời: retry queue ticketing.ticket-issuance.retry; quá MaxRetries hoặc lỗi vĩnh viễn: ticketing.ticket-issuance.dlq." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1834" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c73" value="32. ClaimPendingAsync — lấy ticket.issued" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.8073732718894009;entryX=0.5;entryY=0.8073732718894009;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c10" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c74" value="33. HandleAsync(ticket.issued) qua RoutingOutboxPublisher" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.8230414746543778;entryX=0.5;entryY=0.8230414746543778;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c10" target="c15">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c75" value="34. GetIssuedOrderTicketsAsync(orderId)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.8387096774193549;entryX=0.5;entryY=0.8387096774193549;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c15" target="c16">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c76" value="35. Đọc vé Issued đủ số lượng, owner và lịch show" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.8543778801843318;entryX=0.5;entryY=0.8543778801843318;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c16" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c77" value="36. signer.Sign(ticketId, showId, TokenVersion, expiry) → QR DTOs" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.8700460829493087;entryX=0.5;entryY=0.8700460829493087;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c16" target="c15">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c78" value="37. SendEssentialEmailAsync(..., booking-ticket-email:{orderId}, QR images)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.8857142857142857;entryX=0.5;entryY=0.8857142857142857;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c15" target="c17">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c79" value="38. Dedup notification/email log; render template" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.9013824884792627;entryX=0.5;entryY=0.9013824884792627;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c17" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c80" value="39. SendEmailAsync → POST&#10;https://api.brevo.com/v3/smtp/email" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.9170506912442397;entryX=0.5;entryY=0.9170506912442397;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c17" target="c18">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c81" value="40. Ghi email log thành công; lỗi ném lên để outbox retry" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.9410138248847926;entryX=0.5;entryY=0.9410138248847926;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c17" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c82" value="Vé được lưu trước khi tạo QR giao cho email/UI. QR được ký khi đọc để giao vé; email hỏng không rollback Paid hoặc vé đã phát hành." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="2192" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c83" value="Các nhánh trả lỗi kết thúc request. Cột PostgreSQL gộp các DbContext/SQL được ghi rõ trên từng message; không biểu diễn database riêng cho từng module." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="2350" width="3520" height="28" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

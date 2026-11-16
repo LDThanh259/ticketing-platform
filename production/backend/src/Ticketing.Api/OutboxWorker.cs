@@ -108,9 +108,11 @@ public sealed class OutboxWorker(
             {
                 logger.LogWarning("Outbox acknowledgement for {MessageId} skipped because its lease is no longer owned.", message.Id);
             }
+            else OutboxMetrics.Published.Add(1);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
+            OutboxMetrics.Failed.Add(1);
             var nextAttempt = DateTimeOffset.UtcNow.AddSeconds(RetryDelaySeconds(message.Attempts));
             logger.LogError(ex,
                 "Outbox message {MessageId} was published but acknowledgement failed; retrying at {NextAttempt}.",
@@ -149,6 +151,7 @@ public sealed class OutboxWorker(
 
     private async Task HandleFailureAsync(OutboxMessage message, Exception ex, CancellationToken stoppingToken)
     {
+        OutboxMetrics.Failed.Add(1);
         var failureMessage = FailureMessage(ex);
         var isPermanent = ex is OutboxPermanentException
             || ex is IOutboxFailureClassification { IsPermanent: true };

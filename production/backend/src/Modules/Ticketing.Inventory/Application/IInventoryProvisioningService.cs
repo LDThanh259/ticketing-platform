@@ -1,4 +1,4 @@
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 
 namespace Ticketing.Inventory.Application;
 
@@ -14,7 +14,7 @@ public interface IInventoryProvisioningService
     /// Idempotent: unique index (ShowId, SeatDefinitionId) chặn sinh trùng.
     /// </summary>
     Task<int> ProvisionSeatsAsync(
-        Guid showId, Guid ticketTypeId, IReadOnlyList<SeatLayoutItem> seats,
+        Guid showId, Guid ticketTypeId, IReadOnlyList<MapSeatLayout> seats,
         CancellationToken ct = default);
 
     /// <summary>

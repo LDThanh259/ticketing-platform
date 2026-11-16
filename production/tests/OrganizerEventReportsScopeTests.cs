@@ -63,6 +63,49 @@ public sealed class OrganizerEventReportsScopeTests
         Assert.Equal(StatusCodes.Status404NotFound, foreignShow.StatusCode);
     }
 
+    [Fact]
+    public async Task Analytics_EnforcesEventScopeAndRecentOrderContractOmitsTechnicalId()
+    {
+        var organizationA = Guid.NewGuid();
+        var organizationB = Guid.NewGuid();
+        var organizerA = Guid.NewGuid();
+        var organizerB = Guid.NewGuid();
+        var eventA = NewEvent("A", organizerA, organizationA);
+        var eventB = NewEvent("B", organizerB, organizationB);
+        var options = new DbContextOptionsBuilder<CatalogDbContext>()
+            .UseInMemoryDatabase($"organizer-analytics-scope-{Guid.NewGuid():N}")
+            .Options;
+        await using var catalog = new CatalogDbContext(options);
+        catalog.Events.AddRange(eventA, eventB);
+        await catalog.SaveChangesAsync();
+
+        var controller = new OrganizerEventAnalyticsController(
+            new OrganizerEventQueries(new CatalogRepository(catalog), new SystemDateTimeProvider()),
+            inventory: null!,
+            orders: null!,
+            payments: null!,
+            checkIns: null!,
+            staffDirectory: null!,
+            new ScopeTestCurrentUser(organizerA),
+            new ScopeTestPermissionEvaluator(),
+            new InMemoryAuditLogService())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        controller.Request.Headers["X-Organization-Id"] = organizationA.ToString("D");
+
+        var foreignEvent = await Assert.ThrowsAsync<NotFoundException>(
+            () => controller.GetInventory(eventB.Id, CancellationToken.None));
+
+        Assert.Equal(StatusCodes.Status404NotFound, foreignEvent.StatusCode);
+        Assert.DoesNotContain(
+            typeof(OrganizerRecentOrderDto).GetProperties(),
+            property => property.Name.Equals("OrderId", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(
+            typeof(OrganizerStaffCheckInDto).GetProperties(),
+            property => property.Name.Equals("StaffUserId", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static Event NewEvent(string title, Guid organizerId, Guid organizationId)
     {
         var start = DateTime.UtcNow.AddDays(1);

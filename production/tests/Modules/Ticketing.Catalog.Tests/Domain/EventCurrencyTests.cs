@@ -70,19 +70,19 @@ public class EventCurrencyTests
         currency: currency);
 
     [Fact]
-    public void Create_WithoutCurrency_DefaultsToVnd()
+    public void Create_WithoutCurrency_DefaultsToUsd()
     {
         Assert.Equal(CurrencyCatalog.DefaultCode, NewDraft().Currency);
-        Assert.Equal("VND", NewDraft().Currency);
+        Assert.Equal("USD", NewDraft().Currency);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Create_BlankCurrency_DefaultsToVnd(string? blank)
+    public void Create_BlankCurrency_DefaultsToUsd(string? blank)
     {
-        Assert.Equal("VND", NewDraft(blank).Currency);
+        Assert.Equal("USD", NewDraft(blank).Currency);
     }
 
     [Theory]

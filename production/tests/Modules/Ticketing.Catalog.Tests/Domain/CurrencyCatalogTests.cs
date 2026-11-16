@@ -11,9 +11,9 @@ namespace Ticketing.Catalog.Tests.Domain;
 public class CurrencyCatalogTests
 {
     [Fact]
-    public void DefaultCode_IsVnd()
+    public void DefaultCode_IsUsd()
     {
-        Assert.Equal("VND", CurrencyCatalog.DefaultCode);
+        Assert.Equal("USD", CurrencyCatalog.DefaultCode);
     }
 
     [Fact]

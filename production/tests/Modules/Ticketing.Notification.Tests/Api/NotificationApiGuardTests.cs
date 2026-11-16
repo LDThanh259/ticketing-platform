@@ -34,6 +34,15 @@ public sealed class NotificationApiGuardTests
         Assert.Equal("api/internal/signalr", route!.Template);
     }
 
+    [Fact]
+    public void SystemTemplateController_DeclaresTheCorePermissionContract()
+    {
+        var permission = typeof(TemplatesController)
+            .GetCustomAttribute<global::Ticketing.Core.Contracts.RequirePermissionAttribute>();
+
+        Assert.Equal(NotificationPermissions.SystemTemplates, permission?.Permission);
+    }
+
     [Theory]
     [InlineData(null, null, 1, 20)]
     [InlineData(0, 0, 1, 20)]

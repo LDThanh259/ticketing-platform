@@ -198,6 +198,11 @@ public sealed class IdentityRateLimitMiddleware
         }
 
         var tail = path["/api/v1/account/".Length..].TrimEnd('/').ToLowerInvariant();
+        if (tail == "mfa/status")
+        {
+            return null;
+        }
+
         if (tail is "login" or "login/mfa")
         {
             return "login";
@@ -206,6 +211,11 @@ public sealed class IdentityRateLimitMiddleware
         if (tail.StartsWith("mfa/", StringComparison.Ordinal))
         {
             return "mfa";
+        }
+
+        if (tail == "change-password")
+        {
+            return "password";
         }
 
         return tail is "register" or "resend-confirmation" or "forgot-password" or "reset-password"
@@ -229,7 +239,7 @@ public sealed class IdentityRateLimitMiddleware
 
     private static async Task<string?> AccountSubjectKeyAsync(HttpContext context, string kind, string? actor)
     {
-        if (kind == "mfa" && !string.IsNullOrWhiteSpace(actor))
+        if ((kind is "mfa" or "password") && !string.IsNullOrWhiteSpace(actor))
         {
             return Hash(actor);
         }

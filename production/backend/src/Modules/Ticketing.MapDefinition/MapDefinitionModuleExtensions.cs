@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.MapDefinition.Application;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.MapDefinition.Infrastructure.Services;
 
@@ -39,27 +39,13 @@ public static class MapDefinitionModuleExtensions
             }
         });
 
-        // Cross-module contract: Catalog đọc section capacity qua ISeatMapReader.
-        // F2 fix (bước 1): khi có Postgres dùng DbSeatMapReader — NGUỒN SỰ THẬT DUY NHẤT
-        // là DB, trùng với nguồn Inventory provision (trước đây InMemory seed config tạo
-        // 2 nguồn sự thật lệch nhau). InMemory chỉ còn cho dev/test thuần không DB.
-        if (hasPostgres)
-        {
-            services.AddScoped<ISeatMapReader>(sp =>
-                new DbSeatMapReader(sp.GetRequiredService<MapDefinitionDbContext>()));
-        }
-        else
-        {
-            services.AddSingleton<ISeatMapReader>(new InMemorySeatMapReader(configuration));
-        }
-
-        // Reader dùng bởi Inventory consumer (ADR-010) — Scoped vì dùng DbContext
-        services.AddScoped<IMapDefinitionReader, MapDefinitionReader>();
         services.AddScoped<IMapVersionReader, DbMapVersionReader>();
+        services.AddScoped<IMapSnapshotCreator, MapSnapshotCreator>();
         services.AddScoped<Ticketing.Media.Application.Abstractions.IMediaReferenceReader, MapImageReferenceReader>();
 
         // Map Editor / customer viewer application service
         services.AddScoped<VenueMapService>();
+        services.AddScoped<ILegacyShowMapReader>(sp => sp.GetRequiredService<VenueMapService>());
 
         return services;
     }

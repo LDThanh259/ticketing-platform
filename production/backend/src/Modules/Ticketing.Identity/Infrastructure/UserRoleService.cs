@@ -15,12 +15,14 @@ public sealed class InMemoryUserRoleService : IUserRoleService
     private readonly InMemoryRbacStore _store;
     private readonly Lazy<IPermissionCache>? _cache;
     private readonly IAuditLogService? _audit;
+    private readonly InMemoryUserStore? _users;
 
-    public InMemoryUserRoleService(InMemoryRbacStore store, Lazy<IPermissionCache>? cache = null, IAuditLogService? audit = null)
+    public InMemoryUserRoleService(InMemoryRbacStore store, Lazy<IPermissionCache>? cache = null, IAuditLogService? audit = null, InMemoryUserStore? users = null)
     {
         _store = store;
         _cache = cache;
         _audit = audit;
+        _users = users;
     }
 
     public Task AssignAsync(Guid userId, Guid roleId, Guid? orgId, Guid? assignedBy, CancellationToken cancellationToken = default)
@@ -34,19 +36,28 @@ public sealed class InMemoryUserRoleService : IUserRoleService
         {
             throw new NotFoundException(BusinessErrorCodes.NotFound, "Role not found.");
         }
-        if (_store.Roles[roleId].Scope == (orgId is null ? "organization" : "global"))
+        var roleScope = _store.Roles[roleId].Scope;
+        if (roleScope is not ("global" or "organization") || roleScope == (orgId is null ? "organization" : "global"))
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Role scope does not match assignment scope.");
-        if (orgId is { } organization) RbacGuard.EnsureOrganizationActive(_store, organization);
-
-        var assignments = _store.UserRolesByUser.GetOrAdd(userId, _ => new System.Collections.Concurrent.ConcurrentDictionary<(Guid RoleId, Guid? OrgId), InMemoryRbacStore.UserRoleRow>());
-        if (!assignments.ContainsKey((roleId, orgId)))
+        var assigned = false;
+        lock (_store)
         {
-            assignments[(roleId, orgId)] = new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), userId, roleId, orgId, assignedBy, DateTime.UtcNow);
-            _audit?.WriteAsync(
-                AuditLogEntry.ForUser(assignedBy, "role.assign", userId,
-                    AuditLog.Metadata(("roleId", roleId), ("orgId", orgId))),
-                cancellationToken);
+            if (OrganizationOwnerGuard.IsOwnerRole(_store, roleId) && _users is not null && _users.Get(userId)?.Status != "active")
+                throw new ConflictException(BusinessErrorCodes.Conflict, "Organization owner must be an active user.");
+            if (orgId is { } organization)
+            {
+                RbacGuard.EnsureOrganizationActive(_store, organization);
+                RbacGuard.EnsureNotLeftMember(_store, organization, userId);
+            }
+            var assignments = _store.UserRolesByUser.GetOrAdd(userId, _ => new System.Collections.Concurrent.ConcurrentDictionary<(Guid RoleId, Guid? OrgId), InMemoryRbacStore.UserRoleRow>());
+            if (!assignments.ContainsKey((roleId, orgId)))
+            {
+                assignments[(roleId, orgId)] = new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), userId, roleId, orgId, assignedBy, DateTime.UtcNow);
+                assigned = true;
+            }
         }
+        if (assigned) _audit?.WriteAsync(AuditLogEntry.ForUser(assignedBy, "role.assign", userId,
+            AuditLog.Metadata(("roleId", roleId), ("orgId", orgId))), cancellationToken);
 
         _cache?.Value.InvalidateUserAsync(userId);
         return Task.CompletedTask;
@@ -54,14 +65,36 @@ public sealed class InMemoryUserRoleService : IUserRoleService
 
     public Task RemoveAsync(Guid userId, Guid roleId, Guid? orgId, CancellationToken cancellationToken = default, Guid? removedBy = null)
     {
-        if (_store.UserRolesByUser.TryGetValue(userId, out var assignments)
-            && assignments.TryRemove((roleId, orgId), out _))
+        var removed = false;
+        lock (_store)
         {
-            _audit?.WriteAsync(
-                AuditLogEntry.ForUser(removedBy, "role.remove", userId,
-                    AuditLog.Metadata(("roleId", roleId), ("orgId", orgId))),
-                cancellationToken);
+            if (_store.UserRolesByUser.TryGetValue(userId, out var assignments)
+                && assignments.ContainsKey((roleId, orgId)))
+            {
+                var affectsOwner = OrganizationOwnerGuard.IsOwnerRole(_store, roleId)
+                    || OrganizationOwnerGuard.RoleGrantsOwnerPermission(_store, roleId);
+                var wasActiveOwner = orgId is { } organization
+                    && affectsOwner
+                    && OrganizationOwnerGuard.IsActiveOwner(_store, organization, userId, _users);
+
+                if (assignments.TryRemove((roleId, orgId), out var removedAssignment))
+                {
+                    try
+                    {
+                        if (wasActiveOwner && orgId is { } scopedOrg)
+                            OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwner(_store, scopedOrg, users: _users);
+                        removed = true;
+                    }
+                    catch
+                    {
+                        assignments.TryAdd((roleId, orgId), removedAssignment);
+                        throw;
+                    }
+                }
+            }
         }
+        if (removed) _audit?.WriteAsync(AuditLogEntry.ForUser(removedBy, "role.remove", userId,
+            AuditLog.Metadata(("roleId", roleId), ("orgId", orgId))), cancellationToken);
 
         _cache?.Value.InvalidateUserAsync(userId);
         return Task.CompletedTask;
@@ -93,7 +126,10 @@ public sealed class InMemoryUserRoleService : IUserRoleService
         {
             foreach (var key in assignments.Keys)
             {
-                if (InMemoryRbacStore.SameScope(key.OrgId, orgId))
+                var expectedRoleScope = orgId is null ? "global" : "organization";
+                if (InMemoryRbacStore.SameScope(key.OrgId, orgId)
+                    && _store.Roles.TryGetValue(key.RoleId, out var role)
+                    && role.Scope == expectedRoleScope)
                 {
                     ids.Add(key.RoleId);
                 }
@@ -113,10 +149,17 @@ public sealed class PostgresUserRoleService(
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        if (orgId is { } organization) await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
-        await RbacGuard.EnsureUserExistsAsync(connection, transaction, userId, cancellationToken);
-        await RbacGuard.EnsureRoleExistsAsync(connection, transaction, roleId, cancellationToken);
+        await RbacGuard.LockUserAsync(connection, transaction, userId, cancellationToken);
+        await RbacGuard.LockRoleAsync(connection, transaction, roleId, cancellationToken);
         await EnsureRoleScopeAsync(connection, transaction, roleId, orgId, cancellationToken);
+        if (orgId is { } organization)
+        {
+            await OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, organization, cancellationToken);
+            await RbacGuard.EnsureOrganizationActiveAsync(connection, transaction, organization, cancellationToken);
+            await RbacGuard.EnsureNotLeftMemberAsync(connection, transaction, organization, userId, cancellationToken);
+        }
+        if (await OrganizationOwnerGuard.IsOwnerRoleAsync(connection, transaction, roleId, cancellationToken))
+            await OrganizationOwnerGuard.EnsureActiveUserAsync(connection, transaction, userId, cancellationToken);
 
         bool inserted;
         try
@@ -157,6 +200,18 @@ public sealed class PostgresUserRoleService(
     {
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await RbacGuard.LockUserAsync(connection, transaction, userId, cancellationToken);
+        await RbacGuard.LockRoleAsync(connection, transaction, roleId, cancellationToken);
+        Guid? ownerOrganization = null;
+        if (orgId is { } organization)
+        {
+            await OrganizationOwnerGuard.LockOrganizationAsync(connection, transaction, organization, cancellationToken);
+            var canGrantOwnerPermission = await OrganizationOwnerGuard.RoleGrantsOwnerPermissionAsync(connection, transaction, roleId, cancellationToken);
+            var isOwnerRole = await OrganizationOwnerGuard.IsOwnerRoleAsync(connection, transaction, roleId, cancellationToken);
+            var wasActiveOwner = (isOwnerRole || canGrantOwnerPermission)
+                && await OrganizationOwnerGuard.IsActiveOwnerAsync(connection, transaction, organization, userId, cancellationToken);
+            if (wasActiveOwner) ownerOrganization = organization;
+        }
         int deleted;
         await using (var del = new NpgsqlCommand(
             """
@@ -170,6 +225,9 @@ public sealed class PostgresUserRoleService(
             del.Parameters.AddWithValue("org", (object?)orgId ?? DBNull.Value);
             deleted = await del.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        if (deleted > 0 && ownerOrganization is { } scopedOrganization)
+            await OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(connection, transaction, scopedOrganization, null, cancellationToken);
 
         if (deleted > 0 && audit is not null)
         {
@@ -211,13 +269,15 @@ public sealed class PostgresUserRoleService(
         await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var cmd = new NpgsqlCommand(
             """
-            SELECT role_id
-            FROM user_roles
-            WHERE user_id = @user AND org_id IS NOT DISTINCT FROM @org;
+            SELECT ur.role_id
+            FROM user_roles ur
+            JOIN roles r ON r.id=ur.role_id AND r.scope=@scope
+            WHERE ur.user_id = @user AND ur.org_id IS NOT DISTINCT FROM @org;
             """,
             connection);
         cmd.Parameters.AddWithValue("user", userId);
         cmd.Parameters.AddWithValue("org", (object?)orgId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("scope", orgId is null ? "global" : "organization");
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         var ids = new List<Guid>();
         while (await reader.ReadAsync(cancellationToken))

@@ -30,6 +30,9 @@ public static class CatalogDtoMapper
         Id = ticketType.Id,
         ShowId = ticketType.ShowId,
         SeatMapSectionId = ticketType.SeatMapSectionId,
+        SalesMode = ticketType.SalesMode,
+        PlannedCapacity = ticketType.PlannedCapacity,
+        SeatDefinitionIds = ticketType.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToList(),
         Name = ticketType.Name,
         Price = ticketType.Price,
         Currency = currency,
@@ -53,6 +56,7 @@ public static class CatalogDtoMapper
         EndAt = show.EndAt,
         Status = show.Status,
         MapVersionId = show.MapVersionId,
+        ConfigRevision = show.ConfigRevision,
         CreatedAt = show.CreatedAt,
         TicketTypes = show.TicketTypes.Select(t => t.ToDto(currency)).ToList()
     };
@@ -67,6 +71,7 @@ public static class CatalogDtoMapper
         Description = eventAggregate.Description,
         Mode = eventAggregate.Mode,
         VenueId = eventAggregate.VenueId,
+        VenueSnapshot = VenueSnapshotFor(eventAggregate),
         BannerMediaId = eventAggregate.BannerMediaId,
         BannerMobileMediaId = eventAggregate.BannerMobileMediaId,
         DeliveryMode = eventAggregate.DeliveryMode,
@@ -104,6 +109,18 @@ public static class CatalogDtoMapper
         AddressDetail = venue.AddressDetail
     };
 
+    private static VenueDto? VenueSnapshotFor(Event e) => e.VenueId is { } venueId && e.VenueName is not null
+        ? new VenueDto
+        {
+            Id = venueId,
+            Name = e.VenueName,
+            Province = e.VenueProvince,
+            District = e.VenueDistrict,
+            Ward = e.VenueWard,
+            AddressDetail = e.VenueAddressDetail
+        }
+        : null;
+
     public static PublicEventDto ToPublicDto(this Event e) => new()
     {
         // Keep legacy rows visible and filterable while assignments are being backfilled.
@@ -114,6 +131,7 @@ public static class CatalogDtoMapper
         CategoryName = CategoriesFor(e).Select(c => c.Name).FirstOrDefault(),
         Id = e.Id, Title = e.Title, Description = e.Description,
         Mode = e.Mode, VenueId = e.VenueId, BannerMediaId = e.BannerMediaId,
+        VenueSnapshot = VenueSnapshotFor(e),
         BannerMobileMediaId = e.BannerMobileMediaId, DeliveryMode = e.DeliveryMode,
         RefundPolicy = e.RefundPolicy, SupportContactName = e.SupportContactName,
         SupportContactPhone = e.SupportContactPhone, OrganizerName = e.OrganizerName,
@@ -131,7 +149,7 @@ public static class CatalogDtoMapper
                 Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
                 TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
                 {
-                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, Name = t.Name, Price = t.Price,
+                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, SalesMode = t.SalesMode, Name = t.Name, Price = t.Price,
                     Currency = e.Currency, Capacity = t.Capacity,
                     MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
                     Description = t.Description, ImageMediaId = t.ImageMediaId,

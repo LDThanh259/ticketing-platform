@@ -214,7 +214,7 @@ Không cho frontend tùy ý gửi `continueUrl`: server phải ký/bảo vệ st
 
 ### MFA
 
-MVP dùng **TOTP + recovery code** do ASP.NET Core Identity hỗ trợ trên .NET 9. WebAuthn/passkey không được coi là có sẵn trong stack hiện tại; triển khai sau bằng thư viện/phiên bản framework đã đánh giá và threat model riêng.
+MVP dùng **TOTP + recovery code** do ASP.NET Core Identity hỗ trợ trên .NET 10. WebAuthn/passkey không được coi là có sẵn trong stack hiện tại; triển khai sau bằng thư viện/phiên bản framework đã đánh giá và threat model riêng.
 
 Login password hợp lệ nhưng user bật 2FA trả mã nghiệp vụ `MFA_REQUIRED` cùng challenge opaque có TTL ngắn. Client gửi TOTP hoặc recovery code tới endpoint verify; chỉ sau khi server xác minh mới tạo auth-server cookie. Authentication server đưa `amr=["pwd","otp"]` và `acr` đã chuẩn hóa vào principal/token. Policy `PrivilegedMfa` tiếp tục fail-closed khi thiếu bằng chứng.
 

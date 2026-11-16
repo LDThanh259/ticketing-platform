@@ -19,6 +19,7 @@ namespace Ticketing.Media.Infrastructure.Storage.Minio;
 public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProvider
 {
     private readonly IMinioClient _client;
+    private readonly IMinioClient _presigningClient;
     private readonly IAmazonS3 _s3;
     private readonly MinioOptions _options;
 
@@ -26,6 +27,11 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
     {
         _client = client;
         _options = options.Value.MinIO;
+        _presigningClient = new MinioClient()
+            .WithEndpoint(_options.PublicEndpoint ?? _options.Endpoint)
+            .WithCredentials(_options.AccessKey, _options.SecretKey)
+            .WithSSL(_options.UseSsl)
+            .Build();
         _s3 = new AmazonS3Client(
             new BasicAWSCredentials(_options.AccessKey, _options.SecretKey),
             new AmazonS3Config
@@ -74,7 +80,7 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
     public async Task<string?> GetPresignedUploadUrlAsync(string key, TimeSpan expiry, CancellationToken ct)
     {
         await EnsureBucketAsync(ct);
-        return await _client.PresignedPutObjectAsync(new PresignedPutObjectArgs()
+        return await _presigningClient.PresignedPutObjectAsync(new PresignedPutObjectArgs()
             .WithBucket(_options.BucketName)
             .WithObject(key)
             .WithExpiry((int)expiry.TotalSeconds));
@@ -83,7 +89,7 @@ public sealed class MinioStorageProvider : IStorageProvider, IChunkedStorageProv
     public async Task<string?> GetPresignedDownloadUrlAsync(string key, TimeSpan expiry, CancellationToken ct)
     {
         await EnsureBucketAsync(ct);
-        return await _client.PresignedGetObjectAsync(new PresignedGetObjectArgs()
+        return await _presigningClient.PresignedGetObjectAsync(new PresignedGetObjectArgs()
             .WithBucket(_options.BucketName)
             .WithObject(key)
             .WithExpiry((int)expiry.TotalSeconds));

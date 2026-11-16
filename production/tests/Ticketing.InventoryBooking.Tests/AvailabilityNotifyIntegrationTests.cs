@@ -20,15 +20,26 @@ namespace Ticketing.InventoryBooking.Tests;
 /// </summary>
 public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
 {
-    private readonly string _connectionString =
-        (Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
-        ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
-        + ";Maximum Pool Size=20;Connection Idle Lifetime=60";
+    private readonly string _applicationName = "AvailabilityNotifyTests-" + Guid.NewGuid().ToString("N");
+    private readonly string _connectionString;
 
     private InventoryNotifyListener? _listener;
     private CancellationTokenSource? _listenerCts;
     private InventoryNotifyListener? _listenerB;
     private CancellationTokenSource? _listenerB_Cts;
+
+    public AvailabilityNotifyIntegrationTests()
+    {
+        var builder = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("TICKETING_INV_TEST_DB")
+            ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
+        {
+            ApplicationName = _applicationName,
+            MaxPoolSize = 20,
+            ConnectionIdleLifetime = 60
+        };
+        _connectionString = builder.ConnectionString;
+    }
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -150,8 +161,7 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
         var showId = Guid.NewGuid();
 
         await StartListenerAsync(publisherA);
-        StartListenerB(publisherB);
-        await Task.Delay(1500); // đợi cả 2 listener LISTEN xong
+        await StartListenerBAsync(publisherB);
 
         var payload = new AvailabilityChangedPayload(
             showId, "Seat", Guid.NewGuid(), "Held", null, 7);
@@ -179,8 +189,7 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
         var publisherB = new RecordingAvailabilityPublisher();
 
         await StartListenerAsync(publisherA);
-        StartListenerB(publisherB);
-        await Task.Delay(1500);
+        await StartListenerBAsync(publisherB);
 
         var payload = new AvailabilityChangedPayload(
             Guid.NewGuid(), "Seat", Guid.NewGuid(), "Held", null, 8);
@@ -221,15 +230,39 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
         _listener = CreateListener(publisher);
         _listenerCts = new CancellationTokenSource();
         await _listener.StartAsync(_listenerCts.Token);
-
-        // Đợi listener thực sự LISTEN xong (open + LISTEN command) trước khi notify
-        await Task.Delay(1500);
+        await WaitForListenerCountAsync(1, TimeSpan.FromSeconds(10));
     }
 
-    private void StartListenerB(RecordingAvailabilityPublisher publisher)
+    private async Task StartListenerBAsync(RecordingAvailabilityPublisher publisher)
     {
         _listenerB = CreateListener(publisher);
         _listenerB_Cts = new CancellationTokenSource();
-        _listenerB.StartAsync(_listenerB_Cts.Token).GetAwaiter().GetResult();
+        await _listenerB.StartAsync(_listenerB_Cts.Token);
+        await WaitForListenerCountAsync(2, TimeSpan.FromSeconds(10));
+    }
+
+    private async Task WaitForListenerCountAsync(int expected, TimeSpan timeout)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT COUNT(*) FROM pg_stat_activity " +
+            "WHERE application_name = @applicationName AND datname = current_database() " +
+            "AND state = 'idle' AND query = 'LISTEN inventory_availability'",
+            connection);
+        command.Parameters.AddWithValue("applicationName", _applicationName);
+
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var count = Convert.ToInt32(await command.ExecuteScalarAsync());
+            if (count >= expected)
+                return;
+
+            await Task.Delay(25);
+        }
+
+        throw new TimeoutException(
+            $"Expected {expected} PostgreSQL availability listener(s) to be ready, but they did not start in time.");
     }
 }

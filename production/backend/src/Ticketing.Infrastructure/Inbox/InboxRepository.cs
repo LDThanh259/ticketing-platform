@@ -11,6 +11,9 @@ public interface IInboxRepository
         NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken = default) =>
         MarkProcessedAsync(consumer, messageId, resultHash, cancellationToken);
     Task<bool> IsProcessedAsync(string consumer, string messageId, CancellationToken cancellationToken = default);
+    Task<bool> TryClaimInTransactionAsync(
+        string consumer, string messageId, NpgsqlConnection connection, NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken = default) => Task.FromResult(true);
     async Task<Guid?> TryClaimProcessingAsync(string consumer, string messageId, TimeSpan lease, CancellationToken cancellationToken = default)
     {
         if (await IsProcessedAsync(consumer, messageId, cancellationToken)) return null;
@@ -128,6 +131,33 @@ public sealed class PostgresInboxRepository(IConfiguration configuration) : IInb
         cmd.Parameters.AddWithValue("message_id", messageId);
         var result = await cmd.ExecuteScalarAsync(cancellationToken);
         return result is not null;
+    }
+
+    public async Task<bool> TryClaimInTransactionAsync(
+        string consumer, string messageId, NpgsqlConnection connection, NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken = default)
+    {
+        await using var insert = new NpgsqlCommand(
+            """
+            INSERT INTO inbox_messages (consumer, message_id, processed_at, lease_until, claim_token)
+            VALUES (@consumer, @message_id, NULL, NULL, NULL)
+            ON CONFLICT (consumer, message_id) DO NOTHING;
+            """, connection, transaction);
+        insert.Parameters.AddWithValue("consumer", consumer);
+        insert.Parameters.AddWithValue("message_id", messageId);
+        if (await insert.ExecuteNonQueryAsync(cancellationToken) == 1) return true;
+
+        await using var existing = new NpgsqlCommand(
+            """
+            SELECT processed_at FROM inbox_messages
+            WHERE consumer = @consumer AND message_id = @message_id
+            FOR UPDATE;
+            """, connection, transaction);
+        existing.Parameters.AddWithValue("consumer", consumer);
+        existing.Parameters.AddWithValue("message_id", messageId);
+        if (await existing.ExecuteScalarAsync(cancellationToken) is DateTime) return false;
+
+        throw new InvalidOperationException("Inbox message has an unfinished processing claim.");
     }
 
     public async Task<Guid?> TryClaimProcessingAsync(string consumer, string messageId, TimeSpan lease, CancellationToken cancellationToken = default)

@@ -2,17 +2,23 @@ using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.Queries;
+using Ticketing.Booking.Domain;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Infrastructure.Persistence;
+using Ticketing.Ticketing.Domain;
 using Ticketing.Ticketing.Persistence;
 
 namespace Ticketing.Ticketing.Application;
 
-/// <summary>Reissues missing tickets for paid orders; TicketIssuer serializes and is idempotent.</summary>
+/// <summary>Schedules Outbox nudges for paid orders missing tickets; the RabbitMQ worker issues them.</summary>
 public sealed class PaidOrderTicketReconciliationWorker(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,
     ILogger<PaidOrderTicketReconciliationWorker> logger) : BackgroundService
 {
+    private const int BookingReadBatchSize = 500;
+    private const string OutboxScheduled = "ticket_issuance_outbox_scheduled";
     private static readonly Meter Meter = new("Ticketing.Ticketing.Reconciliation");
     private static long _overdueOrders;
     private static double _maxPaidToTicketDelaySeconds;
@@ -37,12 +43,12 @@ public sealed class PaidOrderTicketReconciliationWorker(
         Meter.CreateObservableGauge("ticketing_paid_to_ticket_delay_max_seconds",
             () => Volatile.Read(ref _maxPaidToTicketDelaySeconds), unit: "s",
             description: "Maximum PaidAt-to-first-ticket CreatedAt delay for paid orders from the last 24 hours");
+        Meter.CreateObservableGauge("ticketing_paid_order_ticket_quantity_mismatches", () => Interlocked.Read(ref _ticketQuantityMismatches),
+            unit: "orders", description: "Paid orders whose ticket count differs from item quantities");
         Meter.CreateObservableGauge("ticketing_ticket_issuance_failed_orders", () => Interlocked.Read(ref _issuanceFailures),
             unit: "orders", description: "Paid orders parked after reaching the configured issuance retry limit");
         Meter.CreateObservableGauge("ticketing_issued_tickets_for_nonpaid_orders", () => Interlocked.Read(ref _issuedForNonPaidOrders),
             unit: "tickets", description: "Issued tickets whose order is no longer Paid");
-        Meter.CreateObservableGauge("ticketing_paid_order_ticket_quantity_mismatches", () => Interlocked.Read(ref _ticketQuantityMismatches),
-            unit: "orders", description: "Paid orders whose ticket count differs from item quantities");
         Meter.CreateObservableGauge("ticketing_revoked_tickets_with_checkins", () => Interlocked.Read(ref _revokedTicketsWithCheckIns),
             unit: "tickets", description: "Revoked tickets that still have an authoritative check-in record");
     }
@@ -77,57 +83,76 @@ public sealed class PaidOrderTicketReconciliationWorker(
     internal async Task RunOnceAsync(CancellationToken ct)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
-        if (!booking.Database.IsRelational()) return;
+        var ticketing = scope.ServiceProvider.GetRequiredService<TicketingDbContext>();
+        if (!ticketing.Database.IsRelational()) return;
 
-        var connection = (NpgsqlConnection)booking.Database.GetDbConnection();
-        var openedHere = connection.State != System.Data.ConnectionState.Open;
-        if (openedHere) await connection.OpenAsync(ct);
+        var booking = scope.ServiceProvider.GetRequiredService<IBookingTicketDataReader>();
+        var now = DateTime.UtcNow;
+        var overdueBefore = now.AddMinutes(-_minimumAgeMinutes);
+        var delaySince = now.AddHours(-24);
+        var failureCount = await ticketing.TicketIssuanceFailures
+            .CountAsync(failure => failure.AttemptCount >= _maxAttempts, ct);
+        var parkedOrderIds = await ticketing.TicketIssuanceFailures.AsNoTracking()
+            .Where(failure => failure.AttemptCount >= _maxAttempts)
+            .Select(failure => failure.OrderId)
+            .ToHashSetAsync(ct);
+        var scheduledOrderIds = await ticketing.TicketIssuanceFailures.AsNoTracking()
+            .Where(failure => failure.LastErrorCode == OutboxScheduled)
+            .Select(failure => failure.OrderId)
+            .ToHashSetAsync(ct);
+        var issuedForNonPaidOrders = await CountIssuedForNonPaidOrdersAsync(ticketing, booking, ct);
+        var revokedTicketsWithCheckIns = await ScalarLongAsync(ticketing, RevokedTicketCheckInsSql, ct);
 
-        List<Guid> orderIds;
-        long count;
-        double maxPaidToTicketDelaySeconds;
-        long failureCount;
-        long issuedForNonPaidOrders;
-        long quantityMismatches;
-        long revokedTicketsWithCheckIns;
-        try
+        long count = 0;
+        long quantityMismatches = 0;
+        double maxPaidToTicketDelaySeconds = 0;
+        var candidates = new SortedSet<OrderCandidate>(OrderCandidateComparer.Instance);
+        Guid? cursor = null;
+        while (true)
         {
-            await using (var countCommand = new NpgsqlCommand(MissingOrdersSql(countOnly: true), connection))
+            ct.ThrowIfCancellationRequested();
+            var orders = await booking.GetOrderTicketReconciliationBatchAsync(
+                cursor, delaySince, BookingReadBatchSize, ct);
+            if (orders.Count == 0) break;
+
+            var orderItemIds = orders.SelectMany(order => order.Items)
+                .Select(item => item.Id).Distinct().ToArray();
+            var ticketFacts = await LoadTicketFactsAsync(ticketing, orderItemIds, ct);
+            foreach (var order in orders)
             {
-                countCommand.Parameters.AddWithValue("age_minutes", _minimumAgeMinutes);
-                countCommand.Parameters.AddWithValue("exclude_parked", false);
-                countCommand.Parameters.AddWithValue("max_attempts", _maxAttempts);
-                count = Convert.ToInt64(await countCommand.ExecuteScalarAsync(ct));
+                var required = order.Items.Sum(item => (long)item.Quantity);
+                long issued = 0;
+                DateTime? firstTicketAt = null;
+                foreach (var item in order.Items)
+                {
+                    if (!ticketFacts.TryGetValue(item.Id, out var facts)) continue;
+                    issued += facts.Count;
+                    if (firstTicketAt is null || facts.FirstCreatedAt < firstTicketAt)
+                        firstTicketAt = facts.FirstCreatedAt;
+                }
+
+                if (order.Status == OrderStatus.Paid && issued != required) quantityMismatches++;
+                if (order.PaidAt is not DateTime paidAt) continue;
+
+                if (order.Status == OrderStatus.Paid && paidAt <= overdueBefore && required > issued)
+                {
+                    count++;
+                    if (!parkedOrderIds.Contains(order.OrderId) && !scheduledOrderIds.Contains(order.OrderId))
+                    {
+                        candidates.Add(new OrderCandidate(paidAt, order.OrderId));
+                        if (candidates.Count > _batchSize) candidates.Remove(candidates.Last());
+                    }
+                }
+
+                if (paidAt >= delaySince && firstTicketAt is DateTime first)
+                    maxPaidToTicketDelaySeconds = Math.Max(
+                        maxPaidToTicketDelaySeconds, Math.Max(0, (first - paidAt).TotalSeconds));
             }
 
-            await using (var delayCommand = new NpgsqlCommand(PaidToTicketDelaySql, connection))
-            {
-                maxPaidToTicketDelaySeconds = Convert.ToDouble(await delayCommand.ExecuteScalarAsync(ct));
-            }
-
-            failureCount = await ScalarLongAsync(connection,
-                "SELECT COUNT(*) FROM ticket_issuance_failures WHERE \"AttemptCount\" >= @max_attempts",
-                "max_attempts", _maxAttempts, ct);
-            issuedForNonPaidOrders = await ScalarLongAsync(connection, IssuedForNonPaidOrdersSql, null, 0, ct);
-            quantityMismatches = await ScalarLongAsync(connection, PaidOrderQuantityMismatchSql, null, 0, ct);
-            revokedTicketsWithCheckIns = await ScalarLongAsync(connection, RevokedTicketCheckInsSql, null, 0, ct);
-
-            await using (var command = new NpgsqlCommand(MissingOrdersSql(countOnly: false, excludeParked: true), connection))
-            {
-                command.Parameters.AddWithValue("age_minutes", _minimumAgeMinutes);
-                command.Parameters.AddWithValue("limit", _batchSize);
-                command.Parameters.AddWithValue("exclude_parked", true);
-                command.Parameters.AddWithValue("max_attempts", _maxAttempts);
-                orderIds = [];
-                await using var reader = await command.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct)) orderIds.Add(reader.GetGuid(0));
-            }
+            cursor = orders[^1].OrderId;
+            if (orders.Count < BookingReadBatchSize) break;
         }
-        finally
-        {
-            if (openedHere) await connection.CloseAsync();
-        }
+        var orderIds = candidates.Select(candidate => candidate.OrderId).ToList();
 
         Interlocked.Exchange(ref _overdueOrders, count);
         Volatile.Write(ref _maxPaidToTicketDelaySeconds, maxPaidToTicketDelaySeconds);
@@ -144,15 +169,8 @@ public sealed class PaidOrderTicketReconciliationWorker(
             ct.ThrowIfCancellationRequested();
             try
             {
-                await using var issueScope = scopeFactory.CreateAsyncScope();
-                var issuer = issueScope.ServiceProvider.GetRequiredService<ITicketIssuer>();
-                var result = await issuer.IssueForPaidOrderAsync(orderId, ct);
-                var ticketing = issueScope.ServiceProvider.GetRequiredService<TicketingDbContext>();
-                await ticketing.Database.ExecuteSqlInterpolatedAsync(
-                    $"DELETE FROM ticket_issuance_failures WHERE \"OrderId\" = {orderId}", ct);
-                logger.LogInformation(
-                    "Reconciled paid order {OrderId}: created {Created} ticket(s), found {Existing} existing.",
-                    orderId, result.Created, result.AlreadyIssued);
+                if (await QueueReconciliationAsync(orderId, ct))
+                    logger.LogInformation("Queued ticket issuance reconciliation for paid order {OrderId}.", orderId);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -161,29 +179,99 @@ public sealed class PaidOrderTicketReconciliationWorker(
             catch (Exception ex)
             {
                 await RecordFailureAsync(orderId, ex.GetType().Name, ct);
-                logger.LogError(ex, "Could not issue missing tickets for paid order {OrderId}.", orderId);
+                logger.LogError(ex, "Could not queue missing ticket issuance for paid order {OrderId}.", orderId);
             }
         }
     }
 
-    private static string MissingOrdersSql(bool countOnly, bool excludeParked = false)
+    private async Task<bool> QueueReconciliationAsync(Guid orderId, CancellationToken ct)
     {
-        var from = """
-            FROM "orders" o
-            JOIN "order_items" i ON i."OrderId" = o."Id"
-            LEFT JOIN "tickets" t ON t."OrderItemId" = i."Id"
-            WHERE o."Status" = 'Paid'
-              AND o."PaidAt" <= now() - make_interval(mins => @age_minutes)
-              AND (NOT @exclude_parked OR NOT EXISTS (
-                  SELECT 1 FROM ticket_issuance_failures f
-                  WHERE f."OrderId" = o."Id" AND f."AttemptCount" >= @max_attempts
-              ))
-            GROUP BY o."Id", o."PaidAt"
-            HAVING SUM(i."Quantity") > COUNT(t."Id")
-            """;
-        return countOnly
-            ? $"SELECT COUNT(*) FROM (SELECT o.\"Id\" {from}) missing"
-            : $"SELECT o.\"Id\" {from} ORDER BY o.\"PaidAt\" LIMIT @limit";
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<TicketingDbContext>();
+        var uow = services.GetRequiredService<ICrossModuleUnitOfWork>();
+        var outbox = services.GetRequiredService<IOutboxRepository>();
+        await uow.BeginAsync(ct);
+        uow.Enlist(db);
+
+        try
+        {
+            await using var command = new NpgsqlCommand("""
+                INSERT INTO ticket_issuance_failures ("OrderId", "AttemptCount", "LastErrorCode", "LastFailedAt")
+                VALUES (@order_id, 1, @scheduled, now())
+                ON CONFLICT ("OrderId") DO UPDATE SET
+                    "LastErrorCode" = EXCLUDED."LastErrorCode",
+                    "LastFailedAt" = now()
+                WHERE ticket_issuance_failures."AttemptCount" < @max_attempts
+                  AND ticket_issuance_failures."LastErrorCode" <> @scheduled
+                RETURNING "OrderId"
+                """, uow.Connection!, uow.Transaction);
+            command.Parameters.AddWithValue("order_id", orderId);
+            command.Parameters.AddWithValue("scheduled", OutboxScheduled);
+            command.Parameters.AddWithValue("max_attempts", _maxAttempts);
+            if (await command.ExecuteScalarAsync(ct) is not Guid)
+            {
+                await uow.RollbackAsync(ct);
+                return false;
+            }
+
+            await outbox.WriteAsync("order", orderId.ToString("D"), "payment.confirmed",
+                new { orderId }, uow.Connection!, uow.Transaction, ct);
+            await uow.CommitAsync(ct);
+            return true;
+        }
+        catch
+        {
+            await uow.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<long> CountIssuedForNonPaidOrdersAsync(
+        TicketingDbContext ticketing, IBookingTicketDataReader booking, CancellationToken ct)
+    {
+        long count = 0;
+        Guid? cursor = null;
+        while (true)
+        {
+            var query = ticketing.Tickets.AsNoTracking()
+                .Where(ticket => ticket.Status == TicketStatus.Issued)
+                .GroupBy(ticket => ticket.OrderItemId)
+                .Select(group => new { OrderItemId = group.Key, Count = group.LongCount() });
+            if (cursor is Guid afterOrderItemId)
+                query = query.Where(item => item.OrderItemId.CompareTo(afterOrderItemId) > 0);
+
+            var batch = await query.OrderBy(item => item.OrderItemId)
+                .Take(BookingReadBatchSize)
+                .ToListAsync(ct);
+            if (batch.Count == 0) break;
+            var details = await booking.GetDetailsByOrderItemIdsAsync(
+                batch.Select(item => item.OrderItemId).ToArray(), ct);
+            foreach (var item in batch)
+                if (details.TryGetValue(item.OrderItemId, out var order) && order.Status != OrderStatus.Paid)
+                    count += item.Count;
+
+            cursor = batch[^1].OrderItemId;
+            if (batch.Count < BookingReadBatchSize) break;
+        }
+        return count;
+    }
+
+    private async Task<Dictionary<Guid, TicketItemFacts>> LoadTicketFactsAsync(
+        TicketingDbContext ticketing, IReadOnlyCollection<Guid> orderItemIds, CancellationToken ct)
+    {
+        var facts = new Dictionary<Guid, TicketItemFacts>();
+        foreach (var batch in orderItemIds.Chunk(BookingReadBatchSize))
+        {
+            var rows = await ticketing.Tickets.AsNoTracking()
+                .Where(ticket => batch.Contains(ticket.OrderItemId))
+                .GroupBy(ticket => ticket.OrderItemId)
+                .Select(group => new TicketItemFacts(
+                    group.Key, group.LongCount(), group.Min(ticket => ticket.CreatedAt)))
+                .ToListAsync(ct);
+            foreach (var row in rows) facts.Add(row.OrderItemId, row);
+        }
+        return facts;
     }
 
     private async Task RecordFailureAsync(Guid orderId, string errorCode, CancellationToken ct)
@@ -207,57 +295,30 @@ public sealed class PaidOrderTicketReconciliationWorker(
         }
     }
 
-    private static async Task<long> ScalarLongAsync(
-        NpgsqlConnection connection, string sql, string? parameterName, int parameterValue, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand(sql, connection);
-        if (parameterName is not null) command.Parameters.AddWithValue(parameterName, parameterValue);
-        return Convert.ToInt64(await command.ExecuteScalarAsync(ct));
-    }
-
-    private const string IssuedForNonPaidOrdersSql = """
-        SELECT COUNT(*) FROM tickets t
-        JOIN order_items i ON i."Id" = t."OrderItemId"
-        JOIN orders o ON o."Id" = i."OrderId"
-        WHERE t."Status" = 'Issued' AND o."Status" <> 'Paid'
-        """;
-
-    private const string PaidOrderQuantityMismatchSql = """
-        SELECT COUNT(*) FROM (
-            SELECT required."OrderId"
-            FROM (
-                SELECT i."OrderId", SUM(i."Quantity") AS "Required"
-                FROM order_items i
-                JOIN orders o ON o."Id" = i."OrderId"
-                WHERE o."Status" = 'Paid'
-                GROUP BY i."OrderId"
-            ) required
-            LEFT JOIN (
-                SELECT i."OrderId", COUNT(t."Id") AS "Issued"
-                FROM order_items i
-                LEFT JOIN tickets t ON t."OrderItemId" = i."Id"
-                GROUP BY i."OrderId"
-            ) issued ON issued."OrderId" = required."OrderId"
-            WHERE required."Required" <> COALESCE(issued."Issued", 0)
-        ) mismatches
-        """;
+    private static Task<long> ScalarLongAsync(
+        TicketingDbContext ticketing, string sql, CancellationToken ct) =>
+        ticketing.Database.SqlQueryRaw<long>(sql).SingleAsync(ct);
 
     private const string RevokedTicketCheckInsSql = """
-        SELECT COUNT(*) FROM tickets t
+        SELECT COUNT(*) AS "Value" FROM tickets t
         JOIN check_ins c ON c."TicketId" = t."Id"
         WHERE t."Status" = 'Revoked'
         """;
 
-    private const string PaidToTicketDelaySql = """
-        SELECT COALESCE(MAX(GREATEST(0, EXTRACT(EPOCH FROM first_ticket."CreatedAt" - o."PaidAt"))), 0)
-        FROM "orders" o
-        JOIN LATERAL (
-            SELECT MIN(t."CreatedAt") AS "CreatedAt"
-            FROM "order_items" i
-            JOIN "tickets" t ON t."OrderItemId" = i."Id"
-            WHERE i."OrderId" = o."Id"
-        ) first_ticket ON first_ticket."CreatedAt" IS NOT NULL
-        WHERE o."PaidAt" IS NOT NULL
-          AND o."PaidAt" >= now() - interval '24 hours'
-        """;
+    private sealed record TicketItemFacts(Guid OrderItemId, long Count, DateTime FirstCreatedAt);
+    private sealed record OrderCandidate(DateTime PaidAt, Guid OrderId);
+
+    private sealed class OrderCandidateComparer : IComparer<OrderCandidate>
+    {
+        public static OrderCandidateComparer Instance { get; } = new();
+
+        public int Compare(OrderCandidate? x, OrderCandidate? y)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x is null) return -1;
+            if (y is null) return 1;
+            var paidAt = x.PaidAt.CompareTo(y.PaidAt);
+            return paidAt != 0 ? paidAt : x.OrderId.CompareTo(y.OrderId);
+        }
+    }
 }

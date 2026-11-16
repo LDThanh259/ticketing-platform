@@ -294,6 +294,8 @@ public sealed class PayPalAdapterTests
         var result = await adapter.CreateRefundAsync(new("CAPTURE", 1234, "USD", "durable-refund-key", "Test"), default);
         Assert.Equal("durable-refund-key", handler.RequestId);
         Assert.Equal("/v2/payments/captures/CAPTURE/refund", handler.LastPath);
+        Assert.Contains("\"value\":\"12.34\"", handler.LastBody);
+        Assert.Contains("\"currency_code\":\"USD\"", handler.LastBody);
         Assert.Equal(1234L, result.AmountMinor);
         Assert.Equal("USD", result.Currency);
         Assert.Equal(PaymentProviderStatus.Succeeded, result.Status);

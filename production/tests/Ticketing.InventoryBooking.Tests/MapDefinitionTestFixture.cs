@@ -4,7 +4,7 @@ using Npgsql;
 using Ticketing.Inventory.Domain;
 using Ticketing.Inventory.Domain.Enums;
 using Ticketing.Inventory.Infrastructure.Persistence;
-using Ticketing.MapDefinition.Api;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Xunit;

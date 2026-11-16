@@ -17,7 +17,7 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.3")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -68,7 +68,7 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)")
-                        .HasDefaultValue("VND");
+                        .HasDefaultValue("USD");
 
                     b.Property<string>("DeliveryMode")
                         .HasMaxLength(32)
@@ -140,8 +140,28 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("VenueAddressDetail")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("VenueDistrict")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid?>("VenueId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("VenueName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("VenueProvince")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("VenueWard")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.HasKey("Id");
 
@@ -208,10 +228,52 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("event_category_assignments", (string)null);
                 });
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventDraft", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DraftJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<int>("SchemaVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VenueId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EventId");
+
+                    b.ToTable("event_drafts", (string)null);
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("ConfigRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -276,11 +338,15 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int?>("PlannedCapacity")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("Price")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
                     b.Property<int>("Revision")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(1);
 
@@ -289,6 +355,13 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("SaleStartAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SalesMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Unconfigured");
 
                     b.Property<Guid?>("SeatMapSectionId")
                         .HasColumnType("uuid");
@@ -312,9 +385,29 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ShowId", "SeatMapSectionId")
                         .IsUnique()
-                        .HasFilter("\"SeatMapSectionId\" IS NOT NULL");
+                        .HasFilter("\"SeatMapSectionId\" IS NOT NULL AND \"Status\" <> 'Closed'");
 
                     b.ToTable("ticket_types", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.TicketTypeSeatAllocation", b =>
+                {
+                    b.Property<Guid>("ShowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SeatDefinitionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TicketTypeId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("ShowId", "SeatDefinitionId");
+
+                    b.HasIndex("TicketTypeId");
+
+                    b.HasIndex("TicketTypeId", "ShowId");
+
+                    b.ToTable("ticket_type_seat_allocations", (string)null);
                 });
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Venue", b =>
@@ -381,6 +474,15 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Navigation("Event");
                 });
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventDraft", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.Event", null)
+                        .WithOne()
+                        .HasForeignKey("Ticketing.Catalog.Domain.Entities.EventDraft", "EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
                 {
                     b.HasOne("Ticketing.Catalog.Domain.Entities.Event", null)
@@ -399,6 +501,16 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.TicketTypeSeatAllocation", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.TicketType", null)
+                        .WithMany("SeatAllocations")
+                        .HasForeignKey("TicketTypeId", "ShowId")
+                        .HasPrincipalKey("Id", "ShowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Event", b =>
                 {
                     b.Navigation("CategoryAssignments");
@@ -409,6 +521,11 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
                 {
                     b.Navigation("TicketTypes");
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.TicketType", b =>
+                {
+                    b.Navigation("SeatAllocations");
                 });
 #pragma warning restore 612, 618
         }

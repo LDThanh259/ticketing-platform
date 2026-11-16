@@ -89,7 +89,7 @@ async function main() {
   assert(csrf, "guest session did not set XSRF-TOKEN cookie");
   const csrfHeader = decodeURIComponent(csrf);
 
-  const writeResponse = await fetchWithTimeout(`${baseUrl}/api/v1/outbox/events`, {
+  const outboxWrite = await fetchWithTimeout(`${baseUrl}/api/v1/outbox/events`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -98,13 +98,7 @@ async function main() {
     },
     body: JSON.stringify({ eventType: "demo.smoke.event", aggregateType: "smoke", aggregateId: "smoke-1", payload: { source: "smoke" } })
   });
-  assert(writeResponse.status === 202, `outbox write returned ${writeResponse.status}`);
-
-  const backlogResponse = await fetchWithTimeout(`${baseUrl}/api/v1/outbox/backlog`);
-  assert(backlogResponse.ok, `outbox backlog returned ${backlogResponse.status}`);
-  const backlogEnvelope = await readJson(backlogResponse, "outbox backlog");
-  const backlog = backlogEnvelope.data ?? backlogEnvelope;
-  assert(Number.isInteger(backlog.backlog), "outbox backlog is not an integer");
+  assert(outboxWrite.status === 401, `guest outbox write should be unauthorized, returned ${outboxWrite.status}`);
 
   const unauthorized = await fetchWithTimeout(`${apiUrl}/api/admin/media`);
   assert(unauthorized.status === 401, `unauthorized /api/admin/media returned ${unauthorized.status}`);

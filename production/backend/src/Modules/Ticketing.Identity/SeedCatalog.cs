@@ -40,9 +40,19 @@ public static class SeedCatalog
         new SeedPermission("identity.permissions.manage.global", "identity", "global", "Manage permissions."),
         new SeedPermission("identity.audit.read.global", "identity", "global", "Read global audit log."),
         new SeedPermission("identity.audit.read.org", "identity", "organization", "Read audit log of own organization."),
+        new SeedPermission("financial.fee-policies.manage.global", "financial", "global", "Create, validate and publish global fee policies."),
+        new SeedPermission("financial.payouts.manage.global", "financial", "global", "Reconcile and confirm organizer payouts."),
+        new SeedPermission("financial.payments.review.global", "financial", "global", "Review and reconcile payment exceptions."),
+        new SeedPermission("financial.payments.review.org", "financial", "organization", "Query payment provider for orders of own events."),
+        new SeedPermission("financial.payments.refund.global", "financial", "global", "Request refunds for payments."),
+        new SeedPermission("financial.payments.confirm.manual.global", "financial", "global", "Confirm cash and bank transfer receipts."),
+        new SeedPermission("financial.payments.confirm.manual.org", "financial", "organization", "Confirm receipts for own events."),
+        new SeedPermission("ticketing.tickets.issue.global", "ticketing", "global", "Retry ticket issuance for paid orders."),
+        new SeedPermission("ticketing.tickets.issue.org", "ticketing", "organization", "Retry ticket issuance for paid orders of own events."),
 
         // ============ Media module ============
         new SeedPermission("media.assets.read.global", "media", "global", "Read and moderate any media asset."),
+        new SeedPermission("media.assets.read.org", "media", "organization", "List media metadata in own organization."),
         // Org-scoped, KHÔNG phải .global: đường ghi của Media hỏi quyền này với (userId, orgId)
         // lấy từ X-Organization-Id, và bộ phân quyền loại quyền global khỏi request có org ID
         // khi không có override — dùng nhầm media.assets.read.global ở đây thì mọi lần
@@ -116,7 +126,13 @@ public static class SeedCatalog
                 "catalog.events.read.admin",
                 "catalog.events.approve.global",
                 "notification.templates.system.manage",
-                "notification.templates.event-defaults.manage"
+                "notification.templates.event-defaults.manage",
+                "financial.fee-policies.manage.global",
+                "financial.payouts.manage.global",
+                "financial.payments.review.global",
+                "financial.payments.refund.global",
+                "financial.payments.confirm.manual.global",
+                "ticketing.tickets.issue.global"
             ],
             ["support"] =
             [
@@ -133,6 +149,9 @@ public static class SeedCatalog
                 "catalog.events.read.own",
                 "catalog.events.attendees.read",
                 "catalog.events.reports.read",
+                "financial.payments.confirm.manual.org",
+                "financial.payments.review.org",
+                "ticketing.tickets.issue.org",
                 "catalog.shows.manage",
                 "catalog.tickettypes.manage",
                 "media.assets.upload.org",
@@ -149,6 +168,7 @@ public static class SeedCatalog
                 "identity.users.lock.org",
                 "identity.roles.manage.org",
                 "identity.audit.read.org",
+                "media.assets.read.org",
                 "admission.assignment.manage",
                 "admission.assignment.schedule.override",
                 "media.assets.upload.org",
@@ -158,6 +178,7 @@ public static class SeedCatalog
             [
                 "identity.users.read.org",
                 "identity.users.lock.org",
+                "media.assets.read.org",
                 "admission.assignment.manage",
                 "media.assets.upload.org"
             ],

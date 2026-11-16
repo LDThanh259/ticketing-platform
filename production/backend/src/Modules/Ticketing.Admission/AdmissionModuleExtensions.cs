@@ -90,6 +90,8 @@ public static class AdmissionModuleExtensions
         // nghĩa và chỉ gây nhiễu log.
         if (!string.IsNullOrWhiteSpace(postgresConnection))
         {
+            services.AddSingleton(_ => new Api.PostgresAdmissionRateLimitStore(postgresConnection));
+            services.AddHostedService<Infrastructure.Workers.AdmissionRateLimitCleanupWorker>();
             services.AddHostedService<IdempotencyRetentionService>();
         }
 

@@ -12,5 +12,5 @@ namespace Ticketing.Ticketing.Infrastructure;
 public sealed class TicketingAuditLogWriter(string? connectionString = null)
     : PostgresAuditLogWriterBase(connectionString)
 {
-    protected override string TableName => "audit_logs";
+    protected override string TableName => "identity.audit_logs";
 }

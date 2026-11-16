@@ -30,6 +30,7 @@ export interface MapValidationIssue {
   code: MapValidationCode;
   path: string;
   message: string;
+  edgeIndices?: [number, number];
 }
 
 export interface MapValidationOptions {
@@ -46,8 +47,9 @@ function add(
   code: MapValidationCode,
   path: string,
   message: string,
+  edgeIndices?: [number, number],
 ): void {
-  issues.push({ code, path, message });
+  issues.push(edgeIndices ? { code, path, message, edgeIndices } : { code, path, message });
 }
 
 function text(value: unknown): value is string {
@@ -153,7 +155,13 @@ export function validatePolygon(points: unknown, path: string, issues: MapValida
       const adjacent = next === j || (i === 0 && otherNext === 0);
       if (adjacent) continue;
       if (segmentsIntersect(vertices[i], vertices[next], vertices[j], vertices[otherNext])) {
-        add(issues, 'invalid', path, 'Polygon tự cắt hoặc có cạnh chạm nhau.');
+        add(
+          issues,
+          'invalid',
+          path,
+          `Polygon tự cắt hoặc có cạnh chạm nhau: cạnh ${i + 1}–${next + 1} giao với cạnh ${j + 1}–${otherNext + 1}.`,
+          [i, j],
+        );
         return;
       }
     }

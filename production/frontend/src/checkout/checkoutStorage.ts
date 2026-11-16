@@ -11,6 +11,7 @@
 
 const HOLD_KEY = 'ticketing.checkout.hold';
 const ORDER_KEY = 'ticketing.checkout.order';
+const PAYPAL_RETURN_KEY = 'ticketing.checkout.paypal-return';
 
 export interface HoldPointer {
   holdId: string;
@@ -21,6 +22,13 @@ export interface HoldPointer {
 export interface OrderPointer {
   orderId: string;
   holdId: string;
+}
+
+export interface PayPalReturnPointer {
+  holdId: string;
+  cancelled: boolean;
+  captureStatus?: string;
+  captureError?: string;
 }
 
 function read<T>(key: string): T | null {
@@ -66,5 +74,15 @@ export const checkoutStorage = {
   },
   forgetOrder() {
     clear(ORDER_KEY);
+  },
+  rememberPayPalReturn(pointer: PayPalReturnPointer) {
+    write(PAYPAL_RETURN_KEY, pointer);
+  },
+  paypalReturn(holdId: string): PayPalReturnPointer | null {
+    const pointer = read<PayPalReturnPointer>(PAYPAL_RETURN_KEY);
+    return pointer?.holdId === holdId ? pointer : null;
+  },
+  forgetPayPalReturn() {
+    clear(PAYPAL_RETURN_KEY);
   },
 };

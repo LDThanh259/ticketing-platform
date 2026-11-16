@@ -195,6 +195,8 @@ export function orderFingerprint(request: CreateOrderRequest): string {
     request.termsAccepted,
     request.termsVersion,
     request.acceptedTotal,
+    request.acceptedFeePolicyVersion,
+    request.acceptedCurrency?.trim().toUpperCase() ?? null,
   ]);
 }
 

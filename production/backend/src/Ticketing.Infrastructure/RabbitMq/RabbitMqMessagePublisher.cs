@@ -39,22 +39,19 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
         string? messageId,
         CancellationToken cancellationToken)
     {
-        var connection = _connectionFactory.GetConnection();
-        if (connection == null)
-        {
-            _logger.LogWarning(
-                "RabbitMQ is not configured; skipping publish to queue {Queue}.", queueName);
-            return false;
-        }
-
         try
         {
+            var connection = await _connectionFactory.GetConnectionAsync(cancellationToken);
+            if (connection == null)
+            {
+                _logger.LogWarning("RabbitMQ is not configured; skipping publish to queue {Queue}.", queueName);
+                return false;
+            }
+
             var json = JsonSerializer.Serialize(message);
             var body = Encoding.UTF8.GetBytes(json);
 
-            var channel = messageId is null
-                ? await connection.CreateChannelAsync(cancellationToken: cancellationToken)
-                : await connection.CreateChannelAsync(
+            await using var channel = await connection.CreateChannelAsync(
                     new CreateChannelOptions(
                         publisherConfirmationsEnabled: true,
                         publisherConfirmationTrackingEnabled: true),
@@ -80,13 +77,14 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
                 {
                     Persistent = true,
                     ContentType = "application/json",
-                    MessageId = messageId ?? Guid.NewGuid().ToString("n")
+                    MessageId = messageId ?? Guid.NewGuid().ToString("n"),
+                    Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds())
                 };
 
                 await channel.BasicPublishAsync(
                     exchange: string.Empty,
                     routingKey: queueName,
-                    mandatory: false,
+                    mandatory: true,
                     basicProperties: properties,
                     body: body,
                     cancellationToken: cancellationToken);
@@ -101,6 +99,7 @@ public sealed class RabbitMqMessagePublisher : IRabbitMqMessagePublisher
                 await channel.CloseAsync(cancellationToken);
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to publish message to RabbitMQ queue {Queue}.", queueName);

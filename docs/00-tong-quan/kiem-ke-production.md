@@ -1,5 +1,7 @@
 # Kiểm kê mã nguồn production
 
+> Snapshot lịch sử trước khi dọn FE: thư mục `production/frontend/src_template` được gỡ trong FIX-010. Số liệu và danh sách bên dưới không còn phản ánh cây hiện tại.
+
 > Danh sách được tạo từ cây `production/`, loại các thư mục build/dependency như `bin`, `obj`, `node_modules` và artefact nhị phân. Tổng cộng 730 tệp nguồn/cấu hình/tài liệu production được đưa vào inventory; 702 tệp văn bản trọng tâm đã được đọc nội dung trong audit tĩnh.
 
 ## Phân loại

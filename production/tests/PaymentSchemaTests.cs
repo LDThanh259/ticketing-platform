@@ -25,6 +25,7 @@ public sealed class PaymentSchemaTests
         Assert.Contains("20261010112304_PersistPayPalWebhookAndCheckoutKeys", migrations);
         Assert.Contains("20261010112733_AddRefundProviderRequestId", migrations);
         Assert.Contains("20261010113347_EnforcePaymentAttemptInvariants", migrations);
+        Assert.Contains("20261015155314_AddProviderFeeAndRefundReason", migrations);
     }
 
     [Fact]
@@ -100,6 +101,23 @@ public sealed class PaymentSchemaTests
         Assert.Equal(typeof(Guid?), entity.FindProperty(nameof(PaymentProviderEvent.PaymentAttemptId))!.ClrType);
         Assert.Contains(entity.GetIndexes(), i => i.IsUnique
             && i.Properties.Select(p => p.Name).SequenceEqual([nameof(PaymentProviderEvent.ProviderEventKey)]));
+    }
+
+    [Fact]
+    public void ProviderFee_UnknownIsNullableAndReportedStatesRequireEvidence()
+    {
+        using var db = NewContext();
+        var entity = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(ProviderFeeRecord))!;
+
+        Assert.Equal(typeof(long?), entity.FindProperty(nameof(ProviderFeeRecord.AmountMinor))!.ClrType);
+        Assert.Equal("Unknown", ProviderFeeStatus.Unknown.ToString());
+        var check = Assert.Single(entity.GetCheckConstraints(), constraint =>
+            constraint.Name == "chk_provider_fee_amount_status");
+        Assert.Contains("Status\" = 'Unknown' AND \"AmountMinor\" IS NULL", check.Sql, StringComparison.Ordinal);
+        Assert.Contains("Status\" IN ('Reported','Reconciled')", check.Sql, StringComparison.Ordinal);
+        Assert.Contains("\"Source\" IS NOT NULL", check.Sql, StringComparison.Ordinal);
+        Assert.Contains("\"ReferenceId\" IS NOT NULL", check.Sql, StringComparison.Ordinal);
+        Assert.Contains("\"ReportedAt\" IS NOT NULL", check.Sql, StringComparison.Ordinal);
     }
 
     [Fact]

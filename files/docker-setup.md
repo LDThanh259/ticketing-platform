@@ -1,6 +1,6 @@
 # Hướng dẫn Docker — Ticketing Platform
 
-Stack đầy đủ 1 lệnh: **Postgres + RabbitMQ + API (.NET 9) + Frontend (nginx)**.
+Stack đầy đủ 1 lệnh: **Postgres + RabbitMQ + API (.NET 10) + Frontend (nginx)**.
 
 ## Yêu cầu
 

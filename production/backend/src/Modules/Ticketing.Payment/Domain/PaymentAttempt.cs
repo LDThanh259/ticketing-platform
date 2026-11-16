@@ -1,5 +1,7 @@
 namespace Ticketing.Payment.Domain;
 
+public enum PaymentRefundReason { OrganizerCancelled, SystemError, BuyerRequested }
+
 public sealed class PaymentAttempt
 {
     public Guid Id { get; set; }
@@ -33,6 +35,7 @@ public sealed class PaymentAttempt
     public DateTime CreatedAt { get; set; }
     public DateTime? PaidAt { get; set; }
     public DateTime? RefundedAt { get; set; }
+    public PaymentRefundReason? RefundReason { get; set; }
 
     // Reconciliation metadata (PAYMENT-005): durable scheduling/backoff lives on the row so a
     // crashed worker never loses the trail, and an exhausted item parks in the operator queue
@@ -44,6 +47,7 @@ public sealed class PaymentAttempt
 
     /// <summary>Last discrepancy/error note (short safe text; never payload, signature or secret).</summary>
     public string? ReconciliationNote { get; set; }
+    public ICollection<ProviderFeeRecord> ProviderFeeRecords { get; set; } = new List<ProviderFeeRecord>();
 }
 
 public sealed class PaymentProviderEvent
@@ -65,6 +69,7 @@ public sealed class PaymentException
     public string? IdempotencyKey { get; set; }
     public string? ProviderRequestId { get; set; }
     public string? Reason { get; set; }
+    public PaymentRefundReason? RefundReason { get; set; }
     public long AmountMinor { get; set; }
     public long? ActualAmountMinor { get; set; }
     public string? ActualCurrency { get; set; }
@@ -81,6 +86,10 @@ public sealed class PaymentException
     public DateTime? LastReconciledAt { get; set; }
     public bool RequiresManualReview { get; set; }
     public string? ReconciliationNote { get; set; }
+
+    /// <summary>Operator acknowledged this pending review item, suppressing repeat backlog alerts.</summary>
+    public DateTime? ManualReviewAcknowledgedAt { get; set; }
+    public string? ManualReviewAcknowledgedBy { get; set; }
 }
 
 /// <summary>Exception type constants shared by endpoints, refund flow and reconciliation worker.</summary>

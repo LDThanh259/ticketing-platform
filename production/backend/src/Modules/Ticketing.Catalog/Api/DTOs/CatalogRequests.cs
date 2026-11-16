@@ -5,6 +5,7 @@ namespace Ticketing.Catalog.Api.DTOs;
 /// <summary>POST /api/catalog/events</summary>
 public sealed record CreateEventRequest
 {
+    public Ticketing.Catalog.Application.Dtos.VenueDto? VenueSnapshot { get; init; }
     public required string Title { get; init; }
     public string? Description { get; init; }
     public List<string> CategorySlugs { get; init; } = new();
@@ -31,8 +32,8 @@ public sealed record CreateEventRequest
     public DateTime EndAt { get; init; }
 
     /// <summary>
-    /// ISO 4217 của toàn bộ giá vé sự kiện. Bỏ trống = VND.
-    /// Server là nguồn chuẩn: mã không hợp lệ bị từ chối, KHÔNG bị thay bằng VND.
+    /// ISO 4217 của toàn bộ giá vé sự kiện. Bỏ trống = USD cho event mới.
+    /// Event cũ giữ currency đã lưu; mã không hợp lệ bị từ chối.
     /// </summary>
     public string? Currency { get; init; }
 
@@ -41,6 +42,7 @@ public sealed record CreateEventRequest
 }
 public sealed record UpdateEventRequest
 {
+    public Ticketing.Catalog.Application.Dtos.VenueDto? VenueSnapshot { get; init; }
     public required string Title { get; init; }
     public string? Description { get; init; }
     public List<string> CategorySlugs { get; init; } = new();
@@ -118,12 +120,15 @@ public sealed record CreateTicketTypeRequest
     public DateTime SaleStartAt { get; init; }
     public DateTime SaleEndAt { get; init; }
     public Guid? ClientId { get; init; }
+    public List<Guid>? SeatDefinitionIds { get; init; }
+    public TicketSalesMode? SalesMode { get; init; }
+    public int? PlannedCapacity { get; init; }
 }
 
 /// <summary>
-/// PUT /api/catalog/ticket-types/{id} — gắn/bỏ khu vực sơ đồ ghế và/hoặc
-/// điều chỉnh capacity khi sự kiện chưa xuất bản (luồng Map Editor liên kết
-/// khu vực ↔ hạng vé). null = giữ nguyên giá trị cũ.
+/// PUT /api/catalog/ticket-types/{id} — cập nhật draft ticket details, map
+/// allocation, and capacity. Null details are applied only when their specified
+/// flags are set; otherwise null means keep the current value.
 /// </summary>
 public sealed record UpdateTicketTypeRequest
 {
@@ -133,6 +138,22 @@ public sealed record UpdateTicketTypeRequest
     public bool SeatMapSectionSpecified { get; init; }
 
     public int? Capacity { get; init; }
+    public List<Guid>? SeatDefinitionIds { get; init; }
+    public TicketSalesMode? SalesMode { get; init; }
+    public int? PlannedCapacity { get; init; }
+    public bool SeatDefinitionIdsSpecified { get; init; }
+
+    public string? Name { get; init; }
+    public decimal? Price { get; init; }
+    public int? MinPerOrder { get; init; }
+    public int? MaxPerOrder { get; init; }
+    public string? Description { get; init; }
+    public bool DescriptionSpecified { get; init; }
+    public Guid? ImageMediaId { get; init; }
+    public bool ImageMediaIdSpecified { get; init; }
+    public DateTime? SaleStartAt { get; init; }
+    public DateTime? SaleEndAt { get; init; }
+
     /// <summary>Revision returned by the last ticket read; stale writes fail closed.</summary>
     public int? ExpectedRevision { get; init; }
 }

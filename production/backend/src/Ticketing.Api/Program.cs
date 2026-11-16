@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using Npgsql;
 using Ticketing.Core.Resources;
@@ -64,9 +65,11 @@ public class Program
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics => metrics
                 .AddMeter("Ticketing.Infrastructure.Outbox")
+                .AddMeter("Ticketing.Infrastructure.Cache")
                 .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
                 .AddMeter("Ticketing.Ticketing.Reconciliation")
+                .AddMeter("Ticketing.Ticketing.Issuance")
                 .AddMeter(CheckInMetrics.MeterName)
                 .AddMeter("Ticketing.Inventory")
                 .AddMeter("Ticketing.Booking")
@@ -141,14 +144,12 @@ public class Program
             builder.Services.AddHostedService<FinancialOrderReconciliationWorker>();
         }
 
-        // RabbitMQ payment fanout is opt-in until a downstream consumer is deployed.
-        // A broker outage must not keep payment/ticketing outbox rows pending after the
-        // local money side effect has committed.
+        // Optional payment-event copy for the legacy/general feed. payment.confirmed
+        // always uses its dedicated ticket-issuance queue, independent of this switch.
         if (builder.Configuration.GetValue("Outbox:RabbitCopyEnabled", false))
         {
             foreach (var eventType in new[]
             {
-                PaymentEventOutboxConsumer.PaymentConfirmed,
                 PaymentEventOutboxConsumer.PaymentRefunded,
                 PaymentEventOutboxConsumer.PaymentLateSuccessRefundPending
             })
@@ -387,8 +388,11 @@ public class Program
             .Where(ip => ip is not null)
             .ToList();
         var trustedNetworks = configuredNetworks
-            .Select(n => Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(n?.Trim(), out var net) ? net : null)
-            .Where(net => net is not null)
+            .Select(n => System.Net.IPNetwork.TryParse(n?.Trim(), out var net)
+                ? (System.Net.IPNetwork?)net
+                : null)
+            .Where(net => net.HasValue)
+            .Select(net => net!.Value)
             .ToList();
 
         var hasTrustedProxy = trustedProxies.Count > 0 || trustedNetworks.Count > 0;
@@ -402,7 +406,7 @@ public class Program
                 : ForwardedHeaders.XForwardedProto
         };
         foreach (var ip in trustedProxies) forwarded.KnownProxies.Add(ip!);
-        foreach (var net in trustedNetworks) forwarded.KnownNetworks.Add(net!);
+        foreach (var net in trustedNetworks) forwarded.KnownIPNetworks.Add(net!);
 
         app.UseForwardedHeaders(forwarded);
 
@@ -529,6 +533,14 @@ public class Program
         var errors = new List<string>();
         var tier = configuration["Deployment:Tier"]?.Trim();
         var isProductionTier = string.Equals(tier, "production", StringComparison.OrdinalIgnoreCase);
+        if (configuration.GetValue<bool>("Payment:LoadTestStub:Enabled")
+            && (!environment.IsDevelopment()
+                || !string.Equals(tier, "development", StringComparison.OrdinalIgnoreCase)
+                || configuration.GetValue<bool>("Payment:SimulateWebhook:Enabled")))
+        {
+            throw new InvalidOperationException(
+                "Payment:LoadTestStub:Enabled requires ASPNETCORE_ENVIRONMENT=Development, Deployment:Tier=development, and Payment:SimulateWebhook:Enabled=false.");
+        }
         var isDevelopment = IsDevelopmentDeployment(configuration, environment);
         if (isDevelopment) return;
 
@@ -585,7 +597,7 @@ public class Program
         var trustedProxyCount = (configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
             .Count(value => IPAddress.TryParse(value?.Trim(), out _));
         var trustedNetworkCount = (configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
-            .Count(value => Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(value?.Trim(), out _));
+            .Count(value => System.Net.IPNetwork.TryParse(value?.Trim(), out _));
         if (trustedProxyCount + trustedNetworkCount == 0)
             errors.Add("Production requires at least one valid ReverseProxy:KnownProxies or ReverseProxy:KnownNetworks entry so client IP rate limits cannot collapse to the proxy address.");
 
@@ -635,7 +647,11 @@ public class Program
         }
 
         RequireSecret("AuthServer:MachineClientSecret", "development-only-machine-secret");
-        RequireSecret("Ticketing:Qr:Keys:0:PrivateKeyPem");
+        var qrOptions = configuration.GetSection(QrSigningOptions.SectionName).Get<QrSigningOptions>()
+            ?? new QrSigningOptions();
+        var qrConfigurationError = new QrKeyRing(Options.Create(qrOptions)).ConfigurationError;
+        if (qrConfigurationError is not null)
+            errors.Add($"Ticketing:Qr key ring is invalid: {qrConfigurationError}");
 
         if (string.Equals(configuration["Media:StorageProvider"], "MinIO", StringComparison.OrdinalIgnoreCase))
         {
@@ -775,6 +791,11 @@ public class Program
             connectionString,
             cancellationToken);
 
+        await global::Ticketing.Identity.Infrastructure.Persistence.IdentitySchemaInitializer.EnsureConsolidatedSchemaAsync(
+            connectionString,
+            app.Logger,
+            cancellationToken);
+
         var identityDb = scope.ServiceProvider.GetService<IdentityDbContext>();
         if (identityDb is not null)
         {
@@ -847,7 +868,7 @@ public class Program
                 await PublishedShowMapBackfill.RunAsync(
                     catalogDb,
                     scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.VenueMapService>(),
-                    scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.Abstractions.IMapVersionReader>(),
+                    scope.ServiceProvider.GetRequiredService<global::Ticketing.Core.Contracts.MapDefinition.IMapVersionReader>(),
                     app.Logger,
                     cancellationToken);
             }
@@ -1133,6 +1154,10 @@ public class Program
             CREATE INDEX IF NOT EXISTS outbox_messages_quarantine_idx
                 ON outbox_messages (quarantined_at)
                 WHERE published_at IS NULL AND quarantined_at IS NOT NULL AND dismissed_at IS NULL;
+
+            CREATE INDEX IF NOT EXISTS outbox_messages_published_retention_idx
+                ON outbox_messages (published_at, id)
+                WHERE published_at IS NOT NULL AND quarantined_at IS NULL AND lease_until IS NULL AND dismissed_at IS NULL;
 
             CREATE TABLE IF NOT EXISTS outbox_admin_actions (
                 id uuid PRIMARY KEY,
