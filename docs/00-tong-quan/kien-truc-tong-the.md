@@ -13,6 +13,7 @@ Bộ này là baseline bàn giao có truy vết, gồm hiện trạng và thiế
 - [Đối chiếu báo cáo cũ](doi-chieu-bao-cao-cu.md).
 - [Kiểm kê source production](kiem-ke-production.md).
 - [Schema dữ liệu production](schema-du-lieu-production.md).
+- [Danh mục model nghiệp vụ](danh-muc-model.md).
 - [Contract chung và quyết định thiết kế](hop-dong-chung.md).
 - [Hướng dẫn môi trường và nghiệm thu](van-hanh-chung.md).
 

@@ -1,0 +1,1018 @@
+# -*- coding: utf-8 -*-
+"""
+Sinh báo cáo mẫu DATN (DOCX) theo Mẫu ĐATN-14 trong D:\\Downloads\\DATN.docx.
+
+Output: D:\\ticketing-platform\\docs\\DATN-BaoCaoMau.docx
+
+Yêu cầu: Python 3.14 + python-docx 1.2.0 (đã cài trong môi trường).
+"""
+
+from docx import Document
+from docx.shared import Pt, Cm, Mm, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.enum.section import WD_SECTION
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml.ns import qn
+from docx.oxml import OxmlElement
+
+FONT = "Times New Roman"
+BLACK = RGBColor(0, 0, 0)
+GRAY = RGBColor(0x59, 0x59, 0x59)
+DARK = RGBColor(0x1F, 0x1F, 0x1F)
+
+OUT_PATH = r"D:\ticketing-platform\docs\DATN-BaoCaoMau.docx"
+
+
+# ---------------------------------------------------------------------------
+# Font / style helpers
+# ---------------------------------------------------------------------------
+
+def set_font(run, size=13, bold=False, italic=False, color=None):
+    run.font.name = FONT
+    rpr = run._element.get_or_add_rPr()
+    rfonts = rpr.get_or_add_rFonts()
+    rfonts.set(qn("w:ascii"), FONT)
+    rfonts.set(qn("w:hAnsi"), FONT)
+    rfonts.set(qn("w:eastAsia"), FONT)
+    rfonts.set(qn("w:cs"), FONT)
+    run.font.size = Pt(size)
+    run.bold = bold
+    run.italic = italic
+    if color is not None:
+        run.font.color.rgb = color
+
+
+def style_font(style, size, bold=False, italic=False, color=BLACK):
+    style.font.name = FONT
+    style.font.size = Pt(size)
+    style.font.bold = bold
+    style.font.italic = italic
+    style.font.color.rgb = color
+    rpr = style.element.get_or_add_rPr()
+    rfonts = rpr.get_or_add_rFonts()
+    rfonts.set(qn("w:ascii"), FONT)
+    rfonts.set(qn("w:hAnsi"), FONT)
+    rfonts.set(qn("w:eastAsia"), FONT)
+    rfonts.set(qn("w:cs"), FONT)
+
+
+def setup_styles(doc):
+    normal = doc.styles["Normal"]
+    style_font(normal, 13)
+    pf = normal.paragraph_format
+    pf.line_spacing = 1.3
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(0)
+    pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    pf.first_line_indent = Cm(1.0)
+
+    h1 = doc.styles["Heading 1"]
+    style_font(h1, 14, bold=True)
+    h1.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    h1.paragraph_format.space_before = Pt(0)
+    h1.paragraph_format.space_after = Pt(6)
+    h1.paragraph_format.first_line_indent = Cm(0)
+    h1.paragraph_format.page_break_before = False
+    h1.paragraph_format.keep_with_next = True
+
+    h2 = doc.styles["Heading 2"]
+    style_font(h2, 13, bold=True)
+    h2.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    h2.paragraph_format.space_before = Pt(6)
+    h2.paragraph_format.space_after = Pt(3)
+    h2.paragraph_format.first_line_indent = Cm(0)
+    h2.paragraph_format.keep_with_next = True
+
+    h3 = doc.styles["Heading 3"]
+    style_font(h3, 13, bold=True, italic=True)
+    h3.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    h3.paragraph_format.space_before = Pt(6)
+    h3.paragraph_format.space_after = Pt(3)
+    h3.paragraph_format.first_line_indent = Cm(0)
+    h3.paragraph_format.keep_with_next = True
+
+    try:
+        cap = doc.styles["Caption"]
+    except KeyError:
+        cap = doc.styles.add_style("Caption", WD_STYLE_TYPE.PARAGRAPH)
+    style_font(cap, 11, bold=True)
+    cap.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    cap.paragraph_format.space_before = Pt(6)
+    cap.paragraph_format.space_after = Pt(3)
+    cap.paragraph_format.first_line_indent = Cm(0)
+
+    for name, size, bold in [("TOC 1", 13, True), ("TOC 2", 12, False), ("TOC 3", 12, False)]:
+        try:
+            st = doc.styles[name]
+        except KeyError:
+            try:
+                st = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+            except Exception:
+                continue
+        style_font(st, size, bold=bold)
+        st.paragraph_format.first_line_indent = Cm(0)
+        st.paragraph_format.space_before = Pt(0)
+        st.paragraph_format.space_after = Pt(0)
+
+
+def setup_section(section):
+    section.page_width = Mm(210)
+    section.page_height = Mm(297)
+    section.top_margin = Cm(2.0)
+    section.bottom_margin = Cm(2.0)
+    section.left_margin = Cm(3.0)
+    section.right_margin = Cm(1.5)
+    section.header_distance = Cm(1.0)
+    section.footer_distance = Cm(1.0)
+
+
+# ---------------------------------------------------------------------------
+# Page numbering / fields
+# ---------------------------------------------------------------------------
+
+def set_page_number_format(section, fmt, start=None):
+    sectPr = section._sectPr
+    pgNumType = sectPr.find(qn("w:pgNumType"))
+    if pgNumType is None:
+        pgNumType = OxmlElement("w:pgNumType")
+        sectPr.insert_element_before(
+            pgNumType,
+            "w:cols", "w:formProt", "w:vAlign", "w:noEndnote", "w:titlePg",
+            "w:textDirection", "w:bidi", "w:rtlGutter", "w:docGrid",
+            "w:printerSettings", "w:sectPrChange",
+        )
+    pgNumType.set(qn("w:fmt"), fmt)
+    if start is not None:
+        pgNumType.set(qn("w:start"), str(start))
+
+
+def add_page_number_footer(section, fmt, start=None):
+    section.footer.is_linked_to_previous = False
+    footer = section.footer
+    p = footer.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.first_line_indent = Cm(0)
+    for r in list(p.runs):
+        r._element.getparent().remove(r._element)
+    run = p.add_run()
+    f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
+    it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = "PAGE"
+    f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "separate")
+    t = OxmlElement("w:t"); t.text = "1"
+    f3 = OxmlElement("w:fldChar"); f3.set(qn("w:fldCharType"), "end")
+    run._r.append(f1); run._r.append(it); run._r.append(f2); run._r.append(t); run._r.append(f3)
+    set_font(run, 11)
+    set_page_number_format(section, fmt, start)
+
+
+def set_update_fields(doc):
+    settings = doc.settings.element
+    for el in settings.findall(qn("w:updateFields")):
+        settings.remove(el)
+    uf = OxmlElement("w:updateFields")
+    uf.set(qn("w:val"), "true")
+    compat = settings.find(qn("w:compat"))
+    if compat is not None:
+        compat.addprevious(uf)
+    else:
+        settings.append(uf)
+
+
+# ---------------------------------------------------------------------------
+# Content helpers
+# ---------------------------------------------------------------------------
+
+def add_centered(doc, text, size=13, bold=False, italic=False, space_before=0, space_after=0):
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(space_before)
+    p.paragraph_format.space_after = Pt(space_after)
+    r = p.add_run(text)
+    set_font(r, size, bold=bold, italic=italic)
+    return p
+
+
+def add_h1(doc, text, break_before=False):
+    p = doc.add_paragraph(style="Heading 1")
+    if break_before:
+        r0 = p.add_run()
+        r0.add_break(WD_BREAK.PAGE)
+    r = p.add_run(text)
+    set_font(r, 14, bold=True)
+    return p
+
+
+def add_h2(doc, text):
+    p = doc.add_paragraph(style="Heading 2")
+    r = p.add_run(text)
+    set_font(r, 13, bold=True)
+    return p
+
+
+def add_h3(doc, text):
+    p = doc.add_paragraph(style="Heading 3")
+    r = p.add_run(text)
+    set_font(r, 13, bold=True, italic=True)
+    return p
+
+
+def add_body(doc, text, indent=True):
+    p = doc.add_paragraph(style="Normal")
+    p.paragraph_format.first_line_indent = Cm(1.0) if indent else Cm(0)
+    r = p.add_run(text)
+    set_font(r, 13)
+    return p
+
+
+def add_bold_body(doc, text):
+    p = doc.add_paragraph(style="Normal")
+    p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(3)
+    p.paragraph_format.keep_with_next = True
+    r = p.add_run(text)
+    set_font(r, 13, bold=True)
+    return p
+
+
+def add_bullet(doc, text):
+    p = doc.add_paragraph(style="Normal")
+    p.paragraph_format.left_indent = Cm(1.5)
+    p.paragraph_format.first_line_indent = Cm(-0.5)
+    p.paragraph_format.space_after = Pt(0)
+    r = p.add_run("– " + text)
+    set_font(r, 13)
+    return p
+
+
+def add_note(doc, text):
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(3)
+    p.paragraph_format.space_after = Pt(3)
+    r = p.add_run(text)
+    set_font(r, 11, italic=True, color=GRAY)
+    return p
+
+
+def add_caption(doc, text):
+    p = doc.add_paragraph(style="Caption")
+    r = p.add_run(text)
+    set_font(r, 11, bold=True)
+    return p
+
+
+def shade_cell(cell, fill):
+    tcPr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    tcPr.append(shd)
+
+
+def add_table(doc, headers, rows, caption=None, widths=None):
+    if caption:
+        add_caption(doc, caption)
+    table = doc.add_table(rows=1, cols=len(headers))
+    table.style = "Table Grid"
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    for i, h in enumerate(headers):
+        cell = table.rows[0].cells[i]
+        cell.text = ""
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.line_spacing = 1.0
+        r = p.add_run(h)
+        set_font(r, 12, bold=True)
+        shade_cell(cell, "D9D9D9")
+    for row in rows:
+        cells = table.add_row().cells
+        for i, val in enumerate(row):
+            cells[i].text = ""
+            p = cells[i].paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            p.paragraph_format.first_line_indent = Cm(0)
+            p.paragraph_format.line_spacing = 1.0
+            r = p.add_run(str(val))
+            set_font(r, 12)
+    if widths:
+        for i, w in enumerate(widths):
+            for row in table.rows:
+                row.cells[i].width = Cm(w)
+    return table
+
+
+def add_signature_table(doc, left, right):
+    table = doc.add_table(rows=1, cols=2)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    for i, text in enumerate([left, right]):
+        cell = table.rows[0].cells[i]
+        cell.text = ""
+        p = cell.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.first_line_indent = Cm(0)
+        r = p.add_run(text)
+        set_font(r, 12)
+    return table
+
+
+def add_toc(doc):
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    r = p.add_run()
+    f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
+    it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = 'TOC \\o "1-2" \\h \\z \\u'
+    f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "separate")
+    t = OxmlElement("w:t"); t.text = "Nhấp chuột phải > Update Field để cập nhật mục lục."
+    f3 = OxmlElement("w:fldChar"); f3.set(qn("w:fldCharType"), "end")
+    r._r.append(f1); r._r.append(it); r._r.append(f2); r._r.append(t); r._r.append(f3)
+    set_font(r, 13)
+    return p
+
+
+def add_figure_placeholder(doc, caption):
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(6)
+    r = p.add_run("[Hình minh họa — chèn ảnh tại đây]")
+    set_font(r, 12, italic=True, color=GRAY)
+    add_caption(doc, caption)
+
+
+# ---------------------------------------------------------------------------
+# Front matter
+# ---------------------------------------------------------------------------
+
+def add_cover(doc):
+    add_centered(doc, "BỘ GIÁO DỤC VÀ ĐÀO TẠO", 13, bold=True, space_before=24)
+    add_centered(doc, "TRƯỜNG ĐẠI HỌC XÂY DỰNG HÀ NỘI", 14, bold=True)
+    add_centered(doc, "KHOA …", 13, bold=True)
+    add_centered(doc, "", 12, space_before=18)
+    add_centered(doc, "ĐỒ ÁN TỐT NGHIỆP", 18, bold=True)
+    add_centered(doc, "", 12, space_before=18)
+    add_centered(doc, "Đề tài: Xây dựng hệ thống quản lý bán vé sự kiện trực tuyến", 14, bold=True)
+    add_centered(doc, "", 12, space_before=24)
+    add_centered(doc, "Sinh viên: [Họ và tên]", 13)
+    add_centered(doc, "Mã SV: [......]    Lớp: [......]", 13)
+    add_centered(doc, "Khóa: [......]    Ngành: [......]", 13)
+    add_centered(doc, "Giảng viên hướng dẫn: [......]", 13)
+    add_centered(doc, "", 12, space_before=48)
+    add_centered(doc, "Hà Nội, tháng 11 năm 2026", 13, italic=True)
+    add_note(doc, "Mẫu báo cáo — thay [...] bằng thông tin thực tế. Có thể chèn logo Trường tại vị trí này.")
+
+
+def add_comment_page(doc, title, role, break_before=False):
+    add_h1(doc, title, break_before=break_before)
+    add_body(doc, "Nội dung nhận xét (dán bản nhận xét hoặc ghi trực tiếp):", indent=False)
+    add_note(doc, "Trang này dùng để dán bản nhận xét của " + role.lower() + " hoặc thay bằng bản nhận xét có chữ ký.")
+    for _ in range(5):
+        p = doc.add_paragraph()
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.space_after = Pt(12)
+    add_signature_table(doc, role + "\n(Ký, ghi rõ họ tên)", "Ngày … tháng … năm …")
+
+
+def add_abstract(doc):
+    add_h1(doc, "TÓM TẮT", break_before=True)
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    r = p.add_run("Tên đề tài: Xây dựng hệ thống quản lý bán vé sự kiện trực tuyến")
+    set_font(r, 13, bold=True)
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    r = p.add_run("Sinh viên thực hiện: [Họ và tên]    Mã SV: [......]    Lớp: [......]")
+    set_font(r, 13)
+    add_body(doc,
+        "Trong bối cảnh nhu cầu giải trí và sự kiện ngày càng tăng, bán vé trực tuyến trở thành "
+        "một phần quan trọng của hoạt động tổ chức sự kiện. Các hệ thống vé truyền thống thường "
+        "gặp hạn chế về quản lý sơ đồ ghế, chống đặt trùng, thanh toán và kiểm soát vé tại cổng. "
+        "Đồ án xây dựng hệ thống quản lý bán vé sự kiện trực tuyến theo kiến trúc modular monolith, "
+        "sử dụng ASP.NET Core, React và PostgreSQL. Hệ thống hỗ trợ quản lý sự kiện, suất diễn, hạng vé; "
+        "giữ chỗ và đặt hàng; thanh toán qua VNPay/PayPal; phát hành vé điện tử với mã QR; check-in tại cổng, "
+        "bao gồm chế độ offline; và gửi thông báo đa kênh. Kết quả đạt được là một hệ thống hoàn chỉnh, "
+        "có khả năng mở rộng, bảo mật và dễ triển khai, đáp ứng các yêu cầu chức năng và phi chức năng đã đề ra. "
+        "Đồ án cũng đưa ra hướng phát triển như ứng dụng di động, phân tích dữ liệu và mở rộng phương thức thanh toán.")
+    add_body(doc,
+        "Báo cáo được tổ chức thành ba chương. Chương I trình bày lý do, mục tiêu, đối tượng, phạm vi "
+        "và phương pháp nghiên cứu. Chương II giới thiệu cơ sở lý thuyết, công nghệ sử dụng và phân tích "
+        "yêu cầu chức năng, phi chức năng của hệ thống. Chương III trình bày thiết kế kiến trúc, cơ sở dữ liệu, "
+        "API, giao diện, bảo mật, kiểm thử và triển khai. Phần kết luận tóm tắt kết quả, hạn chế và hướng phát triển.")
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    r = p.add_run("Từ khóa: bán vé trực tuyến, đặt vé sự kiện, ASP.NET Core, React, PostgreSQL, QR code, check-in.")
+    set_font(r, 13, bold=True)
+
+
+def add_task_page(doc):
+    add_h1(doc, "NHIỆM VỤ ĐỒ ÁN TỐT NGHIỆP", break_before=True)
+    add_table(doc,
+        ["Thông tin", "Nội dung", "Thông tin", "Nội dung"],
+        [
+            ["Họ và tên sinh viên", "[......]", "Mã SV", "[......]"],
+            ["Lớp", "[......]", "Khóa", "[......]"],
+            ["Ngành/Chuyên ngành", "[......]", "Hệ đào tạo", "[......]"],
+            ["Khoa", "[......]", "Nhóm chuyên môn", "[......]"],
+            ["GV hướng dẫn", "[......]", "Email/ĐT", "[......]"],
+            ["Thời gian thực hiện", "[......]", "Đợt ĐATN", "[......]"],
+        ],
+        caption="Bảng 1. Thông tin chung của đồ án",
+        widths=[3.2, 4.0, 3.2, 4.0],
+    )
+    add_bold_body(doc, "Mục tiêu và yêu cầu của ĐATN")
+    add_body(doc, "Xây dựng hệ thống quản lý bán vé sự kiện trực tuyến hoàn chỉnh, đáp ứng các yêu cầu chức năng "
+                  "và phi chức năng đã được phân tích; có khả năng triển khai, bảo trì và mở rộng.")
+    add_bold_body(doc, "Phạm vi, nội dung công việc và sản phẩm cần nộp")
+    add_body(doc, "Phạm vi: hệ thống bán vé cho sự kiện offline, bao gồm cả chỗ ngồi thường (GA) và chỗ ngồi có ghế (reserved seating). "
+                  "Sản phẩm: báo cáo thuyết minh, mã nguồn, cơ sở dữ liệu, tài liệu hướng dẫn cài đặt và các minh chứng kiểm thử.")
+    add_bold_body(doc, "Kế hoạch/mốc tiến độ dự kiến")
+    add_table(doc,
+        ["STT", "Kế hoạch", "Thời gian (mốc)", "Ghi chú"],
+        [
+            ["1", "Phân tích yêu cầu, khảo sát", "Tuần 1–3", "Hoàn thành M1"],
+            ["2", "Thiết kế kiến trúc, CSDL, API", "Tuần 4–6", "Hoàn thành M2"],
+            ["3", "Triển khai backend và frontend", "Tuần 7–12", "Bản chạy được"],
+            ["4", "Kiểm thử, viết báo cáo", "Tuần 13–15", "Hoàn thành M3"],
+        ],
+        caption="Bảng 2. Kế hoạch tiến độ dự kiến",
+        widths=[1.2, 6.0, 3.5, 3.5],
+    )
+    add_signature_table(doc, "Sinh viên thực hiện\n(Ký, ghi rõ họ tên)", "Giảng viên hướng dẫn\n(Ký, ghi rõ họ tên)")
+
+
+def add_preface(doc):
+    add_h1(doc, "LỜI NÓI ĐẦU", break_before=True)
+    add_bold_body(doc, "Lý do chọn đề tài")
+    add_body(doc,
+        "Nhu cầu tổ chức sự kiện, biểu diễn, thi đấu và hội chợ ngày càng tăng, kéo theo nhu cầu bán vé "
+        "nhanh, chính xác và thuận tiện. Phương thức bán vé thủ công hoặc bán vé giấy dễ gây quá tải, khó "
+        "kiểm soát số lượng, dễ làm giả và khó đối soát doanh thu. Sinh viên chọn đề tài nhằm xây dựng một "
+        "hệ thống bán vé trực tuyến có khả năng quản lý tập trung, chống đặt trùng và hỗ trợ kiểm soát vé tại cổng.")
+    add_body(doc,
+        "Đồ án cũng là cơ hội vận dụng các kiến thức đã học về lập trình hướng đối tượng, cơ sở dữ liệu, kiến trúc "
+        "phần mềm, an toàn thông tin và phát triển ứng dụng web. Thông qua quá trình phân tích, thiết kế và triển khai, "
+        "sinh viên rèn luyện kỹ năng làm việc theo nhóm, quản lý mã nguồn và kiểm thử phần mềm.")
+    add_bold_body(doc, "Mục tiêu")
+    add_body(doc, "Mục tiêu tổng quát của đồ án là xây dựng một hệ thống quản lý bán vé sự kiện trực tuyến hoàn chỉnh, "
+                  "từ khâu khai thác sự kiện, giữ chỗ, thanh toán đến phát hành vé và check-in. Các mục tiêu cụ thể gồm:")
+    for t in [
+        "Phân tích yêu cầu chức năng, phi chức năng và xây dựng mô hình nghiệp vụ.",
+        "Thiết kế kiến trúc modular monolith, cơ sở dữ liệu quan hệ và API REST.",
+        "Triển khai các module Identity, Catalog, Inventory, Booking, Payment, Ticketing, Admission, Media và Notification.",
+        "Bảo đảm an toàn thông tin, hiệu năng và khả năng mở rộng.",
+        "Kiểm thử, đánh giá và xây dựng tài liệu hướng dẫn triển khai.",
+    ]:
+        add_bullet(doc, t)
+    add_bold_body(doc, "Đối tượng và phạm vi")
+    add_body(doc, "Đối tượng nghiên cứu là hệ thống bán vé cho sự kiện offline, bao gồm cả chỗ ngồi thường (GA) và "
+                  "chỗ ngồi có ghế (reserved seating). Phạm vi đồ án tập trung vào các chức năng cốt lõi: quản lý sự kiện, "
+                  "suất diễn, hạng vé; giữ chỗ; đặt hàng; thanh toán; phát hành vé; check-in; thông báo; quản trị và phân quyền.")
+    for t in [
+        "Không bao gồm các dịch vụ vận chuyển, lưu trú, nhà hàng hoặc tổ chức tour.",
+        "Không tích hợp cổng thanh toán tiền mặt tại quầy trong phạm vi đồ án.",
+        "Không sử dụng camera AI để nhận diện người dùng tại cổng.",
+        "Dữ liệu trong đồ án là dữ liệu mẫu, không phải dữ liệu production.",
+    ]:
+        add_bullet(doc, t)
+    add_bold_body(doc, "Phương pháp thực hiện")
+    for t in [
+        "Nghiên cứu tài liệu, khảo sát các hệ thống bán vé hiện có và so sánh công nghệ.",
+        "Phân tích yêu cầu bằng use case, xây dựng mô hình nghiệp vụ và cơ sở dữ liệu.",
+        "Thiết kế kiến trúc, API và giao diện; triển khai theo từng vòng lặp (iterative).",
+        "Kiểm thử đơn vị, tích hợp, tải và bảo mật; đánh giá kết quả theo mục tiêu đã đặt ra.",
+    ]:
+        add_bullet(doc, t)
+    add_bold_body(doc, "Bố cục báo cáo")
+    add_body(doc,
+        "Báo cáo gồm ba chương. Chương I trình bày lý do, mục tiêu, đối tượng, phạm vi và phương pháp nghiên cứu. "
+        "Chương II trình bày cơ sở lý thuyết, công nghệ sử dụng và phân tích yêu cầu hệ thống. Chương III trình bày "
+        "thiết kế và triển khai hệ thống. Phần kết luận tóm tắt kết quả, hạn chế và hướng phát triển; phần phụ lục "
+        "cung cấp tài liệu tham khảo và hướng dẫn cài đặt.")
+    add_bold_body(doc, "Lời cảm ơn")
+    add_body(doc,
+        "Em xin gửi lời cảm ơn chân thành đến giảng viên hướng dẫn, các thầy cô Khoa Công nghệ thông tin và các bạn "
+        "đã hỗ trợ em trong quá trình thực hiện đồ án. Do kiến thức và thời gian còn hạn chế, báo cáo không tránh khỏi "
+        "thiếu sót; em rất mong nhận được ý kiến đóng góp của thầy cô và các bạn để đồ án được hoàn thiện hơn.")
+
+
+def add_declaration(doc):
+    add_h1(doc, "CAM ĐOAN", break_before=True)
+    add_body(doc,
+        "Tôi tên là: [Họ và tên], sinh viên lớp [......], mã sinh viên [......], khóa [......], ngành [......], "
+        "Trường Đại học Xây dựng Hà Nội.")
+    add_body(doc,
+        "Tôi xin cam đoan đồ án tốt nghiệp “Xây dựng hệ thống quản lý bán vé sự kiện trực tuyến” là công trình "
+        "nghiên cứu và thực hiện của riêng tôi dưới sự hướng dẫn của [tên giảng viên hướng dẫn]. Các kết quả, số liệu "
+        "và nội dung trong báo cáo là trung thực, không sao chép từ bất kỳ công trình nào khác; mọi tài liệu tham khảo "
+        "đều được trích dẫn đầy đủ và đúng quy định.")
+    add_body(doc,
+        "Tôi xin chịu hoàn toàn trách nhiệm về nội dung và các vi phạm (nếu có) liên quan đến liêm chính học thuật, "
+        "sở hữu trí tuệ và bảo mật thông tin trong quá trình thực hiện đồ án.")
+    add_signature_table(doc, "Sinh viên thực hiện\n(Ký, ghi rõ họ tên)", "Ngày … tháng … năm …")
+
+
+def add_toc_page(doc):
+    add_h1(doc, "MỤC LỤC", break_before=True)
+    add_toc(doc)
+    add_note(doc, "Ghi chú: nhấp chuột phải vào mục lục > Update Field để cập nhật số trang sau khi chỉnh sửa nội dung.")
+
+
+# ---------------------------------------------------------------------------
+# Chapters
+# ---------------------------------------------------------------------------
+
+def add_chapter1(doc):
+    add_h1(doc, "CHƯƠNG I. MỞ ĐẦU")
+    add_h2(doc, "1.1. Lý do chọn đề tài")
+    add_body(doc,
+        "Trong những năm gần đây, các hoạt động văn hóa, nghệ thuật, thể thao và giải trí phát triển mạnh, kéo theo "
+        "nhu cầu bán vé số lượng lớn trong thời gian ngắn. Các hình thức bán vé truyền thống như vé giấy, bán tại quầy "
+        "hoặc gọi điện đặt vé thường gây ra tình trạng ùn tắc, khó kiểm soát số lượng và dễ xảy ra sai sót. Vé giấy cũng "
+        "khó chống làm giả và khó đối soát với doanh thu thực tế.")
+    add_body(doc,
+        "Việc xây dựng một hệ thống bán vé trực tuyến giúp tổ chức sự kiện quản lý tập trung từ danh mục sự kiện, suất diễn, "
+        "hạng vé, sơ đồ ghế, tồn kho, đơn hàng, thanh toán cho đến phát hành vé và kiểm soát tại cổng. Hệ thống cũng giúp "
+        "khách hàng tra cứu, chọn chỗ, thanh toán và nhận vé thuận tiện, đồng thời giảm tải cho nhân sự vận hành.")
+    add_body(doc,
+        "Xuất phát từ nhu cầu thực tiễn và mong muốn vận dụng kiến thức đã học, sinh viên lựa chọn đề tài “Xây dựng hệ thống "
+        "quản lý bán vé sự kiện trực tuyến” làm đồ án tốt nghiệp. Đề tài tập trung vào các bài toán cốt lõi: chống đặt trùng, "
+        "bảo đảm toàn vẹn dữ liệu, thanh toán an toàn và kiểm soát vé tại cổng.")
+
+    add_h2(doc, "1.2. Mục tiêu nghiên cứu")
+    add_h3(doc, "1.2.1. Mục tiêu tổng quát")
+    add_body(doc,
+        "Xây dựng hệ thống quản lý bán vé sự kiện trực tuyến hoàn chỉnh, có khả năng đáp ứng các nhu cầu cơ bản của "
+        "đơn vị tổ chức và khách hàng, bảo đảm tính đúng đắn của dữ liệu, an toàn thông tin và khả năng mở rộng.")
+    add_h3(doc, "1.2.2. Mục tiêu cụ thể")
+    for t in [
+        "Phân tích yêu cầu chức năng, phi chức năng và xây dựng mô hình nghiệp vụ cho hệ thống bán vé.",
+        "Thiết kế kiến trúc modular monolith, cơ sở dữ liệu quan hệ và API REST.",
+        "Triển khai các module: quản lý danh tính, danh mục, sơ đồ, tồn kho, giữ chỗ, thanh toán, vé, check-in, media và thông báo.",
+        "Áp dụng các biện pháp bảo mật: xác thực OIDC, phân quyền RBAC, CSRF, rate limit và audit log.",
+        "Kiểm thử hệ thống và xây dựng tài liệu hướng dẫn cài đặt, vận hành.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "1.3. Đối tượng và phạm vi nghiên cứu")
+    add_body(doc,
+        "Đối tượng nghiên cứu là hệ thống bán vé cho sự kiện offline, bao gồm chỗ ngồi thường (GA) và chỗ ngồi có ghế "
+        "(reserved seating). Hệ thống phục vụ ba nhóm chính: khách hàng, ban tổ chức và nhân viên vận hành/check-in.")
+    for t in [
+        "Phạm vi chức năng: quản lý sự kiện, suất diễn, hạng vé; giữ chỗ; đặt hàng; thanh toán; phát hành vé; check-in; thông báo; quản trị.",
+        "Phạm vi dữ liệu: sử dụng dữ liệu mẫu do đồ án tự tạo; không kết nối hệ thống thật của doanh nghiệp.",
+        "Không bao gồm: vận chuyển, lưu trú, nhà hàng, tổ chức tour, thanh toán tiền mặt tại quầy và nhận diện camera AI.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "1.4. Phương pháp nghiên cứu")
+    add_body(doc,
+        "Đồ án được thực hiện theo phương pháp nghiên cứu hệ thống và phát triển phần mềm lặp. Các bước chính gồm: khảo sát "
+        "và phân tích yêu cầu; thiết kế kiến trúc, cơ sở dữ liệu và giao diện; triển khai; kiểm thử; đánh giá và hoàn thiện.")
+    for t in [
+        "Phương pháp phân tích: thu thập yêu cầu, xây dựng use case, luồng nghiệp vụ và mô hình dữ liệu.",
+        "Phương pháp thiết kế: thiết kế kiến trúc module, cơ sở dữ liệu quan hệ, API REST và giao diện người dùng.",
+        "Phương pháp triển khai: lập trình backend bằng ASP.NET Core, frontend bằng React, lưu trữ PostgreSQL.",
+        "Phương pháp kiểm thử: unit test, integration test, load test và security test.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "1.5. Bố cục báo cáo")
+    add_body(doc,
+        "Ngoài phần mở đầu, kết luận, tài liệu tham khảo và phụ lục, báo cáo gồm ba chương. Chương I trình bày lý do, mục tiêu, "
+        "đối tượng, phạm vi và phương pháp nghiên cứu. Chương II trình bày cơ sở lý thuyết, công nghệ sử dụng và phân tích yêu cầu "
+        "hệ thống. Chương III trình bày thiết kế kiến trúc, cơ sở dữ liệu, API, giao diện, bảo mật, kiểm thử và triển khai.")
+
+
+def add_chapter2(doc):
+    add_h1(doc, "CHƯƠNG II. CƠ SỞ LÝ THUYẾT VÀ PHÂN TÍCH YÊU CẦU", break_before=True)
+    add_h2(doc, "2.1. Tổng quan về hệ thống bán vé trực tuyến")
+    add_h3(doc, "2.1.1. Khái niệm và mô hình hoạt động")
+    add_body(doc,
+        "Hệ thống bán vé trực tuyến là hệ thống cho phép khách hàng tra cứu sự kiện, chọn suất diễn, chọn chỗ hoặc loại vé, "
+        "giữ chỗ tạm thời, thanh toán trực tuyến và nhận vé điện tử. Về phía ban tổ chức, hệ thống cung cấp công cụ quản lý "
+        "sự kiện, suất diễn, hạng vé, sơ đồ ghế, tồn kho, đơn hàng, doanh thu và danh sách check-in.")
+    add_body(doc,
+        "Mô hình hoạt động của hệ thống có thể chia thành bốn giai đoạn: (1) ban tổ chức tạo và công bố sự kiện; (2) khách "
+        "hàng chọn vé và giữ chỗ; (3) khách hàng thanh toán và hệ thống phát hành vé; (4) khách hàng sử dụng vé để check-in "
+        "tại cổng. Mỗi giai đoạn đều có ràng buộc dữ liệu và kiểm soát truy cập riêng.")
+    add_h3(doc, "2.1.2. Các thành phần chính")
+    for t in [
+        "Quản lý danh mục: sự kiện, địa điểm, suất diễn, hạng vé và danh mục phân loại.",
+        "Quản lý sơ đồ và tồn kho: sơ đồ ghế, khu vực GA, ghế cụ thể, sức chứa và trạng thái.",
+        "Giữ chỗ và đặt hàng: giỏ vé, giữ chỗ tạm thời, chuyển thành đơn hàng.",
+        "Thanh toán: tạo giao dịch, xác minh kết quả, xử lý hoàn tiền và đối soát.",
+        "Vé và check-in: phát hành vé, ký QR, kiểm tra vé, ghi nhận check-in và xử lý offline.",
+        "Thông báo: email, SMS, push notification và thông báo trong ứng dụng.",
+        "Quản trị: người dùng, vai trò, quyền, tổ chức và nhật ký hệ thống.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "2.2. Công nghệ sử dụng")
+    add_body(doc,
+        "Hệ thống được xây dựng theo kiến trúc modular monolith, sử dụng các công nghệ mã nguồn mở và phổ biến, dễ triển khai, "
+        "dễ bảo trì và có cộng đồng hỗ trợ lớn. Bảng dưới đây tóm tắt các công nghệ chính.")
+    add_table(doc,
+        ["Công nghệ", "Phiên bản", "Vai trò"],
+        [
+            ["ASP.NET Core", ".NET 9", "Backend, API REST, middleware, background worker"],
+            ["Entity Framework Core", "9.x", "ORM, migration, truy vấn PostgreSQL"],
+            ["PostgreSQL", "16", "Cơ sở dữ liệu quan hệ chính"],
+            ["React + TypeScript", "18 / 5.x", "Frontend SPA, quản lý trạng thái"],
+            ["Vite", "5.x", "Build tool, dev server"],
+            ["Konva / react-konva", "9.x", "Hiển thị sơ đồ ghế tương tác"],
+            ["SignalR", "8.x", "Cập nhật tồn kho realtime"],
+            ["RabbitMQ", "3.13", "Message broker, outbox/inbox"],
+            ["Redis", "7.x", "Cache, rate limit (tùy chọn)"],
+            ["OpenIddict", "5.x", "OAuth/OIDC server"],
+            ["Docker Compose", "2.x", "Đóng gói và triển khai hạ tầng"],
+        ],
+        caption="Bảng 2.1. Công nghệ chính sử dụng trong đồ án",
+        widths=[3.5, 2.5, 8.0],
+    )
+    add_h3(doc, "2.2.1. Backend")
+    add_body(doc,
+        "Backend được xây dựng bằng ASP.NET Core, tổ chức theo các module nghiệp vụ: Identity, Catalog, Inventory, Booking, "
+        "Payment, Ticketing, Admission, Media, Notification và Platform. Mỗi module có DbContext riêng, domain model, application "
+        "service và API endpoint. Cơ chế outbox/inbox được sử dụng để bảo đảm tính nhất quán giữa các module và với message broker.")
+    add_h3(doc, "2.2.2. Frontend")
+    add_body(doc,
+        "Frontend là ứng dụng React + TypeScript, sử dụng Vite làm build tool, React Router cho điều hướng và Konva/react-konva "
+        "để hiển thị sơ đồ ghế. Giao tiếp với backend thông qua API REST và cập nhật tồn kho realtime bằng SignalR.")
+    add_h3(doc, "2.2.3. Hạ tầng")
+    add_body(doc,
+        "Hệ thống được đóng gói bằng Docker Compose, gồm PostgreSQL, RabbitMQ, backend và frontend. Các thành phần có health check, "
+        "log tập trung và cấu hình qua biến môi trường. Migrations được quản lý bằng EF Core.")
+
+    add_h2(doc, "2.3. Phân tích yêu cầu chức năng")
+    add_body(doc,
+        "Yêu cầu chức năng được xác định từ các use case chính của ba nhóm actor: khách hàng, ban tổ chức và nhân viên check-in. "
+        "Bảng dưới đây tóm tắt các chức năng chính.")
+    add_table(doc,
+        ["Mã", "Chức năng", "Mô tả", "Actor"],
+        [
+            ["UC-01", "Quản lý sự kiện", "Tạo, sửa, duyệt, công bố, hủy sự kiện; quản lý suất diễn, hạng vé", "Ban tổ chức"],
+            ["UC-02", "Giữ chỗ", "Chọn ghế/GA, giữ chỗ tạm thời, kiểm tra tồn kho", "Khách hàng"],
+            ["UC-03", "Thanh toán", "Tạo giao dịch VNPay/PayPal, xác minh kết quả, hoàn tiền", "Khách hàng"],
+            ["UC-04", "Phát hành vé", "Phát hành vé điện tử, ký QR, tra cứu vé", "Hệ thống"],
+            ["UC-05", "Check-in", "Soát vé online/offline, chống quét trùng, ghi nhận cổng", "Nhân viên"],
+            ["UC-06", "Thông báo", "Gửi email/SMS/push khi đặt vé, thanh toán, sự kiện thay đổi", "Hệ thống"],
+            ["UC-07", "Quản trị", "Quản lý người dùng, vai trò, quyền, tổ chức, audit", "Quản trị viên"],
+        ],
+        caption="Bảng 2.2. Danh sách use case chính",
+        widths=[1.5, 3.0, 7.0, 2.5],
+    )
+    add_body(doc,
+        "Luồng đặt vé điển hình: khách hàng chọn sự kiện → chọn suất diễn → chọn ghế hoặc loại vé GA → hệ thống giữ chỗ trong "
+        "khoảng thời gian giới hạn → khách hàng thanh toán → hệ thống xác minh và phát hành vé → khách hàng nhận vé qua email/ứng dụng "
+        "→ check-in tại cổng.")
+
+    add_h2(doc, "2.4. Phân tích yêu cầu phi chức năng")
+    add_table(doc,
+        ["Mã", "Yêu cầu", "Mục tiêu"],
+        [
+            ["NFR-01", "Hiệu năng", "Thời gian phản hồi API thông thường < 500 ms; hỗ trợ nhiều người dùng đồng thời"],
+            ["NFR-02", "Bảo mật", "Xác thực OIDC, RBAC, CSRF, rate limit, mã hóa dữ liệu nhạy cảm"],
+            ["NFR-03", "Khả dụng", "Hệ thống hoạt động liên tục, có health check và cơ chế phục hồi"],
+            ["NFR-04", "Khả mở rộng", "Kiến trúc module, dễ thêm cổng thanh toán, kênh thông báo, loại sự kiện"],
+            ["NFR-05", "Audit", "Ghi log các thao tác quan trọng: đăng nhập, tạo sự kiện, hủy đơn, hoàn tiền"],
+            ["NFR-06", "Khả bảo trì", "Code rõ ràng, có tài liệu, migration, cấu hình tách biệt"],
+        ],
+        caption="Bảng 2.3. Yêu cầu phi chức năng",
+        widths=[1.5, 3.0, 9.5],
+    )
+
+    add_h2(doc, "2.5. Mô hình nghiệp vụ và use case")
+    add_body(doc,
+        "Mô hình nghiệp vụ của hệ thống xoay quanh năm đối tượng chính: sự kiện (Event), suất diễn (Show), hạng vé (TicketType), "
+        "đơn hàng (Order) và vé (Ticket). Mỗi sự kiện có nhiều suất diễn; mỗi suất diễn có nhiều hạng vé; mỗi đơn hàng chứa nhiều "
+        "dòng vé; mỗi dòng vé tương ứng với một hoặc nhiều vé sau khi thanh toán.")
+    add_body(doc,
+        "Vòng đời của một lần giữ chỗ: Active → Converted (thành đơn hàng) hoặc Expired/Cancelled. Vòng đời đơn hàng: PendingPayment → "
+        "Paid hoặc Expired; các trạng thái đặc biệt gồm LateSuccessRefundPending, Refunded và RefundPending. Vòng đời vé: Issued → "
+        "Revoked. Vòng đời check-in: vé được chấp nhận đúng một lần; các lần quét sau bị từ chối và ghi audit.")
+    add_figure_placeholder(doc, "Hình 2.1. Sơ đồ use case tổng quan của hệ thống")
+
+    add_h2(doc, "2.6. Kết luận chương II")
+    add_body(doc,
+        "Chương II đã trình bày tổng quan hệ thống bán vé trực tuyến, các công nghệ sử dụng và phân tích yêu cầu chức năng, phi chức năng. "
+        "Các yêu cầu này là cơ sở để thiết kế kiến trúc, cơ sở dữ liệu và API ở chương tiếp theo.")
+
+
+def add_chapter3(doc):
+    add_h1(doc, "CHƯƠNG III. THIẾT KẾ VÀ TRIỂN KHAI HỆ THỐNG", break_before=True)
+    add_h2(doc, "3.1. Kiến trúc hệ thống")
+    add_h3(doc, "3.1.1. Kiến trúc modular monolith")
+    add_body(doc,
+        "Hệ thống sử dụng kiến trúc modular monolith: một ứng dụng backend duy nhất nhưng được chia thành các module nghiệp vụ rõ ràng. "
+        "Mỗi module có domain model, application service, persistence và API riêng; các module giao tiếp với nhau qua sự kiện nội bộ "
+        "hoặc qua outbox/inbox khi cần tích hợp bất đồng bộ. Cách tiếp cận này giúp giảm độ phức tạp khi triển khai so với microservices, "
+        "đồng thời vẫn giữ được ranh giới module để mở rộng sau này.")
+    add_h3(doc, "3.1.2. Sơ đồ thành phần")
+    add_body(doc,
+        "Hệ thống gồm các thành phần: SPA React (client), backend ASP.NET Core (API + worker), PostgreSQL (source of truth), RabbitMQ "
+        "(message broker), Redis (cache/rate limit tùy chọn), object storage (media) và các dịch vụ bên ngoài (VNPay, PayPal, Brevo, FCM).")
+    add_figure_placeholder(doc, "Hình 3.1. Sơ đồ kiến trúc tổng thể")
+    add_h3(doc, "3.1.3. Luồng xử lý đặt vé")
+    for t in [
+        "Khách hàng chọn suất diễn và ghế/GA; frontend gọi API kiểm tra tồn kho.",
+        "Backend tạo hold, giữ ghế/bucket trong khoảng thời gian giới hạn và trả về holdId.",
+        "Khách hàng xác nhận đơn; backend tạo order từ hold, tính giá theo server, chụp allocation ghế.",
+        "Khách hàng thanh toán; backend tạo payment attempt, chuyển hướng sang VNPay/PayPal.",
+        "Sau khi provider xác nhận, payment service cập nhật order sang Paid và phát event payment.confirmed.",
+        "Ticketing service nhận event, phát hành vé, ký QR và gửi thông báo.",
+        "Tại cổng, nhân viên quét QR; admission service kiểm tra vé, chống quét trùng và ghi check-in.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "3.2. Thiết kế cơ sở dữ liệu")
+    add_h3(doc, "3.2.1. Mô hình dữ liệu tổng thể")
+    add_body(doc,
+        "Cơ sở dữ liệu được thiết kế theo hướng chuẩn hóa, mỗi module sở hữu một DbContext và tập bảng riêng. Các tham chiếu xuyên module "
+        "phần lớn là khóa Guid mềm, không dùng foreign key xuyên module; một số trường hợp đặc biệt dùng shadow entity để tạo FK thật "
+        "(ví dụ OrderItemLink trong Ticketing, TicketPrincipal trong Admission).")
+    add_figure_placeholder(doc, "Hình 3.2. Mô hình thực thể liên kết (ERD) tổng quát")
+    add_h3(doc, "3.2.2. Các bảng chính")
+    add_table(doc,
+        ["Bảng", "Mô tả", "Khóa/ràng buộc chính"],
+        [
+            ["events, shows, ticket_types", "Danh mục sự kiện, suất diễn, hạng vé", "Event 1-N Show 1-N TicketType"],
+            ["venues, map_sections, map_rows, map_seat_definitions", "Địa điểm, khu vực, hàng ghế, ghế", "MapVersion snapshot bất biến"],
+            ["inventory_units, inventory_buckets", "Ghế cụ thể và sức chứa GA", "CHECK held + sold ≤ sellable"],
+            ["holds, hold_items", "Giữ chỗ và dòng giữ chỗ", "CHECK đúng một trong InventoryUnitId/BucketId"],
+            ["orders, order_items, order_item_seat_allocations", "Đơn hàng, dòng hàng, phân bổ ghế", "UNIQUE (OrderItemId, TicketOrdinal)"],
+            ["payment_attempts, payment_provider_events, payment_exceptions", "Giao dịch, webhook, đối soát", "UNIQUE provider event key"],
+            ["tickets, ticket_qr_issue_audits, ticket_issuance_failures", "Vé, audit QR, trạng thái retry", "UNIQUE (OrderItemId, Ordinal)"],
+            ["gates, check_in_assignments, check_ins, scan_attempts", "Cổng, phân công, check-in, audit", "UNIQUE TicketId cho check_ins"],
+            ["media_assets, media_variants, media_upload_sessions", "Metadata media, biến thể, upload chunked", "OwnerModule + OwnerEntityId"],
+            ["Notifications, NotificationLogs, ScheduledNotifications", "Thông báo, log gửi, lịch gửi", "UNIQUE (NotificationId, Channel) khi Success"],
+        ],
+        caption="Bảng 3.1. Các nhóm bảng chính",
+        widths=[4.0, 6.0, 4.0],
+    )
+    add_h3(doc, "3.2.3. Ràng buộc toàn vẹn")
+    for t in [
+        "Chống đặt trùng: unique (OrderItemId, Ordinal) trên bảng tickets; unique TicketId trên check_ins.",
+        "Chống vượt sức chứa: check constraint held + sold ≤ sellable trên inventory_buckets; transaction + row lock khi giữ chỗ.",
+        "Chống allocation sai: unique (OrderItemId, TicketOrdinal) và unique InventoryUnitId trên order_item_seat_allocations.",
+        "Toàn vẹn thanh toán: unique provider event key; idempotency key cho các request tạo hold/order.",
+        "Toàn vẹn check-in: FK composite (GateId, ShowId) sang gates; check-in chỉ lưu kết quả Accepted.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "3.3. Thiết kế API")
+    add_body(doc,
+        "API được thiết kế theo REST, có versioning /api/v1, sử dụng JSON, mã lỗi nghiệp vụ chuẩn hóa và idempotency key cho các "
+        "request tạo hold/order. Bảng dưới đây liệt kê các nhóm API chính; endpoint cụ thể cần đối chiếu với OpenAPI thực tế của dự án.")
+    add_table(doc,
+        ["Nhóm", "Endpoint minh họa", "Mô tả"],
+        [
+            ["Identity", "POST /api/v1/auth/register, /login, /logout", "Đăng ký, đăng nhập, đăng xuất"],
+            ["Catalog", "GET /api/v1/events, /events/{id}; POST /api/v1/events", "Danh mục, chi tiết, tạo sự kiện"],
+            ["MapDefinition", "GET /api/v1/venues/{id}/map; PUT /api/v1/venues/{id}/map", "Sơ đồ venue, ghế"],
+            ["Inventory", "GET /api/v1/shows/{id}/availability", "Tồn kho GA/ghế"],
+            ["Booking", "POST /api/v1/holds; POST /api/v1/orders", "Giữ chỗ, checkout"],
+            ["Payment", "POST /api/v1/payments/{orderId}/attempts", "Tạo giao dịch VNPay/PayPal"],
+            ["Ticketing", "GET /api/v1/tickets; GET /api/v1/tickets/{id}/qr", "Danh sách vé, QR"],
+            ["Admission", "POST /api/v1/checkins; POST /api/v1/offline/bundles", "Check-in, bundle offline"],
+            ["Media", "POST /api/v1/media/uploads", "Upload ảnh, chunked"],
+            ["Notification", "GET /api/v1/notifications", "Thông báo của người dùng"],
+        ],
+        caption="Bảng 3.2. Các nhóm API chính (minh họa)",
+        widths=[3.0, 7.5, 3.5],
+    )
+
+    add_h2(doc, "3.4. Thiết kế giao diện")
+    add_body(doc,
+        "Giao diện được thiết kế theo hướng đơn giản, dễ sử dụng, ưu tiên thiết bị di động. Các màn hình chính gồm:")
+    for t in [
+        "Trang chủ và danh mục sự kiện: tìm kiếm, lọc theo danh mục, xem banner.",
+        "Chi tiết sự kiện: thông tin, suất diễn, hạng vé, sơ đồ ghế.",
+        "Chọn ghế/GA: hiển thị sơ đồ, trạng thái ghế, giỏ vé.",
+        "Thanh toán: chọn VNPay/PayPal, nhập thông tin, xác nhận.",
+        "Vé của tôi: danh sách vé, xem QR, tải vé.",
+        "Màn hình check-in: quét QR, thông báo kết quả, xử lý offline.",
+        "Trang quản trị: sự kiện, đơn hàng, người dùng, vai trò, audit.",
+    ]:
+        add_bullet(doc, t)
+    add_figure_placeholder(doc, "Hình 3.3. Giao diện chọn ghế")
+    add_figure_placeholder(doc, "Hình 3.4. Giao diện thanh toán")
+
+    add_h2(doc, "3.5. Bảo mật")
+    for t in [
+        "Xác thực và phân quyền: OIDC/OAuth2, ASP.NET Core Identity, RBAC theo vai trò global/organization.",
+        "Phiên đăng nhập: BFF session, cookie HttpOnly, token mã hóa, CSRF token cho request thay đổi dữ liệu.",
+        "Chống lạm dụng: rate limit theo IP/user, khóa tạm thời, idempotency key cho hold/order.",
+        "Bảo vệ dữ liệu: che/sticky thông tin nhạy cảm, không log secret, không lưu token thô.",
+        "An toàn thanh toán: xác minh chữ ký/IPN, đối chiếu số tiền, không tin payload chưa xác minh.",
+        "Audit: ghi log đăng nhập, tạo sự kiện, hủy đơn, hoàn tiền, check-in.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "3.6. Kiểm thử và đánh giá")
+    add_body(doc,
+        "Kiểm thử được thực hiện ở nhiều mức: unit test cho domain/application, integration test cho API và cơ sở dữ liệu, load test cho "
+        "các luồng đặt vé/check-in, security test cho xác thực/phân quyền. Bảng dưới đây là các test case minh họa; số liệu thực tế "
+        "cần được thay bằng kết quả chạy của sinh viên.")
+    add_table(doc,
+        ["Mã", "Test case", "Kết quả mong đợi"],
+        [
+            ["TC-01", "Tạo sự kiện hợp lệ", "Thành công, trạng thái Draft"],
+            ["TC-02", "Publish sự kiện thiếu banner", "Từ chối, thông báo lỗi"],
+            ["TC-03", "Giữ chỗ khi hết ghế", "Từ chối, không tạo hold"],
+            ["TC-04", "Checkout với hold hết hạn", "Từ chối, không tạo order"],
+            ["TC-05", "Thanh toán thành công", "Order chuyển Paid, phát hành vé"],
+            ["TC-06", "Check-in cùng một vé hai lần", "Lần đầu Accepted, lần sau từ chối"],
+            ["TC-07", "Truy cập API không có token", "401 Unauthorized"],
+            ["TC-08", "Truy cập API thiếu quyền", "403 Forbidden"],
+        ],
+        caption="Bảng 3.3. Test case minh họa",
+        widths=[1.5, 6.0, 6.5],
+    )
+    add_body(doc,
+        "Kết quả đánh giá cần mô tả: mức độ hoàn thành mục tiêu, các chức năng đã triển khai, các bài toán đã giải quyết (chống đặt trùng, "
+        "toàn vẹn dữ liệu, bảo mật) và các hạn chế còn lại. Sinh viên bổ sung bảng số liệu đo hiệu năng, tỷ lệ test pass và các ảnh chụp "
+        "màn hình minh chứng tại đây.")
+
+    add_h2(doc, "3.7. Triển khai và vận hành")
+    for t in [
+        "Đóng gói: backend và frontend được build thành Docker image; PostgreSQL, RabbitMQ chạy trong Docker Compose.",
+        "Cấu hình: connection string, JWT/OpenIddict, VNPay/PayPal, Brevo, FCM được cấu hình qua biến môi trường.",
+        "Migration: chạy dotnet ef database update trước khi khởi động backend.",
+        "Vận hành: health check, log tập trung, metrics, backup PostgreSQL định kỳ.",
+        "CI/CD: build, test, migration và deploy tự động qua pipeline (mô tả trong phụ lục).",
+    ]:
+        add_bullet(doc, t)
+
+
+def add_conclusion(doc):
+    add_h1(doc, "KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN", break_before=True)
+    add_h2(doc, "Kết luận")
+    add_body(doc,
+        "Đồ án đã xây dựng được hệ thống quản lý bán vé sự kiện trực tuyến hoàn chỉnh, đáp ứng các yêu cầu chức năng và phi chức năng "
+        "đã đề ra. Hệ thống bao gồm các module quản lý danh mục, sơ đồ, tồn kho, giữ chỗ, thanh toán, vé, check-in, media, thông báo "
+        "và quản trị; đồng thời áp dụng các biện pháp bảo mật, kiểm thử và triển khai bằng Docker.")
+    add_body(doc,
+        "Kết quả đạt được khẳng định tính khả thi của kiến trúc modular monolith trong bài toán bán vé, đồng thời tạo nền tảng để mở rộng "
+        "các tính năng nâng cao trong tương lai.")
+    add_h2(doc, "Hạn chế")
+    for t in [
+        "Dữ liệu và kịch bản kiểm thử chủ yếu là dữ liệu mẫu, chưa đánh giá trên quy mô production thật.",
+        "Một số tính năng nâng cao như đa tiền tệ, đa ngôn ngữ, ứng dụng di động chưa được triển khai.",
+        "Kiểm thử tải và bảo mật mới ở mức cơ bản, cần được thực hiện đầy đủ hơn trước khi vận hành thật.",
+    ]:
+        add_bullet(doc, t)
+    add_h2(doc, "Hướng phát triển")
+    for t in [
+        "Xây dựng ứng dụng di động cho khách hàng và nhân viên check-in.",
+        "Bổ sung phân tích dữ liệu, báo cáo doanh thu và dự báo nhu cầu.",
+        "Mở rộng cổng thanh toán, ví điện tử và chương trình khách hàng thân thiết.",
+        "Tích hợp AI hỗ trợ gợi ý chỗ ngồi, phát hiện gian lận và chăm sóc khách hàng.",
+        "Hoàn thiện quy trình CI/CD, giám sát và tối ưu hiệu năng.",
+    ]:
+        add_bullet(doc, t)
+
+
+def add_references(doc):
+    add_h1(doc, "TÀI LIỆU THAM KHẢO", break_before=True)
+    refs = [
+        "Microsoft, “ASP.NET Core documentation,” 2026. [Online]. Available: https://learn.microsoft.com/aspnet/core/",
+        "Microsoft, “Entity Framework Core documentation,” 2026. [Online]. Available: https://learn.microsoft.com/ef/core/",
+        "PostgreSQL Global Development Group, “PostgreSQL 16 Documentation,” 2026. [Online]. Available: https://www.postgresql.org/docs/16/",
+        "Meta, “React documentation,” 2026. [Online]. Available: https://react.dev/",
+        "W3C, “Web Content Accessibility Guidelines (WCAG) 2.1,” 2018.",
+        "OWASP, “OWASP Top 10,” 2021.",
+        "Docker, “Docker Compose documentation,” 2026. [Online]. Available: https://docs.docker.com/compose/",
+        "RabbitMQ, “RabbitMQ documentation,” 2026. [Online]. Available: https://www.rabbitmq.com/docs/",
+        "OpenIddict, “OpenIddict documentation,” 2026. [Online]. Available: https://documentation.openiddict.com/",
+        "Trường Đại học Xây dựng Hà Nội, “Quy định tổ chức thực hiện và đánh giá Đồ án tốt nghiệp,” 2026.",
+    ]
+    for i, ref in enumerate(refs, 1):
+        p = doc.add_paragraph()
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.left_indent = Cm(1.0)
+        p.paragraph_format.first_line_indent = Cm(-1.0)
+        p.paragraph_format.space_after = Pt(0)
+        r = p.add_run(f"[{i}] {ref}")
+        set_font(r, 12)
+
+
+def add_appendix(doc):
+    add_h1(doc, "PHỤ LỤC", break_before=True)
+    add_h2(doc, "Phụ lục A. Danh mục API chính")
+    add_body(doc, "Bảng dưới đây liệt kê các nhóm API chính; endpoint cụ thể cần đối chiếu với OpenAPI thực tế của dự án.")
+    add_table(doc,
+        ["Nhóm", "Endpoint minh họa", "Mô tả"],
+        [
+            ["Identity", "POST /api/v1/auth/register, /login, /logout", "Đăng ký, đăng nhập, đăng xuất"],
+            ["Catalog", "GET /api/v1/events, /events/{id}; POST /api/v1/events", "Danh mục, chi tiết, tạo sự kiện"],
+            ["MapDefinition", "GET /api/v1/venues/{id}/map; PUT /api/v1/venues/{id}/map", "Sơ đồ venue, ghế"],
+            ["Inventory", "GET /api/v1/shows/{id}/availability", "Tồn kho GA/ghế"],
+            ["Booking", "POST /api/v1/holds; POST /api/v1/orders", "Giữ chỗ, checkout"],
+            ["Payment", "POST /api/v1/payments/{orderId}/attempts", "Tạo giao dịch VNPay/PayPal"],
+            ["Ticketing", "GET /api/v1/tickets; GET /api/v1/tickets/{id}/qr", "Danh sách vé, QR"],
+            ["Admission", "POST /api/v1/checkins; POST /api/v1/offline/bundles", "Check-in, bundle offline"],
+            ["Media", "POST /api/v1/media/uploads", "Upload ảnh, chunked"],
+            ["Notification", "GET /api/v1/notifications", "Thông báo của người dùng"],
+            ["Admin", "GET /api/v1/admin/...", "Quản trị hệ thống"],
+        ],
+        caption="Bảng A.1. Danh mục API chính (minh họa)",
+        widths=[3.0, 7.5, 3.5],
+    )
+
+    add_h2(doc, "Phụ lục B. Hướng dẫn cài đặt nhanh")
+    for t in [
+        "Yêu cầu: .NET 9 SDK, Node.js 20+, Docker Desktop, PostgreSQL 16.",
+        "Clone mã nguồn và cài đặt dependencies: dotnet restore; cd production/frontend && npm install.",
+        "Cấu hình ConnectionStrings, OpenIddict, VNPay/PayPal, Brevo, FCM trong appsettings.json hoặc biến môi trường.",
+        "Khởi động hạ tầng: docker compose up -d.",
+        "Chạy migration: dotnet ef database update --project src/Ticketing.Infrastructure --startup-project src/Ticketing.Api.",
+        "Chạy backend: dotnet run --project src/Ticketing.Api.",
+        "Chạy frontend: cd production/frontend && npm run dev.",
+        "Truy cập http://localhost:5173; kiểm tra health tại http://localhost:5080/health.",
+        "Đăng nhập bằng tài khoản seed hoặc tài khoản admin do hệ thống khởi tạo.",
+    ]:
+        add_bullet(doc, t)
+
+    add_h2(doc, "Phụ lục C. Hình ảnh giao diện")
+    add_body(doc, "Sinh viên chèn các ảnh chụp màn hình thực tế của hệ thống tại đây.")
+    add_figure_placeholder(doc, "Hình C.1. Trang chủ / danh mục sự kiện")
+    add_figure_placeholder(doc, "Hình C.2. Chi tiết sự kiện và sơ đồ ghế")
+    add_figure_placeholder(doc, "Hình C.3. Thanh toán")
+    add_figure_placeholder(doc, "Hình C.4. Vé điện tử và mã QR")
+
+    add_h2(doc, "Phụ lục D. Nhật ký thực hiện ĐATN")
+    add_table(doc,
+        ["Tuần", "Nội dung công việc", "Kết quả"],
+        [
+            ["1–2", "Khảo sát, phân tích yêu cầu", "Use case, yêu cầu chức năng"],
+            ["3–4", "Thiết kế kiến trúc, CSDL", "Sơ đồ kiến trúc, ERD"],
+            ["5–6", "Triển khai Identity, Catalog", "API quản lý sự kiện"],
+            ["7–8", "Triển khai Inventory, Booking", "Giữ chỗ, đặt hàng"],
+            ["9–10", "Triển khai Payment, Ticketing", "Thanh toán, phát hành vé"],
+            ["11–12", "Triển khai Admission, Media, Notification", "Check-in, upload, thông báo"],
+            ["13–14", "Kiểm thử, viết báo cáo", "Test case, báo cáo"],
+            ["15", "Hoàn thiện, bảo vệ", "Bản cuối"],
+        ],
+        caption="Bảng D.1. Nhật ký thực hiện đồ án",
+        widths=[1.5, 6.5, 6.0],
+    )
+    add_body(doc, "Sinh viên cập nhật lại bảng nhật ký theo đúng tiến độ thực tế và đính kèm minh chứng (commit, ảnh chụp màn hình, biên bản).")
+
+
+# ---------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------
+
+def set_core_properties(doc):
+    cp = doc.core_properties
+    cp.title = "Xây dựng hệ thống quản lý bán vé sự kiện trực tuyến"
+    cp.subject = "Báo cáo đồ án tốt nghiệp"
+    cp.author = "[Họ và tên]"
+    cp.keywords = "bán vé trực tuyến; đặt vé; ASP.NET Core; React; PostgreSQL; QR code"
+    cp.comments = "Báo cáo mẫu theo Mẫu ĐATN-14, Trường Đại học Xây dựng Hà Nội."
+
+
+def build():
+    doc = Document()
+    setup_styles(doc)
+    setup_section(doc.sections[0])
+
+    # Section 1: cover (no page number)
+    add_cover(doc)
+
+    # Section 2: front matter (Roman page numbers)
+    sec2 = doc.add_section(WD_SECTION.NEW_PAGE)
+    setup_section(sec2)
+    add_page_number_footer(sec2, "lowerRoman", 1)
+    add_comment_page(doc, "NHẬN XÉT CỦA NGƯỜI HƯỚNG DẪN", "Giảng viên hướng dẫn", break_before=False)
+    add_comment_page(doc, "NHẬN XÉT CỦA NGƯỜI PHẢN BIỆN", "Người phản biện", break_before=True)
+    add_abstract(doc)
+    add_task_page(doc)
+    add_preface(doc)
+    add_declaration(doc)
+    add_toc_page(doc)
+
+    # Section 3: main body (Arabic page numbers, start at 1)
+    sec3 = doc.add_section(WD_SECTION.NEW_PAGE)
+    setup_section(sec3)
+    add_page_number_footer(sec3, "decimal", 1)
+    add_chapter1(doc)
+    add_chapter2(doc)
+    add_chapter3(doc)
+    add_conclusion(doc)
+    add_references(doc)
+    add_appendix(doc)
+
+    set_update_fields(doc)
+    set_core_properties(doc)
+    doc.save(OUT_PATH)
+    print("saved:", OUT_PATH)
+
+
+if __name__ == "__main__":
+    build()
