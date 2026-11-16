@@ -42,7 +42,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | 2 | Xác minh sự thật dự án | ✅ Hoàn tất |
 | 3 | Rà use case diagram | ✅ Hoàn tất |
 | 4 | Rà sequence/class diagram | ✅ Hoàn tất |
-| 5 | Chương I + Chương II | ⬜ |
+| 5 | Chương I + Chương II | ✅ Hoàn tất |
 | 6 | Chương III (kiến trúc, CSDL, API, giao diện) | ⬜ |
 | 7 | Chương III (triển khai, bảo mật, kiểm thử) + kết luận | ⬜ |
 | 8 | Hoàn thiện, xuất PDF, nghiệm thu | ⬜ |
