@@ -8,6 +8,14 @@ Tài liệu này thay mô tả kiến trúc ngày 06/09/2026 ở snapshot `ebf42
 
 Xem [kế hoạch 21/10](../reviews/2026-10-21-remediation-plan.md), [prompt sửa](../reviews/2026-10-21-fix-agent-prompts.md), [prompt xác minh](../reviews/2026-10-21-verification-prompts.md), [câu hỏi owner](../reviews/2026-10-21-owner-questions.md). Chỉ tổng quan này được làm mới, không tuyên bố toàn bộ docs đã cập nhật.
 
+- [Báo cáo tổng hợp theo chức năng](bao-cao-ra-soat-tong-hop.md).
+- [Gói việc theo chức năng](goi-viec.md).
+- [Đối chiếu báo cáo cũ](doi-chieu-bao-cao-cu.md).
+- [Kiểm kê source production](kiem-ke-production.md).
+- [Schema dữ liệu production](schema-du-lieu-production.md).
+- [Danh mục model nghiệp vụ](danh-muc-model.md).
+- [Contract chung và quyết định thiết kế](hop-dong-chung.md).
+- [Hướng dẫn môi trường và nghiệm thu](van-hanh-chung.md).
 ## Runtime và điểm vào
 
 - Backend modular monolith ASP.NET Core target `net10.0`, EF Core `10.0.13`, Npgsql EF provider `10.0.3`: [project](../../production/backend/src/Ticketing.Api/Ticketing.Api.csproj).
