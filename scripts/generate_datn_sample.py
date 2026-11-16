@@ -16,7 +16,9 @@ from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from pathlib import Path
+import csv
 import os
+from collections import Counter
 
 FONT = "Times New Roman"
 BLACK = RGBColor(0, 0, 0)
@@ -25,6 +27,7 @@ DARK = RGBColor(0x1F, 0x1F, 0x1F)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_PATH = REPO_ROOT / "docs" / "DATN-BaoCaoMau.docx"
+FIG_DIR = REPO_ROOT / "docs" / "datn" / "figures"
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +349,8 @@ def add_figure(doc, image_path, caption, width_cm=16.0):
     if image_path and os.path.exists(image_path):
         p.add_run().add_picture(str(image_path), width=Cm(width_cm))
     else:
-        r = p.add_run("[Chưa có hình: %s]" % image_path)
+        label = "[Chờ chèn ảnh]" if not image_path else "[Chưa có hình: %s]" % image_path
+        r = p.add_run(label)
         set_font(r, 12, italic=True, color=GRAY)
     add_caption(doc, caption)
 
@@ -788,15 +792,19 @@ def add_chapter3(doc):
         "đồng thời vẫn giữ được ranh giới module để mở rộng sau này.")
     add_h3(doc, "3.1.2. Sơ đồ thành phần")
     add_body(doc,
-        "Hệ thống gồm các thành phần: SPA React (client), backend ASP.NET Core (API + worker), PostgreSQL (source of truth), RabbitMQ "
-        "(message broker), Redis (cache/rate limit tùy chọn), object storage (media) và các dịch vụ bên ngoài (VNPay, PayPal, Brevo, FCM).")
-    add_figure_placeholder(doc, "Hình 3.1. Sơ đồ kiến trúc tổng thể")
+        "Hệ thống gồm các thành phần: SPA React và máy quét Android WebView ở phía client; Nginx phục vụ SPA và làm reverse proxy; "
+        "backend ASP.NET Core gồm API, phiên BFF, SignalR Hub và worker phát hành vé; 10 module nghiệp vụ chạy trong cùng tiến trình; "
+        "PostgreSQL là nguồn dữ liệu chính, Redis làm cache, RabbitMQ và MinIO cho một số tích hợp; ngoài ra là các dịch vụ PayPal, "
+        "Brevo và FCM cùng bộ giám sát OpenTelemetry, Prometheus và Alertmanager.")
+    add_figure(doc, FIG_DIR / "fig-3-1-architecture.png",
+               "Hình 3.1. Sơ đồ kiến trúc tổng thể", width_cm=16.5)
+    add_note(doc, "Nguồn: production/docker-compose.yml, production/backend/src, docs/00-tong-quan/kien-trac-tong-the.md.")
     add_h3(doc, "3.1.3. Luồng xử lý đặt vé")
     for t in [
         "Khách hàng chọn suất diễn và ghế/GA; frontend gọi API kiểm tra tồn kho.",
         "Backend tạo hold, giữ ghế/bucket trong khoảng thời gian giới hạn và trả về holdId.",
         "Khách hàng xác nhận đơn; backend tạo order từ hold, tính giá theo server, chụp allocation ghế.",
-        "Khách hàng thanh toán; backend tạo payment attempt, chuyển hướng sang VNPay/PayPal.",
+        "Khách hàng thanh toán; backend tạo payment attempt và chuyển hướng sang PayPal.",
         "Sau khi provider xác nhận, payment service cập nhật order sang Paid và phát event payment.confirmed.",
         "Ticketing service nhận event, phát hành vé, ký QR và gửi thông báo.",
         "Tại cổng, nhân viên quét QR; admission service kiểm tra vé, chống quét trùng và ghi check-in.",
@@ -809,7 +817,9 @@ def add_chapter3(doc):
         "Cơ sở dữ liệu được thiết kế theo hướng chuẩn hóa, mỗi module sở hữu một DbContext và tập bảng riêng. Các tham chiếu xuyên module "
         "phần lớn là khóa Guid mềm, không dùng foreign key xuyên module; một số trường hợp đặc biệt dùng shadow entity để tạo FK thật "
         "(ví dụ OrderItemLink trong Ticketing, TicketPrincipal trong Admission).")
-    add_figure_placeholder(doc, "Hình 3.2. Mô hình thực thể liên kết (ERD) tổng quát")
+    add_figure(doc, FIG_DIR / "fig-3-2-erd.png",
+               "Hình 3.2. Mô hình dữ liệu tổng quát theo 11 DbContext", width_cm=16.5)
+    add_note(doc, "Nguồn: docs/00-tong-quan/schema-du-lieu-production.md và docs/00-tong-quan/hop-dong-chung.md.")
     add_h3(doc, "3.2.2. Các bảng chính")
     add_table(doc,
         ["Bảng", "Mô tả", "Khóa/ràng buộc chính"],
@@ -840,25 +850,35 @@ def add_chapter3(doc):
 
     add_h2(doc, "3.3. Thiết kế API")
     add_body(doc,
-        "API được thiết kế theo REST, có versioning /api/v1, sử dụng JSON, mã lỗi nghiệp vụ chuẩn hóa và idempotency key cho các "
-        "request tạo hold/order. Bảng dưới đây liệt kê các nhóm API chính; endpoint cụ thể cần đối chiếu với OpenAPI thực tế của dự án.")
+        "API được thiết kế theo REST, base path /api/v1, trao đổi JSON, có mã lỗi nghiệp vụ chuẩn hóa dạng SCREAMING_SNAKE và "
+        "idempotency key cho các request tạo hold/order. Tổng cộng hệ thống có 231 route riêng biệt (229 trên api-host và 2 trên "
+        "worker-host), trong đó GET 101, POST 98, PUT 13, DELETE 12, PATCH 3 và 2 route SignalR Hub. Bảng dưới đây liệt kê các "
+        "nhóm API chính với endpoint thực tế trong source.")
     add_table(doc,
-        ["Nhóm", "Endpoint minh họa", "Mô tả"],
+        ["Nhóm", "Endpoint thực tế", "Mô tả"],
         [
-            ["Identity", "POST /api/v1/auth/register, /login, /logout", "Đăng ký, đăng nhập, đăng xuất"],
-            ["Catalog", "GET /api/v1/events, /events/{id}; POST /api/v1/events", "Danh mục, chi tiết, tạo sự kiện"],
-            ["MapDefinition", "GET /api/v1/venues/{id}/map; PUT /api/v1/venues/{id}/map", "Sơ đồ venue, ghế"],
-            ["Inventory", "GET /api/v1/shows/{id}/availability", "Tồn kho GA/ghế"],
-            ["Booking", "POST /api/v1/holds; POST /api/v1/orders", "Giữ chỗ, checkout"],
-            ["Payment", "POST /api/v1/payments/{orderId}/attempts", "Tạo giao dịch VNPay/PayPal"],
-            ["Ticketing", "GET /api/v1/tickets; GET /api/v1/tickets/{id}/qr", "Danh sách vé, QR"],
-            ["Admission", "POST /api/v1/checkins; POST /api/v1/offline/bundles", "Check-in, bundle offline"],
-            ["Media", "POST /api/v1/media/uploads", "Upload ảnh, chunked"],
-            ["Notification", "GET /api/v1/notifications", "Thông báo của người dùng"],
+            ["Identity", "POST /api/v1/account/register · /login · /login/mfa", "Đăng ký, đăng nhập, MFA (15 route)"],
+            ["Session", "GET /api/v1/session · POST /api/v1/session/refresh", "Phiên BFF, làm mới phiên"],
+            ["OpenIddict", "GET /connect/authorize · /connect/token", "Giao thức OAuth/OIDC cho BFF"],
+            ["Catalog", "GET /api/catalog/events · POST /api/catalog/events/{id}/submit", "Sự kiện, duyệt, công bố (12 route)"],
+            ["Venue / Map", "GET /api/map/venues/{venueId} · POST /api/map/venues/{venueId}/versions", "Sơ đồ và phiên bản"],
+            ["Inventory", "GET /api/inventory/shows/{showId}/availability", "Tồn kho GA/ghế, kèm endpoint stream"],
+            ["Booking", "POST /api/booking/holds · GET /api/booking/holds/{id}/quote", "Giữ chỗ, báo giá"],
+            ["Payment", "POST /api/payments/attempts · POST /api/payments/paypal/capture", "Thanh toán PayPal"],
+            ["Ticketing", "GET /api/v1/me/tickets · GET /api/v1/me/tickets/{ticketId}/qr", "Vé của tôi, QR ký ES256"],
+            ["Admission", "POST /api/admission/check-ins · /offline-check-in-bundles", "Check-in online và ngoại tuyến"],
+            ["Media", "POST /api/media · POST /api/media/large-upload/init", "Upload thường và chunked"],
+            ["Notification", "POST /api/notifications · GET /api/notifications/query", "Thông báo, lịch gửi"],
+            ["Admin", "GET /api/admin/orders · /api/admin/fee-policies", "Quản trị đơn, phí, chi trả"],
+            ["Outbox", "GET /api/v1/outbox/backlog · /quarantine", "Giám sát hàng chờ"],
+            ["SignalR", "/hubs/availability · /hubs/notifications", "Realtime tồn kho và thông báo"],
         ],
-        caption="Bảng 3.2. Các nhóm API chính (minh họa)",
-        widths=[3.0, 7.5, 3.5],
+        caption="Bảng 3.2. Các nhóm API chính",
+        widths=[2.4, 7.6, 4.0],
     )
+    add_note(doc,
+        "Nguồn: docs/diagrams/usecase/ENDPOINT-COVERAGE.csv. OpenAPI hiện có 71 path, chưa bao phủ đủ 231 route; "
+        "file mô tả hợp đồng vẫn ở trạng thái draft.")
 
     add_h2(doc, "3.4. Thiết kế giao diện")
     add_body(doc,
@@ -867,7 +887,7 @@ def add_chapter3(doc):
         "Trang chủ và danh mục sự kiện: tìm kiếm, lọc theo danh mục, xem banner.",
         "Chi tiết sự kiện: thông tin, suất diễn, hạng vé, sơ đồ ghế.",
         "Chọn ghế/GA: hiển thị sơ đồ, trạng thái ghế, giỏ vé.",
-        "Thanh toán: chọn VNPay/PayPal, nhập thông tin, xác nhận.",
+        "Thanh toán: chọn PayPal, nhập thông tin, xác nhận.",
         "Vé của tôi: danh sách vé, xem QR, tải vé.",
         "Màn hình check-in: quét QR, thông báo kết quả, xử lý offline.",
         "Trang quản trị: sự kiện, đơn hàng, người dùng, vai trò, audit.",
@@ -877,50 +897,66 @@ def add_chapter3(doc):
     add_figure_placeholder(doc, "Hình 3.4. Giao diện thanh toán")
 
     add_h2(doc, "3.5. Bảo mật")
+    add_body(doc,
+        "Hệ thống dùng ASP.NET Core Identity cho tài khoản và OpenIddict làm authorization server OAuth 2.0 / OpenID Connect. "
+        "Trình duyệt đi qua mô hình BFF: không nhận access token hay refresh token, chỉ giữ cookie phiên opaqu. Các biện pháp "
+        "chính được áp dụng:")
     for t in [
-        "Xác thực và phân quyền: OIDC/OAuth2, ASP.NET Core Identity, RBAC theo vai trò global/organization.",
-        "Phiên đăng nhập: BFF session, cookie HttpOnly, token mã hóa, CSRF token cho request thay đổi dữ liệu.",
-        "Chống lạm dụng: rate limit theo IP/user, khóa tạm thời, idempotency key cho hold/order.",
-        "Bảo vệ dữ liệu: che/sticky thông tin nhạy cảm, không log secret, không lưu token thô.",
-        "An toàn thanh toán: xác minh chữ ký/IPN, đối chiếu số tiền, không tin payload chưa xác minh.",
-        "Audit: ghi log đăng nhập, tạo sự kiện, hủy đơn, hoàn tiền, check-in.",
+        "Phiên đăng nhập: cookie ticketing_session (HttpOnly, SameSite=Lax, Secure khi không phải Development); access token 10 phút, refresh token 14 ngày có rotation và phát hiện tái sử dụng.",
+        "Chống CSRF: cookie XSRF-TOKEN kết hợp header X-XSRF-TOKEN; request sai bị trả 403 với mã CSRF_INVALID.",
+        "Phân quyền: RBAC kết hợp resource scope theo OrganizationId; API không tin organizationId/eventId do client khai báo.",
+        "MFA: TOTP và recovery code cho Organizer Owner và Platform Admin; step-up 10 phút cho thao tác đặc quyền.",
+        "Chống lạm dụng: rate limit fixed window theo IP và actor — login 60/phút, account 30/phút, MFA 10/phút, admin 300/phút.",
+        "Vé QR: ký bằng ES256 (ECDSA P-256, SHA-256), chữ ký dạng R‖S 64 byte; không lưu token trong DB; chống dùng lại bằng tokenVersion.",
+        "Thanh toán: xác minh chữ ký webhook, lưu raw event để audit và replay, đối chiếu số tiền, không tin payload chưa xác minh.",
+        "Bảo vệ dữ liệu: không ghi password/token/OTP vào log; che thông tin nhạy cảm khi hiển thị; secret quản lý qua biến môi trường.",
+        "Audit: ghi login, MFA, thu hồi phiên, phân quyền, duyệt sự kiện, hoàn tiền, check-in và export PII.",
     ]:
         add_bullet(doc, t)
+    add_note(doc,
+        "Nguồn: docs/adr/011-aspnet-identity-openiddict-auth-contract.md, docs/security/threat-model.md, "
+        "production/backend/src/Modules/Ticketing.Identity, Ticketing.Ticketing/Application/Qr/TicketQrSigner.cs.")
 
     add_h2(doc, "3.6. Kiểm thử và đánh giá")
     add_body(doc,
-        "Kiểm thử được thực hiện ở nhiều mức: unit test cho domain/application, integration test cho API và cơ sở dữ liệu, load test cho "
-        "các luồng đặt vé/check-in, security test cho xác thực/phân quyền. Bảng dưới đây là các test case minh họa; số liệu thực tế "
-        "cần được thay bằng kết quả chạy của sinh viên.")
+        "Kiểm thử được tổ chức theo nhiều mức. Backend có 8 project test với 1.383 test method (1.322 [Fact] và 61 [Theory], "
+        "kèm 244 [InlineData]); frontend có 466 test trong 54 file. Toàn bộ test được chạy bằng scripts/test.ps1 với mỗi suite "
+        "một process riêng để tránh xung đột phiên bản assembly.")
     add_table(doc,
-        ["Mã", "Test case", "Kết quả mong đợi"],
+        ["Mức kiểm thử", "Phạm vi", "Công cụ"],
         [
-            ["TC-01", "Tạo sự kiện hợp lệ", "Thành công, trạng thái Draft"],
-            ["TC-02", "Publish sự kiện thiếu banner", "Từ chối, thông báo lỗi"],
-            ["TC-03", "Giữ chỗ khi hết ghế", "Từ chối, không tạo hold"],
-            ["TC-04", "Checkout với hold hết hạn", "Từ chối, không tạo order"],
-            ["TC-05", "Thanh toán thành công", "Order chuyển Paid, phát hành vé"],
-            ["TC-06", "Check-in cùng một vé hai lần", "Lần đầu Accepted, lần sau từ chối"],
-            ["TC-07", "Truy cập API không có token", "401 Unauthorized"],
-            ["TC-08", "Truy cập API thiếu quyền", "403 Forbidden"],
+            ["Unit test", "Domain và application service của từng module", "xUnit"],
+            ["Integration test", "API, EF Core, PostgreSQL thật (fixture tự tạo DB test)", "WebApplicationFactory, Npgsql"],
+            ["Concurrency test", "Giữ chỗ, phát hành vé, check-in đồng thời", "PostgreSQL fixture + test chuyên biệt"],
+            ["Frontend test", "Component, route, store", "Vitest + Testing Library"],
+            ["Load test", "inventory-holds, admission-check-in", "k6 (2 kịch bản)"],
+            ["Security test", "CSRF, rate limit, phân quyền, MFA", "Test tích hợp"],
         ],
-        caption="Bảng 3.3. Test case minh họa",
-        widths=[1.5, 6.0, 6.5],
+        caption="Bảng 3.3. Các mức kiểm thử",
+        widths=[3.0, 7.0, 4.0],
     )
+    add_note(doc,
+        "Nguồn: production/tests/README.md, scripts/test.ps1, production/load-tests/. Repo chưa lưu báo cáo kết quả chạy gần nhất "
+        "và chưa có kết quả load test; số liệu trong báo cáo là số lượng test đếm được từ source, không phải kết quả thực thi.")
     add_body(doc,
-        "Kết quả đánh giá cần mô tả: mức độ hoàn thành mục tiêu, các chức năng đã triển khai, các bài toán đã giải quyết (chống đặt trùng, "
-        "toàn vẹn dữ liệu, bảo mật) và các hạn chế còn lại. Sinh viên bổ sung bảng số liệu đo hiệu năng, tỷ lệ test pass và các ảnh chụp "
-        "màn hình minh chứng tại đây.")
+        "Kết quả đánh giá cần mô tả: mức độ hoàn thành mục tiêu, các chức năng đã triển khai, các bài toán đã giải quyết (chống "
+        "đặt trùng, toàn vẹn dữ liệu, bảo mật) và các hạn chế còn lại.")
 
     add_h2(doc, "3.7. Triển khai và vận hành")
     for t in [
-        "Đóng gói: backend và frontend được build thành Docker image; PostgreSQL, RabbitMQ chạy trong Docker Compose.",
-        "Cấu hình: connection string, JWT/OpenIddict, VNPay/PayPal, Brevo, FCM được cấu hình qua biến môi trường.",
-        "Migration: chạy dotnet ef database update trước khi khởi động backend.",
-        "Vận hành: health check, log tập trung, metrics, backup PostgreSQL định kỳ.",
-        "CI/CD: build, test, migration và deploy tự động qua pipeline (mô tả trong phụ lục).",
+        "Đóng gói: backend và frontend được build thành Docker image; PostgreSQL, RabbitMQ, Redis, MinIO chạy trong Docker Compose.",
+        "Cấu hình: connection string, OpenIddict, PayPal, Brevo, FCM và khóa ký QR được cấu hình qua biến môi trường hoặc file secret.",
+        "Migration: chạy dotnet ef database update trước khi khởi động backend; production dùng bước release riêng, không dùng ApplyOnStartup.",
+        "Vận hành: health check /health/live và /health/ready, log có correlation ID, metrics Prometheus, alert Alertmanager, backup PostgreSQL.",
+        "CI/CD: 12 job gồm build backend/frontend, test PostgreSQL, security scan, build image và deploy; có workflow riêng cho pull request.",
+        "Bảo mật hạ tầng: mọi port chỉ bind loopback, TLS ở lớp proxy, secret không nằm trong image.",
     ]:
         add_bullet(doc, t)
+    add_figure(doc, FIG_DIR / "fig-3-6-deployment.png",
+               "Hình 3.6. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
+    add_note(doc,
+        "Nguồn: production/docker-compose.yml, .github/workflows/ci.yml, docs/runbooks/, "
+        "docs/00-tong-quan/van-hanh-chung.md.")
 
 
 def add_conclusion(doc):
@@ -977,37 +1013,34 @@ def add_references(doc):
 
 def add_appendix(doc):
     add_h1(doc, "PHỤ LỤC", break_before=True)
-    add_h2(doc, "Phụ lục A. Danh mục API chính")
-    add_body(doc, "Bảng dưới đây liệt kê các nhóm API chính; endpoint cụ thể cần đối chiếu với OpenAPI thực tế của dự án.")
+    add_h2(doc, "Phụ lục A. Danh mục API theo controller")
+    csv_path = REPO_ROOT / "docs" / "diagrams" / "usecase" / "ENDPOINT-COVERAGE.csv"
+    counts = Counter()
+    if csv_path.exists():
+        with open(csv_path, encoding="utf-8-sig") as fh:
+            for row in csv.DictReader(fh):
+                counts[row["owner"]] += 1
+    rows = [[name, str(n)] for name, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    rows.append(["Tổng cộng", str(sum(counts.values()))])
     add_table(doc,
-        ["Nhóm", "Endpoint minh họa", "Mô tả"],
-        [
-            ["Identity", "POST /api/v1/auth/register, /login, /logout", "Đăng ký, đăng nhập, đăng xuất"],
-            ["Catalog", "GET /api/v1/events, /events/{id}; POST /api/v1/events", "Danh mục, chi tiết, tạo sự kiện"],
-            ["MapDefinition", "GET /api/v1/venues/{id}/map; PUT /api/v1/venues/{id}/map", "Sơ đồ venue, ghế"],
-            ["Inventory", "GET /api/v1/shows/{id}/availability", "Tồn kho GA/ghế"],
-            ["Booking", "POST /api/v1/holds; POST /api/v1/orders", "Giữ chỗ, checkout"],
-            ["Payment", "POST /api/v1/payments/{orderId}/attempts", "Tạo giao dịch VNPay/PayPal"],
-            ["Ticketing", "GET /api/v1/tickets; GET /api/v1/tickets/{id}/qr", "Danh sách vé, QR"],
-            ["Admission", "POST /api/v1/checkins; POST /api/v1/offline/bundles", "Check-in, bundle offline"],
-            ["Media", "POST /api/v1/media/uploads", "Upload ảnh, chunked"],
-            ["Notification", "GET /api/v1/notifications", "Thông báo của người dùng"],
-            ["Admin", "GET /api/v1/admin/...", "Quản trị hệ thống"],
-        ],
-        caption="Bảng A.1. Danh mục API chính (minh họa)",
-        widths=[3.0, 7.5, 3.5],
+        ["Controller / nhóm", "Số route"],
+        rows,
+        caption="Bảng A.1. Số route theo controller",
+        widths=[11.0, 3.0],
     )
+    add_note(doc,
+        "Danh sách chi tiết 231 route kèm file source và số dòng nằm ở docs/diagrams/usecase/ENDPOINT-COVERAGE.csv.")
 
     add_h2(doc, "Phụ lục B. Hướng dẫn cài đặt nhanh")
     for t in [
-        "Yêu cầu: .NET 9 SDK, Node.js 20+, Docker Desktop, PostgreSQL 16.",
+        "Yêu cầu: .NET SDK 10.0.402, Node.js 24, Docker Desktop, PostgreSQL 16.",
         "Clone mã nguồn và cài đặt dependencies: dotnet restore; cd production/frontend && npm install.",
-        "Cấu hình ConnectionStrings, OpenIddict, VNPay/PayPal, Brevo, FCM trong appsettings.json hoặc biến môi trường.",
-        "Khởi động hạ tầng: docker compose up -d.",
+        "Cấu hình ConnectionStrings, OpenIddict, PayPal, Brevo, FCM và khóa ký QR trong appsettings.json hoặc biến môi trường.",
+        "Khởi động hạ tầng: docker compose -f production/docker-compose.yml up -d --build.",
         "Chạy migration: dotnet ef database update --project src/Ticketing.Infrastructure --startup-project src/Ticketing.Api.",
         "Chạy backend: dotnet run --project src/Ticketing.Api.",
-        "Chạy frontend: cd production/frontend && npm run dev.",
-        "Truy cập http://localhost:5173; kiểm tra health tại http://localhost:5080/health.",
+        "Chạy frontend: cd production/frontend && npm run dev (cổng 5173).",
+        "Truy cập http://localhost:3000 khi chạy bằng Docker Compose; kiểm tra health tại http://localhost:5000/health/ready.",
         "Đăng nhập bằng tài khoản seed hoặc tài khoản admin do hệ thống khởi tạo.",
     ]:
         add_bullet(doc, t)
