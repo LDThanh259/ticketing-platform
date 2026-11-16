@@ -15,6 +15,8 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [03-danh-muc-diagram.md](03-danh-muc-diagram.md) | Kiểm kê toàn bộ diagram và đề xuất sơ đồ đưa vào báo cáo | 1 |
 | [04-thong-tin-con-thieu.md](04-thong-tin-con-thieu.md) | Thông tin cần sinh viên/trường bổ sung | 1 |
 | [05-su-that-du-an.md](05-su-that-du-an.md) | Bảng sự thật dự án kèm bằng chứng, danh sách điều không được viết | 2 |
+| [06-ra-soat-usecase-diagram.md](06-ra-soat-usecase-diagram.md) | Rà 6 sơ đồ use case, đối chiếu 284 UC ↔ source ↔ sequence | 3 |
+| [07-ra-soat-sequence-class-diagram.md](07-ra-soat-sequence-class-diagram.md) | Rà 284 sequence + 16 class, ma trận diagram → chương → source | 4 |
 
 ## Nguyên tắc làm việc
 
@@ -38,8 +40,8 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 |---|---|---|
 | 1 | Kiểm kê | ✅ Hoàn tất |
 | 2 | Xác minh sự thật dự án | ✅ Hoàn tất |
-| 3 | Rà use case diagram | ⬜ |
-| 4 | Rà sequence/class diagram | ⬜ |
+| 3 | Rà use case diagram | ✅ Hoàn tất |
+| 4 | Rà sequence/class diagram | ✅ Hoàn tất |
 | 5 | Chương I + Chương II | ⬜ |
 | 6 | Chương III (kiến trúc, CSDL, API, giao diện) | ⬜ |
 | 7 | Chương III (triển khai, bảo mật, kiểm thử) + kết luận | ⬜ |
