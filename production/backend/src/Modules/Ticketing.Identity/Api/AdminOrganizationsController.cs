@@ -24,6 +24,7 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
     {
+        EnsureRequestOrganizationMatches(id);
         var actor = Actor();
         if (!await decisions.HasPermissionAsync(actor, "identity.organizations.read.global", null, HttpContext.RequestAborted)
             && !await decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted)
@@ -37,18 +38,44 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
 
     [HttpPost]
     [RequirePermission("identity.organizations.manage.global")]
-    public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request) => OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted)));
+    public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request)
+    {
+        var organization = await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted);
+        return StatusCode(StatusCodes.Status201Created, ApiResponse<OrganizationDto>.Ok(organization));
+    }
+
+    [HttpPost("{id:guid}/owner")]
+    public async Task<IActionResult> RestoreOwner(Guid id, [FromBody] OrganizationOwnerRequest request)
+    {
+        EnsureRequestOrganizationMatches(id);
+        var actor = Actor();
+        if (!await decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted))
+            throw new ForbiddenException();
+        return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.RestoreOwnerAsync(id, request.OwnerUserId, actor, HttpContext.RequestAborted)));
+    }
 
     [HttpPatch("{id:guid}")]
     [RequirePermission("identity.organizations.manage.global")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateOrganizationRequest request) => OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.UpdateAsync(id, request, Actor(), HttpContext.RequestAborted)));
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateOrganizationRequest request)
+    {
+        EnsureRequestOrganizationMatches(id);
+        return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.UpdateAsync(id, request, Actor(), HttpContext.RequestAborted)));
+    }
 
     [HttpPost("{id:guid}/disable")]
     [RequirePermission("identity.organizations.manage.global")]
     public async Task<IActionResult> Disable(Guid id, [FromBody] OrganizationDisableRequest? request)
     {
+        EnsureRequestOrganizationMatches(id);
         var version = request?.EffectiveVersion ?? throw new ValidationException(Ticketing.Core.Resources.BusinessErrorCodes.ValidationError, "ExpectedVersion or row_version is required.");
         return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.DisableAsync(id, version, Actor(), HttpContext.RequestAborted)));
+    }
+
+    private void EnsureRequestOrganizationMatches(Guid routeOrgId)
+    {
+        if (!Request.Headers.TryGetValue("X-Organization-Id", out var header)) return;
+        if (header.Count != 1 || !Guid.TryParse(header[0], out var headerOrgId) || headerOrgId != routeOrgId)
+            throw new ValidationException(Ticketing.Core.Resources.BusinessErrorCodes.ValidationError, "X-Organization-Id must match the route organization.");
     }
 
     private Guid Actor() => Guid.TryParse(User.FindFirst("sub")?.Value, out var id) ? id : throw new UnauthorizedException(Ticketing.Core.Resources.BusinessErrorCodes.Unauthorized);
@@ -60,3 +87,5 @@ public sealed record OrganizationDisableRequest(int? ExpectedVersion = null, int
 {
     public int? EffectiveVersion => ExpectedVersion ?? RowVersion;
 }
+
+public sealed record OrganizationOwnerRequest(Guid OwnerUserId);

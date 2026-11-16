@@ -238,11 +238,13 @@ public static class IdentityModuleExtensions
             services.AddSingleton<IUserRoleService>(sp => new InMemoryUserRoleService(
                 sp.GetRequiredService<InMemoryRbacStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
-                sp.GetRequiredService<IAuditLogService>()));
+                sp.GetRequiredService<IAuditLogService>(),
+                sp.GetRequiredService<InMemoryUserStore>()));
             services.AddSingleton<IUserPermissionService>(sp => new InMemoryUserPermissionService(
                 sp.GetRequiredService<InMemoryRbacStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
-                sp.GetRequiredService<IAuditLogService>()));
+                sp.GetRequiredService<IAuditLogService>(),
+                sp.GetRequiredService<InMemoryUserStore>()));
             services.AddSingleton<IUserAdminService>(sp => new InMemoryUserAdminService(
                 sp.GetRequiredService<InMemoryUserStore>(),
                 sp.GetRequiredService<ISessionStore>(),
@@ -297,11 +299,16 @@ public static class IdentityModuleExtensions
                 sp.GetRequiredService<ISessionStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
                 sp.GetRequiredService<IAuditLogService>()));
-            services.AddDbContext<IdentityDbContext>(db => db.UseNpgsql(postgresConnection));
+            services.AddDbContext<IdentityDbContext>(db =>
+            {
+                db.UseNpgsql(postgresConnection, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "identity"));
+                db.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+            });
             services.AddDbContext<AuthDbContext>(db =>
             {
-                db.UseNpgsql(postgresConnection);
+                db.UseNpgsql(postgresConnection, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "identity"));
                 db.UseOpenIddict<Guid>();
+                db.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
             });
             services.AddIdentityCore<ApplicationUser>(options =>
                 {
@@ -316,7 +323,6 @@ public static class IdentityModuleExtensions
                     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
                     options.Tokens.EmailConfirmationTokenProvider = TokenOptions.DefaultEmailProvider;
                 })
-                .AddRoles<ApplicationRole>()
                 .AddEntityFrameworkStores<AuthDbContext>()
                 .AddDefaultTokenProviders();
             services.Configure<DataProtectionTokenProviderOptions>(options =>
@@ -332,7 +338,7 @@ public static class IdentityModuleExtensions
                     .ReplaceDefaultEntities<Guid>());
             services.AddSingleton<ICutoverStateStore, PostgresCutoverStateStore>();
             services.AddSingleton<IIdentitySeeder, PostgresIdentitySeeder>();
-            services.AddSingleton<IBootstrapAdminService>(sp => new PostgresBootstrapAdminService(configuration, identityOptions));
+            services.AddSingleton<IBootstrapAdminService>(sp => new PostgresBootstrapAdminService(configuration, identityOptions, sp.GetRequiredService<IServiceScopeFactory>()));
             services.AddSingleton<ILegacySessionInvalidationJob>(sp => new PostgresLegacySessionInvalidationJob(
                 configuration,
                 sp.GetRequiredService<ICutoverStateStore>(),

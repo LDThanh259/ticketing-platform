@@ -4,7 +4,6 @@ using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Exceptions;
 using Ticketing.Core.Resources;
-using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Domain.Entities;

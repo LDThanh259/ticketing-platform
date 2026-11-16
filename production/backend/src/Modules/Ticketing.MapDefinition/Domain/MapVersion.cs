@@ -9,6 +9,7 @@ public sealed class MapVersion
 
     public Guid Id { get; private set; }
     public Guid CatalogVenueId { get; private set; }
+    public Guid? SourceEventId { get; private set; }
     public int VersionNumber { get; private set; }
     public int SchemaVersion { get; private set; }
     public string SnapshotJson { get; private set; } = null!;
@@ -20,7 +21,8 @@ public sealed class MapVersion
         int versionNumber,
         int schemaVersion,
         string snapshotJson,
-        DateTime createdAt)
+        DateTime createdAt,
+        Guid? sourceEventId = null)
     {
         if (Encoding.UTF8.GetByteCount(snapshotJson) > MapDefinitionLimits.MaxSnapshotBytes)
             throw new ArgumentOutOfRangeException(nameof(snapshotJson),
@@ -30,6 +32,7 @@ public sealed class MapVersion
         {
             Id = id,
             CatalogVenueId = catalogVenueId,
+            SourceEventId = sourceEventId,
             VersionNumber = versionNumber,
             SchemaVersion = schemaVersion,
             SnapshotJson = snapshotJson,

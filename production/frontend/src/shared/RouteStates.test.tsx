@@ -32,7 +32,7 @@ it('reuses loading, safe error/retry, and empty catalog states', async () => {
     items: [], totalCount: 0, pageNumber: 1, pageSize: 12, totalPages: 1, hasNext: false, hasPrevious: false,
   });
   fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
-  expect(await screen.findByText('Không tìm thấy sự kiện phù hợp')).toBeInTheDocument();
+  expect(await screen.findByText('Chưa tìm thấy sự kiện phù hợp')).toBeInTheDocument();
   expect(mocks.getPublicEventsPaged).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

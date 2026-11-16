@@ -4,8 +4,8 @@ using Ticketing.Catalog.Options;
 using Ticketing.Core.Contracts;
 using Ticketing.Identity.Infrastructure;
 using Ticketing.Infrastructure.Outbox;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
+using Ticketing.Core.Money;
 using Ticketing.Media.Application.Abstractions;
 
 namespace Ticketing.Catalog.Tests.Fakes;
@@ -92,12 +92,59 @@ public sealed class StubMapVersionReader : IMapVersionReader
 
     public Task<long> GetLiveRevisionAsync(Guid venueId, CancellationToken cancellationToken = default)
         => Task.FromResult(LiveRevisions.GetValueOrDefault(venueId));
+
+    public Task<VenueMapDto?> GetVenueTemplateMapAsync(Guid venueId, CancellationToken cancellationToken = default)
+    {
+        var map = _maps.Values.FirstOrDefault(m => m.VenueId == venueId);
+        return Task.FromResult(map);
+    }
 }
 
 /// <summary>
 /// Fake IOutboxRepository ghi nguyên trạng payload object vào list để assert trực tiếp
 /// (không cần deserialize JSON). Mô phỏng đúng hợp đồng của IOutboxRepository.
 /// </summary>
+public sealed class StubMapSnapshotCreator : IMapSnapshotCreator
+{
+    public List<(Guid VenueId, Guid ActorId, Guid OrganizationId, Guid ResourceId, VenueMapDto SnapshotMap, Guid? SourceEventId)> Calls { get; } = new();
+    public Dictionary<Guid, (Guid VenueId, Guid? SourceEventId, VenueMapDto Map)> ExistingSnapshots { get; } = new();
+    public Func<VenueMapDto, Guid>? SnapshotIdGenerator { get; set; }
+    public StubMapVersionReader? MapReader { get; set; }
+
+    public Task<Guid> CreateSnapshotAsync(
+        Guid venueId,
+        Guid actorId,
+        Guid organizationId,
+        Guid resourceId,
+        VenueMapDto snapshotMap,
+        Guid? sourceEventId = null,
+        CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty)
+            throw new Ticketing.Core.Exceptions.ForbiddenException(Ticketing.Core.Resources.BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        MapSnapshotValidator.Validate(snapshotMap, venueId);
+
+        Calls.Add((venueId, actorId, organizationId, resourceId, snapshotMap, sourceEventId));
+
+        if (ExistingSnapshots.TryGetValue(resourceId, out var existing))
+        {
+            if (existing.VenueId != venueId)
+                throw new Ticketing.Core.Exceptions.ConflictException(Ticketing.Core.Resources.BusinessErrorCodes.Conflict, $"ResourceId {resourceId} was used for a different venue.");
+            if (existing.SourceEventId != sourceEventId)
+                throw new Ticketing.Core.Exceptions.ConflictException(Ticketing.Core.Resources.BusinessErrorCodes.Conflict, $"ResourceId {resourceId} was used for a different event.");
+            if (!MapSnapshotEquivalence.AreEquivalent(existing.Map, snapshotMap))
+                throw new Ticketing.Core.Exceptions.ConflictException(Ticketing.Core.Resources.BusinessErrorCodes.Conflict, $"ResourceId {resourceId} has different map content.");
+            return Task.FromResult(resourceId);
+        }
+
+        var snapshotId = SnapshotIdGenerator?.Invoke(snapshotMap) ?? resourceId;
+        ExistingSnapshots[snapshotId] = (venueId, sourceEventId, snapshotMap);
+        MapReader?.Seed(snapshotId, snapshotMap);
+        return Task.FromResult(snapshotId);
+    }
+}
+
 public sealed class FakeOutboxRepository : IOutboxRepository
 {
     public List<(string AggregateType, string AggregateId, string EventType, object Payload)> Written { get; } = new();
@@ -169,6 +216,17 @@ public sealed class StubEventTransactionProbe : IEventTransactionProbe
     }
 }
 
+public sealed class StubEventPaymentCurrencySupport(params string[] supportedCurrencies) : IEventPaymentCurrencySupport
+{
+    private readonly HashSet<string> _supportedCurrencies = supportedCurrencies.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static StubEventPaymentCurrencySupport All { get; } = new(
+        CurrencyCatalog.Supported.Select(currency => currency.Code).ToArray());
+
+    public bool SupportsCurrency(string currency) =>
+        !string.IsNullOrWhiteSpace(currency) && _supportedCurrencies.Contains(currency.Trim());
+}
+
 /// <summary>Bộ phụ thuộc dùng chung cho integration tests của Catalog.</summary>
 public sealed class CatalogTestHarness
 {
@@ -176,10 +234,12 @@ public sealed class CatalogTestHarness
     public ICatalogRepository Repository { get; }
     public StubMediaReader Media { get; } = new();
     public StubMapVersionReader MapVersions { get; } = new();
+    public StubMapSnapshotCreator SnapshotCreator { get; } = new();
     public FakeOutboxRepository Outbox { get; } = new();
     public InMemoryAuditLogService Audit { get; } = new();
     public StubEventTransactionProbe TransactionProbe { get; } = new();
-    public CatalogOptions Options { get; set; } = new();
+    public IEventPaymentCurrencySupport CurrencySupport { get; set; } = StubEventPaymentCurrencySupport.All;
+    public CatalogOptions Options { get; set; } = new() { AutoApproveEvents = true };
 
     public CatalogTestHarness(string databaseName, ICatalogRepository repository)
     {

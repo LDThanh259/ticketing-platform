@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Data.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -8,13 +9,14 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Ticketing.Booking.Domain;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.PaymentSettlement;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Infrastructure.Persistence;
+using Ticketing.Identity;
+using RequirePermissionAttribute = Ticketing.Identity.RequirePermissionAttribute;
 using Ticketing.Payment.Application;
 using Ticketing.Payment.Contracts;
 using Ticketing.Payment.Domain;
@@ -32,6 +34,8 @@ public static class PaymentEndpoints
 {
     private static readonly TimeSpan MinimumAttemptRemaining = TimeSpan.FromMinutes(3);
     private const int MaxPayPalWebhookBodyBytes = 64 * 1024;
+    private const string PaymentReviewPermission = "financial.payments.review.global";
+    private const string PaymentRefundPermission = "financial.payments.refund.global";
 
     public static IEndpointRouteBuilder MapPaymentEndpoints(
         this IEndpointRouteBuilder app, IConfiguration configuration)
@@ -47,19 +51,38 @@ public static class PaymentEndpoints
             .WithName("PayPalWebhook")
             .RequireRateLimiting("paypal-webhook-ip");
         app.MapGet("/api/admin/payment-exceptions", ListExceptions)
-            .RequireAuthorization("PrivilegedMfa");
+            .RequireAuthorization()
+            .RequireAuthorization("PrivilegedMfa")
+            .RequireAuthorization("RequirePermission")
+            .WithMetadata(new RequirePermissionAttribute(PaymentReviewPermission));
+        app.MapPost("/api/admin/payment-exceptions/{id:guid}/reconcile", ReconcileManualReview)
+            .RequireAuthorization()
+            .RequireAuthorization("PrivilegedMfa")
+            .RequireAuthorization("RequirePermission")
+            .WithMetadata(new RequirePermissionAttribute(PaymentReviewPermission));
+        app.MapPost("/api/admin/payment-exceptions/{id:guid}/acknowledgement", SetManualReviewAcknowledgement)
+            .RequireAuthorization()
+            .RequireAuthorization("PrivilegedMfa")
+            .RequireAuthorization("RequirePermission")
+            .WithMetadata(new RequirePermissionAttribute(PaymentReviewPermission));
         app.MapPost("/api/admin/payments/{id:guid}/refunds", Refund)
-            .RequireAuthorization("PrivilegedMfa");
+            .RequireAuthorization()
+            .RequireAuthorization("PrivilegedMfa")
+            .RequireAuthorization("RequirePermission")
+            .WithMetadata(new RequirePermissionAttribute(PaymentRefundPermission));
         app.MapGet("/api/admin/payments/refunds/daily", DailyRefundReport)
-            .RequireAuthorization("PrivilegedMfa");
+            .RequireAuthorization()
+            .RequireAuthorization("PrivilegedMfa")
+            .RequireAuthorization("RequirePermission")
+            .WithMetadata(new RequirePermissionAttribute(PaymentReviewPermission));
         return app;
     }
 
     private static async Task<IResult> ListExceptions(
-        int page, int pageSize, string? type, string? status,
-        PaymentDbContext db, ICurrentUserContext user, CancellationToken ct)
+        int page, int pageSize, string? type, string? status, bool? requiresManualReview,
+        bool? excludeAcknowledged,
+        PaymentDbContext db, CancellationToken ct)
     {
-        if (!user.IsAuthenticated || !user.HasRole("admin")) return Results.Forbid();
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize == 0 ? 20 : pageSize, 1, 100);
 
@@ -68,6 +91,12 @@ public static class PaymentEndpoints
                         on exception.PaymentAttemptId equals attempt.Id
                     select new { exception, attempt };
         if (!string.IsNullOrWhiteSpace(type)) query = query.Where(x => x.exception.Type == type);
+        if (requiresManualReview == true)
+            query = query.Where(x => x.exception.RequiresManualReview
+                || x.attempt.RequiresManualReview
+                || x.exception.Type == PaymentExceptionTypes.PaymentRequiresManualReview);
+        if (excludeAcknowledged == true)
+            query = query.Where(x => x.exception.ManualReviewAcknowledgedAt == null);
         if (!string.IsNullOrWhiteSpace(status))
         {
             if (!Enum.TryParse<PaymentExceptionStatus>(status, true, out var parsed))
@@ -98,19 +127,136 @@ public static class PaymentEndpoints
                 providerRefundReference = x.exception.ProviderRefundReference,
                 idempotencyKey = x.exception.IdempotencyKey,
                 requiresManualReview = x.exception.RequiresManualReview,
+                paymentAttemptRequiresManualReview = x.attempt.RequiresManualReview,
+                paymentStatus = x.attempt.Status.ToString(),
                 reconciliationAttempts = x.exception.ReconciliationAttempts,
                 reconciliationNote = x.exception.ReconciliationNote,
+                manualReviewAcknowledgedAt = x.exception.ManualReviewAcknowledgedAt,
+                manualReviewAcknowledgedBy = x.exception.ManualReviewAcknowledgedBy,
                 createdAt = x.exception.CreatedAt
             })
             .ToListAsync(ct);
         return Results.Ok(new { items, total, page, pageSize });
     }
 
-    private static async Task<IResult> DailyRefundReport(
-        DateOnly date, PaymentDbContext db, ICurrentUserContext user, CancellationToken ct)
+    private static async Task<IResult> ReconcileManualReview(
+        HttpContext http, Guid id, PaymentDbContext db, ICurrentUserContext user,
+        IPaymentProvider provider, IPaymentSettlementService settlement,
+        PaymentReconciliationOptions options, IAuditLogWriter audit, ILoggerFactory loggerFactory,
+        CancellationToken ct)
     {
-        if (!user.IsAuthenticated || !user.HasRole("admin")) return Results.Forbid();
+        var row = await (from exception in db.PaymentExceptions.AsNoTracking()
+                         join attempt in db.PaymentAttempts.AsNoTracking()
+                             on exception.PaymentAttemptId equals attempt.Id
+                         where exception.Id == id
+                         select new { exception, attempt }).SingleOrDefaultAsync(ct);
+        if (row is null) return Results.NotFound();
+        if (row.exception.Status != PaymentExceptionStatus.Pending
+            || !(row.exception.RequiresManualReview || row.attempt.RequiresManualReview
+                || row.exception.Type == PaymentExceptionTypes.PaymentRequiresManualReview))
+            return Results.Conflict(new { error = "payment_exception_not_in_manual_review" });
+        if (row.exception.Type is not (PaymentExceptionTypes.PaymentRequiresManualReview
+            or PaymentExceptionTypes.AmountMismatch))
+            return Results.Conflict(new { error = "payment_exception_requires_refund_review" });
+        if (!string.Equals(row.attempt.Provider, provider.ProviderName, StringComparison.OrdinalIgnoreCase))
+            return Results.Conflict(new { error = "payment_provider_query_unavailable" });
 
+        PaymentProviderQueryResult result;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(options.ProviderTimeout);
+            result = await provider.QueryPaymentAsync(row.attempt.ProviderReference, timeout.Token);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException
+            or OperationCanceledException or InvalidOperationException or NotSupportedException)
+        {
+            loggerFactory.CreateLogger("Payment.ManualReview").LogWarning(ex,
+                "Provider query failed during manual review for payment exception {ExceptionId}.", id);
+            return Results.Json(new { error = "payment_provider_query_failed" }, statusCode: StatusCodes.Status502BadGateway);
+        }
+
+        if (!string.Equals(result.ProviderReference, row.attempt.ProviderReference, StringComparison.Ordinal))
+            return Results.Conflict(new { error = "provider_reference_mismatch" });
+
+        await audit.WriteAsync(new AuditLogEntry(
+            Guid.NewGuid(), user.UserId, "payment.manual_review.provider_query", "payment_attempt",
+            row.attempt.Id.ToString(),
+            AuditMetadata.From(
+                ("exceptionId", id.ToString()),
+                ("provider", row.attempt.Provider),
+                ("providerStatus", result.Status.ToString())),
+            http.Connection.RemoteIpAddress?.ToString(), http.Request.Headers.UserAgent.ToString(),
+            DateTimeOffset.UtcNow), ct);
+
+        PaymentSettlementResult? applied = null;
+        if (result.Status == PaymentProviderStatus.Succeeded)
+        {
+            applied = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
+                row.attempt.Id, result.ProviderReference, null, result.TransactionReference,
+                result.AmountMinor, result.Currency, "admin_manual_review"), ct);
+        }
+        else if (result.Status == PaymentProviderStatus.Failed
+            && row.exception.Type == PaymentExceptionTypes.PaymentRequiresManualReview)
+        {
+            applied = await settlement.ApplyVerifiedPaymentFailureAsync(id, result.ProviderReference,
+                "admin_manual_review", ct);
+        }
+
+        return Results.Ok(new
+        {
+            providerStatus = result.Status.ToString(),
+            outcome = applied?.Outcome.ToString() ?? "StillRequiresReview",
+            detail = applied?.Detail
+        });
+    }
+
+    private static async Task<IResult> SetManualReviewAcknowledgement(
+        HttpContext http, Guid id, ManualReviewAcknowledgementRequest request,
+        PaymentDbContext db, ICurrentUserContext user, IAuditLogWriter audit, CancellationToken ct)
+    {
+        var exception = await db.PaymentExceptions.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (exception is null) return Results.NotFound();
+        if (exception.Status != PaymentExceptionStatus.Pending
+            || !(exception.RequiresManualReview
+                || exception.Type == PaymentExceptionTypes.PaymentRequiresManualReview))
+            return Results.Conflict(new { error = "payment_exception_not_in_manual_review" });
+
+        var isAcknowledged = exception.ManualReviewAcknowledgedAt is not null;
+        if (isAcknowledged == request.Acknowledged)
+            return Results.Ok(new
+            {
+                acknowledged = isAcknowledged,
+                acknowledgedAt = exception.ManualReviewAcknowledgedAt,
+                acknowledgedBy = exception.ManualReviewAcknowledgedBy
+            });
+
+        var now = DateTime.UtcNow;
+        exception.ManualReviewAcknowledgedAt = request.Acknowledged ? now : null;
+        exception.ManualReviewAcknowledgedBy = request.Acknowledged ? user.UserId?.ToString() : null;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync(new AuditLogEntry(
+            Guid.NewGuid(), user.UserId,
+            request.Acknowledged ? "payment.manual_review.acknowledged" : "payment.manual_review.unacknowledged",
+            "payment_exception", exception.Id.ToString(),
+            AuditMetadata.From(("paymentAttemptId", exception.PaymentAttemptId.ToString())),
+            http.Connection.RemoteIpAddress?.ToString(), http.Request.Headers.UserAgent.ToString(), now), ct);
+
+        return Results.Ok(new
+        {
+            acknowledged = request.Acknowledged,
+            acknowledgedAt = exception.ManualReviewAcknowledgedAt,
+            acknowledgedBy = exception.ManualReviewAcknowledgedBy
+        });
+    }
+
+    private static async Task<IResult> DailyRefundReport(
+        DateOnly date, PaymentDbContext db, CancellationToken ct)
+    {
         var start = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var end = start.AddDays(1);
         var totals = await db.PaymentAttempts.AsNoTracking()
@@ -136,7 +282,7 @@ public static class PaymentEndpoints
     }
 
     private static async Task<IResult> CreateAttempt(
-        HttpContext http, PaymentDbContext db, BookingDbContext booking, VnpayAdapter vnpay,
+        HttpContext http, PaymentDbContext db, IBookingPaymentState bookingState, VnpayAdapter vnpay,
         ICurrentUserContext user, CancellationToken ct)
     {
         if (user.UserId is not Guid actor) return Results.Unauthorized();
@@ -163,6 +309,8 @@ public static class PaymentEndpoints
                 return IdempotencyKeyProviderConflict(sameKey.Provider);
             if (!vnpay.SupportsCurrency(sameKey.Currency))
                 return CurrencyNotSupported("VNPay", sameKey.Currency);
+            if (!await RecheckPayableOrderAsync(db, bookingState, sameKey, ct))
+                return Results.Conflict(new { error = "order_not_payable" });
             return Results.Ok(new
             {
                 attemptId = sameKey.Id,
@@ -170,16 +318,16 @@ public static class PaymentEndpoints
             });
         }
 
-        var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
-        if (order is null || order.ActorId != actor) return Results.NotFound();
+        var order = await bookingState.GetPaymentAttemptSnapshotAsync(orderId, actor, ct);
+        if (order is null) return Results.NotFound();
         if (await HasUnknownAttemptAsync(db, orderId, ct))
             return PaymentPendingReconciliation();
         var now = await DatabaseNowAsync(db, ct);
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
+        if (!order.IsPendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
         if (order.ExpiresAt - now < MinimumAttemptRemaining)
             return HoldExpiring();
-        if (order.AmountMinor <= 0)
+        if (order.BuyerTotalMinor <= 0)
             return Results.Conflict(new { error = "payment_amount_not_positive" });
 
         // Provider phải hỗ trợ tiền tệ của order, chặn TRƯỚC khi ghi attempt. "Không hỗ
@@ -200,11 +348,16 @@ public static class PaymentEndpoints
         var attempt = new PaymentAttempt
         {
             Id = Guid.NewGuid(), OrderId = orderId, ActorId = actor, IdempotencyKey = key,
-            ProviderReference = $"TP{Guid.NewGuid():N}", AmountMinor = order.AmountMinor,
+            ProviderReference = $"TP{Guid.NewGuid():N}", AmountMinor = order.BuyerTotalMinor,
             Currency = order.Currency, Status = PaymentStatus.Pending, ExpiresAt = order.ExpiresAt,
             CreatedAt = now
         };
         db.Add(attempt);
+        db.ProviderFeeRecords.Add(new ProviderFeeRecord
+        {
+            Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id, Currency = attempt.Currency,
+            Status = ProviderFeeStatus.Unknown
+        });
         try
         {
             await db.SaveChangesAsync(ct);
@@ -220,6 +373,8 @@ public static class PaymentEndpoints
                     return IdempotencyKeyProviderConflict(concurrent.Provider);
                 if (!vnpay.SupportsCurrency(concurrent.Currency))
                     return CurrencyNotSupported("VNPay", concurrent.Currency);
+                if (!await RecheckPayableOrderAsync(db, bookingState, concurrent, ct))
+                    return Results.Conflict(new { error = "order_not_payable" });
                 return Results.Ok(new
                 {
                     attemptId = concurrent.Id,
@@ -234,6 +389,8 @@ public static class PaymentEndpoints
                 return PaymentPendingReconciliation();
             return Results.Conflict(new { error = "payment_attempt_active", provider = raced?.Provider });
         }
+        if (!await RecheckPayableOrderAsync(db, bookingState, attempt, ct))
+            return Results.Conflict(new { error = "order_not_payable" });
         return Results.Created($"/api/payments/attempts/{attempt.Id}", new
         {
             attemptId = attempt.Id,
@@ -268,7 +425,7 @@ public static class PaymentEndpoints
         });
 
     private static async Task<IResult> CreatePayPalAttempt(
-        HttpContext http, PaymentDbContext db, BookingDbContext booking, IPaymentProvider provider,
+        HttpContext http, PaymentDbContext db, IBookingPaymentState bookingState, IPaymentProvider provider,
         ICurrentUserContext user, LinkGenerator links, ILoggerFactory loggerFactory, CancellationToken ct)
     {
         // Module này không có type riêng để làm category (endpoint là static method), nên
@@ -294,16 +451,16 @@ public static class PaymentEndpoints
                 ? IdempotencyKeyProviderConflict(sameKey.Provider)
                 : sameKey.Status == PaymentStatus.UnknownPendingReconciliation
                     ? PaymentPendingReconciliation()
-                    : await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, sameKey, now, false, ct);
-        var order = await booking.Orders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
-        if (order is null || order.ActorId != actor) return Results.NotFound();
+                    : await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, sameKey, now, false, ct);
+        var order = await bookingState.GetPaymentAttemptSnapshotAsync(orderId, actor, ct);
+        if (order is null) return Results.NotFound();
         if (await HasUnknownAttemptAsync(db, orderId, ct))
             return PaymentPendingReconciliation();
-        if (order.Status != OrderStatus.PendingPayment || order.ExpiresAt <= now)
+        if (!order.IsPendingPayment || order.ExpiresAt <= now)
             return Results.Conflict(new { error = "order_not_payable" });
         if (order.ExpiresAt - now < MinimumAttemptRemaining)
             return HoldExpiring();
-        if (order.AmountMinor <= 0)
+        if (order.BuyerTotalMinor <= 0)
             return Results.Conflict(new { error = "payment_amount_not_positive" });
 
         // Provider phải hỗ trợ tiền tệ của order. Không có VND ở PayPal: sandbox trả
@@ -322,20 +479,25 @@ public static class PaymentEndpoints
             if (pending.ActorId == actor
                 && string.Equals(pending.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
                 && pending.ExpiresAt > now)
-                return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, pending, now, false, ct);
+                return await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, pending, now, false, ct);
             return Results.Conflict(new { error = "payment_attempt_active", provider = pending.Provider });
         }
 
         var attempt = new PaymentAttempt
         {
             Id = Guid.NewGuid(), OrderId = orderId, ActorId = actor, IdempotencyKey = key,
-            ProviderReference = $"TP{Guid.NewGuid():N}", AmountMinor = order.AmountMinor,
+            ProviderReference = $"TP{Guid.NewGuid():N}", AmountMinor = order.BuyerTotalMinor,
             Currency = order.Currency, Status = PaymentStatus.Pending, ExpiresAt = order.ExpiresAt,
             CreatedAt = now
         };
         attempt.Provider = "PayPal";
         attempt.ProviderRequestId = $"checkout-{attempt.Id:N}";
         db.PaymentAttempts.Add(attempt);
+        db.ProviderFeeRecords.Add(new ProviderFeeRecord
+        {
+            Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id, Currency = attempt.Currency,
+            Status = ProviderFeeStatus.Unknown
+        });
         try
         {
             await db.SaveChangesAsync(ct);
@@ -362,20 +524,33 @@ public static class PaymentEndpoints
                 if (raced.ActorId == actor
                     && string.Equals(raced.Provider, "PayPal", StringComparison.OrdinalIgnoreCase)
                     && raced.ExpiresAt > now)
-                    return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, raced, now, false, ct);
+                    return await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, raced, now, false, ct);
                 return Results.Conflict(new { error = "payment_attempt_active", provider = raced.Provider });
             }
             return Results.Conflict(new { error = "payment_attempt_active" });
         }
-        return await EnsurePayPalCheckoutAsync(http, db, provider, links, logger, attempt, now, true, ct);
+        return await EnsurePayPalCheckoutAsync(http, db, bookingState, provider, links, logger, attempt, now, true, ct);
+    }
+
+    private static async Task<bool> RecheckPayableOrderAsync(PaymentDbContext db,
+        IBookingPaymentState bookingState, PaymentAttempt attempt, CancellationToken ct)
+    {
+        if (attempt.Status != PaymentStatus.Pending) return false;
+        var order = await bookingState.GetPaymentAttemptSnapshotAsync(attempt.OrderId, attempt.ActorId, ct);
+        // A changed order is not proof that a provider did not capture payment. Leave
+        // the attempt for reconciliation instead of falsely expiring a live checkout.
+        return order is { IsPendingPayment: true } && order.ExpiresAt > await DatabaseNowAsync(db, ct);
     }
 
     private static async Task<IResult> EnsurePayPalCheckoutAsync(
-        HttpContext http, PaymentDbContext db, IPaymentProvider provider, LinkGenerator links,
+        HttpContext http, PaymentDbContext db, IBookingPaymentState bookingState, IPaymentProvider provider, LinkGenerator links,
         ILogger logger, PaymentAttempt attempt, DateTime now, bool created, CancellationToken ct)
     {
         if (attempt.Status != PaymentStatus.Pending || attempt.ExpiresAt <= now)
             return AttemptResponse(attempt, now);
+
+        if (!await RecheckPayableOrderAsync(db, bookingState, attempt, ct))
+            return Results.Conflict(new { error = "order_not_payable" });
 
         if (!string.IsNullOrWhiteSpace(attempt.ProviderApprovalUrl))
             return AttemptResponse(attempt, now);
@@ -950,19 +1125,22 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> Refund(
         HttpContext http, Guid id, PaymentDbContext db, ICurrentUserContext user,
+        IBookingPaymentState bookingState, ICrossModuleUnitOfWork uow,
         IPaymentProvider provider, IPaymentSettlementService settlement,
         IOrderAcceptedTicketLookup acceptedTickets, IAuditLogWriter audit,
         IOutboxRepository outbox, PaymentReconciliationOptions reconciliationOptions, ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
         var logger = loggerFactory.CreateLogger("Payment.Refund");
-        if (!user.IsAuthenticated || !user.HasRole("admin")) return Results.Forbid();
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (key.Length is < 1 or > 255) return Results.BadRequest(new { error = "invalid_idempotency_key" });
         var request = await JsonSerializer.DeserializeAsync<RefundRequest>(http.Request.Body,
             new JsonSerializerOptions(JsonSerializerDefaults.Web), ct);
         if (string.IsNullOrWhiteSpace(request?.Reason))
             return Results.BadRequest(new { error = "refund_reason_required" });
+        if (!Enum.TryParse<PaymentRefundReason>(request.RefundReason, true, out var refundReason)
+            || !Enum.IsDefined(refundReason))
+            return Results.BadRequest(new { error = "refund_reason_category_required" });
         var reason = request.Reason.Trim();
         var overrideReason = request.OverrideReason?.Trim();
         if (request.OverrideCheckedIn && string.IsNullOrWhiteSpace(overrideReason))
@@ -972,6 +1150,10 @@ public static class PaymentEndpoints
 
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (attempt is null) return Results.NotFound();
+        var refundProtection = await bookingState.GetRefundProtectionAsync(attempt.OrderId, ct);
+        if (refundProtection is null) return Results.NotFound();
+        if (refundProtection.IsPayoutConfirmed)
+            return Results.Conflict(new { error = "payout_confirmed_refund_blocked" });
 
         // Replay theo Idempotency-Key của caller: trả nguyên kết quả cũ, KHÔNG gọi provider lần nữa.
         var replay = await db.PaymentExceptions.AsNoTracking().SingleOrDefaultAsync(
@@ -1010,20 +1192,92 @@ public static class PaymentEndpoints
                 DateTimeOffset.UtcNow), ct);
         }
 
+        // Lock payment and Booking-owned order together so payout confirmation cannot pass the request.
+        var useUnitOfWork = db.Database.IsRelational();
+        var originalPaymentConnection = useUnitOfWork ? db.Database.GetDbConnection() : null;
+        void RestorePaymentConnection()
+        {
+            if (originalPaymentConnection is null) return;
+            db.Database.UseTransaction((DbTransaction?)null);
+            uow.Connection?.Close();
+            db.Database.SetDbConnection(originalPaymentConnection, contextOwnsConnection: false);
+        }
+        var createdAt = DateTime.UtcNow;
+        if (useUnitOfWork)
+        {
+            createdAt = await uow.BeginAsync(ct);
+            uow.Enlist(db);
+            var connection = uow.Connection!;
+            var transaction = uow.Transaction!;
+            createdAt = await DatabaseNowAsync(db, ct);
+            await LockAsync(connection, transaction, """SELECT "Id" FROM "payment_attempts" WHERE "Id" = @id FOR UPDATE""", id, ct);
+            await db.Entry(attempt).ReloadAsync(ct);
+        }
+
+        var lockedOrder = await bookingState.LockOrderForRefundRequestAsync(attempt.OrderId, ct);
+        if (lockedOrder is null)
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            return Results.NotFound();
+        }
+        if (lockedOrder.IsPayoutConfirmed)
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            return Results.Conflict(new { error = "payout_confirmed_refund_blocked" });
+        }
+
         // Unique (PaymentAttemptId, Type) chọn đúng MỘT logical refund cho mỗi payment:
         // caller dùng key khác cũng không tạo refund thứ hai và không gọi provider lần hai.
+        var existingRefund = await db.PaymentExceptions.AsNoTracking().SingleOrDefaultAsync(
+            x => x.PaymentAttemptId == id && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+        if (existingRefund is not null)
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            return RefundAccepted(id, attempt.Status, existingRefund.Id, existingRefund.RequiresManualReview);
+        }
+        if (attempt.Status is not (PaymentStatus.Paid or PaymentStatus.UnknownPendingReconciliation))
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            return Results.Conflict(new { error = "payment_not_refundable" });
+        }
+        if (!string.Equals(attempt.Provider, provider.ProviderName, StringComparison.OrdinalIgnoreCase))
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            return Results.Conflict(new { error = "refund_provider_not_supported" });
+        }
+
         var exceptionId = Guid.NewGuid();
         var providerRequestId = $"refund-{exceptionId:N}";
         var exception = new PaymentException
         {
             Id = exceptionId, PaymentAttemptId = attempt.Id, Type = PaymentExceptionTypes.RefundPendingProviderConfirmation,
             IdempotencyKey = key, ProviderRequestId = providerRequestId, Reason = reason, AmountMinor = attempt.AmountMinor,
+            RefundReason = refundReason,
             ProviderReference = attempt.ProviderReference, Status = PaymentExceptionStatus.Pending,
-            CreatedAt = DateTime.UtcNow, CreatedBy = user.UserId?.ToString()
+            CreatedAt = createdAt, CreatedBy = user.UserId?.ToString()
         };
-        await using var requestTransaction = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(ct)
-            : null;
+        attempt.RefundReason = refundReason;
+        await bookingState.TryMarkRefundPendingAsync(attempt.OrderId, ct);
         db.PaymentExceptions.Add(exception);
         try
         {
@@ -1037,7 +1291,7 @@ public static class PaymentEndpoints
                 currency = attempt.Currency,
                 reason
             };
-            if (requestTransaction is null)
+            if (!useUnitOfWork)
             {
                 await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refund_requested",
                     refundRequested, ct);
@@ -1046,18 +1300,33 @@ public static class PaymentEndpoints
             {
                 await outbox.WriteAsync("payment", attempt.Id.ToString(), "payment.refund_requested",
                     refundRequested,
-                    (NpgsqlConnection)db.Database.GetDbConnection(),
-                    (NpgsqlTransaction)requestTransaction.GetDbTransaction(), ct);
-                await requestTransaction.CommitAsync(ct);
+                    uow.Connection!, uow.Transaction!, ct);
+                await uow.CommitAsync(ct);
+                RestorePaymentConnection();
             }
         }
         catch (DbUpdateException)
         {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
             db.ChangeTracker.Clear();
-            var winner = await db.PaymentExceptions.AsNoTracking().SingleAsync(
+            var winner = await db.PaymentExceptions.AsNoTracking().SingleOrDefaultAsync(
                 x => x.PaymentAttemptId == id && x.Type == PaymentExceptionTypes.RefundPendingProviderConfirmation, ct);
+            if (winner is null) throw;
             var current = await db.PaymentAttempts.AsNoTracking().SingleAsync(x => x.Id == id, ct);
             return RefundAccepted(id, current.Status, winner.Id, winner.RequiresManualReview);
+        }
+        catch
+        {
+            if (useUnitOfWork)
+            {
+                await uow.RollbackAsync(ct);
+                RestorePaymentConnection();
+            }
+            throw;
         }
 
         await WriteRefundAuditAsync(audit, http, user.UserId, attempt, reason,
@@ -1155,6 +1424,14 @@ public static class PaymentEndpoints
         return RefundAccepted(id, attempt.Status, exception.Id, requiresManualReview: false);
     }
 
+    private static async Task LockAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, Guid id, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.Add(new NpgsqlParameter("id", id));
+        await command.ExecuteScalarAsync(ct);
+    }
+
     private static Task WriteRefundAuditAsync(
         IAuditLogWriter audit, HttpContext http, Guid? actorId, PaymentAttempt attempt,
         string reason, string outcome, string? providerRefundReference, string? detail,
@@ -1184,6 +1461,7 @@ public static class PaymentEndpoints
         });
 
     private sealed record CreateAttemptRequest(Guid? OrderId);
+    private sealed record ManualReviewAcknowledgementRequest(bool Acknowledged);
     private sealed record RefundRequest(
-        string? Reason, bool OverrideCheckedIn = false, string? OverrideReason = null);
+        string? Reason, string? RefundReason, bool OverrideCheckedIn = false, string? OverrideReason = null);
 }

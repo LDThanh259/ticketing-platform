@@ -1,48 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Ticketing.MapDefinition.Api;
-using Ticketing.MapDefinition.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.MapDefinition.Domain;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 
 namespace Ticketing.MapDefinition.Infrastructure.Services;
-
-/// <summary>
-/// Read-only adapter for live map data. Immutable snapshots are read through
-/// <see cref="IMapVersionReader"/> and never through the live tables.
-/// </summary>
-public sealed class MapDefinitionReader(MapDefinitionDbContext db) : IMapDefinitionReader
-{
-    public async Task<SectionLayout?> GetSectionLayoutAsync(
-        Guid sectionId, CancellationToken ct = default)
-    {
-        var section = await db.Sections
-            .AsNoTracking()
-            .Where(s => s.Id == sectionId)
-            .Select(s => new { s.Id, s.Type, s.GaCapacity })
-            .FirstOrDefaultAsync(ct);
-
-        if (section is null)
-            return null;
-
-        if (section.Type != SectionType.Seated)
-            return new SectionLayout(section.Id, section.Type, section.GaCapacity, []);
-
-        var seats = await db.Rows
-            .AsNoTracking()
-            .Where(r => r.SectionId == sectionId)
-            .OrderBy(r => r.DisplayOrder)
-            .ThenBy(r => r.RowLabel)
-            .SelectMany(r => r.Seats
-                .Where(s => s.IsActive)
-                .Select(s => new SeatLayoutItem(s.Id, r.RowLabel, s.SeatNumber)))
-            .ToListAsync(ct);
-
-        return new SectionLayout(section.Id, section.Type, section.GaCapacity, seats);
-    }
-
-}
 
 public sealed class DbMapVersionReader(MapDefinitionDbContext db) : IMapVersionReader
 {
@@ -154,6 +117,87 @@ public sealed class DbMapVersionReader(MapDefinitionDbContext db) : IMapVersionR
         {
             return null;
         }
+    }
+
+    public async Task<VenueMapDto?> GetVenueTemplateMapAsync(Guid venueId, CancellationToken ct = default)
+    {
+        var image = await db.VenueMapImages
+            .AsNoTracking()
+            .Where(i => i.CatalogVenueId == venueId)
+            .OrderByDescending(i => i.CreatedAt)
+            .ThenByDescending(i => i.Id)
+            .Select(i => new { i.MapImageUrl, i.Rotation })
+            .FirstOrDefaultAsync(ct);
+
+        var sectionIds = await db.Sections
+            .AsNoTracking()
+            .Where(s => s.CatalogVenueId == venueId)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+        if (sectionIds.Count == 0 && image?.MapImageUrl is null)
+        {
+            var latestVersionId = await db.MapVersions.AsNoTracking()
+                .Where(v => v.CatalogVenueId == venueId)
+                .OrderByDescending(v => v.VersionNumber)
+                .Select(v => (Guid?)v.Id)
+                .FirstOrDefaultAsync(ct);
+            if (latestVersionId is { } versionId)
+                return await GetMapAsync(versionId, ct);
+
+            return null;
+        }
+
+        var sections = await db.Sections
+            .AsNoTracking()
+            .Where(s => sectionIds.Contains(s.Id))
+            .Include(s => s.Rows)
+            .ThenInclude(r => r.Seats)
+            .ToListAsync(ct);
+
+        var sectionDtos = sections
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(s => new MapSectionDto(
+                s.Id,
+                s.Name,
+                (int)s.Type,
+                DeserializePoints(s.PolygonPointsJson),
+                s.Color,
+                s.GaCapacity,
+                s.Rows.SelectMany(r => r.Seats).Count(x => x.IsActive),
+                s.Rows
+                    .OrderBy(r => r.DisplayOrder)
+                    .ThenBy(r => r.RowLabel, StringComparer.OrdinalIgnoreCase)
+                    .Select(r => new MapRowDto(
+                        r.Id,
+                        r.RowLabel,
+                        r.DisplayOrder,
+                        r.Seats.Count(x => x.IsActive),
+                        r.Seats
+                            .OrderBy(seat => seat.SeatNumber, StringComparer.Ordinal)
+                            .Select(seat => new MapSeatDto(
+                                seat.Id,
+                                seat.SeatNumber,
+                                seat.PositionX,
+                                seat.PositionY,
+                                seat.IsActive))
+                            .ToList()))
+                    .ToList()))
+            .ToList();
+
+        var revision = await db.VenueMapRevisions.AsNoTracking()
+            .Where(r => r.CatalogVenueId == venueId)
+            .Select(r => (long?)r.Version)
+            .FirstOrDefaultAsync(ct) ?? 0;
+
+        return new VenueMapDto(venueId, image?.MapImageUrl, image?.Rotation ?? 0, null, revision, sectionDtos);
+    }
+
+    private static double[]? DeserializePoints(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<double[]>(json); }
+        catch { return null; }
     }
 
     public async Task<long> GetLiveRevisionAsync(Guid venueId, CancellationToken ct = default)

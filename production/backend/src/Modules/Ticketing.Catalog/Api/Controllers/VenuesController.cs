@@ -5,10 +5,9 @@ using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Application.Queries;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
-using Ticketing.Identity;
-using Ticketing.Identity.Infrastructure;
 
 namespace Ticketing.Catalog.Api.Controllers;
 
@@ -29,6 +28,21 @@ public class VenuesController : ControllerBase
     {
         _currentUser = currentUser;
         _logger = logger;
+    }
+
+    /// <summary>GET /api/catalog/venues/mine — venue của organizer trong organization hiện tại.</summary>
+    [RequirePermission("catalog.events.read.own")]
+    [HttpGet("venues/mine")]
+    public async Task<ActionResult<ApiResponse<List<VenueDto>>>> GetMyVenues(
+        [FromServices] VenueQueries queries,
+        CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var venues = await queries.GetMyVenuesAsync(userId.Value, organizationId.Value, ct);
+        return Ok(ApiResponse<List<VenueDto>>.Ok(venues));
     }
 
     /// <summary>

@@ -1,0 +1,117 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="uc-03-soat-ve" name="uc-03-soat-ve">
+    <mxGraphModel dx="1600" dy="1100" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1100" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c1" value="UC-03 • Soát vé và vận hành cổng" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=25;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="20" width="1520" height="38" />
+        </mxCell>
+        <mxCell id="c3" value="NỀN TẢNG BÁN VÉ SỰ KIỆN" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;swimlane;startSize=36;horizontal=1;rounded=0;fillColor=#f7fafc;swimlaneFillColor=#ffffff;strokeColor=#9aafbf;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="300" y="115" width="1000" height="930" />
+        </mxCell>
+        <mxCell id="c4" value="Nhân viên soát vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;align=center;fontSize=16;fillColor=#ffffff;strokeColor=#30475e;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="342" width="120" height="85" />
+        </mxCell>
+        <mxCell id="c5" value="Ban tổ chức" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;align=center;fontSize=16;fillColor=#ffffff;strokeColor=#30475e;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="752" width="120" height="85" />
+        </mxCell>
+        <mxCell id="UC03-01" value="UC03-01&#10;Xem suất và cổng được phân công" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: GET /api/admission/my-check-in-scopes" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: GET /api/admission/my-check-in-scopes">
+          <mxGeometry as="geometry" x="280" y="76" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-02" value="UC03-02&#10;Quét QR và ghi nhận check-in" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/check-ins | production/frontend/src/scanner/StaffScannerPage.tsx :: submitToken" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/check-ins | production/frontend/src/scanner/StaffScannerPage.tsx :: submitToken">
+          <mxGeometry as="geometry" x="280" y="158" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-03" value="UC03-03&#10;Kiểm tra chữ ký và trạng thái vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Application/CheckInService.cs :: ExecuteAsync: TicketQrVerifier.Verify / ticketGuard.LockAsync" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/CheckInService.cs :: ExecuteAsync: TicketQrVerifier.Verify / ticketGuard.LockAsync">
+          <mxGeometry as="geometry" x="280" y="240" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-04" value="UC03-04&#10;Tải dữ liệu và soát vé ngoại tuyến" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: CreateOfflineBundleAsync / GetOfflineTicketChangesAsync | production/frontend/src/scanner/offlineScanner.ts :: offline scanner queue" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: CreateOfflineBundleAsync / GetOfflineTicketChangesAsync | production/frontend/src/scanner/offlineScanner.ts :: offline scanner queue">
+          <mxGeometry as="geometry" x="280" y="322" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-05" value="UC03-05&#10;Đồng bộ và xem kết quả soát vé ngoại tuyến" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/offline-check-ins/sync; POST /api/admission/offline-check-ins/status" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/offline-check-ins/sync; POST /api/admission/offline-check-ins/status">
+          <mxGeometry as="geometry" x="280" y="404" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-06" value="UC03-06&#10;Phân công hoặc thu hồi quyền soát vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/internal/assignments; POST /api/admission/internal/assignments/{assignmentId}/revoke" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/internal/assignments; POST /api/admission/internal/assignments/{assignmentId}/revoke">
+          <mxGeometry as="geometry" x="280" y="486" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-07" value="UC03-07&#10;Tạo và xem cổng soát vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: GET/POST /api/admission/internal/shows/{showId}/gates" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: GET/POST /api/admission/internal/shows/{showId}/gates">
+          <mxGeometry as="geometry" x="280" y="568" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-08" value="UC03-08&#10;Kích hoạt hoặc vô hiệu hóa cổng" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/internal/gates/{gateId}/activate; deactivate" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: POST /api/admission/internal/gates/{gateId}/activate; deactivate">
+          <mxGeometry as="geometry" x="280" y="650" width="440" height="62" />
+        </mxCell>
+        <mxCell id="UC03-09" value="UC03-09&#10;Xem báo cáo vận hành check-in" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;ellipse;fillColor=#eaf2f8;strokeColor=#698aab;fontSize=17;align=center;" vertex="1" parent="c3" evidence="production/backend/src/Ticketing.Api/Controllers/OrganizerEventReportsController.cs :: GET /api/catalog/events/mine/{eventId}/overview | production/frontend/src/organizer/OrganizerGatesPage.tsx :: OrganizerGatesPage" tooltip="production/backend/src/Ticketing.Api/Controllers/OrganizerEventReportsController.cs :: GET /api/catalog/events/mine/{eventId}/overview | production/frontend/src/organizer/OrganizerGatesPage.tsx :: OrganizerGatesPage">
+          <mxGeometry as="geometry" x="280" y="732" width="440" height="62" />
+        </mxCell>
+        <mxCell id="c6" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c4" target="UC03-01">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="380" />
+              <mxPoint x="390" y="222" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c7" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c4" target="UC03-02">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="380" />
+              <mxPoint x="390" y="304" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c8" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c4" target="UC03-04">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="380" />
+              <mxPoint x="390" y="468" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c9" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c4" target="UC03-05">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="380" />
+              <mxPoint x="390" y="550" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c10" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c5" target="UC03-06">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="790" />
+              <mxPoint x="390" y="632" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c11" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c5" target="UC03-07">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="790" />
+              <mxPoint x="390" y="714" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c12" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c5" target="UC03-08">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="790" />
+              <mxPoint x="390" y="796" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c13" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=none;edgeStyle=segmentEdgeStyle;rounded=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="c5" target="UC03-09">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="390" y="790" />
+              <mxPoint x="390" y="878" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c14" value="«include»" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="UC03-02" target="UC03-03">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

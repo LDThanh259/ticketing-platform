@@ -86,6 +86,8 @@ public interface IOutboxRepository
     Task QuarantineAsync(Guid id, int expectedAttempts, string reason, CancellationToken cancellationToken = default)
         => QuarantineAsync(id, reason, cancellationToken);
     Task<long> GetBacklogCountAsync(CancellationToken cancellationToken = default);
+    Task<int> DeletePublishedBeforeAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
     Task<long> GetQuarantinedCountAsync(CancellationToken cancellationToken = default) => Task.FromResult(0L);
     async Task<IReadOnlyDictionary<string, long>> GetQuarantinedCountsByGroupAsync(CancellationToken cancellationToken = default) =>
         new Dictionary<string, long> { ["other"] = await GetQuarantinedCountAsync(cancellationToken) };
@@ -156,6 +158,7 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
             null);
         message = message with { CorrelationId = OutboxCorrelationContext.CurrentId() };
         _messages[id] = message;
+        OutboxMetrics.Written.Add(1);
         return Task.CompletedTask;
     }
 
@@ -218,6 +221,20 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
         {
             _gate.Release();
         }
+    }
+
+    public async Task<int> DeletePublishedBeforeAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var ids = _messages.Values.Where(m => m.PublishedAt < cutoff && m.QuarantinedAt is null
+                    && m.LeaseUntil is null && m.DismissedAt is null)
+                .OrderBy(m => m.PublishedAt).Take(Math.Clamp(batchSize, 1, 1000)).Select(m => m.Id).ToArray();
+            foreach (var id in ids) _messages.TryRemove(id, out _);
+            return ids.Length;
+        }
+        finally { _gate.Release(); }
     }
 
     private static bool MatchesLane(string eventType, OutboxLane lane) => lane switch
@@ -495,6 +512,7 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
         cmd.Parameters.Add("correlation_id", NpgsqlDbType.Text).Value =
             (object?)OutboxCorrelationContext.CurrentId() ?? DBNull.Value;
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+        OutboxMetrics.Written.Add(1);
     }
 
     public async Task<IReadOnlyList<OutboxMessage>> ClaimPendingAsync(int limit, CancellationToken cancellationToken = default)
@@ -663,6 +681,25 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             : DBNull.Value;
         cmd.Parameters.AddWithValue("reason", reason);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<int> DeletePublishedBeforeAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            WITH expired AS (
+                SELECT id FROM outbox_messages
+                WHERE published_at < @cutoff AND quarantined_at IS NULL
+                  AND lease_until IS NULL AND dismissed_at IS NULL
+                ORDER BY published_at, id
+                LIMIT @limit FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM outbox_messages m USING expired WHERE m.id = expired.id;
+            """, connection);
+        cmd.Parameters.AddWithValue("cutoff", cutoff);
+        cmd.Parameters.AddWithValue("limit", Math.Clamp(batchSize, 1, 1000));
+        return await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<long> GetBacklogCountAsync(CancellationToken cancellationToken = default)
@@ -862,6 +899,13 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
 public static class OutboxMetrics
 {
     public static readonly Meter Meter = new("Ticketing.Infrastructure.Outbox");
+    public static readonly Counter<long> Written = Meter.CreateCounter<long>("outbox_written_total",
+        description: "Successful inserts; caller-owned transactions may subsequently roll back");
+    public static readonly Counter<long> Published = Meter.CreateCounter<long>("outbox_published_total");
+    public static readonly Counter<long> Failed = Meter.CreateCounter<long>("outbox_failed_total");
+    public static readonly Counter<long> RetentionDeleted = Meter.CreateCounter<long>("outbox_retention_deleted_total");
+    public static readonly Counter<long> RetentionErrors = Meter.CreateCounter<long>("outbox_retention_error_total");
+    public static readonly Histogram<double> RetentionDuration = Meter.CreateHistogram<double>("outbox_retention_duration", "s");
     public static readonly ObservableGauge<long> Backlog = Meter.CreateObservableGauge(
         "outbox_backlog",
         () => _backlogObserver?.Invoke() ?? 0,

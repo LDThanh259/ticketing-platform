@@ -33,8 +33,11 @@ public class BookingBuyerConsentMigrationTests(ITestOutputHelper output) : IAsyn
     private const string insertSql = """
         INSERT INTO "orders"
           ("Id","HoldId","ActorId","Status","AmountMinor","Currency","ExpiresAt","CreatedAt",
+           "TicketSubtotalMinor","PlatformFeeMinor","PlatformFeeRefundedMinor","VatOnFeeMinor",
+           "BuyerTotalMinor","FeeBearer","FeePolicyId","FeePolicyVersion",
            "BuyerFullName","BuyerEmail","BuyerPhone","TermsAccepted","TermsVersion","TermsAcceptedAt")
         VALUES (@id,@holdId,@actorId,'PendingPayment',250000,'VND',@now,@now,
+                250000,0,0,0,250000,'Organizer','a4f13f63-8128-4cbe-a3df-4cb173ff1c20',0,
                 @fullName,@email,@phone,@termsAccepted,@termsVersion,@termsAcceptedAt)
         """;
 

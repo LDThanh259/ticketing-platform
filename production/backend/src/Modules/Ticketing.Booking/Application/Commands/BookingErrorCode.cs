@@ -11,6 +11,7 @@ public enum BookingErrorCode
     HoldNotOwned,
     OrderAlreadyCreated,
     PriceChanged,
+    FeePolicyUnavailable,
     IdempotencyKeyReused,
     HoldExpiringTooSoon,
     ConcurrentModification,
@@ -39,5 +40,8 @@ public enum BookingErrorCode
     /// có trong CurrencyCatalog. Order chỉ chứa được một currency nên phải từ chối
     /// chứ không tự chọn — nếu không số tiền sẽ mang nghĩa sai.
     /// </summary>
-    CurrencyMismatch
+    CurrencyMismatch,
+
+    /// <summary>Phí organizer và VAT vượt subtotal; payout chưa hỗ trợ thu khoản nợ âm.</summary>
+    FeeExceedsTicketSubtotal
 }

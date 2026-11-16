@@ -5,13 +5,13 @@ import { EventReviewPage } from './EventReviewPage';
 const { getAdminEvents, reviewEvent, authState } = vi.hoisted(() => ({
   getAdminEvents: vi.fn(),
   reviewEvent: vi.fn(),
-  authState: { isMfa: false },
+  authState: { isMfa: false, privilegedMfaRequired: true },
 }));
 
 vi.mock('../../shared/auth', () => ({
   useAuth: () => ({
     hasPermission: (key: string) => key === 'catalog.events.approve.global',
-    session: { isMfa: authState.isMfa },
+    session: { isMfa: authState.isMfa, privilegedMfaRequired: authState.privilegedMfaRequired },
   }),
 }));
 vi.mock('../../shared/catalogApi', () => ({
@@ -38,6 +38,7 @@ describe('EventReviewPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authState.isMfa = false;
+    authState.privilegedMfaRequired = true;
     getAdminEvents.mockResolvedValue([pendingEvent]);
     reviewEvent.mockResolvedValue({ ...pendingEvent, status: 2 });
   });
@@ -49,6 +50,16 @@ describe('EventReviewPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('MFA');
     expect(screen.queryByRole('button', { name: 'Phê duyệt' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Từ chối' })).not.toBeInTheDocument();
+  });
+
+  it('allows review without MFA when the privileged MFA policy is disabled', async () => {
+    authState.privilegedMfaRequired = false;
+    render(<EventReviewPage />);
+
+    await screen.findByRole('heading', { name: 'Concert' });
+    expect(screen.getByRole('button', { name: 'Phê duyệt' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Từ chối' })).toBeInTheDocument();
+    expect(screen.queryByText('Cần xác thực MFA để phê duyệt')).not.toBeInTheDocument();
   });
 
   it('confirms approval and sends the event version for concurrency protection', async () => {

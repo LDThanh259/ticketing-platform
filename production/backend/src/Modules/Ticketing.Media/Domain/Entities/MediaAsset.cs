@@ -21,6 +21,7 @@ public class MediaAsset
     public string ContentType { get; private set; } = null!;
     public long SizeBytes { get; private set; }
     public string? Checksum { get; private set; }
+    public string? FailureReason { get; private set; }
     public MediaKind Kind { get; private set; }
     public string StorageProvider { get; private set; } = null!;
     public string StorageKey { get; private set; } = null!;
@@ -76,6 +77,7 @@ public class MediaAsset
     public void MarkUploaded(string? checksum)
     {
         Checksum = checksum;
+        FailureReason = null;
         Status = MediaStatus.Processing;
     }
 
@@ -94,6 +96,7 @@ public class MediaAsset
 
     public void MarkReady()
     {
+        FailureReason = null;
         Status = MediaStatus.Ready;
     }
 
@@ -110,9 +113,12 @@ public class MediaAsset
         PublicMapVersionId = mapVersionId;
     }
 
-    public void MarkFailed()
+    public void MarkFailed(string? reason = null)
     {
         Status = MediaStatus.Failed;
+        FailureReason = string.IsNullOrWhiteSpace(reason)
+            ? null
+            : reason.Length <= 1000 ? reason : reason[..1000];
     }
 
     public void MarkDeleted()

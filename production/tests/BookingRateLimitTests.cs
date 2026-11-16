@@ -1,10 +1,12 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Ticketing.Api;
 using Ticketing.Api.Tests;
+using Ticketing.Media.Infrastructure.Workers;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -37,6 +39,14 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
         .UseInMemoryIdentity()
         .WithWebHostBuilder(builder =>
         {
+            builder.ConfigureTestServices(services =>
+            {
+                // This suite exercises HTTP authorization and rate limits, not media processing.
+                var transcodeWorker = services.FirstOrDefault(service =>
+                    service.ServiceType == typeof(IHostedService)
+                    && service.ImplementationType == typeof(VideoTranscodeWorker));
+                if (transcodeWorker is not null) services.Remove(transcodeWorker);
+            });
             builder.UseSetting("Booking:RateLimit:ReadPermitPerActor", ReadPerActor.ToString());
             builder.UseSetting("Booking:RateLimit:ReadPermitPerIp", ReadPerIp.ToString());
             builder.UseSetting("Booking:RateLimit:WritePermitPerActor", WritePerActor.ToString());
@@ -311,8 +321,13 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
 
         // Không có session -> 401 như trước, KHÔNG phải 429.
         using var anonymous = factory.CreateClient();
+        anonymous.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", "XSRF-TOKEN=booking-auth-test");
+        anonymous.DefaultRequestHeaders.TryAddWithoutValidation("X-XSRF-TOKEN", "booking-auth-test");
         using var unauth = await anonymous.GetAsync("/api/booking/orders");
         Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+        using var anonymousHold = await anonymous.PostAsync("/api/booking/holds", content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousHold.StatusCode);
 
         var owner = Guid.NewGuid();
         using var ownerClient = await ClientAsync(factory, owner);
@@ -333,7 +348,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
-    public async Task AllSixBookingRoutes_CarryALimitPolicy()
+    public async Task AllBookingRoutes_CarryALimitPolicy()
     {
         await using var factory = LimitedFactory();
         var endpoints = factory.Services
@@ -346,10 +361,13 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
         {
             "POST:/api/booking/holds",
             "GET:/api/booking/holds/{id:guid}",
+            "GET:/api/booking/holds/{id:guid}/quote",
             "DELETE:/api/booking/holds/{id:guid}",
             "POST:/api/booking/orders",
+            "POST:/api/booking/orders/{id:guid}/cancel",
             "GET:/api/booking/orders",
-            "GET:/api/booking/orders/{id:guid}"
+            "GET:/api/booking/orders/{id:guid}",
+            "GET:/api/booking/orders/{id:guid}/receipt"
         };
 
         var actual = endpoints
@@ -360,7 +378,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
 
         Assert.Equal(expected.OrderBy(x => x, StringComparer.Ordinal).ToArray(), actual);
 
-        // Cả 6 route đều phải gắn policy, không route nào trần.
+        // Cả 7 route đều phải gắn policy, không route nào trần.
         foreach (var endpoint in endpoints)
         {
             var policy = endpoint.Metadata

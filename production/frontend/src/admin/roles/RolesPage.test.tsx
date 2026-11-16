@@ -5,6 +5,10 @@ import { RolesPage } from './RolesPage';
 const apiFetch = vi.hoisted(() => vi.fn());
 
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
+vi.mock('../../shared/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../shared/auth')>(),
+  useAuth: () => ({ session: { privilegedMfaRequired: false } }),
+}));
 
 const roles = [
   { id: 'role-admin', name: 'admin', scope: 'global', isSystem: true, permissionVersion: 3, rowVersion: 1, description: 'System administrator' },
@@ -38,5 +42,20 @@ describe('RolesPage', () => {
     await waitFor(() => expect(screen.getByText('identity.users.read.global')).toBeInTheDocument());
     expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/roles/role-admin/permissions');
     expect(screen.getByText('Phân cấp truy cập')).toBeInTheDocument();
+  });
+
+  it('keeps system roles read-only and creates a custom role without a system flag', async () => {
+    render(<RolesPage />);
+
+    expect(await screen.findByText('Do seed catalog quản lý · tạo role tùy chỉnh để thay đổi quyền')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo role' }));
+    fireEvent.change(screen.getByLabelText('Tên vai trò'), { target: { value: 'custom_role' } });
+    const createButtons = screen.getAllByRole('button', { name: 'Tạo role' });
+    fireEvent.click(createButtons[createButtons.length - 1]);
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/roles', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ name: 'custom_role', description: '', scope: 'global' }),
+    })));
   });
 });

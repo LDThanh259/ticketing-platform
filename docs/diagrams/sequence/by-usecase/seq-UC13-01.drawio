@@ -1,0 +1,347 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-UC13-01" name="SEQ-UC13-01" useCaseId="UC13-01" useCaseFile="../../usecase/uc-full-he-thong.drawio" useCasePage="group-13-1">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="5086" pageHeight="3437" background="#ffffff" tooltips="1" connect="1" arrows="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="SEQ-UC13-01 · Xem ví vé và chi tiết vé đã mua" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=27;">
+          <mxGeometry as="geometry" x="40" y="20" width="5006" height="42" />
+        </mxCell>
+        <mxCell id="subtitle" value="1 use case ↔ 1 sequence · Lời gọi/điều kiện giữ tên theo source · Nguồn và phần gộp chi tiết trong TRACEABILITY.md" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=17;">
+          <mxGeometry as="geometry" x="40" y="72" width="5006" height="30" />
+        </mxCell>
+        <mxCell id="frame-0" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets">
+          <mxGeometry as="geometry" x="25" y="347" width="5036" height="2855" />
+        </mxCell>
+        <mxCell id="frame-1" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:43 — user.UserId is not Guid actor">
+          <mxGeometry as="geometry" x="34" y="512" width="5018" height="2625" />
+        </mxCell>
+        <mxCell id="frame-2" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:56 — !string.IsNullOrWhiteSpace(cursor)">
+          <mxGeometry as="geometry" x="43" y="677" width="5000" height="1263" />
+        </mxCell>
+        <mxCell id="frame-3" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:132 — separator &lt;= 0">
+          <mxGeometry as="geometry" x="52" y="786" width="4982" height="384" />
+        </mxCell>
+        <mxCell id="frame-4" value="opt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:140 — (FormatException)">
+          <mxGeometry as="geometry" x="61" y="1013" width="4964" height="137" />
+        </mxCell>
+        <mxCell id="frame-5" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — !TryDecodeCursor(cursor, out var ticketId, out var createdAt)">
+          <mxGeometry as="geometry" x="52" y="1231" width="4982" height="654" />
+        </mxCell>
+        <mxCell id="frame-6" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:65 — anchor is null">
+          <mxGeometry as="geometry" x="61" y="1579" width="4964" height="286" />
+        </mxCell>
+        <mxCell id="frame-7" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:73 — page.Count == 0">
+          <mxGeometry as="geometry" x="43" y="2129" width="5000" height="943" />
+        </mxCell>
+        <mxCell id="frame-8" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:14 — ids.Length == 0">
+          <mxGeometry as="geometry" x="52" y="2432" width="4982" height="297" />
+        </mxCell>
+        <mxCell id="frame-9" value="alt" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlFrame;fillColor=none;strokeColor=#92a7b8;align=left;verticalAlign=top;fontSize=16;spacingLeft=8;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:94 — hasMore">
+          <mxGeometry as="geometry" x="52" y="2766" width="4982" height="241" />
+        </mxCell>
+        <mxCell id="lane-0" value="Người mua vé" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="20.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-1" value="CheckoutPage.tsx" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="708.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-2" value="ticketApi.ts" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="1396.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-3" value="ASP.NET Core&#10;authorization pipeline" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2084.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-4" value="TicketingEndpoints" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="2772.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-5" value="TicketQueries" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="3460.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-6" value="PostgreSQL&#10;EF Core / Npgsql" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="4148.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="lane-7" value="BookingTicketDataReader" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=umlLifeline;perimeter=lifelinePerimeter;size=76;fillColor=#eaf2f8;strokeColor=#8098aa;align=center;fontSize=16;">
+          <mxGeometry as="geometry" x="4836.0" y="120" width="230" height="3227" />
+        </mxCell>
+        <mxCell id="annotation-0" value="[Không đạt authentication / policy đã khai báo]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="355" width="4846" height="40" />
+        </mxCell>
+        <mxCell id="divider-1" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="438" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-1" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="120" y="440" width="4846" height="35" />
+        </mxCell>
+        <mxCell id="annotation-2" value="[user.UserId is not Guid actor]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="520" width="4828" height="40" />
+        </mxCell>
+        <mxCell id="divider-3" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="603" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-3" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="129" y="605" width="4828" height="35" />
+        </mxCell>
+        <mxCell id="annotation-4" value="[!string.IsNullOrWhiteSpace(cursor)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="685" width="4810" height="40" />
+        </mxCell>
+        <mxCell id="annotation-5" value="[separator &lt;= 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="794" width="4792" height="40" />
+        </mxCell>
+        <mxCell id="divider-6" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="901" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-6" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="903" width="4792" height="35" />
+        </mxCell>
+        <mxCell id="annotation-7" value="[khi phát sinh catch (FormatException)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="1021" width="4774" height="40" />
+        </mxCell>
+        <mxCell id="annotation-8" value="[!TryDecodeCursor(cursor, out var ticketId, out var createdAt)]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1239" width="4792" height="40" />
+        </mxCell>
+        <mxCell id="divider-9" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1460" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-9" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="1462" width="4792" height="35" />
+        </mxCell>
+        <mxCell id="annotation-10" value="[anchor is null]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="1587" width="4774" height="40" />
+        </mxCell>
+        <mxCell id="divider-11" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1808" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-11" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="156" y="1810" width="4774" height="35" />
+        </mxCell>
+        <mxCell id="divider-12" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="1883" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-12" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="1885" width="4810" height="35" />
+        </mxCell>
+        <mxCell id="annotation-13" value="[page.Count == 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="2137" width="4810" height="40" />
+        </mxCell>
+        <mxCell id="divider-14" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2358" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-14" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="138" y="2360" width="4810" height="35" />
+        </mxCell>
+        <mxCell id="annotation-15" value="[ids.Length == 0]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2440" width="4792" height="40" />
+        </mxCell>
+        <mxCell id="divider-16" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2523" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-16" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2525" width="4792" height="35" />
+        </mxCell>
+        <mxCell id="annotation-17" value="[hasMore]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2774" width="4792" height="40" />
+        </mxCell>
+        <mxCell id="divider-18" value="" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;shape=line;dashed=1;strokeColor=#92a7b8;">
+          <mxGeometry as="geometry" x="45" y="2950" width="4996" height="1" />
+        </mxCell>
+        <mxCell id="annotation-18" value="[else / nhánh còn lại]" vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="147" y="2952" width="4792" height="35" />
+        </mxCell>
+        <mxCell id="message-1" value="1. Xem ví vé và chi tiết vé đã mua" edge="1" parent="1" source="lane-0" target="lane-1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.030988534242330338;entryY=0.030988534242330338;endArrow=block;endFill=1;dashed=0;" evidence="production/frontend/src/checkout/CheckoutPage.tsx:1214 — callback@1207" tooltip="production/frontend/src/checkout/CheckoutPage.tsx:1214 — callback@1207">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-2" value="2. ticketApi.list" edge="1" parent="1" source="lane-1" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.04493337465137899;entryY=0.04493337465137899;endArrow=block;endFill=1;dashed=0;" evidence="production/frontend/src/shared/ticketApi.ts:81 — ticketApi.list" tooltip="production/frontend/src/shared/ticketApi.ts:81 — ticketApi.list">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-3" value="3. GET /api/v1/me/tickets" edge="1" parent="1" source="lane-2" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.05887821506042764;entryY=0.05887821506042764;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-4" value="4. Từ chối trước handler: 401 / 403 theo authentication và authorization" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.08521846916640843;entryY=0.08521846916640843;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-5" value="5. ListMyTickets — sau khi policy/scope cho phép" edge="1" parent="1" source="lane-3" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.1100092965602727;entryY=0.1100092965602727;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:39 — Ticketing.Ticketing.Api.TicketingEndpoints.ListMyTickets" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:39 — Ticketing.Ticketing.Api.TicketingEndpoints.ListMyTickets">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-6" value="6. return Results.Unauthorized()" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.13634955066625348;entryY=0.13634955066625348;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:43 — Results.Unauthorized()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:43 — Results.Unauthorized()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-7" value="7. ListMyTicketsAsync(actor, limit, cursor, ct)" edge="1" parent="1" source="lane-4" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.16114037806011774;entryY=0.16114037806011774;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:44 — queries.ListMyTicketsAsync(actor, limit, cursor, ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:44 — queries.ListMyTicketsAsync(actor, limit, cursor, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-8" value="8. TryDecodeCursor(cursor, var ticketId, var createdAt)" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.18748063216609853;entryY=0.19429810969941122;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — TryDecodeCursor(cursor, out var ticketId, out var createdAt)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — TryDecodeCursor(cursor, out var ticketId, out var createdAt)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="725" />
+              <mxPoint x="3660.0" y="747" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-9" value="9. return false" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.22125813449023862;entryY=0.22807561202355128;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:132 — false" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:132 — false">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="834" />
+              <mxPoint x="3660.0" y="856" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-10" value="10. return DateTime.TryParse(raw.AsSpan(0, separator), System.Globalization.CultureInfo.InvariantCulture,&#10;    System.Globalization.DateTimeStyles.RoundtripKind, out createdAt) &amp;&amp; Guid.T … [đầy đủ trong source/tooltip]" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2534862101022622;entryY=0.2603036876355748;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:133 — DateTime.TryParse(raw.AsSpan(0, separator), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out createdAt) &amp;&amp; Guid.TryParseExact(raw.AsSpan(separator + 1), &quot;N&quot;, out ticketId)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:133 — DateTime.TryParse(raw.AsSpan(0, separator), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out createdAt) &amp;&amp; Guid.TryParseExact(raw.AsSpan(separator + 1), &quot;N&quot;, out ticketId)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="938" />
+              <mxPoint x="3660.0" y="960" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-11" value="11. return false" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.2916021072203285;entryY=0.29841958475364116;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:142 — false" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:142 — false">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1061" />
+              <mxPoint x="3660.0" y="1083" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-12" value="12. Kết quả bool" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.32537960954446854;entryY=0.33219708707778123;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:124 — Ticketing.Ticketing.Application.TicketQueries.TryDecodeCursor" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:124 — Ticketing.Ticketing.Application.TicketQueries.TryDecodeCursor">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1170" />
+              <mxPoint x="3660.0" y="1192" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-13" value="13. Empty()" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3591571118686086;entryY=0.3659745894019213;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — Empty()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — Empty()">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1279" />
+              <mxPoint x="3660.0" y="1301" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-14" value="14. Kết quả TicketPageResponse" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.3805392004958165;entryY=0.3873566780291292;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:119 — Ticketing.Ticketing.Application.TicketQueries.Empty" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:119 — Ticketing.Ticketing.Application.TicketQueries.Empty">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1348" />
+              <mxPoint x="3660.0" y="1370" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-15" value="15. return Empty()" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4019212891230245;entryY=0.4019212891230245;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — Empty()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:58 — Empty()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-16" value="16. SingleOrDefaultAsync(ct)" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.42671211651688873;entryY=0.42671211651688873;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:59 — db.Tickets.AsNoTracking().Where(x =&gt; x.ActorId == actorId &amp;&amp; x.Id == ticketId).Select(x =&gt; (DateTime? )x.CreatedAt).SingleOrDefaultAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:59 — db.Tickets.AsNoTracking().Where(x =&gt; x.ActorId == actorId &amp;&amp; x.Id == ticketId).Select(x =&gt; (DateTime? )x.CreatedAt).SingleOrDefaultAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-17" value="17. Kết quả SingleOrDefaultAsync" edge="1" parent="1" source="lane-6" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4406569569259374;entryY=0.4406569569259374;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:59 — db.Tickets.AsNoTracking().Where(x =&gt; x.ActorId == actorId &amp;&amp; x.Id == ticketId).Select(x =&gt; (DateTime? )x.CreatedAt).SingleOrDefaultAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:59 — db.Tickets.AsNoTracking().Where(x =&gt; x.ActorId == actorId &amp;&amp; x.Id == ticketId).Select(x =&gt; (DateTime? )x.CreatedAt).SingleOrDefaultAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-18" value="18. Empty()" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.4669972110319182;entryY=0.47381468856523085;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:65 — Empty()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:65 — Empty()">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1627" />
+              <mxPoint x="3660.0" y="1649" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-19" value="19. Kết quả TicketPageResponse" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.48837929965912613;entryY=0.4951967771924388;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:119 — Ticketing.Ticketing.Application.TicketQueries.Empty" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:119 — Ticketing.Ticketing.Application.TicketQueries.Empty">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1696" />
+              <mxPoint x="3660.0" y="1718" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-20" value="20. return Empty()" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5097613882863341;entryY=0.5097613882863341;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:65 — Empty()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:65 — Empty()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-21" value="21. LoadPageAsync(actorId, effectiveLimit + 1, cursorId, cursorCreatedAt, ct)" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5639913232104121;entryY=0.5708088007437249;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:70 — LoadPageAsync(actorId, effectiveLimit + 1, cursorId, cursorCreatedAt, ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:70 — LoadPageAsync(actorId, effectiveLimit + 1, cursorId, cursorCreatedAt, ct)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="1940" />
+              <mxPoint x="3660.0" y="1962" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-22" value="22. ToListAsync(ct)" edge="1" parent="1" source="lane-5" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.58537341183762;entryY=0.58537341183762;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:109 — scoped.OrderByDescending(x =&gt; x.CreatedAt).ThenByDescending(x =&gt; x.Id).Take(take).Select(x =&gt; new TicketRow(x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion, x.SeatLabel, x.SectionId, x.CreatedAt, x.EventName, x.ShowStartAt, x.VenueName)).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:109 — scoped.OrderByDescending(x =&gt; x.CreatedAt).ThenByDescending(x =&gt; x.Id).Take(take).Select(x =&gt; new TicketRow(x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion, x.SeatLabel, x.SectionId, x.CreatedAt, x.EventName, x.ShowStartAt, x.VenueName)).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-23" value="23. return scoped.OrderByDescending(x =&gt; x.CreatedAt).ThenByDescending(x =&gt; x.Id).Take(take).Select(x =&gt; new&#10;    TicketRow(x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVer … [đầy đủ trong source/tooltip]" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.5993182522466687;entryY=0.6061357297799814;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:109 — scoped.OrderByDescending(x =&gt; x.CreatedAt).ThenByDescending(x =&gt; x.Id).Take(take).Select(x =&gt; new TicketRow(x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion, x.SeatLabel, x.SectionId, x.CreatedAt, x.EventName, x.ShowStartAt, x.VenueName)).ToListAsync(ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:109 — scoped.OrderByDescending(x =&gt; x.CreatedAt).ThenByDescending(x =&gt; x.Id).Take(take).Select(x =&gt; new TicketRow(x.Id, x.OrderItemId, x.Ordinal, x.ShowId, x.Status, x.TokenVersion, x.SeatLabel, x.SectionId, x.CreatedAt, x.EventName, x.ShowStartAt, x.VenueName)).ToListAsync(ct)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="2054" />
+              <mxPoint x="3660.0" y="2076" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-24" value="24. Empty()" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6374341493647351;entryY=0.6442516268980477;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:73 — Empty()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:73 — Empty()">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="2177" />
+              <mxPoint x="3660.0" y="2199" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-25" value="25. Kết quả TicketPageResponse" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.658816237991943;entryY=0.6656337155252556;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:119 — Ticketing.Ticketing.Application.TicketQueries.Empty" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:119 — Ticketing.Ticketing.Application.TicketQueries.Empty">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="2246" />
+              <mxPoint x="3660.0" y="2268" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-26" value="26. return Empty()" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.6801983266191509;entryY=0.6801983266191509;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:73 — Empty()" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:73 — Empty()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-27" value="27. GetDetailsByOrderItemIdsAsync(itemIds, ct)" edge="1" parent="1" source="lane-5" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7049891540130152;entryY=0.7049891540130152;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:77 — orderReader.GetDetailsByOrderItemIdsAsync(itemIds, ct)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:77 — orderReader.GetDetailsByOrderItemIdsAsync(itemIds, ct)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-28" value="28. return new Dictionary&lt;Guid, BookingTicketOrderDetails&gt;()" edge="1" parent="1" source="lane-7" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7313294081189959;entryY=0.7313294081189959;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:14 — new Dictionary&lt;Guid, BookingTicketOrderDetails&gt;()" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:14 — new Dictionary&lt;Guid, BookingTicketOrderDetails&gt;()">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-29" value="29. ToListAsync(cancellationToken)" edge="1" parent="1" source="lane-7" target="lane-6" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7561202355128602;entryY=0.7561202355128602;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:16 — ( from item in db.OrderItems.AsNoTracking()join order in db.Orders.AsNoTracking()on item.OrderId equals order.Id where ids.Contains(item.Id)select new { OrderItemId = item.Id, order.Id, order.Status, order.PaidAt, order.EventName, order.ShowStartAt, order.VenueName } ).ToListAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:16 — ( from item in db.OrderItems.AsNoTracking()join order in db.Orders.AsNoTracking()on item.OrderId equals order.Id where ids.Contains(item.Id)select new { OrderItemId = item.Id, order.Id, order.Status, order.PaidAt, order.EventName, order.ShowStartAt, order.VenueName } ).ToListAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-30" value="30. Kết quả ToListAsync" edge="1" parent="1" source="lane-6" target="lane-7" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7700650759219089;entryY=0.7700650759219089;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:16 — ( from item in db.OrderItems.AsNoTracking()join order in db.Orders.AsNoTracking()on item.OrderId equals order.Id where ids.Contains(item.Id)select new { OrderItemId = item.Id, order.Id, order.Status, order.PaidAt, order.EventName, order.ShowStartAt, order.VenueName } ).ToListAsync(cancellationToken)" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:16 — ( from item in db.OrderItems.AsNoTracking()join order in db.Orders.AsNoTracking()on item.OrderId equals order.Id where ids.Contains(item.Id)select new { OrderItemId = item.Id, order.Id, order.Status, order.PaidAt, order.EventName, order.ShowStartAt, order.VenueName } ).ToListAsync(cancellationToken)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-31" value="31. return rows.ToDictionary(row =&gt; row.OrderItemId, row =&gt; new BookingTicketOrderDetails(row.Id, row.Status,&#10;    row.PaidAt, row.EventName, row.ShowStartAt, row.VenueName))" edge="1" parent="1" source="lane-7" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.7840099163309575;entryY=0.7840099163309575;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:30 — rows.ToDictionary(row =&gt; row.OrderItemId, row =&gt; new BookingTicketOrderDetails(row.Id, row.Status, row.PaidAt, row.EventName, row.ShowStartAt, row.VenueName))" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:30 — rows.ToDictionary(row =&gt; row.OrderItemId, row =&gt; new BookingTicketOrderDetails(row.Id, row.Status, row.PaidAt, row.EventName, row.ShowStartAt, row.VenueName))">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-32" value="32. Kết quả Task&lt;IReadOnlyDictionary&lt;Guid, BookingTicketOrderDetails&gt;&gt;" edge="1" parent="1" source="lane-7" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8084908583823985;entryY=0.8084908583823985;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:10 — Ticketing.Booking.Infrastructure.Services.BookingTicketDataReader.GetDetailsByOrderItemIdsAsync" tooltip="production/backend/src/Modules/Ticketing.Booking/Infrastructure/Services/BookingTicketDataReader.cs:10 — Ticketing.Booking.Infrastructure.Services.BookingTicketDataReader.GetDetailsByOrderItemIdsAsync">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-33" value="33. EncodeCursor(last.TicketId, last.CreatedAt)" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8348311124883793;entryY=0.841648590021692;endArrow=block;endFill=1;dashed=0;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:94 — EncodeCursor(last.TicketId, last.CreatedAt)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:94 — EncodeCursor(last.TicketId, last.CreatedAt)">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="2814" />
+              <mxPoint x="3660.0" y="2836" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-34" value="34. Kết quả string" edge="1" parent="1" source="lane-5" target="lane-5" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8562132011155872;entryY=0.8630306786488999;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:121 — Ticketing.Ticketing.Application.TicketQueries.EncodeCursor" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:121 — Ticketing.Ticketing.Application.TicketQueries.EncodeCursor">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="3660.0" y="2883" />
+              <mxPoint x="3660.0" y="2905" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="message-35" value="35. return new TicketPageResponse(items, hasMore ? EncodeCursor(last.TicketId, last.CreatedAt) : null, hasMore)" edge="1" parent="1" source="lane-5" target="lane-4" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.8946389835760769;entryY=0.8946389835760769;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:93 — new TicketPageResponse(items, hasMore ? EncodeCursor(last.TicketId, last.CreatedAt) : null, hasMore)" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Application/TicketQueries.cs:93 — new TicketPageResponse(items, hasMore ? EncodeCursor(last.TicketId, last.CreatedAt) : null, hasMore)">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-36" value="36. return Results.Ok(new { items = page.Items, nextCursor = page.NextCursor, hasMore = page.HasMore })" edge="1" parent="1" source="lane-4" target="lane-3" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9147815308335916;entryY=0.9147815308335916;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:45 — Results.Ok(new { items = page.Items, nextCursor = page.NextCursor, hasMore = page.HasMore })" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:45 — Results.Ok(new { items = page.Items, nextCursor = page.NextCursor, hasMore = page.HasMore })">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-37" value="37. HTTP response theo kết quả handler" edge="1" parent="1" source="lane-3" target="lane-2" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.9349240780911063;entryY=0.9349240780911063;endArrow=open;endFill=0;dashed=1;" evidence="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets" tooltip="production/backend/src/Modules/Ticketing.Ticketing/Api/TicketingEndpoints.cs:25 — Authorization metadata: TicketingEndpoints.ListMyTickets">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="message-38" value="38. Nhận kết quả / lỗi của Promise request" edge="1" parent="1" source="lane-1" target="lane-0" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;fontSize=16;labelBackgroundColor=#ffffff;verticalAlign=bottom;spacingBottom=5;strokeColor=#526d83;exitX=0.5;entryX=0.5;exitPerimeter=0;entryPerimeter=0;exitY=0.955066625348621;entryY=0.955066625348621;endArrow=open;endFill=0;dashed=1;" evidence="production/frontend/src/checkout/CheckoutPage.tsx:1214 — callback@1207" tooltip="production/frontend/src/checkout/CheckoutPage.tsx:1214 — callback@1207">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="footer" value="Source là căn cứ; actor/trigger và UI không được tự thay bằng database. Dòng return/throw kết thúc lời gọi tương ứng; các fragment biểu diễn nhánh nguồn. Call gộp vẫn có tên và source trong truy vết." vertex="1" parent="1" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#17324d;text;fillColor=none;strokeColor=none;align=left;verticalAlign=top;fontSize=16;">
+          <mxGeometry as="geometry" x="40" y="3372" width="5006" height="45" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

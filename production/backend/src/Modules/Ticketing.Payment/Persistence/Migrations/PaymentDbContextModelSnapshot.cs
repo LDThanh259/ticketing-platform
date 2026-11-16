@@ -91,6 +91,10 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTime?>("RefundedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -165,6 +169,13 @@ namespace Ticketing.Payment.Persistence.Migrations
                     b.Property<DateTime?>("LastReconciledAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ManualReviewAcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ManualReviewAcknowledgedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTime?>("NextReconciliationAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -203,6 +214,10 @@ namespace Ticketing.Payment.Persistence.Migrations
                     b.Property<string>("ReconciliationNote")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<bool>("RequiresManualReview")
                         .HasColumnType("boolean");
@@ -273,6 +288,67 @@ namespace Ticketing.Payment.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("payment_provider_events", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Payment.Domain.ProviderFeeRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("AmountMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("PaymentAttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReferenceId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("ReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentAttemptId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "ReportedAt");
+
+                    b.ToTable("provider_fee_records", null, t =>
+                        {
+                            t.HasCheckConstraint("chk_provider_fee_amount_status", "(\"Status\" = 'Unknown' AND \"AmountMinor\" IS NULL) OR (\"Status\" IN ('Reported','Reconciled') AND \"AmountMinor\" IS NOT NULL AND \"AmountMinor\" >= 0 AND \"Source\" IS NOT NULL AND \"Source\" <> '' AND \"ReferenceId\" IS NOT NULL AND \"ReferenceId\" <> '' AND \"ReportedAt\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Ticketing.Payment.Domain.ProviderFeeRecord", b =>
+                {
+                    b.HasOne("Ticketing.Payment.Domain.PaymentAttempt", "PaymentAttempt")
+                        .WithMany("ProviderFeeRecords")
+                        .HasForeignKey("PaymentAttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PaymentAttempt");
+                });
+
+            modelBuilder.Entity("Ticketing.Payment.Domain.PaymentAttempt", b =>
+                {
+                    b.Navigation("ProviderFeeRecords");
                 });
 #pragma warning restore 612, 618
         }

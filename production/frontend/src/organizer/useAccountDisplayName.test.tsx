@@ -16,6 +16,7 @@ let mockSession: {
 
 /** Đây là lý do hook này tồn tại: `subject` là user id, không bao giờ được hiện làm tên. */
 const SUBJECT_UUID = '8f3b1c2d-4e5a-6b7c-8d9e-0a1b2c3d4e5f';
+const OFFLINE_USER_UUID = '9f3b1c2d-4e5a-6b7c-8d9e-0a1b2c3d4e5f';
 
 function Probe() {
   return <span data-testid="name">{useAccountDisplayName()}</span>;
@@ -37,7 +38,7 @@ describe('useAccountDisplayName', () => {
   });
 
   it('falls back to session.userName when the profile cannot be loaded', async () => {
-    mockSession.subject = SUBJECT_UUID;
+    mockSession.subject = OFFLINE_USER_UUID;
     mockSession.userName = 'an.nguyen@example.com';
     getAccountProfile.mockRejectedValue(new Error('offline'));
 

@@ -1,0 +1,188 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" agent="Codex" version="24.7.17" compressed="false">
+  <diagram id="seq-05-quet-qr-check-in" name="seq-05-quet-qr-check-in">
+    <mxGraphModel dx="3600" dy="2400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3600" pageHeight="2400" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="c48" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="90" y="1156" width="3420" height="248" />
+        </mxCell>
+        <mxCell id="c41" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="78" y="988" width="3444" height="434" />
+        </mxCell>
+        <mxCell id="c34" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="66" y="820" width="3468" height="620" />
+        </mxCell>
+        <mxCell id="c28" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="54" y="686" width="3492" height="772" />
+        </mxCell>
+        <mxCell id="c21" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="42" y="518" width="3516" height="958" />
+        </mxCell>
+        <mxCell id="c12" value="alt" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlFrame;labelPosition=left;align=left;verticalAlign=top;fillColor=none;strokeColor=#879aa8;fontSize=16;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="30" y="282" width="3540" height="1212" />
+        </mxCell>
+        <mxCell id="c1" value="SEQ-05 • Quét QR và check-in trực tuyến" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=25;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="20" width="3520" height="38" />
+        </mxCell>
+        <mxCell id="c2" value="Hiện trạng source • Mũi tên đặc: gọi đồng bộ; nét đứt: trả về; mũi tên mở: thông điệp bất đồng bộ • 27/10/2026" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="62" width="3520" height="34" />
+        </mxCell>
+        <mxCell id="c3" value="Nhân viên soát vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="10.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c4" value="StaffScannerPage" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/frontend/src/scanner/StaffScannerPage.tsx :: submitToken" tooltip="production/frontend/src/scanner/StaffScannerPage.tsx :: submitToken">
+          <mxGeometry as="geometry" x="573.3333333333334" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c5" value="AdmissionEndpoints" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: CheckInAsync" tooltip="production/backend/src/Modules/Ticketing.Admission/Api/AdmissionEndpoints.cs :: CheckInAsync">
+          <mxGeometry as="geometry" x="1136.6666666666667" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c6" value="CheckInService" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Admission/Application/CheckInService.cs :: ExecuteAsync" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/CheckInService.cs :: ExecuteAsync">
+          <mxGeometry as="geometry" x="1700.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c7" value="CheckInAuthorizationService" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Modules/Ticketing.Admission/Application/CheckInAuthorizationService.cs :: AuthorizeAsync" tooltip="production/backend/src/Modules/Ticketing.Admission/Application/CheckInAuthorizationService.cs :: AuthorizeAsync">
+          <mxGeometry as="geometry" x="2263.3333333333335" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c8" value="TicketQrVerifier" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1" evidence="production/backend/src/Ticketing.Core/Contracts/TicketQrVerifier.cs :: Verify" tooltip="production/backend/src/Ticketing.Core/Contracts/TicketQrVerifier.cs :: Verify">
+          <mxGeometry as="geometry" x="2826.666666666667" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c9" value="PostgreSQL&#10;AdmissionDbContext / TicketRowLock" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=umlLifeline;perimeter=lifelinePerimeter;size=72;fillColor=#eaf2f8;strokeColor=#8597a7;fontSize=15;align=center;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="3390.0" y="120" width="200" height="2170" />
+        </mxCell>
+        <mxCell id="c10" value="1. Chọn show/cổng được phân công; quét QR" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.04608294930875576;entryX=0.5;entryY=0.04608294930875576;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c3" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c11" value="2. POST /api/admission/check-ins + Idempotency-Key + X-Scanner-Device-Id" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.06175115207373272;entryX=0.5;entryY=0.06175115207373272;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c4" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c13" value="[thiếu session]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="285" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c14" value="3. 401 UNAUTHENTICATED" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.09308755760368663;entryX=0.5;entryY=0.09308755760368663;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c15" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="45" y="344" width="3510" height="1" />
+        </mxCell>
+        <mxCell id="c16" value="[đã xác thực]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="155" y="349" width="3350" height="26" />
+        </mxCell>
+        <mxCell id="c17" value="4. ExecuteAsync(request, key, staffId, correlationId)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.12350230414746544;entryX=0.5;entryY=0.12350230414746544;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c6">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c18" value="5. BeginAsync; GateRowLock FOR SHARE; kiểm tra gate active và đúng show" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.1391705069124424;entryX=0.5;entryY=0.1391705069124424;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c19" value="6. AuthorizeAsync(showId, gateId, dbNow)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.15483870967741936;entryX=0.5;entryY=0.15483870967741936;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c7">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c20" value="7. Đọc assignment và quyền theo DB" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.17050691244239632;entryX=0.5;entryY=0.17050691244239632;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c7" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c22" value="[cổng không hợp lệ hoặc không có quyền]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="521" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c23" value="8. RollbackAsync" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.20184331797235022;entryX=0.5;entryY=0.20184331797235022;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c24" value="9. 403 Forbidden; chưa đọc dữ liệu vé" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.21751152073732719;entryX=0.5;entryY=0.21751152073732719;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c25" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="57" y="614" width="3486" height="1" />
+        </mxCell>
+        <mxCell id="c26" value="[scope hợp lệ, show chưa bị hủy]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="167" y="619" width="3326" height="26" />
+        </mxCell>
+        <mxCell id="c27" value="10. CheckInIdempotencyStore.TryBeginAsync(staff, show, key, fingerprint)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.24792626728110598;entryX=0.5;entryY=0.24792626728110598;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c29" value="[replay / key dùng cho request khác / đang xử lý]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="179" y="689" width="3302" height="26" />
+        </mxCell>
+        <mxCell id="c30" value="11. Replay status/body hoặc IdempotencyKeyReused / IdempotencyInProgress" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.27926267281105993;entryX=0.5;entryY=0.27926267281105993;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c31" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="69" y="748" width="3462" height="1" />
+        </mxCell>
+        <mxCell id="c32" value="[request mới]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="179" y="753" width="3302" height="26" />
+        </mxCell>
+        <mxCell id="c33" value="12. Verify(qrToken, public keys, issuer, audience, clockSkew)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.3096774193548387;entryX=0.5;entryY=0.3096774193548387;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c8">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c35" value="[QR hết hạn hoặc sai chữ ký]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="191" y="823" width="3278" height="26" />
+        </mxCell>
+        <mxCell id="c36" value="13. CompleteAsync kết quả từ chối; CommitAsync" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.34101382488479265;entryX=0.5;entryY=0.34101382488479265;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c37" value="14. ExpiredToken / InvalidToken" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.3566820276497696;entryX=0.5;entryY=0.3566820276497696;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c38" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="81" y="916" width="3438" height="1" />
+        </mxCell>
+        <mxCell id="c39" value="[QR hợp lệ]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="191" y="921" width="3278" height="26" />
+        </mxCell>
+        <mxCell id="c40" value="15. ticketGuard.LockAsync(ticketId) — cùng khóa với TicketRevoker" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.3870967741935484;entryX=0.5;entryY=0.3870967741935484;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c42" value="[snapshot.ShowId khác request.ShowId / Revoked / sai TokenVersion]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="203" y="991" width="3254" height="26" />
+        </mxCell>
+        <mxCell id="c43" value="16. DenyAsync: lưu idempotency; commit" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.4184331797235023;entryX=0.5;entryY=0.4184331797235023;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c44" value="17. WrongShow / Revoked / InvalidToken" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.43410138248847924;entryX=0.5;entryY=0.43410138248847924;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c45" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="93" y="1084" width="3414" height="1" />
+        </mxCell>
+        <mxCell id="c46" value="[vé thuộc đúng show và còn hiệu lực]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="203" y="1089" width="3254" height="26" />
+        </mxCell>
+        <mxCell id="c47" value="18. SELECT CheckIns WHERE TicketId; unique(TicketId) ngăn nhận trùng" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.4645161290322581;entryX=0.5;entryY=0.4645161290322581;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c49" value="[vé đã có check-in với key khác]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="215" y="1159" width="3230" height="26" />
+        </mxCell>
+        <mxCell id="c50" value="19. AlreadyUsed + CheckedInAt lần đầu" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.49585253456221196;entryX=0.5;entryY=0.49585253456221196;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c51" value="" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;shape=line;strokeColor=#879aa8;dashed=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="105" y="1218" width="3390" height="1" />
+        </mxCell>
+        <mxCell id="c52" value="[vé chưa check-in]" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontStyle=1;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="215" y="1223" width="3230" height="26" />
+        </mxCell>
+        <mxCell id="c53" value="20. INSERT CheckIn(Outcome=Accepted); CompleteAsync; CommitAsync" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5262672811059907;entryX=0.5;entryY=0.5262672811059907;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c54" value="21. Accepted(CheckInResponse)" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5419354838709678;entryX=0.5;entryY=0.5419354838709678;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c6" target="c5">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c55" value="22. ScanAttemptAuditService.RecordAsync" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=block;endFill=1;dashed=0;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5576036866359447;entryX=0.5;entryY=0.5576036866359447;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c9">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c56" value="23. 200 accepted + snapshot ghế/khu vực/sự kiện" style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;fontSize=15;labelBackgroundColor=#ffffff;strokeColor=#526777;endArrow=open;endFill=0;dashed=1;fontSize=16;verticalAlign=bottom;spacingBottom=4;exitX=0.5;exitY=0.5732718894009217;entryX=0.5;entryY=0.5732718894009217;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" source="c5" target="c4">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="c57" value="QR key ring không sẵn sàng: rollback reservation và trả 503 QR_KEYS_UNAVAILABLE. Validation payload/key lỗi: trả ValidationError." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1502" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c58" value="Check-in không đổi TicketStatus sang CheckedIn: Admission sở hữu lịch sử sử dụng. Offline/sync có endpoint riêng, không được mô tả như quét online thành công." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="70" y="1536" width="3450" height="30" />
+        </mxCell>
+        <mxCell id="c59" value="Các nhánh trả lỗi kết thúc request. Cột PostgreSQL gộp các DbContext/SQL được ghi rõ trên từng message; không biểu diễn database riêng cho từng module." style="whiteSpace=wrap;html=0;fontFamily=Arial;fontColor=#172b4d;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=14;fontStyle=0;spacing=3;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="2350" width="3520" height="28" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

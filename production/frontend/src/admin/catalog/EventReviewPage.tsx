@@ -49,7 +49,9 @@ function statusLabel(status: EventStatusNumber): string {
 export function EventReviewPage() {
   const { hasPermission, session } = useAuth();
   const canApprove = hasPermission('catalog.events.approve.global');
-  const canReview = canApprove && session?.isMfa === true;
+  const mfaRequired = session?.privilegedMfaRequired !== false;
+  const mfaBlocked = canApprove && mfaRequired && session?.isMfa !== true;
+  const canReview = canApprove && !mfaBlocked;
   const [events, setEvents] = useState<CatalogEventDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -226,6 +228,7 @@ export function EventReviewPage() {
         <EventDetailView
           event={detailEvent}
           canReview={canReview}
+          mfaBlocked={mfaBlocked}
           busy={busyId !== null}
           onBack={() => setDetailId(null)}
           onApprove={() => openDialog(detailEvent, 'approve')}
@@ -244,8 +247,8 @@ export function EventReviewPage() {
             Quản lý sự kiện
           </h2>
           <p className="page-subtitle">
-            Kiểm tra nội dung và phát hành sự kiện đã gửi từ ban tổ chức. Duyệt sự kiện bắt buộc có
-            MFA.
+            Kiểm tra nội dung và phát hành sự kiện đã gửi từ ban tổ chức.
+            {mfaRequired ? ' Duyệt sự kiện yêu cầu MFA.' : ' Policy MFA khi duyệt đang tắt.'}
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -265,7 +268,7 @@ export function EventReviewPage() {
         </div>
       </div>
 
-      {canApprove && !canReview && (
+      {mfaBlocked && (
         <div className="event-review-mfa" role="status">
           <span className="event-review-mfa-icon" aria-hidden="true">
             <ShieldCheck className="t-ic" />
@@ -303,7 +306,7 @@ export function EventReviewPage() {
         <div className="t-kpi acc">
           <span className="t-kpi-l">Chờ duyệt</span>
           <strong className="t-kpi-v">{pendingCount}</strong>
-          <span className="t-kpi-d">Cần MFA để phê duyệt</span>
+          <span className="t-kpi-d">{mfaRequired ? 'Cần MFA để phê duyệt' : 'Có thể phê duyệt không cần MFA'}</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Đã xuất bản</span>
@@ -537,8 +540,10 @@ export function EventReviewPage() {
                                   {isBusy ? 'Đang xử lý…' : 'Từ chối'}
                                 </button>
                               </>
-                            ) : isPending && !canReview ? (
+                            ) : isPending && mfaBlocked ? (
                               <span className="t-hint">Cần MFA</span>
+                            ) : isPending && !canApprove ? (
+                              <span className="t-hint">Chưa có quyền</span>
                             ) : (
                               <span className="t-hint">—</span>
                             )}

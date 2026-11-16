@@ -7,7 +7,9 @@ namespace Ticketing.Inventory.Application;
 /// <param name="TicketTypeId">Hạng vé sở hữu ghế — dùng để tra section của hạng vé reserved.</param>
 /// <param name="RowLabel">Hàng của ghế, denormalize lúc Provision và bất biến sau đó.</param>
 /// <param name="SeatNumber">Số ghế, denormalize lúc Provision và bất biến sau đó.</param>
-public sealed record InventorySeatMetadata(Guid InventoryUnitId, Guid TicketTypeId, string RowLabel, string SeatNumber)
+/// <param name="ShowId">Suất diễn sở hữu ghế.</param>
+public sealed record InventorySeatMetadata(
+    Guid InventoryUnitId, Guid ShowId, Guid TicketTypeId, string RowLabel, string SeatNumber)
 {
     /// <summary>
     /// Nhãn ghế dạng hiển thị, ví dụ "A-12". Không suy ra lại từ SeatDefinition ở thời điểm đọc
@@ -38,8 +40,8 @@ public interface IInventoryItemMetadataReader
         IReadOnlyCollection<Guid> inventoryUnitIds,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Hạng vé của từng bucket GA. Bucket không tồn tại thì không có trong kết quả.</summary>
+    /// <summary>Hạng vé của bucket GA thuộc show. Bucket không tồn tại hoặc khác show thì bị bỏ qua.</summary>
     Task<IReadOnlyDictionary<Guid, Guid>> GetBucketTicketTypeIdsAsync(
-        IReadOnlyCollection<Guid> bucketIds,
+        Guid showId, IReadOnlyCollection<Guid> bucketIds,
         CancellationToken cancellationToken = default);
 }

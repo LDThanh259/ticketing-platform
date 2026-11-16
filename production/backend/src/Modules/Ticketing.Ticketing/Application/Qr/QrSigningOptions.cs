@@ -36,10 +36,10 @@ public sealed class QrKeyOptions
     /// <summary>Định danh key đưa vào header token và payload.</summary>
     public string Kid { get; set; } = string.Empty;
 
-    /// <summary>Private key PKCS#8 ở dạng PEM (chuỗi nhiều dòng) hoặc base64 của PEM đó.</summary>
+    /// <summary>Private key PKCS#8 ở dạng PEM (chuỗi nhiều dòng) hoặc base64 của PEM đó; chỉ dùng khi PrivateKeyFile trống.</summary>
     public string PrivateKeyPem { get; set; } = string.Empty;
 
-    /// <summary>Mounted secret file containing PKCS#8 PEM; preferred over embedding key material in environment variables.</summary>
+    /// <summary>Mounted secret file containing PKCS#8 PEM; takes precedence over PrivateKeyPem and never falls back if unreadable.</summary>
     public string PrivateKeyFile { get; set; } = string.Empty;
 
     /// <summary>Thời điểm bắt đầu dùng để ký/xác minh.</summary>

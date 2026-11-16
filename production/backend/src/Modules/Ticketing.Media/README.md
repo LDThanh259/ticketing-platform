@@ -58,7 +58,7 @@ Options/            MediaOptions, MediaModuleOptions
 Chọn qua `Media:StorageProvider`:
 
 - **Local** (mặc định): lưu vào `Media:Local:RootPath` (vd `C:\TicketingMediaStorage`). Upload lớn dùng internal endpoints.
-- **MinIO**: S3-compatible; presigned URLs thật cho upload/download. Cấu hình `Media:MinIO` (endpoint, credentials, bucket, `PresignedUrlExpiryMinutes`).
+- **MinIO**: S3-compatible; presigned URLs thật cho upload/download. Cấu hình `Media:MinIO` (internal `Endpoint`, optional browser-reachable `PublicEndpoint`, credentials, bucket, `PresignedUrlExpiryMinutes`).
 
 Cả hai đều implement `IStorageProvider` + `IChunkedStorageProvider`.
 
@@ -84,7 +84,7 @@ Cả hai đều implement `IStorageProvider` + `IChunkedStorageProvider`.
   "ChunkSizeMb": 8,
   "SessionExpiryHours": 24,
   "Local": { "RootPath": "C:\\TicketingMediaStorage" },
-  "MinIO": { "Endpoint": "localhost:9000", "AccessKey": "minioadmin", "SecretKey": "minioadmin",
+  "MinIO": { "Endpoint": "localhost:9000", "PublicEndpoint": "localhost:9000", "AccessKey": "minioadmin", "SecretKey": "minioadmin",
              "BucketName": "ticketing-media", "UseSsl": false, "PresignedUrlExpiryMinutes": 15 }
 }
 ```

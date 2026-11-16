@@ -61,13 +61,22 @@ public sealed class PostgresUserProvisioningService(IConfiguration configuration
             throw new InvalidOperationException("ConnectionStrings:Postgres is required for PostgresUserProvisioningService.");
         }
 
-        await using var connection = new NpgsqlConnection(connectionString);
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(builder.SearchPath))
+        {
+            builder.SearchPath = "identity,public";
+        }
+
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
 
         var normalizedEmail = NormalizeEmail(email);
+        Guid? subjectGuid = Guid.TryParse(externalSubject, out var parsedId) ? parsedId : null;
+
         var existing = await TryFindByExternalSubjectAsync(
             connection,
             externalSubject,
+            subjectGuid,
             normalizedEmail,
             displayName,
             cancellationToken);
@@ -76,32 +85,23 @@ public sealed class PostgresUserProvisioningService(IConfiguration configuration
             return existing;
         }
 
-        if (normalizedEmail is not null)
-        {
-            var adopted = await TryAdoptByEmailAsync(
-                connection,
-                externalSubject,
-                normalizedEmail,
-                displayName,
-                cancellationToken);
-            if (adopted is not null)
-            {
-                return adopted;
-            }
-        }
+        // D1: No email adoption or role copying! Provisioning strictly matches by subject/id.
+        var targetId = subjectGuid ?? Guid.NewGuid();
 
         await using var cmd = new NpgsqlCommand(
             """
-            INSERT INTO users (id, external_subject, email, display_name, status, created_at)
-            VALUES (@id, @external_subject, @email, @display_name, 'active', now())
+            INSERT INTO identity.users (id, user_name, normalized_user_name, external_subject, email, normalized_email, display_name, status, created_at, updated_at)
+            VALUES (@id, COALESCE(@email, @id::text), UPPER(COALESCE(@email, @id::text)), @external_subject, @email, UPPER(@email), @display_name, 'active', now(), now())
             ON CONFLICT (external_subject) DO UPDATE
-                SET display_name = COALESCE(EXCLUDED.display_name, users.display_name),
-                    email = COALESCE(EXCLUDED.email, users.email)
+                SET display_name = COALESCE(EXCLUDED.display_name, identity.users.display_name),
+                    email = COALESCE(EXCLUDED.email, identity.users.email),
+                    normalized_email = COALESCE(EXCLUDED.normalized_email, identity.users.normalized_email),
+                    updated_at = now()
             RETURNING id, status;
             """,
             connection);
 
-        cmd.Parameters.AddWithValue("id", Guid.NewGuid());
+        cmd.Parameters.AddWithValue("id", targetId);
         cmd.Parameters.AddWithValue("external_subject", externalSubject);
         cmd.Parameters.AddWithValue("email", (object?)normalizedEmail ?? DBNull.Value);
         cmd.Parameters.AddWithValue("display_name", (object?)displayName ?? DBNull.Value);
@@ -121,21 +121,26 @@ public sealed class PostgresUserProvisioningService(IConfiguration configuration
     private static async Task<ProvisionedUser?> TryFindByExternalSubjectAsync(
         NpgsqlConnection connection,
         string externalSubject,
+        Guid? subjectGuid,
         string? normalizedEmail,
         string? displayName,
         CancellationToken cancellationToken)
     {
         await using var cmd = new NpgsqlCommand(
             """
-            UPDATE users
+            UPDATE identity.users
             SET email = COALESCE(@email, email),
+                normalized_email = COALESCE(UPPER(@email), normalized_email),
                 display_name = COALESCE(@display_name, display_name),
                 updated_at = now()
             WHERE external_subject = @external_subject
+               OR (@has_id AND id = @id)
             RETURNING id, status;
             """,
             connection);
         cmd.Parameters.AddWithValue("external_subject", externalSubject);
+        cmd.Parameters.AddWithValue("has_id", subjectGuid.HasValue);
+        cmd.Parameters.AddWithValue("id", (object?)subjectGuid ?? DBNull.Value);
         cmd.Parameters.AddWithValue("email", (object?)normalizedEmail ?? DBNull.Value);
         cmd.Parameters.AddWithValue("display_name", (object?)displayName ?? DBNull.Value);
 
@@ -147,93 +152,6 @@ public sealed class PostgresUserProvisioningService(IConfiguration configuration
 
         var user = new ProvisionedUser(reader.GetGuid(0), reader.GetString(1));
         await reader.DisposeAsync();
-
-        if (normalizedEmail is not null)
-        {
-            await CopyAssignmentsFromEmailUserAsync(connection, user.UserId, normalizedEmail, cancellationToken);
-        }
-
         return user;
-    }
-
-    private static async Task<ProvisionedUser?> TryAdoptByEmailAsync(
-        NpgsqlConnection connection,
-        string externalSubject,
-        string normalizedEmail,
-        string? displayName,
-        CancellationToken cancellationToken)
-    {
-        await using var cmd = new NpgsqlCommand(
-            """
-            UPDATE users
-            SET external_subject = @external_subject,
-                display_name = COALESCE(@display_name, display_name),
-                updated_at = now()
-            WHERE email = @email
-              AND external_subject <> @external_subject
-            RETURNING id, status;
-            """,
-            connection);
-        cmd.Parameters.AddWithValue("external_subject", externalSubject);
-        cmd.Parameters.AddWithValue("email", normalizedEmail);
-        cmd.Parameters.AddWithValue("display_name", (object?)displayName ?? DBNull.Value);
-
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-        {
-            return null;
-        }
-
-        return new ProvisionedUser(reader.GetGuid(0), reader.GetString(1));
-    }
-
-    private static async Task CopyAssignmentsFromEmailUserAsync(
-        NpgsqlConnection connection,
-        Guid targetUserId,
-        string normalizedEmail,
-        CancellationToken cancellationToken)
-    {
-        await using var cmd = new NpgsqlCommand(
-            """
-            WITH source_users AS (
-                SELECT id
-                FROM users
-                WHERE email = @email
-                  AND id <> @target_user_id
-            )
-            INSERT INTO user_roles (id, user_id, role_id, org_id, assigned_by, assigned_at, row_version)
-            SELECT gen_random_uuid(), @target_user_id, ur.role_id, ur.org_id, ur.assigned_by, now(), 1
-            FROM user_roles ur
-            JOIN source_users su ON su.id = ur.user_id
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM user_roles existing
-                WHERE existing.user_id = @target_user_id
-                  AND existing.role_id = ur.role_id
-                  AND existing.org_id IS NOT DISTINCT FROM ur.org_id
-            );
-
-            WITH source_users AS (
-                SELECT id
-                FROM users
-                WHERE email = @email
-                  AND id <> @target_user_id
-            )
-            INSERT INTO user_permissions (id, user_id, permission_id, org_id, effect, assigned_by, assigned_at, row_version)
-            SELECT gen_random_uuid(), @target_user_id, up.permission_id, up.org_id, up.effect, up.assigned_by, now(), 1
-            FROM user_permissions up
-            JOIN source_users su ON su.id = up.user_id
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM user_permissions existing
-                WHERE existing.user_id = @target_user_id
-                  AND existing.permission_id = up.permission_id
-                  AND existing.org_id IS NOT DISTINCT FROM up.org_id
-            );
-            """,
-            connection);
-        cmd.Parameters.AddWithValue("target_user_id", targetUserId);
-        cmd.Parameters.AddWithValue("email", normalizedEmail);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 }

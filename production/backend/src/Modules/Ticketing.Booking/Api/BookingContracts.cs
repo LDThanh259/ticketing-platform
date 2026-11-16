@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Ticketing.Booking.Api;
 
 // =====================================================================================
@@ -9,8 +11,8 @@ namespace Ticketing.Booking.Api;
 //                sẽ bị bỏ qua — System.Text.Json bỏ qua member lạ và DTO không khai báo nó.
 //   - Response : KHÔNG có buyer PII (tên/email/điện thoại), không có payment instrument,
 //                gateway reference/secret/token/signature, không có idempotency key và
-//                không có actorId nội bộ. Hold không lưu PII; Order hiện cũng chưa lưu
-//                buyer fields (xem docs/module-booking/03-trien-khai.md — gate còn mở).
+//                không có actorId nội bộ. Hold không lưu PII; Order lưu buyer snapshot và
+//                consent nội bộ, nhưng không trả các trường đó trong response.
 // =====================================================================================
 
 // -------------------------------------------------------------------------------------
@@ -34,11 +36,22 @@ public sealed record CreateOrderBody(
     bool TermsAccepted,
     string? TermsVersion,
     long AcceptedTotal,
+    [property: Range(1, int.MaxValue)] int AcceptedFeePolicyVersion,
     /// <summary>
     /// Currency buyer đã xác nhận (ISO 4217). TUỲ chọn: bỏ trống thì không kiểm tra.
     /// Có giá trị mà lệch với giá máy chủ thì trả PriceChanged, y hệt acceptedTotal.
     /// </summary>
     string? AcceptedCurrency = null);
+
+public sealed record FeeQuoteResponse(
+    long TicketSubtotalMinor,
+    long PlatformFeeMinor,
+    long VatOnFeeMinor,
+    long BuyerTotalMinor,
+    string Currency,
+    string FeeBearer,
+    Guid FeePolicyId,
+    int FeePolicyVersion);
 
 public sealed record BuyerBody(string? FullName, string? Email, string? Phone);
 
@@ -89,11 +102,24 @@ public sealed record OrderView(
     DateTime ExpiresAt,
     DateTime CreatedAt,
     IReadOnlyList<OrderItemView> Items,
+    long TicketSubtotalMinor,
+    long PlatformFeeMinor,
+    long VatOnFeeMinor,
+    long BuyerTotalMinor,
+    string? FeeBearer,
+    Guid FeePolicyId,
+    int FeePolicyVersion,
     string? EventName = null,
     DateTime? ShowStartAt = null,
     string? VenueName = null,
     string? VenueAddress = null,
     DateTime? PaidAt = null);
+
+/// <summary>
+/// Contact details for the paid order's own receipt view. This PII is returned only by the
+/// owner-scoped, no-store receipt endpoint; it is intentionally excluded from OrderView.
+/// </summary>
+public sealed record OrderReceiptView(string? BuyerFullName, string? BuyerEmail, string? BuyerPhone);
 
 /// <summary>Snapshot giá tại thời điểm checkout, gom theo TicketTypeId.</summary>
 public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null);

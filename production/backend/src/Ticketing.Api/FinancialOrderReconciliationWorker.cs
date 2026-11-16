@@ -22,8 +22,14 @@ internal sealed class FinancialOrderReconciliationWorker(
             SELECT 'order_item_total_mismatch', o."Id"
             FROM "orders" o
             LEFT JOIN "order_items" i ON i."OrderId" = o."Id"
-            GROUP BY o."Id", o."AmountMinor"
-            HAVING o."AmountMinor"::numeric <> COALESCE(SUM(i."UnitPriceMinor"::numeric * i."Quantity"::numeric), 0)
+            GROUP BY o."Id", o."TicketSubtotalMinor"
+            HAVING o."TicketSubtotalMinor"::numeric <> COALESCE(SUM(i."UnitPriceMinor"::numeric * i."Quantity"::numeric), 0)
+            UNION ALL
+            SELECT 'order_buyer_total_mismatch', o."Id"
+            FROM "orders" o
+            WHERE o."AmountMinor" <> o."TicketSubtotalMinor"
+               OR o."FeeBearer" <> 'Organizer'
+               OR o."BuyerTotalMinor" <> o."TicketSubtotalMinor"
             UNION ALL
             SELECT 'paid_attempt_with_unsettled_order', a."Id"
             FROM "payment_attempts" a

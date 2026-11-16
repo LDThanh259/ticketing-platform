@@ -1,26 +1,15 @@
 # Ticketing.Booking
 
-Module đặt vé & checkout. **Đang là placeholder** — chưa có controller/service triển khai.
+Module giữ chỗ và checkout vé, triển khai trong `production/backend/src/Modules/Ticketing.Booking`.
 
-## Vai trò (thiết kế)
+## Trách nhiệm
 
-- Tạo giỏ hàng / đơn đặt (order) gồm nhiều vé.
-- Checkout: giữ chỗ (Inventory) → thanh toán (Payment) → xác nhận.
-- Xử lý timeout giữ chỗ, hết hạn thanh toán.
+- Tạo, đọc và hủy hold cho ghế hoặc vé GA; hỗ trợ idempotency.
+- Báo giá và tạo Order từ hold, chụp giá, buyer consent và thông tin sự kiện tại checkout.
+- Cung cấp truy vấn order; Payment quản lý thanh toán và xác nhận settlement.
 
-## Hiện trạng
+## Tích hợp
 
-- `BookingModuleExtensions.AddBookingModule` chỉ trả về `services` — chưa đăng ký gì.
-- Dependencies: **Booking → Inventory, Payment, Identity**.
-
-## Kế hoạch mở rộng
-
-Khi implement, thêm vào:
-- `Api/` — Controllers
-- `Application/` — use cases, commands, queries
-- `Domain/` — aggregates (vd `Order`, `OrderLine`)
-- `Infrastructure/` — repositories, persistence
-
-## Endpoints
-
-Chưa có.
+- Catalog cung cấp trạng thái, giá và chính sách phí của hạng vé.
+- Inventory giữ sức chứa, ghế và allocation ghế cho từng vé.
+- Payment khởi tạo thanh toán và sở hữu luồng settlement order.

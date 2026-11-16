@@ -104,6 +104,7 @@ public class PermissionCacheTests
         var user = NewUser();
         var org = Guid.NewGuid();
         _store.Organizations[org] = ("Org", "org", "active");
+        _store.AddOrgMember(org, user, "active");
         var globalPerm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.read.global", "identity", "global"));
         var orgPerm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
         var globalRole = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global"));
@@ -123,7 +124,7 @@ public class PermissionCacheTests
     }
 
     [Fact]
-    public async Task CacheHit_DoesNotRebuildUserOverrides()
+    public async Task CacheHit_RevalidatesUserOverridesAgainstSource()
     {
         var countingPermissions = new CountingUserPermissionService(_userPermissions);
         var cache = new TwoLayerPermissionCache(_roles, _userRoles, countingPermissions, new TicketingIdentityOptions());
@@ -132,7 +133,7 @@ public class PermissionCacheTests
         _ = await cache.GetUserPermissionSetAsync(user, null);
         _ = await cache.GetUserPermissionSetAsync(user, null);
 
-        Assert.Equal(1, countingPermissions.ListAtScopeCalls);
+        Assert.Equal(2, countingPermissions.ListAtScopeCalls);
     }
 
     [Fact]

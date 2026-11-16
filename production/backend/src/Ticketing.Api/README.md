@@ -6,6 +6,8 @@ Web host (Composition Root) của toàn bộ backend — **entry point thật** 
 - Cấu hình middleware pipeline (CORS, CorrelationId, CSRF, Session auth, RateLimit).
 - Cấu hình **Swagger / OpenAPI** và **Serilog** (log ra file + console).
 
+Object duplication uses `POST /api/objects/{objectType}/{id}/duplicate`. Modules add an `IObjectDuplicator` implementation to register a type and its permission/copy rules; the API does not switch on object names.
+
 ## Chạy
 
 ```bash
@@ -120,6 +122,6 @@ MapControllers() + MapHub<NotificationHub>("/hubs/notifications")
 | `Identity` | Cache TTL, rate limits, bootstrap admin |
 | `Outbox` | Batch size, poll interval, max attempts |
 | `Media` | Storage provider, giới hạn upload |
-| `Catalog` | AutoApproveEvents, status poll |
+| `Catalog` | AutoApproveEvents (mặc định `false`), status poll |
 | `Serilog` | Logging (file + console) |
 | `Swagger:Enabled` | Ép bật Swagger ngoài Development |

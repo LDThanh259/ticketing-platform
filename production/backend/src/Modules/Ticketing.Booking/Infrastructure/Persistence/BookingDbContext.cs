@@ -13,6 +13,7 @@ public sealed class BookingDbContext : DbContext
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderItemSeatAllocation> OrderItemSeatAllocations => Set<OrderItemSeatAllocation>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<FeePolicy> FeePolicies => Set<FeePolicy>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -76,6 +77,12 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.AmountMinor).IsRequired();
             e.Property(x => x.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("VND");
+            e.Property(x => x.FeeBearer).HasMaxLength(24);
+            e.Property(x => x.FeeCalculationParametersJson).HasColumnType("jsonb");
+            e.Property(x => x.RefundFeeRulesJson).HasColumnType("jsonb");
+            e.Property(x => x.FeeRoundingMode).HasMaxLength(24);
+            e.Property(x => x.PayoutStatus).HasConversion<string>().HasMaxLength(32);
+            e.Property(x => x.PayoutReference).HasMaxLength(200);
             e.Property(x => x.ExpiresAt).IsRequired();
             e.Property(x => x.PaidAt);
             e.Property(x => x.CreatedAt).IsRequired();
@@ -104,6 +111,8 @@ public sealed class BookingDbContext : DbContext
             e.ToTable(t =>
             {
                 t.HasCheckConstraint("chk_order_amount_nonnegative", "\"AmountMinor\" >= 0");
+                t.HasCheckConstraint("chk_order_financial_snapshot", "\"TicketSubtotalMinor\" >= 0 AND \"PlatformFeeMinor\" >= 0 AND \"PlatformFeeRefundedMinor\" >= 0 AND \"PlatformFeeRefundedMinor\" <= \"PlatformFeeMinor\" AND \"VatOnFeeMinor\" >= 0 AND \"BuyerTotalMinor\" >= 0 AND \"FeePolicyVersion\" >= 0 AND \"AmountMinor\" = \"TicketSubtotalMinor\" AND \"FeeBearer\" = 'Organizer' AND \"BuyerTotalMinor\" = \"TicketSubtotalMinor\"");
+                t.HasCheckConstraint("chk_order_payout_confirmation", "\"PayoutStatus\" <> 'PayoutConfirmed' OR (\"PayoutReference\" IS NOT NULL AND \"PayoutReference\" <> '' AND \"PayoutConfirmedBy\" IS NOT NULL AND \"PayoutConfirmedAt\" IS NOT NULL)");
                 t.HasCheckConstraint("chk_order_status", "\"Status\" IN ('PendingPayment','Paid','Expired','LateSuccessRefundPending','Refunded','RefundPending')");
                 t.HasCheckConstraint(
                     "chk_order_buyer_consent",
@@ -112,7 +121,7 @@ public sealed class BookingDbContext : DbContext
                        AND ("TermsAccepted" IS NULL) AND ("TermsVersion" IS NULL) AND ("TermsAcceptedAt" IS NULL))
                     OR (("BuyerFullName" IS NOT NULL) AND ("BuyerEmail" IS NOT NULL) AND ("BuyerPhone" IS NOT NULL)
                        AND ("TermsVersion" IS NOT NULL) AND ("TermsAcceptedAt" IS NOT NULL) AND ("TermsAccepted" IS TRUE))
-                    """);
+                    """.ReplaceLineEndings("\n"));
             });
 
             e.HasIndex(x => x.HoldId).IsUnique();
@@ -120,6 +129,33 @@ public sealed class BookingDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.HoldId)
                 .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FeePolicy>()
+                .WithMany()
+                .HasForeignKey(x => x.FeePolicyId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<FeePolicy>(e =>
+        {
+            e.ToTable("fee_policies", t =>
+            {
+                t.HasCheckConstraint("chk_fee_policy_percentage", "\"PercentageRate\" IS NULL OR (\"PercentageRate\" >= 0 AND \"PercentageRate\" <= 100)");
+                t.HasCheckConstraint("chk_fee_policy_fixed_nonnegative", "\"FixedPerOrderMinor\" IS NULL OR \"FixedPerOrderMinor\" >= 0");
+                t.HasCheckConstraint("chk_fee_policy_min_nonnegative", "\"MinimumFeeMinor\" IS NULL OR \"MinimumFeeMinor\" >= 0");
+                t.HasCheckConstraint("chk_fee_policy_max_nonnegative", "\"MaximumFeeMinor\" IS NULL OR \"MaximumFeeMinor\" >= 0");
+                t.HasCheckConstraint("chk_fee_policy_vat_rate", "\"VatRate\" IS NULL OR (\"VatRate\" >= 0 AND \"VatRate\" <= 100)");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
+            e.Property(x => x.FeeType).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.RoundingMode).HasConversion<string>().HasMaxLength(24).IsRequired();
+            e.Property(x => x.FeeBearer).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.CurrencyCodesJson).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.RefundFeeRulesJson).HasColumnType("jsonb");
+            e.Property(x => x.ChangeNote).HasMaxLength(1000);
+            e.HasIndex(x => x.Version).IsUnique();
+            e.HasIndex(x => x.Status).IsUnique().HasFilter("\"Status\" = 'Active'");
         });
 
         modelBuilder.Entity<OrderItem>(e =>
@@ -158,9 +194,11 @@ public sealed class BookingDbContext : DbContext
                 .HasForeignKey(x => x.OrderItemId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Vé số N của dòng order là đúng một ghế, và một ghế chỉ được bán một lần.
+            // Historical snapshots can share a seat across expired and replacement orders.
+            // Current ownership is serialized by Inventory; tickets retain their seat unique index.
             e.HasIndex(x => new { x.OrderItemId, x.TicketOrdinal }).IsUnique();
-            e.HasIndex(x => x.InventoryUnitId).IsUnique();
+            e.HasIndex(x => new { x.OrderItemId, x.InventoryUnitId }).IsUnique();
+            e.HasIndex(x => x.InventoryUnitId);
         });
 
         modelBuilder.Entity<IdempotencyRecord>(e =>

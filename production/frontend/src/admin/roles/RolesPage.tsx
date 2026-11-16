@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Ban, Check, Info, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { ApiError } from '../../shared/auth';
+import { ApiError, useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
-import { SwitchField } from '../../components/fields/SwitchField';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { identityScopeLabel } from '../identityLabels';
 
 export interface RoleDto {
@@ -205,6 +205,9 @@ function PermissionMatrix({
 }
 
 export function RolesPage() {
+  const confirm = useConfirm();
+  const { session } = useAuth();
+  const privilegedMfaRequired = session?.privilegedMfaRequired !== false;
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +217,6 @@ export function RolesPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [scope, setScope] = useState('global');
-  const [isSystem, setIsSystem] = useState(false);
   const [rolePermissionStates, setRolePermissionStates] = useState<
     Record<string, RolePermissionState>
   >({});
@@ -279,13 +281,12 @@ export function RolesPage() {
     try {
       await apiFetch('/api/v1/identity/roles', {
         method: 'POST',
-        body: JSON.stringify({ name, description, scope, isSystem }),
+        body: JSON.stringify({ name, description, scope }),
       });
       setActiveModal(null);
       setName('');
       setDescription('');
       setScope('global');
-      setIsSystem(false);
       await loadRoles();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create role');
@@ -313,7 +314,7 @@ export function RolesPage() {
   };
 
   const handleDelete = async (role: RoleDto) => {
-    if (!window.confirm(`Delete role ${role.name}?`)) return;
+    if (!(await confirm({ title: 'Delete role?', description: `Delete the role “${role.name}”?`, confirmLabel: 'Delete role', tone: 'danger' }))) return;
     try {
       await apiFetch(`/api/v1/identity/roles/${role.id}`, { method: 'DELETE' });
       await loadRoles();
@@ -382,7 +383,6 @@ export function RolesPage() {
             setName('');
             setDescription('');
             setScope('global');
-            setIsSystem(false);
             setActiveModal('create');
           }}
         >
@@ -490,25 +490,27 @@ export function RolesPage() {
                                 </div>
                               </details>
                               <div className="admin-tree-role-actions">
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedRole(role);
-                                    setName(role.name);
-                                    setDescription(role.description || '');
-                                    setActiveModal('edit');
-                                  }}
-                                >
-                                  Sửa
-                                </button>
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  type="button"
-                                  onClick={() => openPermissions(role)}
-                                >
-                                  Phân quyền
-                                </button>
+                                {role.isSystem ? <span className="t-hint">Do seed catalog quản lý · tạo role tùy chỉnh để thay đổi quyền</span> : <>
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedRole(role);
+                                      setName(role.name);
+                                      setDescription(role.description || '');
+                                      setActiveModal('edit');
+                                    }}
+                                  >
+                                    Sửa
+                                  </button>
+                                  <button
+                                    className="btn btn-secondary btn-sm"
+                                    type="button"
+                                    onClick={() => openPermissions(role)}
+                                  >
+                                    Phân quyền
+                                  </button>
+                                </>}
                                 {!role.isSystem && (
                                   <button
                                     className="btn btn-danger btn-sm"
@@ -537,7 +539,7 @@ export function RolesPage() {
             <div className="t-panel-hd">
               <div>
                 <div className="t-panel-t">Nguyên tắc nghiệp vụ</div>
-                <div className="t-panel-x">Ba ràng buộc không tắt được.</div>
+                <div className="t-panel-x">Trạng thái policy đang áp dụng trên máy chủ.</div>
               </div>
             </div>
             <div className="t-panel-bd">
@@ -546,16 +548,20 @@ export function RolesPage() {
                   <ShieldCheck className="t-ic t-ic-s" />
                 </span>
                 <div>
-                  <div className="t-rule-t">Duyệt sự kiện bắt buộc có MFA</div>
+                  <div className="t-rule-t">
+                    {privilegedMfaRequired ? 'Duyệt sự kiện bắt buộc có MFA' : 'Policy MFA khi duyệt đang tắt'}
+                  </div>
                   <div className="t-rule-d">
-                    Ký hiệu <code>catalog.events.approve.global</code> chỉ chạy trên phiên đã xác
-                    thực hai lớp.
+                    {privilegedMfaRequired
+                      ? <>Quyền <code>catalog.events.approve.global</code> chỉ chạy trên phiên đã xác thực hai lớp.</>
+                      : <>Quyền <code>catalog.events.approve.global</code> không yêu cầu MFA theo cấu hình máy chủ hiện tại.</>}
                   </div>
                 </div>
                 <span
                   className="t-sw t-sw-strong"
                   role="switch"
-                  aria-checked="true"
+                  aria-checked={privilegedMfaRequired}
+                  aria-disabled="true"
                   aria-label="Bắt buộc MFA"
                   tabIndex={-1}
                 />
@@ -675,14 +681,7 @@ export function RolesPage() {
                   <option value="organization">Tổ chức</option>
                 </select>
               </div>
-              <div className="form-group">
-                <SwitchField
-                  id="role-system"
-                  label="Vai trò hệ thống"
-                  checked={isSystem}
-                  onChange={setIsSystem}
-                />
-              </div>
+              <p className="t-hint">Vai trò hệ thống do seed catalog quản lý. Tạo vai trò tùy chỉnh để thiết lập tập quyền riêng.</p>
               <div className="modal-actions">
                 <button
                   type="button"

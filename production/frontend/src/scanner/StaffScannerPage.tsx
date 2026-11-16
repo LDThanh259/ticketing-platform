@@ -12,6 +12,7 @@ import {
   type StaffCheckInScope,
 } from '../shared/checkInApi';
 import { QrCamera } from './QrCamera';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import {
   deleteOfflineBundle,
   addOfflineTicketChanges,
@@ -50,6 +51,7 @@ type ScannerOutcome = CheckInOutcome | {
  * "chưa xác nhận" và lần thử lại giữ nguyên Idempotency-Key để không ghi check-in hai lần.
  */
 export function StaffScannerPage() {
+  const confirm = useConfirm();
   const [scope, setScope] = useState(loadScope);
   const [token, setToken] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -403,7 +405,12 @@ export function StaffScannerPage() {
   };
 
   const clearOfflineBundle = async () => {
-    if (!offlineBundle || pendingOfflineCount > 0 || !window.confirm('Xóa gói offline khỏi thiết bị này?')) return;
+    if (!offlineBundle || pendingOfflineCount > 0 || !(await confirm({
+      title: 'Xóa gói offline?',
+      description: 'Gói offline đã tải về sẽ bị xóa khỏi thiết bị này.',
+      confirmLabel: 'Xóa gói',
+      tone: 'danger',
+    }))) return;
     await deleteOfflineBundle(offlineBundle.bundleId);
     localStorage.removeItem(BUNDLE_STORAGE_KEY);
     setOfflineBundle(null);

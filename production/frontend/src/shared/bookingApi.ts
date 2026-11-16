@@ -19,7 +19,7 @@ import type { SupportedCurrency } from './money';
 // đối chiếu lại trước khi dùng type generated cho module này.
 //
 // Lưu ý PII: KHÔNG có endpoint nào ở đây nhận `actorId`; server luôn resolve actor từ
-// session. Response không chứa PII buyer hay dữ liệu thanh toán.
+// session. OrderView không chứa PII; contact chỉ lấy qua endpoint receipt owner-scoped.
 // =====================================================================================
 
 const BOOKING = '/api/booking';
@@ -80,6 +80,11 @@ export interface CancelHoldResult {
   status: string;
 }
 
+export interface CancelOrderResult {
+  orderId: string;
+  status: string;
+}
+
 // -------------------------------------------------------------------------------------
 // Orders — POST /api/booking/orders
 // -------------------------------------------------------------------------------------
@@ -97,6 +102,7 @@ export interface CreateOrderRequest {
   termsAccepted: boolean;
   termsVersion: string;
   acceptedTotal: number;
+  acceptedFeePolicyVersion: number;
   /**
    * Currency mà khách xác nhận — CHỈ ĐỂ SO SÁNH, giống `acceptedTotal`.
    * Server luôn lấy tiền và currency từ Catalog; lệch thì trả PRICE_CHANGED.
@@ -104,11 +110,23 @@ export interface CreateOrderRequest {
   acceptedCurrency?: SupportedCurrency;
 }
 
+export interface FeeQuote {
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  vatOnFeeMinor: number;
+  buyerTotalMinor: number;
+  currency: SupportedCurrency;
+  feeBearer: 'Organizer';
+  feePolicyId: string;
+  feePolicyVersion: number;
+}
+
 /** `OrderItemView` — snapshot giá gom theo TicketTypeId. */
 export interface OrderItemView {
   ticketTypeId: string;
   quantity: number;
   unitPriceMinor: number;
+  ticketTypeName?: string | null;
 }
 
 /**
@@ -128,6 +146,19 @@ export interface OrderView {
   eventName?: string | null;
   showStartAt?: string | null;
   venueName?: string | null;
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  vatOnFeeMinor: number;
+  buyerTotalMinor: number;
+  feeBearer: 'Organizer';
+  feePolicyId: string;
+  feePolicyVersion: number;
+}
+
+export interface OrderReceiptView {
+  buyerFullName: string | null;
+  buyerEmail: string | null;
+  buyerPhone: string | null;
 }
 
 export interface OrderPage {
@@ -198,9 +229,20 @@ export interface PaypalCaptureResult {
 /** Extension members RFC 7807 do BookingProblem/PaymentEndpoints thêm vào. */
 interface BookingProblemBody extends ApiProblemDetails {
   errorCode?: string;
+  /** Only present when the same buyer already has an active hold for the show. */
+  existingHoldId?: string;
+  /** Only present when the same buyer already has a pending order for the show. */
+  existingOrderId?: string;
+  existingOrderHoldId?: string;
   /** Chỉ có trong `PRICE_CHANGED` (CreateOrderResult.AmountMinor). */
   amountMinor?: number;
   currency?: string;
+  ticketSubtotalMinor?: number;
+  platformFeeMinor?: number;
+  vatOnFeeMinor?: number;
+  buyerTotalMinor?: number;
+  feeBearer?: 'Buyer' | 'Organizer';
+  feePolicyVersion?: number;
   /** Payment module trả `Results.*({ error })` — KHÔNG phải problem+json. */
   error?: string;
   /** Chỉ có trong 409 `checkout_creation_failed`: phải gửi Idempotency-Key MỚI. */
@@ -232,6 +274,7 @@ export type BookingErrorName =
   | 'PENDING_ORDER_EXISTS'
   | 'ORDER_ALREADY_CREATED'
   | 'PRICE_CHANGED'
+  | 'FEE_POLICY_UNAVAILABLE'
   | 'IDEMPOTENCY_KEY_REUSED'
   | 'CONCURRENT_MODIFICATION'
   | 'DUPLICATE_SEAT_IN_REQUEST'
@@ -241,6 +284,22 @@ export type BookingErrorName =
 
 export function bookingErrorCode(error: unknown): BookingErrorName | undefined {
   return problemBody(error)?.errorCode as BookingErrorName | undefined;
+}
+
+export function existingHoldId(error: unknown): string | undefined {
+  const body = problemBody(error);
+  return body?.errorCode === 'ACTIVE_HOLD_EXISTS' && typeof body.existingHoldId === 'string'
+    ? body.existingHoldId
+    : undefined;
+}
+
+export function existingPendingOrder(error: unknown): { orderId: string; holdId: string } | undefined {
+  const body = problemBody(error);
+  return body?.errorCode === 'PENDING_ORDER_EXISTS'
+    && typeof body.existingOrderId === 'string'
+    && typeof body.existingOrderHoldId === 'string'
+    ? { orderId: body.existingOrderId, holdId: body.existingOrderHoldId }
+    : undefined;
 }
 
 /** `error` của Payment module (không phải problem+json). */
@@ -281,10 +340,28 @@ export function retryWithNewKey(error: unknown): boolean {
 }
 
 /** Giá server trả về kèm `PRICE_CHANGED`; `null` nếu lỗi khác. */
-export function priceChangedAmount(error: unknown): { amountMinor: number; currency?: string } | null {
+export function priceChangedAmount(error: unknown): {
+  amountMinor: number;
+  currency?: string;
+  ticketSubtotalMinor?: number;
+  platformFeeMinor?: number;
+  vatOnFeeMinor?: number;
+  buyerTotalMinor?: number;
+  feeBearer?: 'Buyer' | 'Organizer';
+  feePolicyVersion?: number;
+} | null {
   const body = problemBody(error);
   if (body?.errorCode !== 'PRICE_CHANGED' || typeof body.amountMinor !== 'number') return null;
-  return { amountMinor: body.amountMinor, currency: body.currency };
+  return {
+    amountMinor: body.amountMinor,
+    currency: body.currency,
+    ticketSubtotalMinor: body.ticketSubtotalMinor,
+    platformFeeMinor: body.platformFeeMinor,
+    vatOnFeeMinor: body.vatOnFeeMinor,
+    buyerTotalMinor: body.buyerTotalMinor,
+    feeBearer: body.feeBearer,
+    feePolicyVersion: body.feePolicyVersion,
+  };
 }
 
 // -------------------------------------------------------------------------------------
@@ -313,6 +390,10 @@ export const bookingApi = {
     return apiFetch<HoldView>(`${BOOKING}/holds/${encodeURIComponent(holdId)}`, { signal });
   },
 
+  getFeeQuote(holdId: string, signal?: AbortSignal) {
+    return apiFetch<FeeQuote>(`${BOOKING}/holds/${encodeURIComponent(holdId)}/quote`, { signal });
+  },
+
   /** Idempotent — nhấn hủy nhiều lần vẫn chỉ release inventory đúng một lần. */
   cancelHold(holdId: string) {
     return json<CancelHoldResult>('DELETE', `${BOOKING}/holds/${encodeURIComponent(holdId)}`, undefined);
@@ -328,9 +409,17 @@ export const bookingApi = {
     });
   },
 
+  cancelOrder(orderId: string) {
+    return json<CancelOrderResult>('POST', `${BOOKING}/orders/${encodeURIComponent(orderId)}/cancel`, undefined);
+  },
+
   /** Nguồn hiển thị trạng thái sau khi quay lại từ provider. */
   getOrder(orderId: string, signal?: AbortSignal) {
     return apiFetch<OrderView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}`, { signal });
+  },
+
+  getOrderReceipt(orderId: string, signal?: AbortSignal) {
+    return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/receipt`, { signal, cache: 'no-store' });
   },
 
   listOrders(page = 1, pageSize = 100, signal?: AbortSignal) {

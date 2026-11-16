@@ -11,6 +11,17 @@ alerting:
         - targets: [alertmanager:9093]
 
 scrape_configs:
+  # Broker plugin is built into the management image; no polling service.
+  - job_name: ticketing-rabbitmq-dlq
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics, queue_metrics]
+    static_configs:
+      - targets: [rabbitmq:15692]
+    metric_relabel_configs:
+      - source_labels: [queue]
+        regex: '.*\.dlq'
+        action: keep
   - job_name: ticketing-otel-collector
     static_configs:
       - targets: [otel-collector:9464]

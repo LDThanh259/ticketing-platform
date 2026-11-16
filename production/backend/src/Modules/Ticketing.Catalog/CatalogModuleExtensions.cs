@@ -7,16 +7,17 @@ using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Infrastructure.Services;
 using Ticketing.Catalog.Infrastructure.Workers;
 using Ticketing.Catalog.Options;
+using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Media.Application.Abstractions;
-using Ticketing.MapDefinition.Application.Abstractions;
 
 namespace Ticketing.Catalog;
 
 /// <summary>
 /// Composition root extension cho module Catalog.
-/// Module dependency: Catalog → MapDefinition (IMapVersionReader), Catalog → Media (IMediaReader).
+/// Cross-module dependencies are expressed through Core contracts and Media.
 ///
 /// Layer structure:
 ///   Api/           - Controllers, request/response DTOs
@@ -60,6 +61,7 @@ public static class CatalogModuleExtensions
         services.AddScoped<CreateEventCommandHandler>();
         services.AddScoped<UpdateEventCommandHandler>();
         services.AddScoped<SubmitEventCommandHandler>();
+        services.AddScoped<IObjectDuplicator, EventObjectDuplicator>();
         services.AddScoped<ReviewEventCommandHandler>();
         services.AddScoped<CancelEventCommandHandler>();
         services.AddScoped<CreateShowCommandHandler>();
@@ -70,11 +72,17 @@ public static class CatalogModuleExtensions
         services.AddScoped<UpdateVenueCommandHandler>();
         services.AddScoped<UpdateTicketTypeCommandHandler>();
         services.AddScoped<AssignMapVersionCommandHandler>();
+        services.AddScoped<SaveEventDraftCommandHandler>();
+        services.AddScoped<SaveShowConfigurationCommandHandler>();
+        services.AddScoped<UpdateShowScheduleCommandHandler>();
+        services.AddScoped<DeleteShowCommandHandler>();
+        services.AddScoped<DeleteTicketTypeCommandHandler>();
 
         // Application — queries
         services.AddScoped<PublicEventQueries>();
         services.AddScoped<OrganizerEventQueries>();
         services.AddScoped<VenueQueries>();
+        services.AddScoped<EditorQueries>();
 
         // Cross-module contracts (Booking → Catalog)
         services.AddScoped<ICatalogTicketTypeReader, CatalogTicketTypeReader>();

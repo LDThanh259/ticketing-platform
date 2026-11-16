@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using Ticketing.Booking.Infrastructure.Persistence;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Inbox;
@@ -68,7 +67,7 @@ public interface ITicketRevoker
 /// </summary>
 public sealed class TicketRevoker(
     TicketingDbContext db,
-    BookingDbContext booking,
+    IOrderTicketingReader orderReader,
     ICrossModuleUnitOfWork uow,
     IAcceptedTicketLookup acceptedTickets,
     IAuditLogWriter audit,
@@ -104,23 +103,14 @@ public sealed class TicketRevoker(
         await using var unit = uow;
         var dbNow = await uow.BeginAsync(ct);
         uow.Enlist(db);
-        uow.Enlist(booking);
 
-        // Cùng điểm serialize với TicketIssuer: mọi lần phát hành/thu hồi của order này
-        // xếp hàng sau nhau, không chen nhau giữa nhiều replica.
-        if (booking.Database.IsRelational())
-            await LockOrderAsync(orderId, ct);
-
-        if (!await booking.Orders.AsNoTracking().AnyAsync(o => o.Id == orderId, ct))
+        // Cùng điểm serialize với TicketIssuer: Booking khóa order trước khi trả snapshot.
+        var order = await orderReader.LockForTicketingAsync(orderId, ct);
+        if (order is null)
             throw new OutboxPermanentException(
                 $"payment.refunded references order {orderId} which does not exist.");
 
-        // `tickets` và `order_items` thuộc hai DbContext khác nhau nên EF không dịch được
-        // cross-context join: lấy id dòng order trước (rất nhỏ), rồi truy vấn vé theo IN.
-        var itemIds = await booking.OrderItems.AsNoTracking()
-            .Where(i => i.OrderId == orderId)
-            .Select(i => i.Id)
-            .ToArrayAsync(ct);
+        var itemIds = order.Items.Select(item => item.Id).ToArray();
 
         var tickets = await db.Tickets
             .Where(t => itemIds.Contains(t.OrderItemId))
@@ -270,13 +260,5 @@ public sealed class TicketRevoker(
             }
             await audit.WriteInTransactionAsync(entry, connection, transaction, ct);
         }
-    }
-
-    private async Task LockOrderAsync(Guid orderId, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand(
-            """SELECT "Id" FROM "orders" WHERE "Id" = @id FOR UPDATE""", uow.Connection, uow.Transaction);
-        command.Parameters.Add(new NpgsqlParameter("id", orderId));
-        await command.ExecuteNonQueryAsync(ct);
     }
 }

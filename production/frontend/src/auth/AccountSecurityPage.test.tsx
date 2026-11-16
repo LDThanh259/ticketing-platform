@@ -1,12 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../shared/apiTypes';
+import { ToastProvider } from '../components/ui/Toast';
 import { AccountSecurityPage } from './AccountSecurityPage';
+import { AccountLanguageProvider } from './AccountSettingsContext';
 import * as accountApi from './accountApi';
 import { PENDING_MFA_ACTION_KEY } from './accountApi';
 
-const logoutMock = vi.fn();
+const { logoutMock } = vi.hoisted(() => ({ logoutMock: vi.fn() }));
 
 vi.mock('../shared/auth', () => ({
   useAuth: () => ({
@@ -21,8 +23,7 @@ vi.mock('./accountApi', async (importOriginal) => {
   return {
     ...actual,
     changePassword: vi.fn(),
-    mfaSetup: vi.fn(),
-    mfaConfirm: vi.fn(),
+    getMfaStatus: vi.fn(),
     mfaDisable: vi.fn(),
     regenerateRecoveryCodes: vi.fn(),
   };
@@ -30,73 +31,110 @@ vi.mock('./accountApi', async (importOriginal) => {
 
 const mocked = vi.mocked(accountApi);
 
-function renderSecurity() {
+function renderSecurity(entry = '/account/security') {
+  window.localStorage.setItem('ticketbox.account.locale', 'vi');
   return render(
-    <MemoryRouter>
-      <AccountSecurityPage />
+    <MemoryRouter initialEntries={[entry]}>
+      <AccountLanguageProvider>
+        <ToastProvider><AccountSecurityPage /></ToastProvider>
+      </AccountLanguageProvider>
     </MemoryRouter>
   );
 }
 
-describe('AccountSecurityPage (MFA management + step-up)', () => {
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+});
+
+describe('AccountSecurityPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
+    window.localStorage.clear();
+    vi.mocked(mocked.getMfaStatus).mockResolvedValue({ enabled: false });
   });
 
-  it('routes a privileged MFA action through step-up when the API reports 403 + code 1003', async () => {
-    mocked.mfaDisable.mockRejectedValue(
-      new ApiError(403, '', {
-        status: 403,
-        code: 1003,
-        message: 'Forbidden',
-        detail: 'MFA verification required.',
-      })
+  it('opens the password drawer from a deep link and enables submit only when every rule passes', async () => {
+    vi.mocked(mocked.changePassword).mockResolvedValue();
+    renderSecurity('/account/security?panel=password');
+
+    expect(await screen.findByRole('dialog', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Cập nhật mật khẩu' });
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'OldPass!1' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'abc123!x' } });
+    fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), { target: { value: 'abc123!y' } });
+    expect(submit).toBeDisabled();
+    expect(screen.getByText('Mật khẩu nhập lại không khớp.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), { target: { value: 'abc123!x' } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hiện mật khẩu' })[0]);
+    expect(screen.getByLabelText('Mật khẩu hiện tại')).toHaveAttribute('type', 'text');
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocked.changePassword).toHaveBeenCalledWith({
+      userId: '11111111-1111-1111-1111-111111111111',
+      currentPassword: 'OldPass!1',
+      newPassword: 'abc123!x',
+    }));
+  });
+
+  it('blocks closing the recovery codes drawer until the user confirms they saved the codes', async () => {
+    vi.mocked(mocked.getMfaStatus).mockResolvedValue({ enabled: true });
+    vi.mocked(mocked.regenerateRecoveryCodes).mockResolvedValue({ recoveryCodes: ['AAAA-1111', 'BBBB-2222'] });
+    renderSecurity('/account/security?panel=2fa-manage');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Quản lý xác thực hai bước' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo mã khôi phục mới' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo mã mới' }));
+    expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();
+
+    fireEvent.click(dialog);
+    expect(screen.getByText('Hãy xác nhận đã lưu mã khôi phục trước khi đóng.')).toBeInTheDocument();
+    expect(screen.getByText('AAAA-1111')).toBeInTheDocument();
+
+    const cancelEvent = new Event('cancel', { bubbles: true, cancelable: true });
+    dialog.dispatchEvent(cancelEvent);
+    expect(cancelEvent.defaultPrevented).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Quản lý xác thực hai bước' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đã lưu mã này' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn tất' }));
+    await waitFor(() => expect(screen.queryByText('AAAA-1111')).not.toBeInTheDocument());
+  });
+
+  it('uses the existing strong-session step-up flow for privileged MFA actions', async () => {
+    vi.mocked(mocked.getMfaStatus).mockResolvedValue({ enabled: true });
+    vi.mocked(mocked.regenerateRecoveryCodes).mockRejectedValue(
+      new ApiError(403, '', { status: 403, code: 1003, message: 'Forbidden', detail: 'MFA verification required.' })
     );
-    renderSecurity();
+    renderSecurity('/account/security?panel=2fa-manage');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tắt xác thực hai bước' }));
+    await screen.findByText('Đang bật');
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo mã khôi phục mới' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo mã mới' }));
 
-    expect(await screen.findByText(/cần phiên xác thực mạnh/i)).toBeInTheDocument();
-    // pending action is remembered so it can be re-run after the MFA re-login
-    expect(sessionStorage.getItem(PENDING_MFA_ACTION_KEY)).toBe('mfa-disable');
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Đăng xuất và đăng nhập lại bằng mã xác thực' })
-    );
+    expect(await screen.findByText(/phiên xác thực mạnh/i)).toBeInTheDocument();
+    expect(sessionStorage.getItem(PENDING_MFA_ACTION_KEY)).toBe('mfa-regenerate');
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập lại bằng mã xác thực' }));
     expect(logoutMock).toHaveBeenCalled();
   });
 
-  it('re-runs a pending recovery-code action once the session is strong again', async () => {
-    mocked.regenerateRecoveryCodes.mockResolvedValue({ recoveryCodes: ['AAAA-1111', 'BBBB-2222'] });
-    sessionStorage.setItem(PENDING_MFA_ACTION_KEY, 'mfa-regenerate');
+  it('requires a separate confirmation before disabling two-factor authentication', async () => {
+    vi.mocked(mocked.getMfaStatus).mockResolvedValue({ enabled: true });
+    vi.mocked(mocked.mfaDisable).mockResolvedValue();
+    renderSecurity('/account/security?panel=2fa-manage');
 
-    renderSecurity();
+    const disable = await screen.findByRole('button', { name: 'Tắt xác thực hai bước' });
+    fireEvent.click(disable);
+    expect(screen.getByRole('alertdialog', { name: 'Tắt xác thực hai bước?' })).toBeInTheDocument();
+    expect(screen.getByText(/mất lớp bảo vệ bổ sung/i)).toBeInTheDocument();
+    expect(mocked.mfaDisable).not.toHaveBeenCalled();
 
-    expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();
-    expect(mocked.regenerateRecoveryCodes).toHaveBeenCalledTimes(1);
-    // consumed — must not run again on the next visit
-    expect(sessionStorage.getItem(PENDING_MFA_ACTION_KEY)).toBeNull();
-  });
-
-  it('shows recovery codes once after enabling MFA via setup → confirm', async () => {
-    mocked.mfaSetup.mockResolvedValue({
-      sharedKey: 'JBSWY3DPEHPK3PXP',
-      authenticatorUri:
-        'otpauth://totp/Ticketing:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Ticketing&digits=6',
-    });
-    mocked.mfaConfirm.mockResolvedValue({ recoveryCodes: ['CODE-ONE', 'CODE-TWO'] });
-    renderSecurity();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Thiết lập xác thực hai bước' }));
-
-    const codeInput = await screen.findByLabelText('Mã xác thực từ ứng dụng');
-    expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
-
-    fireEvent.change(codeInput, { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận và bật' }));
-
-    expect(await screen.findByText('CODE-ONE')).toBeInTheDocument();
-    expect(mocked.mfaConfirm).toHaveBeenCalledWith('123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận tắt' }));
+    await waitFor(() => expect(mocked.mfaDisable).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Đã tắt xác thực hai bước.')).toBeInTheDocument();
   });
 });

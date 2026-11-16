@@ -14,6 +14,11 @@ public sealed class VenueQueries
 
     public VenueQueries(ICatalogRepository repository) => _repository = repository;
 
+    public async Task<List<VenueDto>> GetMyVenuesAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
+        => (await _repository.GetVenuesForOrganizerAsync(organizerId, organizationId, ct))
+            .Select(venue => venue.ToDto())
+            .ToList();
+
     public async Task<VenueDto> GetVenueAsync(Guid venueId, CancellationToken ct = default)
     {
         var venue = await _repository.GetVenueByIdAsync(venueId, ct)

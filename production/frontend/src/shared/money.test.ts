@@ -125,7 +125,7 @@ describe('formatTicketPrice', () => {
 describe('contract constants', () => {
   it('exposes exactly the codes the backend catalog accepts', () => {
     expect(SUPPORTED_CURRENCIES).toEqual(['VND', 'USD', 'EUR', 'GBP']);
-    expect(DEFAULT_CURRENCY).toBe('VND');
+    expect(DEFAULT_CURRENCY).toBe('USD');
     expect(CURRENCY_OPTIONS.map((option) => option.code)).toEqual([...SUPPORTED_CURRENCIES]);
   });
 

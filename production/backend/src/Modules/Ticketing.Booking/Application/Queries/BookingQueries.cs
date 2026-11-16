@@ -13,8 +13,8 @@ namespace Ticketing.Booking.Application.Queries;
 ///      tải tài nguyên của actor khác rồi mới quyết định ẩn/hiện.
 ///   2. "không tồn tại" và "thuộc actor khác" trả CÙNG một kết quả null ⇒ cùng 404,
 ///      cùng body ⇒ không rò ra sự tồn tại của tài nguyên.
-///   3. Chỉ SELECT đúng các field được phép trả; không có PII buyer/payment nào tồn tại
-///      trong bảng booking_orders/holds nên không có đường rò.
+///   3. Chỉ SELECT đúng các field được phép trả; buyer PII tồn tại trên Order nhưng không
+///      được đưa vào các projection response ở đây.
 /// </summary>
 public sealed class BookingQueries(BookingDbContext db)
 {
@@ -59,6 +59,12 @@ public sealed class BookingQueries(BookingDbContext db)
         return order is null ? null : ToView(order, await ReadDbNowAsync(ct));
     }
 
+    public Task<OrderReceiptView?> GetPaidOrderReceiptAsync(Guid orderId, Guid actorId, CancellationToken ct) =>
+        db.Orders.AsNoTracking()
+            .Where(order => order.Id == orderId && order.ActorId == actorId && order.Status == OrderStatus.Paid)
+            .Select(order => new OrderReceiptView(order.BuyerFullName, order.BuyerEmail, order.BuyerPhone))
+            .SingleOrDefaultAsync(ct);
+
     /// <summary>
     /// Lịch sử đơn của actor. Owner scope lọc TRƯỚC rồi mới đếm và phân trang — totalCount
     /// chỉ đếm trong scope của actor, không bao giờ lộ tổng số đơn của hệ thống.
@@ -98,6 +104,13 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.ExpiresAt,
                     o.CreatedAt,
                     o.PaidAt,
+                    o.TicketSubtotalMinor,
+                    o.PlatformFeeMinor,
+                    o.VatOnFeeMinor,
+                    o.BuyerTotalMinor,
+                    o.FeeBearer,
+                    o.FeePolicyId,
+                    o.FeePolicyVersion,
                     o.EventName,
                     o.ShowStartAt,
                     o.VenueName,
@@ -140,6 +153,13 @@ public sealed class BookingQueries(BookingDbContext db)
         row.Items
             .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
             .ToList(),
+        row.TicketSubtotalMinor,
+        row.PlatformFeeMinor,
+        row.VatOnFeeMinor,
+        row.BuyerTotalMinor,
+        row.FeeBearer,
+        row.FeePolicyId,
+        row.FeePolicyVersion,
         row.EventName,
         row.ShowStartAt is { } showStart ? Utc(showStart) : null,
         row.VenueName,
@@ -158,6 +178,13 @@ public sealed class BookingQueries(BookingDbContext db)
             .OrderBy(i => i.TicketTypeId)
             .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
             .ToList(),
+        order.TicketSubtotalMinor,
+        order.PlatformFeeMinor,
+        order.VatOnFeeMinor,
+        order.BuyerTotalMinor,
+        order.FeeBearer.ToString(),
+        order.FeePolicyId,
+        order.FeePolicyVersion,
         order.EventName,
         order.ShowStartAt is { } showStart ? Utc(showStart) : null,
         order.VenueName,
@@ -192,6 +219,13 @@ public sealed class BookingQueries(BookingDbContext db)
         DateTime ExpiresAt,
         DateTime CreatedAt,
         DateTime? PaidAt,
+        long TicketSubtotalMinor,
+        long PlatformFeeMinor,
+        long VatOnFeeMinor,
+        long BuyerTotalMinor,
+        string FeeBearer,
+        Guid FeePolicyId,
+        int FeePolicyVersion,
         string? EventName,
         DateTime? ShowStartAt,
         string? VenueName,

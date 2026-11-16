@@ -54,8 +54,8 @@ Lợi ích: giảm rủi ro token bị đọc bởi XSS và tập trung refresh/
 | Role/action | Yêu cầu |
 |---|---|
 | Customer browse | Anonymous |
-| Create hold | Authenticated hoặc guest session đã chống abuse; quyết định Product |
-| Checkout/payment | Authenticated hoặc verified email/phone khi event policy cho phép guest checkout |
+| Create hold | **MVP: authenticated account only**; guest checkout đang tắt |
+| Checkout/payment | **MVP: authenticated account only.** Guest checkout đang tắt; việc cho phép guest, default và phương thức xác minh cần owner chốt trước khi mở. |
 | Organizer portal | Authenticated + active membership |
 | Organizer owner | MFA bắt buộc |
 | Check-in staff | MFA hoặc device-bound policy tùy vận hành |
@@ -157,7 +157,7 @@ Audit chứa actor, effective subject, tenant, action, resource, result, reason,
 
 ## 13. Open decisions
 
-- Cơ chế xác minh guest checkout và cách liên kết order vào account được tạo sau này.
+- Guest checkout hiện tắt trong MVP. Nếu mở về sau, cần chốt phương thức xác minh và cách liên kết order với account.
 - BFF cùng domain hay subdomain và cookie scope.
 - MFA method: TOTP, WebAuthn/passkey hoặc provider-managed.
 - Step-up window cho refund/export.

@@ -14,6 +14,7 @@ public class Show
     public DateTime EndAt { get; private set; }
     public ShowStatus Status { get; private set; }
     public Guid? MapVersionId { get; private set; }
+    public int ConfigRevision { get; private set; } = 1;
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
 
@@ -49,15 +50,75 @@ public class Show
             StartAt = startAt,
             EndAt = endAt,
             Status = ShowStatus.Scheduled,
+            ConfigRevision = 1,
             CreatedAt = utcNow,
             UpdatedAt = utcNow
         };
     }
 
     /// <summary>
+    /// Sửa thời gian bắt đầu và kết thúc của Show. Chỉ cho phép khi Show còn Scheduled.
+    /// Thời gian phải nằm trong khung giờ của Event.
+    /// </summary>
+    public void UpdateSchedule(
+        DateTime startAt,
+        DateTime endAt,
+        DateTime eventStartAt,
+        DateTime eventEndAt,
+        DateTime? now = null)
+    {
+        if (Status != ShowStatus.Scheduled)
+        {
+            throw new InvalidOperationException($"Cannot update schedule for show in status {Status}.");
+        }
+
+        if (endAt <= startAt)
+        {
+            throw new ArgumentException("Show EndAt must be after StartAt.", nameof(endAt));
+        }
+
+        if (startAt < eventStartAt || endAt > eventEndAt)
+        {
+            throw new ArgumentException("Show time window must be within the event time window.", nameof(startAt));
+        }
+
+        StartAt = startAt.ToUniversalTime();
+        EndAt = endAt.ToUniversalTime();
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Tăng revision cấu hình của suất diễn khi lưu sơ đồ hoặc liên kết vé.
+    /// </summary>
+    public void IncrementConfigRevision(DateTime? now = null)
+    {
+        ConfigRevision++;
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// Xóa một hạng vé khỏi Show khi Show còn Scheduled và vé chưa phát sinh bán.
+    /// </summary>
+    public void RemoveTicketType(Guid ticketTypeId, DateTime? now = null)
+    {
+        if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
+        {
+            throw new InvalidOperationException("Cannot remove ticket type from a closed show.");
+        }
+
+        var ticket = _ticketTypes.FirstOrDefault(t => t.Id == ticketTypeId)
+            ?? throw new InvalidOperationException($"Ticket type {ticketTypeId} not found in show.");
+        if (ticket.Status != TicketTypeStatus.Scheduled)
+        {
+            throw new InvalidOperationException($"Cannot remove ticket type in status {ticket.Status}.");
+        }
+
+        _ticketTypes.Remove(ticket);
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+    }
+
+    /// <summary>
     /// Tạo TicketType cho Show này.
-    /// <paramref name="seatMapSectionId"/> null = GA, có giá trị = Reserved Seating.
-    /// capacity immutable sau khi tạo — không có method sửa capacity.
     /// </summary>
     public TicketType AddTicketType(
         Guid? seatMapSectionId,
@@ -71,7 +132,9 @@ public class Show
         DateTime saleStartAt,
         DateTime saleEndAt,
         DateTime? now = null,
-        Guid? id = null)
+        Guid? id = null,
+        TicketSalesMode? salesMode = null,
+        int? plannedCapacity = null)
     {
         if (Status is ShowStatus.Cancelled or ShowStatus.Completed)
         {
@@ -91,7 +154,9 @@ public class Show
             saleStartAt,
             saleEndAt,
             now,
-            id);
+            id,
+            salesMode,
+            plannedCapacity);
         _ticketTypes.Add(ticketType);
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
         return ticketType;

@@ -5,12 +5,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Copy,
   MapPin,
   Pencil,
   PieChart,
   Plus,
   Search,
-  Users,
+  Ticket,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useOrganizerEvents } from './useOrganizerEvents';
@@ -19,10 +20,13 @@ import { useAuth } from '../shared/auth';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { OrganizerEventStatusFilter } from '../shared/catalogApi';
 import OrganizerLayout from './OrganizerLayout';
+import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
 import ScopedMediaImage from '../shared/ScopedMediaImage';
 import { catalogApi } from '../shared/catalogApi';
+import { objectApi } from '../shared/objectApi';
 import { useToast } from '../components/ui/Toast';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 
 // ============================================================
 // Types
@@ -75,17 +79,17 @@ const STATUS_LABELS: Record<EventStatusLabel, string> = {
   cancelled: 'Đã hủy',
 };
 
-/** Key của quick action → đường dẫn tương đối trong Organizer Center. */
-const QUICK_ACTION_ROUTES: Record<string, string> = {
-  overview: '',
-  members: '/attendees',
-  orders: '/reports?tab=orders',
-  reports: '/reports',
+/** Quick action mở đúng mục quản lý và truyền filter sự kiện đang chọn. */
+const QUICK_ACTION_ROUTES: Record<string, (eventId: string) => string> = {
+  overview: (eventId) => `/my-events/overview?eventId=${encodeURIComponent(eventId)}`,
+  tickets: (eventId) => `/my-events/tickets?eventId=${encodeURIComponent(eventId)}`,
+  orders: (eventId) => `/my-events/orders?eventId=${encodeURIComponent(eventId)}`,
+  reports: (eventId) => `/my-events/overview?eventId=${encodeURIComponent(eventId)}`,
 };
 
 const QUICK_ACTIONS: { key: string; label: string; icon: typeof PieChart }[] = [
   { key: 'overview', label: 'Tổng quan', icon: PieChart },
-  { key: 'members', label: 'Thành viên', icon: Users },
+  { key: 'tickets', label: 'Vé & check-in', icon: Ticket },
   { key: 'orders', label: 'Đơn hàng', icon: ClipboardList },
   { key: 'seats', label: 'Sơ đồ ghế', icon: Armchair },
   { key: 'edit', label: 'Chỉnh sửa', icon: Pencil },
@@ -131,6 +135,8 @@ function EventCard({
   onSetupSeats,
   onSubmitEvent,
   onCancelEvent,
+  onDuplicateEvent,
+  duplicating,
   onQuickAction,
   canReadAttendees,
   canReadReports,
@@ -141,7 +147,9 @@ function EventCard({
   onSetupSeats?: (event: OrganizerEventDisplay) => void;
   onSubmitEvent?: (event: OrganizerEventDisplay) => void;
   onCancelEvent?: (event: OrganizerEventDisplay) => void;
-  /** Điều hướng tới một mục cụ thể của sự kiện (tổng quan / thành viên / đơn hàng). */
+  onDuplicateEvent?: (event: OrganizerEventDisplay) => void;
+  duplicating: boolean;
+  /** Điều hướng tới đúng mục quản lý, đã lọc theo sự kiện đang chọn. */
   onQuickAction: (event: OrganizerEventDisplay, key: string) => void;
   canReadAttendees: boolean;
   canReadReports: boolean;
@@ -153,7 +161,7 @@ function EventCard({
   // render rồi bấm không phản hồi.
   const allowed = (key: string) => {
     if (key === 'edit') return canEdit;
-    if (key === 'members') return canReadAttendees;
+    if (key === 'tickets') return canReadAttendees;
     if (key === 'overview' || key === 'orders') return canReadReports;
     return true;
   };
@@ -234,15 +242,27 @@ function EventCard({
             </button>
           ))}
         </div>
-        {(event.status === 'draft' || event.status === 'pending' || event.status === 'upcoming') && (
+        {(event.status === 'draft' || event.status === 'pending' || event.status === 'upcoming' || onDuplicateEvent) && (
           <div className="flex justify-end gap-2 border-t border-[#1f2937] px-4 py-2">
+            {onDuplicateEvent && (
+              <button
+                type="button"
+                onClick={() => onDuplicateEvent(event)}
+                disabled={duplicating}
+                aria-label={`Nhân bản ${event.title}`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#d1d5db] transition hover:bg-[#383e4d] hover:text-white disabled:cursor-wait disabled:opacity-60"
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                {duplicating ? 'Đang tạo bản sao…' : 'Nhân bản'}
+              </button>
+            )}
             {event.status === 'draft' && onSubmitEvent && (
-              <button type="button" onClick={() => onSubmitEvent(event)} className="text-[11px] font-bold text-[#22c55e]">
+              <button type="button" onClick={() => onSubmitEvent(event)} className="min-h-10 px-3 text-xs font-bold text-[#22c55e]">
                 Gửi duyệt
               </button>
             )}
             {onCancelEvent && (
-              <button type="button" onClick={() => onCancelEvent(event)} className="text-[11px] font-bold text-red-400">
+              <button type="button" onClick={() => onCancelEvent(event)} className="min-h-10 px-3 text-xs font-bold text-red-400">
                 Hủy sự kiện
               </button>
             )}
@@ -315,6 +335,7 @@ export default function MyEventsPage({
   onSetupSeats,
 }: MyEventsPageProps) {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const { logout: authLogout, hasPermission } = useAuth();
   const toast = useToast();
   const canRead = hasPermission('catalog.events.read.own');
@@ -322,13 +343,14 @@ export default function MyEventsPage({
   const canPublish = hasPermission('catalog.events.publish');
   const canCancel = hasPermission('catalog.events.cancel');
   const canUpdate = hasPermission('catalog.events.update');
-  const canReadAttendees = hasPermission('catalog.events.attendees.read');
   const canReadReports = hasPermission('catalog.events.reports.read');
+  const canReadAttendees = hasPermission('catalog.events.attendees.read');
   const [filters, setFilters] = useState<MyEventsFilters>({
-    tab: 'upcoming',
+    tab: 'all',
     keyword: '',
     page: 1,
   });
+  const [duplicatingEventId, setDuplicatingEventId] = useState<string | null>(null);
 
   // Lọc/phân trang gửi lên server; `page` luôn được ép về 1 khi đổi tab hoặc từ khóa.
   const {
@@ -360,10 +382,9 @@ export default function MyEventsPage({
   const defaultSetupSeats = (event: OrganizerEventDisplay) =>
     navigate(`/my-events/${event.id}/map`);
 
-  // Mỗi quick action đi tới đúng màn hình thật — trước đây "Tổng quan"/"Thành viên"/"Đơn hàng"
-  // gọi `onManageEvent` vốn không có khi render qua router, nên bấm không phản hồi.
+  // Mỗi quick action mở mục quản lý toàn cục với filter eventId đang chọn.
   const handleQuickAction = (event: OrganizerEventDisplay, key: string) => {
-    navigate(`/my-events/${event.id}${QUICK_ACTION_ROUTES[key] ?? ''}`);
+    navigate(QUICK_ACTION_ROUTES[key]?.(event.id) ?? '/my-events');
   };
 
   const handleCreateEvent = onCreateEvent ?? defaultCreate;
@@ -377,14 +398,33 @@ export default function MyEventsPage({
       if (!canPublish) return;
       await catalogApi.submitEvent(event.id);
       await reload();
-      toast.success('Đã gửi sự kiện và đồng bộ trạng thái từ máy chủ.');
+      toast.success('Đã gửi sự kiện, đang chờ quản trị viên phê duyệt.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gửi duyệt sự kiện thất bại.');
     }
   };
 
+  const duplicateEvent = async (event: OrganizerEventDisplay) => {
+    if (!canCreate || duplicatingEventId) return;
+    setDuplicatingEventId(event.id);
+    try {
+      const duplicate = await objectApi.duplicate('events', event.id);
+      toast.success('Đã tạo bản nháp. Hãy chọn lại banner, logo ban tổ chức và ảnh hạng vé nếu cần.');
+      navigate(`/edit/${duplicate.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nhân bản sự kiện thất bại.');
+    } finally {
+      setDuplicatingEventId(null);
+    }
+  };
+
   const cancelEvent = async (event: OrganizerEventDisplay) => {
-    if (!window.confirm(`Hủy sự kiện “${event.title}”?`)) return;
+    if (!(await confirm({
+      title: 'Hủy sự kiện?',
+      description: `Bạn có chắc chắn muốn hủy sự kiện “${event.title}”?`,
+      confirmLabel: 'Hủy sự kiện',
+      tone: 'danger',
+    }))) return;
     try {
       if (!canCancel) return;
       await catalogApi.cancelEvent(event.id, 'Organizer cancelled event.');
@@ -409,7 +449,8 @@ export default function MyEventsPage({
       navigate('/my-events/overview');
       return;
     }
-    onNavigate?.(item);
+    if (onNavigate) onNavigate(item);
+    else navigate(ORGANIZER_NAV_ROUTES[item]);
   };
 
   return (
@@ -529,6 +570,8 @@ export default function MyEventsPage({
                 onSetupSeats={handleSetupSeats}
                 onSubmitEvent={canPublish ? submitEvent : undefined}
                 onCancelEvent={canCancel ? cancelEvent : undefined}
+                onDuplicateEvent={canCreate ? duplicateEvent : undefined}
+                duplicating={duplicatingEventId === event.id}
                 onQuickAction={handleQuickAction}
                 canReadAttendees={canReadAttendees}
                 canReadReports={canReadReports}

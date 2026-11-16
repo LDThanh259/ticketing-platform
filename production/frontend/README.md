@@ -1,101 +1,68 @@
-# Ticketing Platform Production Frontend (React 18 + Vite + TypeScript)
+# Ticketing Platform Frontend
 
-Giao diện người dùng sản phẩm (Production Frontend) cho hệ thống bán vé Ticketing Platform, được xây dựng dựa trên **Vite**, **React 18**, **TypeScript**, **Konva Canvas** (Seating map) và hệ thống thiết kế **Glassmorphism Dark Mode**.
+Cập nhật 2026-10-21 theo source baseline `382ea5c43c7d0bf0aa4a9964627d2cc8810b7552`. Mô tả implementation, chưa phải kết quả build/test hay nghiệm thu staging.
 
----
+## Stack và điểm vào
 
-## ✨ Tính Năng Nổi Bật (Included Features)
+React 18 + TypeScript + Vite 5 + Router 6 + Tailwind 3; Konva/react-konva, SignalR và Vitest/Testing Library. Version khai báo tại [package.json](package.json), resolve tại [lockfile](package-lock.json).
 
-- **Identity & Access Management Admin UI (`/admin/identity`)**:
-  - **Quản lý Users**: Xem danh sách, tìm kiếm, lọc theo trạng thái (`Active`, `Locked`, `Banned`, `Disabled`), Khóa tài khoản theo phút (`Lock`), Ban tài khoản, Vô hiệu hóa (`Disable`), Thu hồi toàn bộ phiên làm việc (`Revoke Sessions`), Chỉnh sửa thông tin profile kèm cơ chế chống xung đột dữ liệu **Optimistic Concurrency (`expectedRowVersion`)**.
-  - **Quản lý Roles**: Xem danh mục Roles (Global & Organization scope), tạo Role mới, chỉnh sửa thông tin Role (chống xung đột `expectedRowVersion`), gán/gỡ danh sách Permissions vào Role.
-  - **Quản lý Permission Catalog**: Xem danh mục Permissions toàn hệ thống, tạo Permission mới.
-  - **Quản lý Thành Viên Cấp Org (`Org-scoped Members`)**: Chọn Organization ID và User ID để gán/gỡ Roles và Permission Overrides (`ALLOW` / `DENY`) trong phạm vi Organization đó.
-  - **Nhật Ký Audit Logs (`Audit Logs Viewer`)**: Tra cứu lịch sử thao tác hệ thống dạng bảng phân trang (`PagedResult`), hỗ trợ lọc theo hành động (`action`) và loại đối tượng (`targetType`).
-- **Hạ Tầng Resilience & Auth**:
-  - `AuthProvider` & `useAuth`: Quản lý trạng thái đăng nhập, tự động kích hoạt **Silent Refresh** trước khi session cookie hết hạn 60s, kiểm tra quyền truy cập động `hasPermission(key)` & `hasRole(name)`.
-  - `PermissionGuard`: Component bao bọc bảo vệ render giao diện dựa trên Permission/Role của người dùng.
-  - `apiClient.v2.ts` (`apiFetch`): Tự động đính kèm `X-Correlation-ID`, `X-XSRF-TOKEN`, bóc tách dữ liệu chuẩn `ApiResponse<T>`, xử lý lỗi `401 Unauthorized`, `403 Forbidden`, `409 Conflict`, và thông báo tạm ngưng do giới hạn tần suất `429 Rate Limited (Retry-After)`.
-- **Sơ Đồ Ghế Ngồi Konva Canvas**:
-  - Tải động sơ đồ khán đài/hội trường với tập dữ liệu 1k, 10k và 50k ghế.
-  - Hỗ trợ fallback danh sách dạng văn bản truy cập được cho thao tác phím (Accessibility).
+[main.tsx](src/main.tsx) gắn router, ErrorBoundary, AuthProvider/ToastProvider và service worker. [App.tsx](src/App.tsx) sở hữu routes: public catalog/event, account/ticket wallet, checkout/payment, organizer/admin, scanner. Template không chứng minh route active; TypeScript chỉ include src: [tsconfig](tsconfig.json).
 
----
+## Chạy local
 
-## 🛠 Cấu Hình Môi Trường (Environment Setup)
+CI/Docker dùng Node 24: [Dockerfile](Dockerfile), [CI](../../.github/workflows/ci.yml). Từ repository root:
 
-Tạo file `.env.local` hoặc `.env` tại thư mục root `production/frontend/`:
-
-```env
-# URL đến Backend API (.NET 9 Web Host)
-VITE_API_BASE_URL=http://localhost:5000
-```
-
-> **Lưu ý Cookie & Credentials**: Bản thiết kế BFF (Backend-For-Frontend) sử dụng cookie bảo mật HTTP-only `ticketing_session`. Hãy đảm bảo Backend chạy tại `http://localhost:5000` và Frontend chạy tại `http://localhost:5173` để Browser truyền Cookie đúng cơ chế `credentials: 'include'`.
-
----
-
-## 🚀 Các Bước Khởi Chạy Frontend
-
-### 1. Cài Đặt Dependencies
-
-```bash
+```powershell
 cd production/frontend
-npm install
-```
-
-### 2. Khởi Động Môi Trường Development Server
-
-```bash
+npm ci
+$env:VITE_API_BASE_URL = 'http://localhost:5000'
 npm run dev
 ```
 
-Ứng dụng Frontend sẽ phục vụ tại giao diện Web: `http://localhost:5173`.
+Có thể đặt VITE_API_BASE_URL trong .env.local thay environment shell. Vite dùng port 5173/strictPort và không có dev API proxy: [config](vite.config.ts). Backend cần chạy, CORS cho đúng origin và cookie hostname phù hợp; tránh trộn localhost/127.0.0.1.
 
-- Truy cập trang chủ / Sơ đồ ghế: `http://localhost:5173`
-- Truy cập trang Quản trị Identity Admin: Chọn mục **Quản trị** trên thanh điều hướng header chính (trang công khai dùng **1 Header duy nhất**; trang admin dùng chrome riêng của Admin console — không render header công khai, tránh trùng lặp).
+Stack Docker tích hợp: [local guide](../../docs/docker-local-development.md). Image frontend dùng base URL rỗng, [Nginx](nginx.conf) proxy same-origin; frontend port mặc định 3000: [Compose](../docker-compose.yml). Lệnh đã đối chiếu config/scripts, chưa chạy lại trong đợt sửa prose.
 
----
+## Authentication hiện tại
 
-## 🧪 Các Lệnh Kiểm Tra & Build Production
+1. [AuthProvider.login](src/shared/auth.tsx) vào trang SPA /auth?redirect=..., không trực tiếp mặc định chuyển tới Keycloak.
+2. Account UI gọi register/login/MFA API; backend đặt auth-server cookie sau xác minh: [AccountController](../backend/src/Modules/Ticketing.Identity/Api/AccountController.cs).
+3. BFF /auth/login tạo state/PKCE, redirect tới AuthServer:Issuer/connect/authorize; callback đổi code phía server rồi đặt HttpOnly ticketing_session: [AuthController](../backend/src/Modules/Ticketing.Identity/Api/AuthController.cs).
+4. Frontend đọc /api/v1/session, refresh qua BFF; permission/role là gợi ý render, backend kiểm quyền/scope từng request. [auth](src/shared/auth.tsx), [ProtectedRoute](src/shared/ProtectedRoute.tsx).
+5. [apiFetch](src/shared/apiClient.v2.ts) gửi credentials, correlation ID và CSRF cookie/header. Access/refresh token không được giao browser storage.
+6. Auth server hiện là OpenIddict nhúng; Keycloak bearer schemes/modes còn cho tương thích/migration, không bắt buộc cho login local. [Identity wiring](../backend/src/Modules/Ticketing.Identity/IdentityModuleExtensions.cs), [ADR-011](../../docs/adr/011-aspnet-identity-openiddict-auth-contract.md).
 
-```bash
-# 1. Kiểm tra kiếu dữ liệu TypeScript (Strict Typecheck)
+## Chức năng và ranh giới
+
+- Catalog/event, GA/seat selection, hold/checkout, payment return đọc server status: [catalog](src/catalog), [checkout](src/checkout), [payment](src/payment).
+- Account/profile/security/devices/MFA và ticket wallet: [auth](src/auth), [tickets](src/tickets).
+- Organizer event workspace/map editor và admin theo quyền: [organizer](src/organizer), [map](src/map), [admin](src/admin).
+- Scanner camera/manual QR, online check-in, offline bundle/queue/sync; Android là WebView shell: [scanner](src/scanner), [Android README](../android-scanner/README.md).
+- Service worker cache shell/assets, loại API/auth/hubs/health; IndexedDB mã hóa dữ liệu offline riêng. Offline có giới hạn revoke/conflict, không đồng nghĩa online exactly-once: [worker](public/service-worker.js), [offline](src/scanner/offlineScanner.ts), [policy](../../docs/product/decision-backlog.md).
+
+Không cam kết render 50.000 ghế/capacity/SLA từ demo. Benchmark thiết bị và staging evidence là gate riêng.
+
+## Test và build
+
+Trong production/frontend:
+
+```powershell
 npm run typecheck
-
-# 2. Kiểm tra chuẩn mã nguồn Linter (ESLint max-warnings 0)
 npm run lint
-
-# 3. Biên dịch ứng dụng cho môi trường Production Bundle
+npm test
 npm run build
+npm run check-format
+npm run check:api
 ```
 
-Sau khi chạy `npm run build`, thư mục `dist/` chứa mã nguồn frontend tĩnh thương phẩm sẵn sàng triển khai lên Nginx, CDN hoặc Static Web Hosting.
+[Vitest config](vitest.config.ts) dùng jsdom và src/**/*.test.{ts,tsx}. Build chạy TypeScript + Vite và tạo dist, không tự chứng minh journey pass.
 
----
+check:api sinh lại [api.generated.ts](src/shared/api.generated.ts) từ [OpenAPI](../../docs/api/openapi.yaml) rồi kiểm diff, có ghi generated file. Gate này không tự chứng minh spec khớp backend runtime. format ghi file; check-format chỉ kiểm: [scripts](package.json).
 
-## 🎨 Design Tokens (`--tbx-*`) — Chuẩn Chính Thức
+CI baseline chưa chạy npm test; FIX-004 trong [kế hoạch](../../docs/reviews/2026-10-21-remediation-plan.md) sẽ thêm gate. Không dùng README làm bằng chứng CI đã pass.
 
-Bộ token **`--tbx-*`** (dark/green, đồng bộ theme Home/Ticketbox) là **chuẩn duy nhất** cho mọi
-UI mới — định nghĩa tại `src/shared/tokens.css`, expose qua Tailwind trong `tailwind.config.ts`
-(`bg`, `surface`, `surface-elevated`, `accent` (+600/700/soft), `ink`, `muted`, `dim`, `border`,
-`rounded`/`rounded-full`).
+## Design tokens và bàn giao
 
-- **Không** thêm token màu ad-hoc kiểu mới bên cạnh `--tbx-*`.
-- Bộ token cũ **`--tb-*`** (cam/sáng) trong `src/components/ticketbox/ticketbox.css` đã bị
-  đánh dấu **DEPRECATED** (giữ cho các component `tb-*` cũ, sẽ gỡ ở đợt dọn dẹp sau).
-- **Admin theme flag**: Admin dùng theme `--tbx-*` mặc định. Để rollback nhanh về theme tím cũ:
-  - Env: đặt `VITE_ADMIN_THEME=legacy` trong `.env`, hoặc
-  - Runtime: `localStorage.setItem('admin-theme', 'legacy')` rồi reload (giá trị `'tbx'` để bật lại).
-- Trang **Theme Lab** (route `theme-lab`, cuối sidebar admin) hiển thị token + component mẫu
-  (Button, Badge, StatCard, EmptyState, LoadingState) để review design trước khi nhân rộng.
+Token UI mới là --tbx-* trong [tokens.css](src/shared/tokens.css), expose qua [Tailwind](tailwind.config.ts). Style cũ còn trong [ticketbox.css](src/components/ticketbox/ticketbox.css); kiểm usage trước khi dọn.
 
----
-
-## 🔑 Luồng Đăng Nhập SSO / Keycloak
-
-1. Người dùng bấm nút **Login** trên Frontend.
-2. App chuyển hướng Browser tới Backend Endpoint: `/auth/login?returnUrl=http://localhost:5173`.
-3. Backend chuyển hướng tới Keycloak OIDC Realm `ticket-dev` đăng nhập.
-4. Sau khi đăng nhập thành công, Keycloak redirect về Callback Backend `/auth/callback` → Backend sinh session cookie `ticketing_session` (HTTP-only, Lax, Secure).
-5. App redirect lại Frontend `http://localhost:5173`, `AuthProvider` tự động gọi `/api/v1/session` lấy thông tin user và danh sách permissions để hiển thị giao diện phù hợp.
+Xem [kiến trúc](../../docs/00-tong-quan/kien-truc-tong-the.md), [kế hoạch](../../docs/reviews/2026-10-21-remediation-plan.md), [vòng xác minh](../../docs/reviews/2026-10-21-verification-prompts.md). Đợt cập nhật này chưa chạy build/test/preview, chưa xác minh accessibility/performance/readiness toàn ứng dụng.

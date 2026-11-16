@@ -29,6 +29,15 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         Guid ShowId,
         OrderStatus Status,
         long AmountMinor,
+        long TicketSubtotalMinor,
+        long PlatformFeeMinor,
+        long PlatformFeeRefundedMinor,
+        long VatOnFeeMinor,
+        long BuyerTotalMinor,
+        long? OrganizerPayableMinor,
+        PayoutStatus? PayoutStatus,
+        string? PayoutReference,
+        Guid? PayoutConfirmedBy,
         string Currency,
         DateTime CreatedAt,
         DateTime? PaidAt,
@@ -54,8 +63,27 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
     /// </summary>
     public sealed record TicketTypeTotal(Guid ShowId, Guid TicketTypeId, int TicketQuantity, long RevenueMinor);
 
+    /// <summary>One UTC-day bucket. Orders and ticket quantity use the same paid-order scope.</summary>
+    public sealed record SalesDay(DateTime DateUtc, int PaidOrders, int TicketsSold, long GrossRevenueMinor);
+
+    /// <summary>Minimal recent order row for the organizer dashboard; never contains the order ID.</summary>
+    public sealed record RecentRow(
+        Guid OrderId,
+        Guid ShowId,
+        OrderStatus Status,
+        long AmountMinor,
+        string Currency,
+        DateTime CreatedAt,
+        DateTime? PaidAt,
+        DateTime? ShowStartAt,
+        string? BuyerEmail,
+        int TicketQuantity);
+
     /// <summary>Đơn đã trả tiền trong khoảng thời gian — nguồn cho báo cáo hoàn tiền của Payment.</summary>
-    public sealed record PaidOrderRef(Guid OrderId, Guid ShowId, long AmountMinor, string Currency, DateTime PaidAt);
+    public sealed record PaidOrderRef(
+        Guid OrderId, Guid ShowId, long AmountMinor, string Currency, DateTime PaidAt,
+        long TicketSubtotalMinor, long PlatformFeeMinor, long PlatformFeeRefundedMinor,
+        long? OrganizerPayableMinor, PayoutStatus? PayoutStatus, string? PayoutReference, Guid? PayoutConfirmedBy);
 
     private IQueryable<Order> Scoped(IReadOnlyCollection<Guid> showIds)
         => db.Orders.AsNoTracking()
@@ -137,6 +165,15 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
                 order.Hold!.ShowId,
                 OrderStatusRules.EffectiveStatus(order.Status, order.ExpiresAt, dbNow),
                 order.AmountMinor,
+                order.TicketSubtotalMinor,
+                order.PlatformFeeMinor,
+                order.PlatformFeeRefundedMinor,
+                order.VatOnFeeMinor,
+                order.BuyerTotalMinor,
+                order.OrganizerPayableMinor,
+                order.PayoutStatus,
+                order.PayoutReference,
+                order.PayoutConfirmedBy,
                 order.Currency,
                 Utc(order.CreatedAt),
                 order.PaidAt is { } paidAt ? Utc(paidAt) : null,
@@ -224,6 +261,79 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         ];
     }
 
+    /// <summary>Daily paid orders, ticket quantities, and gross amount for the requested window.</summary>
+    public async Task<IReadOnlyList<SalesDay>> GetSalesByDayAsync(
+        IReadOnlyCollection<Guid> showIds,
+        DateTime? fromUtc,
+        DateTime? toUtcExclusive,
+        CancellationToken ct = default)
+    {
+        if (showIds.Count == 0) return [];
+
+        var paid = InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded);
+        var totals = await paid
+            .GroupBy(o => o.PaidAt!.Value.Date)
+            .Select(g => new { DateUtc = g.Key, PaidOrders = g.Count(), GrossRevenueMinor = g.Sum(o => o.AmountMinor) })
+            .ToListAsync(ct);
+        var tickets = await paid
+            .Join(db.OrderItems.AsNoTracking(), o => o.Id, i => i.OrderId,
+                (o, i) => new { DateUtc = o.PaidAt!.Value.Date, i.Quantity })
+            .GroupBy(x => x.DateUtc)
+            .Select(g => new { DateUtc = g.Key, TicketsSold = g.Sum(x => x.Quantity) })
+            .ToListAsync(ct);
+
+        var ticketCounts = tickets.ToDictionary(x => x.DateUtc, x => x.TicketsSold);
+        return totals.OrderBy(x => x.DateUtc)
+            .Select(x => new SalesDay(
+                Utc(x.DateUtc), x.PaidOrders, ticketCounts.GetValueOrDefault(x.DateUtc), x.GrossRevenueMinor))
+            .ToArray();
+    }
+
+    /// <summary>Latest event orders for the dashboard. Exposes buyer email only when explicitly requested.</summary>
+    public async Task<IReadOnlyList<RecentRow>> ListRecentAsync(
+        IReadOnlyCollection<Guid> showIds,
+        int limit,
+        bool includeBuyerEmail,
+        CancellationToken ct = default)
+    {
+        if (showIds.Count == 0) return [];
+
+        var effectiveLimit = Math.Clamp(limit, 1, 10);
+        var now = await ReadDbNowAsync(ct);
+        var rows = await Scoped(showIds)
+            .OrderByDescending(o => o.CreatedAt)
+            .ThenByDescending(o => o.Id)
+            .Take(effectiveLimit)
+            .Select(o => new
+            {
+                o.Id,
+                o.Hold!.ShowId,
+                o.Status,
+                o.ExpiresAt,
+                o.AmountMinor,
+                o.Currency,
+                o.CreatedAt,
+                o.PaidAt,
+                o.ShowStartAt,
+                o.BuyerEmail,
+                TicketQuantity = o.Items.Sum(i => i.Quantity)
+            })
+            .ToListAsync(ct);
+
+        return rows.Select(o => new RecentRow(
+            o.Id,
+            o.ShowId,
+            OrderStatusRules.EffectiveStatus(o.Status, o.ExpiresAt, now),
+            o.AmountMinor,
+            o.Currency,
+            Utc(o.CreatedAt),
+            o.PaidAt is { } paidAt ? Utc(paidAt) : null,
+            o.ShowStartAt is { } showStartAt ? Utc(showStartAt) : null,
+            includeBuyerEmail ? o.BuyerEmail : null,
+            o.TicketQuantity)).ToArray();
+    }
+
     /// <summary>
     /// Danh sách đơn đã trả tiền (id + show + số tiền) để Payment đối soát hoàn tiền theo đúng
     /// scope của sự kiện. Payment không biết show nên nó cần khóa ngoại này từ Booking.
@@ -239,7 +349,9 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
         return await InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
             .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded)
             .OrderBy(o => o.Id)
-            .Select(o => new PaidOrderRef(o.Id, o.Hold!.ShowId, o.AmountMinor, o.Currency, o.PaidAt!.Value))
+            .Select(o => new PaidOrderRef(o.Id, o.Hold!.ShowId, o.AmountMinor, o.Currency, o.PaidAt!.Value,
+                o.TicketSubtotalMinor, o.PlatformFeeMinor, o.PlatformFeeRefundedMinor,
+                o.OrganizerPayableMinor, o.PayoutStatus, o.PayoutReference, o.PayoutConfirmedBy))
             .ToListAsync(ct);
     }
 

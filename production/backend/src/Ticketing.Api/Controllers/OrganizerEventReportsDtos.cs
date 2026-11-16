@@ -52,10 +52,9 @@ public sealed record OrganizerEventHeaderDto(
 /// <para><b>Giữa các chỉ số không cộng trừ chéo:</b> <c>Gross − Refunded = Net</c> là bất biến
 /// của tiền; <c>CheckedIn</c> là số vé, không suy từ doanh thu hay capacity.</para>
 ///
-/// <para><b><c>Net</c> KHÔNG phải tiền sau phí.</b> Sản phẩm hiện không có mô hình
-/// phí/hoa hồng (không có fee, commission hay payout ở bất kỳ module nào), nên <c>Net</c>
-/// ở đây chỉ là "tiền vào trừ tiền hoàn". Khi nào có phí, phải thêm cột <c>FeeMinor</c> và
-/// định nghĩa lại — đừng dùng lại tên <c>Net</c> với nghĩa khác.</para>
+/// <para><b><c>Net</c> KHÔNG phải tiền sau phí.</b> <c>Net</c> vẫn là "tiền vé vào trừ tiền hoàn đã
+/// xác nhận". Phí nền tảng, phí provider và payout được trả ở báo cáo doanh thu riêng và không
+/// làm đổi nghĩa trường hiện hữu.</para>
 /// </summary>
 public sealed record OrganizerEventOverviewDto(
     OrganizerEventHeaderDto Event,
@@ -127,7 +126,7 @@ public sealed record OrganizerShowTotalDto(
     long GrossRevenueMinor,
     long RefundedRevenueMinor)
 {
-    /// <summary>Gross − hoàn đã xác nhận. Không trừ phí: sản phẩm chưa có mô hình phí.</summary>
+    /// <summary>Gross − hoàn đã xác nhận. Không trừ phí nền tảng hoặc phí provider.</summary>
     public long NetRevenueMinor => GrossRevenueMinor - RefundedRevenueMinor;
 }
 
@@ -184,6 +183,26 @@ public sealed record OrganizerAttendeePageDto(
     IReadOnlyList<OrganizerShowRefDto> Shows,
     PagedResult<OrganizerAttendeeDto> Attendees);
 
+/// <summary>Event filter option returned with the all-events attendee list.</summary>
+public sealed record OrganizerPortfolioAttendeeEventDto(Guid EventId, string Title, EventStatus Status, DateTime StartAt);
+
+/// <summary>One issued ticket with its owning event, suitable for paging across an organizer portfolio.</summary>
+public sealed record OrganizerPortfolioAttendeeDto(
+    Guid TicketId,
+    Guid EventId,
+    string EventTitle,
+    Guid ShowId,
+    DateTime ShowStartAt,
+    string? SeatLabel,
+    TicketStatus Status,
+    DateTime IssuedAt,
+    bool CheckedIn,
+    string? BuyerEmail);
+
+public sealed record OrganizerPortfolioAttendeePageDto(
+    IReadOnlyList<OrganizerPortfolioAttendeeEventDto> Events,
+    PagedResult<OrganizerPortfolioAttendeeDto> Tickets);
+
 // ============================================================
 // Báo cáo
 // ============================================================
@@ -195,7 +214,13 @@ public sealed record OrganizerRevenueSummaryDto(
     int CheckedIn,
     long GrossRevenueMinor,
     long RefundedRevenueMinor,
-    long NetRevenueMinor);
+    long NetRevenueMinor,
+    long PlatformFeeMinor,
+    long PlatformFeeRefundedMinor,
+    long? ProviderFeeMinor,
+    string ProviderFeeStatus,
+    long? OrganizerPayableMinor,
+    string? PayoutStatus);
 
 /// <summary>Một dòng đơn hàng. Không có email: báo cáo không cần, và <c>/attendees</c> mới là nơi trả PII.</summary>
 public sealed record OrganizerOrderDto(
@@ -207,7 +232,16 @@ public sealed record OrganizerOrderDto(
     int TicketQuantity,
     DateTime CreatedAt,
     DateTime? PaidAt,
-    long RefundedAmountMinor);
+    long RefundedAmountMinor,
+    long TicketSubtotalMinor,
+    long PlatformFeeMinor,
+    long PlatformFeeRefundedMinor,
+    long VatOnFeeMinor,
+    long BuyerTotalMinor,
+    long? ProviderFeeMinor,
+    string ProviderFeeStatus,
+    long? OrganizerPayableMinor,
+    string? PayoutStatus);
 
 /// <summary>Báo cáo doanh thu/hiệu quả. Dùng CHUNG nguồn số liệu với <c>/overview</c>.</summary>
 public sealed record OrganizerRevenueReportDto(

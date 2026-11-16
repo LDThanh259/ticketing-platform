@@ -1,0 +1,285 @@
+﻿use_case,name,use_case_page,sequence_id,sequence_file,message_count,participant_count,source_locations,collapsed_calls,unresolved_delegates
+UC01-01,Đăng ký tài khoản,group-01-1,SEQ-UC01-01,by-usecase/seq-UC01-01.drawio,44,7,44,4,0
+UC01-02,Xác nhận địa chỉ email,group-01-1,SEQ-UC01-02,by-usecase/seq-UC01-02.drawio,23,7,22,0,0
+UC01-03,Gửi lại email xác nhận,group-01-1,SEQ-UC01-03,by-usecase/seq-UC01-03.drawio,27,7,31,2,0
+UC01-04,Yêu cầu đặt lại mật khẩu,group-01-1,SEQ-UC01-04,by-usecase/seq-UC01-04.drawio,19,7,22,1,0
+UC01-05,Đặt lại mật khẩu,group-01-1,SEQ-UC01-05,by-usecase/seq-UC01-05.drawio,38,11,37,4,0
+UC01-06,Đăng nhập bằng email và mật khẩu,group-01-1,SEQ-UC01-06,by-usecase/seq-UC01-06.drawio,12,5,14,0,0
+UC01-07,Xác thực đăng nhập bằng OTP / recovery code,group-01-1,SEQ-UC01-07,by-usecase/seq-UC01-07.drawio,28,11,32,1,0
+UC01-08,Đăng nhập qua OpenIddict và tạo phiên BFF,group-01-1,SEQ-UC01-08,by-usecase/seq-UC01-08.drawio,62,13,71,9,0
+UC02-01,Xem hồ sơ cá nhân,group-02-1,SEQ-UC02-01,by-usecase/seq-UC02-01.drawio,16,7,15,0,0
+UC02-02,Cập nhật hồ sơ cá nhân,group-02-1,SEQ-UC02-02,by-usecase/seq-UC02-02.drawio,42,10,41,1,0
+UC02-03,Đổi mật khẩu,group-02-1,SEQ-UC02-03,by-usecase/seq-UC02-03.drawio,41,13,38,4,0
+UC02-04,Xem trạng thái xác thực hai bước,group-02-1,SEQ-UC02-04,by-usecase/seq-UC02-04.drawio,20,9,21,0,0
+UC02-05,Thiết lập khóa xác thực hai bước,group-02-1,SEQ-UC02-05,by-usecase/seq-UC02-05.drawio,19,7,20,0,0
+UC02-06,Xác nhận bật xác thực hai bước,group-02-1,SEQ-UC02-06,by-usecase/seq-UC02-06.drawio,28,10,28,1,0
+UC02-07,Tắt xác thực hai bước,group-02-1,SEQ-UC02-07,by-usecase/seq-UC02-07.drawio,28,10,30,1,0
+UC02-08,Tạo lại mã khôi phục MFA,group-02-1,SEQ-UC02-08,by-usecase/seq-UC02-08.drawio,25,10,26,1,0
+UC02-09,Đăng xuất và thu hồi phiên hiện tại,group-02-1,SEQ-UC02-09,by-usecase/seq-UC02-09.drawio,69,11,62,3,0
+UC02-10,Xem trạng thái phiên đăng nhập,group-02-1,SEQ-UC02-10,by-usecase/seq-UC02-10.drawio,84,15,100,20,0
+UC02-11,Làm mới phiên đăng nhập,group-02-2,SEQ-UC02-11,by-usecase/seq-UC02-11.drawio,94,10,100,10,0
+UC02-12,Đổi ngôn ngữ giao diện tài khoản,group-02-2,SEQ-UC02-12,by-usecase/seq-UC02-12.drawio,4,4,4,0,0
+UC02-13,Sao chép mã khôi phục MFA,group-02-2,SEQ-UC02-13,by-usecase/seq-UC02-13.drawio,4,3,5,0,0
+UC02-14,Tải tệp mã khôi phục MFA,group-02-2,SEQ-UC02-14,by-usecase/seq-UC02-14.drawio,4,4,4,0,0
+UC03-01,Tra cứu danh sách người dùng,group-03-1,SEQ-UC03-01,by-usecase/seq-UC03-01.drawio,13,6,10,0,0
+UC03-02,Xem chi tiết người dùng,group-03-1,SEQ-UC03-02,by-usecase/seq-UC03-02.drawio,11,5,9,0,0
+UC03-03,Cập nhật thông tin người dùng,group-03-1,SEQ-UC03-03,by-usecase/seq-UC03-03.drawio,32,9,29,1,0
+UC03-04,Khóa tài khoản tạm thời,group-03-1,SEQ-UC03-04,by-usecase/seq-UC03-04.drawio,51,11,53,4,0
+UC03-05,Mở khóa tài khoản,group-03-1,SEQ-UC03-05,by-usecase/seq-UC03-05.drawio,32,9,30,1,0
+UC03-06,Cấm tài khoản,group-03-1,SEQ-UC03-06,by-usecase/seq-UC03-06.drawio,51,12,52,5,0
+UC03-07,Gỡ cấm tài khoản,group-03-1,SEQ-UC03-07,by-usecase/seq-UC03-07.drawio,32,9,30,1,0
+UC03-08,Vô hiệu hóa tài khoản,group-03-1,SEQ-UC03-08,by-usecase/seq-UC03-08.drawio,51,12,52,5,0
+UC03-09,Kích hoạt lại tài khoản,group-03-1,SEQ-UC03-09,by-usecase/seq-UC03-09.drawio,38,9,29,1,0
+UC03-10,Thu hồi toàn bộ phiên của người dùng,group-03-1,SEQ-UC03-10,by-usecase/seq-UC03-10.drawio,26,10,25,2,0
+UC03-11,Phát lại đồng bộ hồ sơ người dùng,group-03-2,SEQ-UC03-11,by-usecase/seq-UC03-11.drawio,11,5,9,1,0
+UC04-01,Xem danh sách vai trò,group-04-1,SEQ-UC04-01,by-usecase/seq-UC04-01.drawio,13,6,10,0,0
+UC04-02,Tạo vai trò,group-04-1,SEQ-UC04-02,by-usecase/seq-UC04-02.drawio,18,6,18,0,0
+UC04-03,Cập nhật vai trò,group-04-1,SEQ-UC04-03,by-usecase/seq-UC04-03.drawio,27,6,29,0,0
+UC04-04,Xóa vai trò,group-04-1,SEQ-UC04-04,by-usecase/seq-UC04-04.drawio,24,6,19,0,0
+UC04-05,Xem danh mục quyền,group-04-1,SEQ-UC04-05,by-usecase/seq-UC04-05.drawio,13,6,10,0,0
+UC04-06,Tạo quyền,group-04-1,SEQ-UC04-06,by-usecase/seq-UC04-06.drawio,18,6,18,0,0
+UC04-07,Xem quyền của vai trò,group-04-1,SEQ-UC04-07,by-usecase/seq-UC04-07.drawio,17,6,13,0,0
+UC04-08,Gán quyền cho vai trò,group-04-1,SEQ-UC04-08,by-usecase/seq-UC04-08.drawio,31,7,27,0,0
+UC04-09,Gỡ quyền khỏi vai trò,group-04-1,SEQ-UC04-09,by-usecase/seq-UC04-09.drawio,50,8,49,2,0
+UC04-10,Xem vai trò của người dùng,group-04-1,SEQ-UC04-10,by-usecase/seq-UC04-10.drawio,15,6,13,0,0
+UC04-11,Gán vai trò cho người dùng,group-04-2,SEQ-UC04-11,by-usecase/seq-UC04-11.drawio,59,11,59,4,0
+UC04-12,Gỡ vai trò của người dùng,group-04-2,SEQ-UC04-12,by-usecase/seq-UC04-12.drawio,56,11,55,5,0
+UC04-13,Xem quyền trực tiếp của người dùng,group-04-2,SEQ-UC04-13,by-usecase/seq-UC04-13.drawio,15,6,13,0,0
+UC04-14,Gán quyền trực tiếp cho người dùng,group-04-2,SEQ-UC04-14,by-usecase/seq-UC04-14.drawio,64,11,67,5,0
+UC04-15,Gỡ quyền trực tiếp của người dùng,group-04-2,SEQ-UC04-15,by-usecase/seq-UC04-15.drawio,62,11,62,5,0
+UC05-01,Tra cứu danh sách tổ chức,group-05-1,SEQ-UC05-01,by-usecase/seq-UC05-01.drawio,34,8,33,1,0
+UC05-02,Xem chi tiết tổ chức,group-05-1,SEQ-UC05-02,by-usecase/seq-UC05-02.drawio,28,6,28,1,0
+UC05-03,Tìm người có thể làm chủ tổ chức,group-05-1,SEQ-UC05-03,by-usecase/seq-UC05-03.drawio,13,6,9,0,0
+UC05-04,Tạo tổ chức,group-05-1,SEQ-UC05-04,by-usecase/seq-UC05-04.drawio,55,10,52,3,0
+UC05-05,Gán / khôi phục chủ tổ chức,group-05-1,SEQ-UC05-05,by-usecase/seq-UC05-05.drawio,81,11,75,7,0
+UC05-06,Cập nhật thông tin tổ chức,group-05-1,SEQ-UC05-06,by-usecase/seq-UC05-06.drawio,39,6,38,0,0
+UC05-07,Vô hiệu hóa tổ chức,group-05-1,SEQ-UC05-07,by-usecase/seq-UC05-07.drawio,38,7,36,2,0
+UC06-01,Xem các tổ chức đang tham gia,group-06-1,SEQ-UC06-01,by-usecase/seq-UC06-01.drawio,14,6,12,0,0
+UC06-02,Xem thành viên tổ chức,group-06-1,SEQ-UC06-02,by-usecase/seq-UC06-02.drawio,40,8,44,1,0
+UC06-03,Tìm người để thêm vào tổ chức,group-06-1,SEQ-UC06-03,by-usecase/seq-UC06-03.drawio,28,8,30,1,0
+UC06-04,Thêm thành viên vào tổ chức,group-06-1,SEQ-UC06-04,by-usecase/seq-UC06-04.drawio,62,12,66,5,0
+UC06-05,Cập nhật trạng thái thành viên,group-06-1,SEQ-UC06-05,by-usecase/seq-UC06-05.drawio,69,12,77,7,0
+UC06-06,Loại thành viên khỏi tổ chức,group-06-1,SEQ-UC06-06,by-usecase/seq-UC06-06.drawio,73,12,82,8,0
+UC06-07,Xem vai trò thành viên,group-06-1,SEQ-UC06-07,by-usecase/seq-UC06-07.drawio,34,8,36,0,0
+UC06-08,Gán vai trò thành viên,group-06-1,SEQ-UC06-08,by-usecase/seq-UC06-08.drawio,64,11,66,8,0
+UC06-09,Gỡ vai trò thành viên,group-06-1,SEQ-UC06-09,by-usecase/seq-UC06-09.drawio,62,11,65,7,0
+UC06-10,Xem quyền trực tiếp của thành viên,group-06-1,SEQ-UC06-10,by-usecase/seq-UC06-10.drawio,34,8,36,0,0
+UC06-11,Gán quyền trực tiếp cho thành viên,group-06-2,SEQ-UC06-11,by-usecase/seq-UC06-11.drawio,68,11,73,9,0
+UC06-12,Gỡ quyền trực tiếp của thành viên,group-06-2,SEQ-UC06-12,by-usecase/seq-UC06-12.drawio,65,11,62,7,0
+UC06-13,Xem danh mục vai trò tổ chức,group-06-2,SEQ-UC06-13,by-usecase/seq-UC06-13.drawio,17,6,16,0,0
+UC06-14,Xem danh mục quyền tổ chức,group-06-2,SEQ-UC06-14,by-usecase/seq-UC06-14.drawio,17,6,16,0,0
+UC06-15,Chọn tổ chức đang hoạt động trên giao diện,group-06-2,SEQ-UC06-15,by-usecase/seq-UC06-15.drawio,4,4,5,0,0
+UC07-01,"Tìm kiếm, lọc và duyệt danh sách sự kiện",group-07-1,SEQ-UC07-01,by-usecase/seq-UC07-01.drawio,12,5,14,0,0
+UC07-02,Xem chi tiết sự kiện công khai,group-07-1,SEQ-UC07-02,by-usecase/seq-UC07-02.drawio,13,7,13,0,0
+UC07-03,Xem sơ đồ ghế của suất diễn,group-07-1,SEQ-UC07-03,by-usecase/seq-UC07-03.drawio,43,9,69,2,0
+UC07-04,Xem sơ đồ suất diễn qua API legacy,group-07-1,SEQ-UC07-04,by-usecase/seq-UC07-04.drawio,24,9,28,2,0
+UC07-05,Xem sức chứa / trạng thái ghế hiện tại,group-07-1,SEQ-UC07-05,by-usecase/seq-UC07-05.drawio,16,6,14,0,0
+UC07-06,Theo dõi thay đổi tồn kho qua SSE legacy,group-07-1,SEQ-UC07-06,by-usecase/seq-UC07-06.drawio,11,5,14,2,0
+UC07-07,Theo dõi thay đổi ghế và sức chứa theo thời gian thực,group-07-1,SEQ-UC07-07,by-usecase/seq-UC07-07.drawio,9,5,13,0,0
+UC07-08,Chọn suất diễn để mua vé,group-07-1,SEQ-UC07-08,by-usecase/seq-UC07-08.drawio,3,3,3,0,0
+UC07-09,Chọn ghế hoặc số lượng vé không đánh số,group-07-1,SEQ-UC07-09,by-usecase/seq-UC07-09.drawio,3,3,4,0,0
+UC07-10,Xem điều khoản sử dụng / mua vé,group-07-1,SEQ-UC07-10,by-usecase/seq-UC07-10.drawio,3,3,1,0,0
+UC08-01,Tra cứu sự kiện toàn hệ thống,group-08-1,SEQ-UC08-01,by-usecase/seq-UC08-01.drawio,14,8,11,0,0
+UC08-02,Xem sự kiện với quyền quản trị,group-08-1,SEQ-UC08-02,by-usecase/seq-UC08-02.drawio,11,6,9,0,0
+UC08-03,Tra cứu sự kiện của ban tổ chức,group-08-1,SEQ-UC08-03,by-usecase/seq-UC08-03.drawio,30,8,32,1,0
+UC08-04,Xem chi tiết / bản nháp sự kiện của tổ chức,group-08-1,SEQ-UC08-04,by-usecase/seq-UC08-04.drawio,23,9,26,0,0
+UC08-05,Tạo sự kiện nháp,group-08-1,SEQ-UC08-05,by-usecase/seq-UC08-05.drawio,76,15,102,13,0
+UC08-06,Cập nhật sự kiện nháp,group-08-1,SEQ-UC08-06,by-usecase/seq-UC08-06.drawio,83,14,112,9,0
+UC08-07,Gửi duyệt / công bố sự kiện theo cấu hình,group-08-1,SEQ-UC08-07,by-usecase/seq-UC08-07.drawio,95,12,138,7,0
+UC08-08,Duyệt hoặc từ chối sự kiện,group-08-1,SEQ-UC08-08,by-usecase/seq-UC08-08.drawio,103,13,147,11,0
+UC08-09,Hủy sự kiện,group-08-1,SEQ-UC08-09,by-usecase/seq-UC08-09.drawio,48,10,59,4,0
+UC08-10,Nhân bản sự kiện thành bản nháp,group-08-1,SEQ-UC08-10,by-usecase/seq-UC08-10.drawio,19,7,23,1,0
+UC08-11,Sao chép liên kết mua vé của sự kiện,group-08-2,SEQ-UC08-11,by-usecase/seq-UC08-11.drawio,4,4,3,0,0
+UC09-01,Tạo địa điểm tổ chức,group-09-1,SEQ-UC09-01,by-usecase/seq-UC09-01.drawio,31,10,36,0,0
+UC09-02,Cập nhật địa điểm tổ chức,group-09-1,SEQ-UC09-02,by-usecase/seq-UC09-02.drawio,54,9,57,2,0
+UC09-03,Xem địa điểm tổ chức,group-09-1,SEQ-UC09-03,by-usecase/seq-UC09-03.drawio,11,7,11,0,0
+UC09-04,Đọc sơ đồ đang chỉnh sửa,group-09-1,SEQ-UC09-04,by-usecase/seq-UC09-04.drawio,58,10,65,3,0
+UC09-05,Xem snapshot phiên bản sơ đồ,group-09-1,SEQ-UC09-05,by-usecase/seq-UC09-05.drawio,92,11,103,4,0
+UC09-06,"Thiết kế và lưu khu vực, hàng, ghế, ảnh nền",group-09-1,SEQ-UC09-06,by-usecase/seq-UC09-06.drawio,52,9,60,2,0
+UC09-07,Tạo phiên bản snapshot của sơ đồ,group-09-1,SEQ-UC09-07,by-usecase/seq-UC09-07.drawio,81,11,98,6,0
+UC10-01,Tạo suất diễn,group-10-1,SEQ-UC10-01,by-usecase/seq-UC10-01.drawio,50,9,63,2,0
+UC10-02,Hủy suất diễn,group-10-1,SEQ-UC10-02,by-usecase/seq-UC10-02.drawio,49,8,61,4,0
+UC10-03,Gán phiên bản sơ đồ cho suất diễn,group-10-1,SEQ-UC10-03,by-usecase/seq-UC10-03.drawio,49,9,53,3,0
+UC10-04,Tạo hạng vé,group-10-1,SEQ-UC10-04,by-usecase/seq-UC10-04.drawio,91,13,124,11,0
+UC10-05,"Cập nhật giá, sức chứa và quy tắc hạng vé",group-10-1,SEQ-UC10-05,by-usecase/seq-UC10-05.drawio,70,10,92,4,0
+UC10-06,Đóng bán hạng vé,group-10-1,SEQ-UC10-06,by-usecase/seq-UC10-06.drawio,52,8,60,4,0
+UC11-01,Giữ chỗ ghế / vé GA,group-11-1,SEQ-UC11-01,by-usecase/seq-UC11-01.drawio,165,15,164,18,0
+UC11-02,Xem giữ chỗ và thời hạn còn lại,group-11-1,SEQ-UC11-02,by-usecase/seq-UC11-02.drawio,21,6,22,0,0
+UC11-03,"Xem báo giá, phí và tổng tiền máy chủ",group-11-1,SEQ-UC11-03,by-usecase/seq-UC11-03.drawio,97,14,93,8,0
+UC11-04,Hủy giữ chỗ,group-11-1,SEQ-UC11-04,by-usecase/seq-UC11-04.drawio,106,11,88,8,0
+UC11-05,Tạo đơn mua vé từ giữ chỗ,group-11-1,SEQ-UC11-05,by-usecase/seq-UC11-05.drawio,144,14,131,13,0
+UC11-06,Hủy đơn chưa thanh toán,group-11-1,SEQ-UC11-06,by-usecase/seq-UC11-06.drawio,115,11,102,7,0
+UC11-07,Xem lịch sử đơn mua vé,group-11-1,SEQ-UC11-07,by-usecase/seq-UC11-07.drawio,21,7,23,0,0
+UC11-08,Xem trạng thái / chi tiết đơn mua vé,group-11-1,SEQ-UC11-08,by-usecase/seq-UC11-08.drawio,18,7,20,0,0
+UC11-09,Xem biên nhận của đơn đã thanh toán,group-11-1,SEQ-UC11-09,by-usecase/seq-UC11-09.drawio,13,7,13,0,0
+UC11-10,Nhập thông tin người mua và chấp thuận điều khoản,group-11-1,SEQ-UC11-10,by-usecase/seq-UC11-10.drawio,8,2,15,0,0
+UC12-01,Tạo yêu cầu thanh toán VNPAY,group-12-1,SEQ-UC12-01,by-usecase/seq-UC12-01.drawio,103,9,94,11,0
+UC12-02,Tiếp nhận và xác minh IPN VNPAY,group-12-1,SEQ-UC12-02,by-usecase/seq-UC12-02.drawio,156,13,163,19,0
+UC12-03,Tạo checkout PayPal,group-12-1,SEQ-UC12-03,by-usecase/seq-UC12-03.drawio,121,8,118,12,0
+UC12-04,Yêu cầu capture giao dịch PayPal,group-12-1,SEQ-UC12-04,by-usecase/seq-UC12-04.drawio,53,9,59,2,0
+UC12-05,Tiếp nhận và xác minh webhook PayPal,group-12-1,SEQ-UC12-05,by-usecase/seq-UC12-05.drawio,223,13,246,32,0
+UC12-06,Xem kết quả trở về từ cổng và trạng thái máy chủ,group-12-1,SEQ-UC12-06,by-usecase/seq-UC12-06.drawio,13,5,18,0,0
+UC13-01,Xem ví vé và chi tiết vé đã mua,group-13-1,SEQ-UC13-01,by-usecase/seq-UC13-01.drawio,38,8,39,0,0
+UC13-02,Xem mã QR của vé thuộc sở hữu,group-13-1,SEQ-UC13-02,by-usecase/seq-UC13-02.drawio,62,11,57,2,0
+UC14-01,Xem suất diễn để cấu hình vận hành cổng,group-14-1,SEQ-UC14-01,by-usecase/seq-UC14-01.drawio,22,9,25,1,0
+UC14-02,Phân công nhân viên cho suất và cổng,group-14-1,SEQ-UC14-02,by-usecase/seq-UC14-02.drawio,96,16,102,15,0
+UC14-03,Xem danh sách phân công,group-14-1,SEQ-UC14-03,by-usecase/seq-UC14-03.drawio,35,10,40,1,0
+UC14-04,Thu hồi phân công soát vé,group-14-1,SEQ-UC14-04,by-usecase/seq-UC14-04.drawio,54,10,55,3,0
+UC14-05,Tạo cổng soát vé,group-14-1,SEQ-UC14-05,by-usecase/seq-UC14-05.drawio,60,10,64,7,0
+UC14-06,Tra cứu nhân viên thuộc tổ chức,group-14-1,SEQ-UC14-06,by-usecase/seq-UC14-06.drawio,33,11,37,3,0
+UC14-07,Xem danh sách cổng của suất diễn,group-14-1,SEQ-UC14-07,by-usecase/seq-UC14-07.drawio,35,10,40,1,0
+UC14-08,Vô hiệu hóa cổng soát vé,group-14-1,SEQ-UC14-08,by-usecase/seq-UC14-08.drawio,49,8,55,7,0
+UC14-09,Kích hoạt lại cổng soát vé,group-14-1,SEQ-UC14-09,by-usecase/seq-UC14-09.drawio,49,8,55,7,0
+UC15-01,Quét QR và ghi nhận check-in trực tuyến,group-15-1,SEQ-UC15-01,by-usecase/seq-UC15-01.drawio,139,19,122,25,0
+UC15-02,Xem suất / cổng được phân công,group-15-1,SEQ-UC15-02,by-usecase/seq-UC15-02.drawio,12,7,11,0,0
+UC15-03,Tải bundle vé phục vụ soát ngoại tuyến,group-15-1,SEQ-UC15-03,by-usecase/seq-UC15-03.drawio,53,12,53,1,0
+UC15-04,Cập nhật thay đổi vé trong bundle ngoại tuyến,group-15-1,SEQ-UC15-04,by-usecase/seq-UC15-04.drawio,31,9,31,0,0
+UC15-05,Đồng bộ các lượt soát vé ngoại tuyến,group-15-1,SEQ-UC15-05,by-usecase/seq-UC15-05.drawio,97,13,99,9,0
+UC15-06,Tra cứu kết quả đồng bộ / xử lý xung đột,group-15-1,SEQ-UC15-06,by-usecase/seq-UC15-06.drawio,13,7,12,0,0
+UC15-07,Kiểm tra chữ ký QR và trạng thái vé,group-15-1,SEQ-UC15-07,by-usecase/seq-UC15-07.drawio,54,9,49,9,0
+UC15-08,Kiểm tra cổng và quyền phân công tại thời điểm quét,group-15-1,SEQ-UC15-08,by-usecase/seq-UC15-08.drawio,42,9,37,2,0
+UC15-09,Quét và lưu lượt soát khi mất mạng,group-15-1,SEQ-UC15-09,by-usecase/seq-UC15-09.drawio,7,5,8,0,0
+UC15-10,Cấu hình máy chủ cho ứng dụng Android scanner,group-15-1,SEQ-UC15-10,by-usecase/seq-UC15-10.drawio,5,5,5,0,0
+UC15-11,Cho phép camera và quét vé trong Android WebView,group-15-2,SEQ-UC15-11,by-usecase/seq-UC15-11.drawio,5,4,5,0,0
+UC16-01,Tra cứu đơn theo phạm vi quản trị / sự kiện,group-16-1,SEQ-UC16-01,by-usecase/seq-UC16-01.drawio,42,6,42,1,0
+UC16-02,Tra cứu đơn trên các sự kiện của tổ chức,group-16-1,SEQ-UC16-02,by-usecase/seq-UC16-02.drawio,27,6,30,1,0
+UC16-03,Xác nhận biên nhận thanh toán thủ công,group-16-1,SEQ-UC16-03,by-usecase/seq-UC16-03.drawio,43,6,46,1,0
+UC16-04,Phát hành / khôi phục vé cho đơn đã đủ điều kiện,group-16-1,SEQ-UC16-04,by-usecase/seq-UC16-04.drawio,50,7,52,1,0
+UC16-05,Đối soát thanh toán của đơn,group-16-1,SEQ-UC16-05,by-usecase/seq-UC16-05.drawio,202,17,211,28,0
+UC17-01,Xem tồn kho và tỷ lệ lấp đầy sự kiện,group-17-1,SEQ-UC17-01,by-usecase/seq-UC17-01.drawio,30,8,32,0,0
+UC17-02,Xem diễn biến bán vé theo thời gian,group-17-1,SEQ-UC17-02,by-usecase/seq-UC17-02.drawio,32,8,35,0,0
+UC17-03,Xem các đơn mua gần đây,group-17-1,SEQ-UC17-03,by-usecase/seq-UC17-03.drawio,46,13,51,4,0
+UC17-04,Xem tổng hợp vận hành check-in,group-17-1,SEQ-UC17-04,by-usecase/seq-UC17-04.drawio,44,11,44,2,0
+UC17-05,Xem tổng quan toàn bộ sự kiện của tổ chức,group-17-1,SEQ-UC17-05,by-usecase/seq-UC17-05.drawio,55,12,56,4,0
+UC17-06,Tra cứu người tham dự trên nhiều sự kiện,group-17-1,SEQ-UC17-06,by-usecase/seq-UC17-06.drawio,47,14,53,5,0
+UC17-07,Xem tổng quan bán vé của một sự kiện,group-17-1,SEQ-UC17-07,by-usecase/seq-UC17-07.drawio,41,11,44,7,0
+UC17-08,Tra cứu người tham dự của một sự kiện,group-17-1,SEQ-UC17-08,by-usecase/seq-UC17-08.drawio,48,14,53,5,0
+UC17-09,Xem báo cáo doanh thu sự kiện,group-17-1,SEQ-UC17-09,by-usecase/seq-UC17-09.drawio,46,13,51,9,0
+UC18-01,Tra cứu ngoại lệ thanh toán,group-18-1,SEQ-UC18-01,by-usecase/seq-UC18-01.drawio,12,5,10,0,0
+UC18-02,Đối soát ngoại lệ với provider,group-18-1,SEQ-UC18-02,by-usecase/seq-UC18-02.drawio,196,18,207,27,0
+UC18-03,Ghi nhận / bỏ ghi nhận đã xem ngoại lệ,group-18-1,SEQ-UC18-03,by-usecase/seq-UC18-03.drawio,21,6,19,0,0
+UC18-04,Yêu cầu hoàn toàn bộ giao dịch,group-18-1,SEQ-UC18-04,by-usecase/seq-UC18-04.drawio,245,17,227,17,0
+UC18-05,Xem báo cáo hoàn tiền theo ngày,group-18-1,SEQ-UC18-05,by-usecase/seq-UC18-05.drawio,9,5,6,0,0
+UC19-01,Xem danh sách chính sách phí,group-19-1,SEQ-UC19-01,by-usecase/seq-UC19-01.drawio,9,5,5,0,0
+UC19-02,Xem chi tiết chính sách phí,group-19-1,SEQ-UC19-02,by-usecase/seq-UC19-02.drawio,9,5,8,0,0
+UC19-03,So sánh hai phiên bản chính sách phí,group-19-1,SEQ-UC19-03,by-usecase/seq-UC19-03.drawio,14,6,11,0,0
+UC19-04,Tạo bản nháp chính sách phí,group-19-1,SEQ-UC19-04,by-usecase/seq-UC19-04.drawio,45,9,37,1,0
+UC19-05,Chỉnh sửa bản nháp chính sách phí,group-19-1,SEQ-UC19-05,by-usecase/seq-UC19-05.drawio,42,8,37,2,0
+UC19-06,Kiểm tra tính hợp lệ chính sách phí,group-19-1,SEQ-UC19-06,by-usecase/seq-UC19-06.drawio,25,8,22,0,0
+UC19-07,Công bố chính sách phí,group-19-1,SEQ-UC19-07,by-usecase/seq-UC19-07.drawio,41,9,41,0,0
+UC20-01,Tra cứu sự kiện để đối soát / chi trả,group-20-1,SEQ-UC20-01,by-usecase/seq-UC20-01.drawio,12,5,9,0,0
+UC20-02,Xem bảng kê chi trả theo sự kiện,group-20-1,SEQ-UC20-02,by-usecase/seq-UC20-02.drawio,30,5,28,0,0
+UC20-03,Đối soát khoản phải trả theo sự kiện,group-20-1,SEQ-UC20-03,by-usecase/seq-UC20-03.drawio,46,6,50,1,0
+UC20-04,Lên lịch chi trả theo sự kiện,group-20-1,SEQ-UC20-04,by-usecase/seq-UC20-04.drawio,46,6,50,1,0
+UC20-05,Xác nhận khoản chi trả theo sự kiện,group-20-1,SEQ-UC20-05,by-usecase/seq-UC20-05.drawio,46,6,50,1,0
+UC20-06,Xem bảng kê chi trả theo đơn,group-20-1,SEQ-UC20-06,by-usecase/seq-UC20-06.drawio,11,5,9,0,0
+UC20-07,Đối soát khoản phải trả theo đơn,group-20-1,SEQ-UC20-07,by-usecase/seq-UC20-07.drawio,35,6,36,0,0
+UC20-08,Lên lịch chi trả theo đơn,group-20-1,SEQ-UC20-08,by-usecase/seq-UC20-08.drawio,35,6,36,0,0
+UC20-09,Xác nhận khoản chi trả theo đơn,group-20-1,SEQ-UC20-09,by-usecase/seq-UC20-09.drawio,33,6,34,0,0
+UC21-01,Tải trực tiếp ảnh / tệp media,group-21-1,SEQ-UC21-01,by-usecase/seq-UC21-01.drawio,53,9,67,10,0
+UC21-02,Tạo URL upload có chữ ký,group-21-1,SEQ-UC21-02,by-usecase/seq-UC21-02.drawio,42,7,53,6,0
+UC21-03,Xác nhận upload qua URL đã ký,group-21-1,SEQ-UC21-03,by-usecase/seq-UC21-03.drawio,47,9,57,7,0
+UC21-04,Xem thông tin media thuộc quyền truy cập,group-21-1,SEQ-UC21-04,by-usecase/seq-UC21-04.drawio,29,8,38,1,0
+UC21-05,Tải / xem media được phép truy cập,group-21-1,SEQ-UC21-05,by-usecase/seq-UC21-05.drawio,63,9,65,11,0
+UC21-06,Xem thumbnail công khai,group-21-1,SEQ-UC21-06,by-usecase/seq-UC21-06.drawio,36,9,49,5,0
+UC21-07,Xóa mềm media,group-21-1,SEQ-UC21-07,by-usecase/seq-UC21-07.drawio,60,8,70,4,0
+UC21-08,Upload bytes qua URL local có chữ ký,group-21-1,SEQ-UC21-08,by-usecase/seq-UC21-08.drawio,87,8,94,6,0
+UC21-09,Tải bytes qua URL local có chữ ký,group-21-1,SEQ-UC21-09,by-usecase/seq-UC21-09.drawio,87,8,94,6,0
+UC21-10,Khởi tạo phiên upload tệp lớn,group-21-1,SEQ-UC21-10,by-usecase/seq-UC21-10.drawio,41,7,54,6,0
+UC21-11,Upload một phần của tệp lớn,group-21-2,SEQ-UC21-11,by-usecase/seq-UC21-11.drawio,39,7,50,5,0
+UC21-12,Xem các phần đã upload để tiếp tục phiên,group-21-2,SEQ-UC21-12,by-usecase/seq-UC21-12.drawio,33,6,43,3,0
+UC21-13,Hoàn tất ghép các phần upload,group-21-2,SEQ-UC21-13,by-usecase/seq-UC21-13.drawio,41,6,52,6,0
+UC21-14,Hủy phiên upload tệp lớn,group-21-2,SEQ-UC21-14,by-usecase/seq-UC21-14.drawio,33,7,44,4,0
+UC21-15,Tra cứu danh sách media theo quyền / tổ chức,group-21-2,SEQ-UC21-15,by-usecase/seq-UC21-15.drawio,26,8,29,1,0
+UC22-01,Đăng ký / cập nhật thiết bị nhận push,group-22-1,SEQ-UC22-01,by-usecase/seq-UC22-01.drawio,13,6,11,0,0
+UC22-02,Hủy kích hoạt thiết bị nhận push của mình,group-22-1,SEQ-UC22-02,by-usecase/seq-UC22-02.drawio,13,5,11,0,0
+UC22-03,Xem thiết bị nhận push đang hoạt động,group-22-1,SEQ-UC22-03,by-usecase/seq-UC22-03.drawio,10,5,8,0,0
+UC22-04,Xem tùy chọn nhận thông báo,group-22-1,SEQ-UC22-04,by-usecase/seq-UC22-04.drawio,19,7,18,0,0
+UC22-05,Cập nhật kênh và tùy chọn nhận thông báo,group-22-1,SEQ-UC22-05,by-usecase/seq-UC22-05.drawio,17,7,14,0,0
+UC22-06,Tìm kiếm / lọc thông báo của mình,group-22-1,SEQ-UC22-06,by-usecase/seq-UC22-06.drawio,12,5,9,0,0
+UC22-07,Xem số thông báo chưa đọc,group-22-1,SEQ-UC22-07,by-usecase/seq-UC22-07.drawio,8,4,7,0,0
+UC22-08,Xem danh sách thông báo của mình,group-22-1,SEQ-UC22-08,by-usecase/seq-UC22-08.drawio,14,4,13,0,0
+UC22-09,Đánh dấu thông báo đã đọc,group-22-1,SEQ-UC22-09,by-usecase/seq-UC22-09.drawio,21,7,20,0,0
+UC22-10,Xem thống kê thông báo cá nhân,group-22-1,SEQ-UC22-10,by-usecase/seq-UC22-10.drawio,20,5,16,0,0
+UC22-11,Nhận thông báo realtime trong phiên đăng nhập,group-22-2,SEQ-UC22-11,by-usecase/seq-UC22-11.drawio,5,2,8,0,0
+UC23-01,Xem danh sách template hệ thống,group-23-1,SEQ-UC23-01,by-usecase/seq-UC23-01.drawio,9,5,6,0,0
+UC23-02,Xem template theo định danh,group-23-1,SEQ-UC23-02,by-usecase/seq-UC23-02.drawio,10,5,8,0,0
+UC23-03,Tra cứu template theo mã,group-23-1,SEQ-UC23-03,by-usecase/seq-UC23-03.drawio,8,4,7,0,0
+UC23-04,Tạo template thông báo hệ thống,group-23-1,SEQ-UC23-04,by-usecase/seq-UC23-04.drawio,15,7,12,0,0
+UC23-05,Cập nhật thông tin / kênh của template,group-23-1,SEQ-UC23-05,by-usecase/seq-UC23-05.drawio,12,5,9,0,0
+UC23-06,Xem lịch sử phiên bản template,group-23-1,SEQ-UC23-06,by-usecase/seq-UC23-06.drawio,12,5,9,0,0
+UC23-07,Xem một phiên bản template,group-23-1,SEQ-UC23-07,by-usecase/seq-UC23-07.drawio,8,4,7,0,0
+UC23-08,Tạo phiên bản nội dung template mới,group-23-1,SEQ-UC23-08,by-usecase/seq-UC23-08.drawio,21,6,16,0,0
+UC24-01,Tạo và gửi thông báo thủ công cho chính mình,group-24-1,SEQ-UC24-01,by-usecase/seq-UC24-01.drawio,81,12,83,8,0
+UC24-02,Xem trước nội dung thông báo,group-24-1,SEQ-UC24-02,by-usecase/seq-UC24-02.drawio,18,10,18,2,0
+UC24-03,Lên lịch gửi thông báo cho chính mình,group-24-1,SEQ-UC24-03,by-usecase/seq-UC24-03.drawio,28,11,29,2,0
+UC24-04,Hủy lịch gửi thông báo của mình,group-24-1,SEQ-UC24-04,by-usecase/seq-UC24-04.drawio,27,5,30,0,0
+UC24-05,Xem danh mục khóa cấu hình thông báo,group-24-1,SEQ-UC24-05,by-usecase/seq-UC24-05.drawio,21,6,23,1,0
+UC24-06,Chọn sự kiện thuộc tổ chức để cấu hình,group-24-1,SEQ-UC24-06,by-usecase/seq-UC24-06.drawio,30,7,27,1,0
+UC24-07,Xem cấu hình thông báo theo scope,group-24-1,SEQ-UC24-07,by-usecase/seq-UC24-07.drawio,48,9,50,7,0
+UC24-08,Lưu cấu hình thông báo theo scope,group-24-1,SEQ-UC24-08,by-usecase/seq-UC24-08.drawio,57,10,57,8,0
+UC24-09,Xem trước cấu hình thông báo theo scope,group-24-1,SEQ-UC24-09,by-usecase/seq-UC24-09.drawio,51,11,54,8,0
+UC25-01,Tra cứu nhật ký audit hệ thống,group-25-1,SEQ-UC25-01,by-usecase/seq-UC25-01.drawio,19,7,14,0,0
+UC25-02,Xem số sự kiện outbox còn tồn,group-25-1,SEQ-UC25-02,by-usecase/seq-UC25-02.drawio,10,5,9,1,0
+UC25-03,Tra cứu sự kiện bị cách ly,group-25-1,SEQ-UC25-03,by-usecase/seq-UC25-03.drawio,9,5,7,1,0
+UC25-04,Phát lại sự kiện bị cách ly,group-25-1,SEQ-UC25-04,by-usecase/seq-UC25-04.drawio,14,4,17,1,0
+UC25-05,Bỏ xử lý sự kiện bị cách ly kèm lý do,group-25-1,SEQ-UC25-05,by-usecase/seq-UC25-05.drawio,14,4,17,1,0
+UC25-06,Xem lịch sử thao tác trên sự kiện cách ly,group-25-1,SEQ-UC25-06,by-usecase/seq-UC25-06.drawio,9,5,7,1,0
+UC25-07,Kiểm tra API còn hoạt động,group-25-1,SEQ-UC25-07,by-usecase/seq-UC25-07.drawio,4,3,3,0,0
+UC25-08,Xem phiên bản triển khai,group-25-1,SEQ-UC25-08,by-usecase/seq-UC25-08.drawio,2,2,2,0,0
+UC25-09,Kiểm tra độ sẵn sàng API và dependency,group-25-1,SEQ-UC25-09,by-usecase/seq-UC25-09.drawio,3,2,5,0,0
+UC25-10,Kiểm tra sức khỏe outbox,group-25-1,SEQ-UC25-10,by-usecase/seq-UC25-10.drawio,2,2,3,0,0
+UC25-11,Kiểm tra worker phát hành vé còn hoạt động,group-25-2,SEQ-UC25-11,by-usecase/seq-UC25-11.drawio,2,2,3,0,0
+UC25-12,Kiểm tra worker phát hành vé sẵn sàng,group-25-2,SEQ-UC25-12,by-usecase/seq-UC25-12.drawio,1,2,2,0,0
+UC26-01,Trả ghế được giữ quá hạn,group-26-1,SEQ-UC26-01,by-usecase/seq-UC26-01.drawio,32,6,39,1,0
+UC26-02,Trả sức chứa GA được giữ quá hạn,group-26-1,SEQ-UC26-02,by-usecase/seq-UC26-02.drawio,31,6,38,1,0
+UC26-03,Đánh dấu đơn quá hạn thanh toán,group-26-1,SEQ-UC26-03,by-usecase/seq-UC26-03.drawio,4,3,5,0,0
+UC26-04,Cập nhật vòng đời suất diễn và lịch mở / đóng bán,group-26-1,SEQ-UC26-04,by-usecase/seq-UC26-04.drawio,28,3,21,0,0
+UC26-05,Khởi tạo tồn kho khi sự kiện được công bố,group-26-1,SEQ-UC26-05,by-usecase/seq-UC26-05.drawio,106,7,155,4,0
+UC26-06,Ghi nhận đã xử lý sự kiện vòng đời catalog,group-26-1,SEQ-UC26-06,by-usecase/seq-UC26-06.drawio,2,2,3,0,0
+UC26-07,Đối soát thanh toán / hoàn tiền đang chờ xác minh,group-26-1,SEQ-UC26-07,by-usecase/seq-UC26-07.drawio,89,5,109,12,0
+UC26-08,Đưa khoản thu vào luồng hoàn tiền khi hủy sự kiện / suất,group-26-1,SEQ-UC26-08,by-usecase/seq-UC26-08.drawio,77,6,90,6,0
+UC26-09,Chuyển yêu cầu phát hành vé vào queue chuyên dụng,group-26-1,SEQ-UC26-09,by-usecase/seq-UC26-09.drawio,26,6,36,2,0
+UC26-10,Phát hành vé sau khi xác minh thanh toán,group-26-1,SEQ-UC26-10,by-usecase/seq-UC26-10.drawio,84,11,92,7,0
+UC26-11,Khôi phục phát hành vé còn thiếu của đơn đã trả tiền,group-26-2,SEQ-UC26-11,by-usecase/seq-UC26-11.drawio,49,6,54,5,0
+UC26-12,Thu hồi vé sau hoàn tiền đã được xác minh,group-26-2,SEQ-UC26-12,by-usecase/seq-UC26-12.drawio,54,11,58,6,0
+UC26-13,Đối chiếu số liệu tài chính của đơn theo tác vụ nền,group-26-2,SEQ-UC26-13,by-usecase/seq-UC26-13.drawio,20,3,13,0,0
+UC26-14,"Đối chiếu giữ chỗ, đơn và tồn kho theo tác vụ nền",group-26-2,SEQ-UC26-14,by-usecase/seq-UC26-14.drawio,18,3,12,0,0
+UC26-15,Phân phối thay đổi tồn kho tới các phiên đang xem,group-26-2,SEQ-UC26-15,by-usecase/seq-UC26-15.drawio,5,3,8,1,0
+UC26-16,Dọn dữ liệu idempotency / audit Admission quá hạn,group-26-2,SEQ-UC26-16,by-usecase/seq-UC26-16.drawio,21,4,21,0,0
+UC26-17,Dọn ngân sách rate limit Admission hết hạn,group-26-2,SEQ-UC26-17,by-usecase/seq-UC26-17.drawio,10,4,12,0,0
+UC26-18,Dọn bản ghi idempotency Booking hết hạn,group-26-2,SEQ-UC26-18,by-usecase/seq-UC26-18.drawio,5,3,5,0,0
+UC26-19,Dọn ngân sách rate limit Booking hết hạn,group-26-2,SEQ-UC26-19,by-usecase/seq-UC26-19.drawio,6,3,8,0,0
+UC26-20,Dọn token / authorization OpenIddict hết hạn,group-26-2,SEQ-UC26-20,by-usecase/seq-UC26-20.drawio,4,3,4,0,0
+UC26-21,Khởi tạo tài khoản quản trị bootstrap theo cấu hình,group-26-3,SEQ-UC26-21,by-usecase/seq-UC26-21.drawio,69,7,60,1,0
+UC26-22,Nhập tài khoản Keycloak legacy theo cấu hình chuyển đổi,group-26-3,SEQ-UC26-22,by-usecase/seq-UC26-22.drawio,39,5,44,3,0
+UC26-23,Giao sự kiện outbox và retry theo chính sách,group-26-3,SEQ-UC26-23,by-usecase/seq-UC26-23.drawio,28,4,37,7,0
+UC26-24,Dọn lịch sử outbox theo retention,group-26-3,SEQ-UC26-24,by-usecase/seq-UC26-24.drawio,7,3,12,1,0
+UC26-25,Chuyển bản sao sự kiện thanh toán tới feed tùy chọn,group-26-3,SEQ-UC26-25,by-usecase/seq-UC26-25.drawio,22,6,28,2,0
+UC27-01,Kiểm tra truy cập tài nguyên thành viên (API mẫu),group-27-1,SEQ-UC27-01,by-usecase/seq-UC27-01.drawio,6,3,6,0,0
+UC27-02,Kiểm tra tài nguyên có che giấu kết quả từ chối (API mẫu),group-27-1,SEQ-UC27-02,by-usecase/seq-UC27-02.drawio,14,4,18,0,0
+UC27-03,Gửi thông báo realtime qua API tích hợp,group-27-1,SEQ-UC27-03,by-usecase/seq-UC27-03.drawio,13,4,17,0,0
+UC27-04,Tạo sự kiện demo để kiểm thử outbox,group-27-1,SEQ-UC27-04,by-usecase/seq-UC27-04.drawio,42,8,28,2,0
+UC27-05,Chốt hold trực tiếp qua API vận hành nội bộ,group-27-1,SEQ-UC27-05,by-usecase/seq-UC27-05.drawio,77,8,79,5,0
+UC27-06,Mô phỏng webhook PayPal trên môi trường thử nghiệm,group-27-1,SEQ-UC27-06,by-usecase/seq-UC27-06.drawio,154,12,168,17,0
+UC27-07,Thử tạo giao dịch từ trang kiểm thử thanh toán,group-27-1,SEQ-UC27-07,by-usecase/seq-UC27-07.drawio,173,11,161,14,0
+UC27-08,Thử hiển thị sơ đồ ghế benchmark,group-27-1,SEQ-UC27-08,by-usecase/seq-UC27-08.drawio,3,4,4,0,0
+UC27-09,Xem trang mẫu và thử nghiệm theme quản trị,group-27-1,SEQ-UC27-09,by-usecase/seq-UC27-09.drawio,2,3,2,0,0
+UC27-10,Mô phỏng kênh SMS qua Telegram hoặc log,group-27-1,SEQ-UC27-10,by-usecase/seq-UC27-10.drawio,9,3,12,0,0
+UC27-11,Cấp token cho dịch vụ tích hợp được ủy quyền,group-27-2,SEQ-UC27-11,by-usecase/seq-UC27-11.drawio,3,3,3,0,0
+UC28-01,Gửi email vé QR sau khi phát hành đủ vé,group-28-1,SEQ-UC28-01,by-usecase/seq-UC28-01.drawio,106,19,114,13,0
+UC28-02,Thông báo khoản thanh toán đến muộn cần xử lý,group-28-1,SEQ-UC28-02,by-usecase/seq-UC28-02.drawio,8,4,10,3,0
+UC28-03,Thông báo hủy sự kiện cho người liên quan,group-28-1,SEQ-UC28-03,by-usecase/seq-UC28-03.drawio,16,6,19,2,0
+UC28-04,Gửi email xác nhận tài khoản,group-28-1,SEQ-UC28-04,by-usecase/seq-UC28-04.drawio,48,11,51,7,0
+UC28-05,Gửi email đặt lại mật khẩu,group-28-1,SEQ-UC28-05,by-usecase/seq-UC28-05.drawio,47,11,49,7,0
+UC28-06,Gửi thông báo mật khẩu đã thay đổi,group-28-1,SEQ-UC28-06,by-usecase/seq-UC28-06.drawio,44,10,44,5,0
+UC28-07,Đồng bộ hồ sơ người nhận thông báo,group-28-1,SEQ-UC28-07,by-usecase/seq-UC28-07.drawio,18,5,19,1,0
+UC28-08,Thông báo yêu cầu / kết quả hoàn tiền,group-28-1,SEQ-UC28-08,by-usecase/seq-UC28-08.drawio,11,3,16,2,0
+UC28-09,Xử lý yêu cầu thông báo từ queue và retry,group-28-1,SEQ-UC28-09,by-usecase/seq-UC28-09.drawio,89,12,97,13,0
+UC28-10,Gửi thông báo khi đến lịch,group-28-1,SEQ-UC28-10,by-usecase/seq-UC28-10.drawio,70,9,67,10,0
+UC28-11,Khởi tạo template / cấu hình thông báo mặc định,group-28-2,SEQ-UC28-11,by-usecase/seq-UC28-11.drawio,46,6,42,6,0
+UC28-12,Ghi nhận media đã sẵn sàng theo sự kiện,group-28-2,SEQ-UC28-12,by-usecase/seq-UC28-12.drawio,2,2,3,0,0
+UC28-13,Xóa object / variant sau khi media bị xóa,group-28-2,SEQ-UC28-13,by-usecase/seq-UC28-13.drawio,4,3,5,1,0
+UC28-14,Hủy / dọn phiên upload hết hạn,group-28-2,SEQ-UC28-14,by-usecase/seq-UC28-14.drawio,15,5,17,1,0
+UC28-15,Chuyển mã video và tạo variant,group-28-2,SEQ-UC28-15,by-usecase/seq-UC28-15.drawio,49,8,49,7,0
+UC28-16,Gửi push notification tới thiết bị đã đăng ký,group-28-2,SEQ-UC28-16,by-usecase/seq-UC28-16.drawio,21,3,25,0,0
