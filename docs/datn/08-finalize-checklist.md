@@ -23,30 +23,41 @@
 |---|---:|---:|
 | Paragraph | 256 | 285 |
 | Bảng | 14 | 14 |
-| Hình nhúng | **0** | **4** |
+| Hình nhúng | **0** | **10** |
 | Caption | 19 | 20 |
 | Chỗ chờ ảnh (screenshot) | 9 | 4 |
 | Lỗi "minh họa" trong nội dung | 8 | **0** |
 | Khẳng định sai (.NET 9, VNPay, cổng 5080) | 5 | **0** |
 
-## 3. Vướng mắc: chưa xuất được PDF
+## 3. PDF
 
-Môi trường hiện tại không có công cụ chuyển DOCX → PDF:
-
-| Công cụ | Trạng thái |
+| Lần | Kết quả |
 |---|---|
-| Microsoft Word (COM) | Có cài, nhưng `Documents.Open` bị treo trong session không tương tác —timeout 120s |
-| LibreOffice | Không cài |
-| pandoc / xelatex / wkhtmltopdf | Không cài |
+| Lần đầu | THẤT BẠI — Word COM bị treo (`Documents.Open` timeout 120s), không có LibreOffice/pandoc/xelatex |
+| Lần sau | **THÀNH CÔNG** — sau khi mở quyền sandbox đầy đủ, `ExportAsFixedFormat` chạy được |
 
-**File `docs/DATN-BaoCaoMau.pdf` hiện tại là bản cũ** (sinh trước các thay đổi tuần 5–7), **không khớp với DOCX**.
+Đặc điểm bản PDF hiện tại:
 
-### Cách xuất PDF thủ công
+| Chỉ số | Giá trị |
+|---|---:|
+| Số trang | 33 |
+| Số ảnh nhúng | 10 (khớp DOCX) |
+| Dung lượng | ~1,8 MB |
 
-1. Mở `docs/DATN-BaoCaoMau.docx` bằng Microsoft Word.
-2. Nhấp chuột phải vào mục lục → **Update Field** → chọn *Update entire table*.
-3. **File → Save As** (hoặc *Export*) → chọn định dạng **PDF**.
-4. Ghi đè `docs/DATN-BaoCaoMau.pdf`.
+### Cách xuất lại
+
+```powershell
+Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force
+$word = New-Object -ComObject Word.Application
+$word.Visible = $false; $word.DisplayAlerts = 0
+$doc = $word.Documents.Open("F:\Learn\ticketing-platform\docs\DATN-BaoCaoMau.docx", $false, $true)
+$doc.ExportAsFixedFormat("F:\Learn\ticketing-platform\docs\DATN-BaoCaoMau.pdf", 17)
+$doc.Close(0); $word.Quit()
+```
+
+Nếu Word không mở được file (thường do còn tiến trình WINWORD giữ lock), dừng tiến trình
+rồi thử lại. Mục lục trong DOCX là field, cần **Update Field** trong Word trước khi xuất
+để số trang khớp.
 
 ## 3.1. Không chạy được test trong môi trường này
 
@@ -97,7 +108,7 @@ Sau khi có kết quả, cập nhật mục 3.6 và bảng 3.3 trong `scripts/ge
 - [ ] Dán nhận xét GVHD và phản biện có chữ ký
 - [ ] Chụp 8 ảnh giao diện: 2 ảnh ở mục 3.4, 4 ảnh ở Phụ lục C
 - [ ] Cập nhật mục lục (Update Field)
-- [ ] Xuất PDF
+- [x] Xuất PDF
 - [ ] Kiểm tra quy định trình bày của khoa khi có
 
 ## 5. So sánh với tiêu chí hoàn tất trong kế hoạch
@@ -107,7 +118,7 @@ Sau khi có kết quả, cập nhật mục 3.6 và bảng 3.3 trong `scripts/ge
 | Mỗi nội dung kỹ thuật có nguồn | ✅ | Có mục "Nguồn" ở cuối các phần |
 | Mỗi diagram truy được về file nguồn | ✅ | Ghi trong caption/note |
 | Không trình bày mô phỏng như production | ✅ | Có mục Hạn chế + bảng sự thật |
-| DOCX/PDF có mục lục, đánh số, chú thích nhất quán | 🟡 | DOCX đạt; PDF chưa xuất |
+| DOCX/PDF có mục lục, đánh số, chú thích nhất quán | ✅ | DOCX và PDF 33 trang; cần Update Field mục lục |
 | Không còn placeholder vô tình | ✅ | Còn 8 chỗ chờ ảnh là có chủ đích |
 | Thông tin cá nhân/nhận xét được đánh dấu | ✅ | Giữ `[......]` có chủ đích |
 

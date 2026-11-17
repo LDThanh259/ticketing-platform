@@ -18,6 +18,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [06-ra-soat-usecase-diagram.md](06-ra-soat-usecase-diagram.md) | Rà 6 sơ đồ use case, đối chiếu 284 UC ↔ source ↔ sequence | 3 |
 | [07-ra-soat-sequence-class-diagram.md](07-ra-soat-sequence-class-diagram.md) | Rà 284 sequence + 16 class, ma trận diagram → chương → source | 4 |
 | [08-finalize-checklist.md](08-finalize-checklist.md) | Checklist nghiệm thu, vướng mắc PDF, việc còn lại | 8 |
+| [09-diagrams-and-screenshots.md](09-diagrams-and-screenshots.md) | 4 loại sơ đồ, ảnh chụp từ Docker Compose, link demo | GĐ 2 |
 
 ## Nguyên tắc làm việc
 
@@ -47,3 +48,4 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | 6 | Chương III (kiến trúc, CSDL, API, giao diện) | ✅ Hoàn tất |
 | 7 | Chương III (triển khai, bảo mật, kiểm thử) + kết luận | ✅ Hoàn tất |
 | 8 | Hoàn thiện, xuất PDF, nghiệm thu | 🟡 Xong DOCX, **thiếu PDF** |
+| GĐ 2 | 4 loại sơ đồ + ảnh giao diện + link demo | 🟡 Thiếu PDF, thiếu link public |
