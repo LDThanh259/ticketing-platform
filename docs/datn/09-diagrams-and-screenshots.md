@@ -107,10 +107,24 @@ Sự kiện dùng để chụp là sự kiện có **356 ghế Available**; các
 
 | Màn hình | Lý do |
 |---|---|
-| Thanh toán | Chưa cấu hình PayPal sandbox (không có client id/secret trong `.env`) |
-| Vé điện tử / QR | Cần một đơn đã thanh toán; chưa có giao dịch thật |
+| Thanh toán (C.3) | Sự kiện demo đang mở bán dùng **VND**; `PaymentEndpoints.CreatePayPalAttempt` chặn đơn VND vì PayPal sandbox trả `422 CURRENCY_NOT_SUPPORTED` cho VND. Mọi sự kiện `Currency = 'USD'` trong DB đều ở trạng thái `Completed` (show đã đóng, không tạo được đơn mới). |
+| Vé điện tử / QR (C.4) | Cần một đơn đã thanh toán. Chưa có đơn nào thuộc tài khoản demo: 22 đơn `Paid` trong DB thuộc tài khoản khác, không có credential. |
 | Check-in | Cần vé hợp lệ ở trạng thái đã phát hành |
 | Trang quản trị | Tài khoản demo là user thường, chưa có role admin |
+
+**Đã thử trong lần chạy này** (không còn là phỏng đoán):
+
+| Bước | Kết quả |
+|---|---|
+| Đăng nhập OIDC qua `http://localhost:3000` (không phải `:5000`) | ✅ `ticketing_session` + `ticketing_auth` + `XSRF-TOKEN` |
+| Giữ chỗ 2 ghế + lấy báo giá | ✅ `holdId` + `buyerTotalMinor = 1.300.000 VND` |
+| Tạo đơn | ✅ `orderId`, trạng thái `PendingPayment`, `currency = VND` |
+| Kiểm tra credential PayPal sandbox | ✅ OAuth `200`, client id/secret trong `.env` hợp lệ |
+| Gọi PayPal attempt cho đơn VND | ❌ bị chặn ở tầng application: `SupportsCurrency(VND) = false` |
+
+Hướng xử lý còn lại (chưa làm): tạo một sự kiện **USD** hoàn chỉnh (Draft → show → hạng vé GA →
+submit → auto-approve) để có đơn USD chạy được PayPal sandbox, hoặc cấp credential tài khoản
+đang giữ đơn `Paid`.
 
 ## 4. Link demo
 
