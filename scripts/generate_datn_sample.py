@@ -388,7 +388,10 @@ def add_figure(doc, image_path, caption, width_cm=16.0):
     p.paragraph_format.space_before = Pt(6)
     p.paragraph_format.space_after = Pt(6)
     if image_path and os.path.exists(image_path):
-        p.add_run().add_picture(str(image_path), width=Cm(width_cm))
+        shape = p.add_run().add_picture(str(image_path), width=Cm(width_cm))
+        docPr = shape._inline.docPr
+        docPr.set("descr", caption)
+        docPr.set("title", caption[:120])
     else:
         label = "[Chờ chèn ảnh]" if not image_path else "[Chưa có hình: %s]" % image_path
         r = p.add_run(label)
