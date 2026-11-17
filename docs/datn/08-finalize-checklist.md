@@ -15,19 +15,23 @@
 | Sửa 3 số dòng lệch trong `TRACEABILITY.md` | ✅ |
 | Tạo 3 sơ đồ còn thiếu (kiến trúc, ERD, triển khai) | ✅ |
 | Sửa lỗi đánh số hình (3.5) | ✅ |
-| Xuất PDF | ❌ **Chưa làm được** |
+| Xuất PDF | ✅ 33 trang, 10 ảnh |
 
 ## 2. Số liệu sau khi hoàn thiện
 
 | Chỉ số | Trước | Sau |
 |---|---:|---:|
-| Paragraph | 256 | 285 |
+| Paragraph | 256 | 294 |
 | Bảng | 14 | 14 |
 | Hình nhúng | **0** | **10** |
-| Caption | 19 | 20 |
-| Chỗ chờ ảnh (screenshot) | 9 | 4 |
+| Caption | 19 | 22 |
+| Chỗ chờ ảnh (screenshot) | 9 | 2 |
 | Lỗi "minh họa" trong nội dung | 8 | **0** |
 | Khẳng định sai (.NET 9, VNPay, cổng 5080) | 5 | **0** |
+
+Số liệu đo trực tiếp trên `DATN-BaoCaoMau.docx` bằng `python-docx`: 294 paragraph, 14 bảng,
+10 `inline_shapes`, 22 caption, 10 file trong `word/media/`. Hai chỗ chờ ảnh còn lại là
+`Hình C.3` (thanh toán) và `Hình C.4` (vé/QR) — đã có caption và ô `[Chờ chèn ảnh]`.
 
 ## 3. PDF
 
@@ -46,18 +50,31 @@
 
 ### Cách xuất lại
 
+Quy trình đúng gồm **hai bước** — cập nhật TOC trước, rồi mới xuất PDF:
+
 ```powershell
-Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process WINWORD -ErrorAction SilentlyContinue | Select-Object Id, MainWindowTitle
+# Nếu Word đang mở file khác: KHÔNG gọi $word.Quit() (sẽ đóng luôn tài liệu của người dùng)
 $word = New-Object -ComObject Word.Application
-$word.Visible = $false; $word.DisplayAlerts = 0
-$doc = $word.Documents.Open("F:\Learn\ticketing-platform\docs\DATN-BaoCaoMau.docx", $false, $true)
-$doc.ExportAsFixedFormat("F:\Learn\ticketing-platform\docs\DATN-BaoCaoMau.pdf", 17)
-$doc.Close(0); $word.Quit()
+$oldAlerts = $word.DisplayAlerts
+try {
+    $word.DisplayAlerts = 0
+    $doc = $word.Documents.Open("F:\Learn\ticketing-platform\docs\DATN-BaoCaoMau.docx", $false, $false)
+    for ($i = 1; $i -le $doc.TablesOfContents.Count; $i++) { $doc.TablesOfContents.Item($i).Update() }
+    $doc.Fields.Update() | Out-Null
+    $doc.Save()
+    $doc.ExportAsFixedFormat("F:\Learn\ticketing-platform\docs\DATN-BaoCaoMau.pdf", 17)
+    $doc.Close(0)
+} finally {
+    $word.DisplayAlerts = $oldAlerts
+    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($word) | Out-Null
+}
 ```
 
-Nếu Word không mở được file (thường do còn tiến trình WINWORD giữ lock), dừng tiến trình
-rồi thử lại. Mục lục trong DOCX là field, cần **Update Field** trong Word trước khi xuất
-để số trang khớp.
+Kết quả lần chạy gần nhất: TOC 39 entry (i, ii, … 1, 2, 3 … 23), 33 trang, PDF 1,83 MB.
+Nếu Word không mở được file (thường do còn tiến trình WINWORD giữ lock), kiểm tra
+`docs/~$DATN-BaoCaoMau.docx` rồi thử lại. Lưu ý: mở bằng Word sẽ làm DOCX tăng từ 294 lên
+332 paragraph vì field TOC được hiện thực hoá thành paragraph — đây là bình thường.
 
 ## 3.1. Không chạy được test trong môi trường này
 
@@ -99,15 +116,16 @@ Sau khi có kết quả, cập nhật mục 3.6 và bảng 3.3 trong `scripts/ge
 - [x] Đánh số bảng: 1, 2, 2.1–2.3, 3.1–3.3, A.1, D.1
 - [x] Mỗi hình/bảng có caption
 - [x] Mỗi hình có ghi chú nguồn
-- [ ] Kiểm tra độ phân giải PNG khi in A4 (≥ 150 DPI)
-- [ ] Kiểm tra bảng không bị tràn lề
+- [x] Kiểm tra độ phân giải PNG khi in A4 (≥ 150 DPI) — 10/10 ảnh đạt 346–684 DPI
+- [x] Kiểm tra bảng không bị tràn lề — 14/14 bảng rộng đúng 6,50 in (= bề rộng text A4)
 
 ### 4.3. Còn phải làm thủ công
 
 - [ ] Điền thông tin cá nhân (họ tên, mã SV, lớp, khóa, ngành, GVHD)
 - [ ] Dán nhận xét GVHD và phản biện có chữ ký
-- [ ] Chụp 8 ảnh giao diện: 2 ảnh ở mục 3.4, 4 ảnh ở Phụ lục C
-- [ ] Cập nhật mục lục (Update Field)
+- [ ] Chụp 4 ảnh còn thiếu: 2 ảnh ở mục 3.4, 2 ảnh Phụ lục C (C.3 thanh toán, C.4 vé/QR)
+- [x] Đã chụp 4 ảnh giao diện thật từ Docker Compose (`docs/datn/screenshots/`)
+- [x] Cập nhật mục lục (Update Field) — TOC đã cập nhật, PDF 33 trang khớp
 - [x] Xuất PDF
 - [ ] Kiểm tra quy định trình bày của khoa khi có
 
@@ -119,7 +137,7 @@ Sau khi có kết quả, cập nhật mục 3.6 và bảng 3.3 trong `scripts/ge
 | Mỗi diagram truy được về file nguồn | ✅ | Ghi trong caption/note |
 | Không trình bày mô phỏng như production | ✅ | Có mục Hạn chế + bảng sự thật |
 | DOCX/PDF có mục lục, đánh số, chú thích nhất quán | ✅ | DOCX và PDF 33 trang; cần Update Field mục lục |
-| Không còn placeholder vô tình | ✅ | Còn 8 chỗ chờ ảnh là có chủ đích |
+| Không còn placeholder vô tình | ✅ | Còn 2 chỗ chờ ảnh (C.3, C.4) là có chủ đích |
 | Thông tin cá nhân/nhận xét được đánh dấu | ✅ | Giữ `[......]` có chủ đích |
 
 ## 6. Commit
@@ -134,3 +152,6 @@ Sau khi có kết quả, cập nhật mục 3.6 và bảng 3.3 trong `scripts/ge
 | 6 | `docs: complete DATN chapter III design and diagrams` |
 | 7 | `docs: complete DATN implementation, security, testing and conclusion` |
 | 8 | `docs: finalize DATN report` |
+| GĐ 2 | `docs(datn): diagrams, screenshots and demo link record` |
+| GĐ 3 | `docs(datn): frozen core usecase catalog` |
+| GĐ 4 | `docs(datn): dac ta backend 9 UC cot loi nhom 08/09/10` |
