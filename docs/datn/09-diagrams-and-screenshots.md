@@ -52,21 +52,28 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 ### 2.3. Tách trang use case theo nhóm cho từng đặc tả
 
 `uc-full-he-thong.drawio` có 42 trang. Để mỗi file đặc tả có đúng sơ đồ use case của nhóm mình,
-đã render riêng 3 trang bằng `scripts/render_drawio.py` (2200×1500):
+đã render riêng 4 trang bằng `scripts/render_drawio.py` (2200×1500):
 
 | File PNG | Trang nguồn trong `uc-full-he-thong.drawio` | Nhóm |
 |---|---|---|
+| `docs/datn/usecases/uc-07-1-kham-pha-su-kien.png` | `07.1 · Khám phá sự kiện và chọn vé` (trang 12/42) | 07 |
 | `docs/datn/usecases/uc-08-1-quan-ly-su-kien.png` | `08.1 · Quản lý và duyệt sự kiện` (trang 13/42) | 08 |
 | `docs/datn/usecases/uc-09-1-dia-diem-so-do-ghe.png` | `09.1 · Quản lý địa điểm và sơ đồ ghế` (trang 15/42) | 09 |
 | `docs/datn/usecases/uc-10-1-suat-dien-hang-ve.png` | `10.1 · Quản lý suất diễn và hạng vé` (trang 16/42) | 10 |
 
 ### 2.4. Đối chiếu sequence với UC ID/tên
 
-Đã đọc trực tiếp text trong 9 file `docs/diagrams/sequence/by-usecase/seq-*.drawio`. Tiêu đề
+Đã đọc trực tiếp text trong 15 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–10). Tiêu đề
 bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 
 | UC | Tiêu đề trong sequence | Khớp |
 |---|---|---|
+| UC07-01 | `SEQ-UC07-01 · Tìm kiếm, lọc và duyệt danh sách sự kiện` | ✅ |
+| UC07-02 | `SEQ-UC07-02 · Xem chi tiết sự kiện công khai` | ✅ |
+| UC07-03 | `SEQ-UC07-03 · Xem sơ đồ ghế của suất diễn` | ✅ |
+| UC07-05 | `SEQ-UC07-05 · Xem sức chứa / trạng thái ghế hiện tại` | ✅ |
+| UC07-08 | `SEQ-UC07-08 · Chọn suất diễn để mua vé` | ✅ |
+| UC07-09 | `SEQ-UC07-09 · Chọn ghế hoặc số lượng vé không đánh số` | ✅ |
 | UC08-05 | `SEQ-UC08-05 · Tạo sự kiện nháp` | ✅ |
 | UC08-07 | `SEQ-UC08-07 · Gửi duyệt / công bố sự kiện theo cấu hình` | ✅ |
 | UC08-08 | `SEQ-UC08-08 · Duyệt hoặc từ chối sự kiện` | ✅ |
