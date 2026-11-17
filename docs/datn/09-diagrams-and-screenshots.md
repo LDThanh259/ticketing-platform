@@ -205,9 +205,16 @@ Chương IV ("ĐẶC TẢ USE CASE CHI TIẾT") được sinh tự động từ 
 | Mục lục | Trường `TOC \o "1-3"` — vào tới cấp use case (29 mục UC) |
 | Danh mục hình | Trường `TOC \t "CaptionHinh,1"` — 50 hình (38 hình chương IV) |
 | Danh mục bảng | Trường `TOC \t "Caption,1"` — 39 bảng (29 bảng đặc tả UC) |
-| Sơ đồ use case nhóm | Trang **ngang** riêng, 1 hình + chú thích + nguồn |
-| Sequence diagram | Trang **ngang** riêng, 1 hình + chú thích + nguồn |
+| Sơ đồ use case nhóm | Trang **ngang** riêng, 1 hình + chú thích + mô tả + nguồn |
+| Sequence diagram | Trang **ngang** riêng, 1 hình + chú thích + mô tả + nguồn |
 | Văn bản đặc tả | Trang **dọc**, chạy tiếp giữa các hình |
+
+Mỗi hình có **mô tả** (một câu, đặt dưới chú thích) và **alt text** (`descr` trong
+`docPr`, phục vụ screen reader). Mô tả không viết tay mà sinh từ chính nguồn `.drawio`:
+số thông điệp lấy từ các ô `edge="1"`, danh sách lifeline lấy từ các ô `lane-*`, nên
+con số luôn khớp với sơ đồ. Ví dụ `UC15-01`: 139 thông điệp trên 19 lifeline.
+
+Tổng: 48 hình trong báo cáo đều có alt text; 38 hình chương IV đều có dòng “Mô tả:”.
 
 Cơ chế: mỗi hình mở một `section` mới với `WD_ORIENT.LANDSCAPE` (297×210 mm, lề
 1.8/1.6/1.5 cm) rồi mở lại `section` dọc; section break tạo ngắt trang trước và sau

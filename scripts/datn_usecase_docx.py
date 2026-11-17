@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import html
+
 from PIL import Image
 from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -196,7 +198,7 @@ def new_section(doc, landscape: bool):
     return sec
 
 
-def add_picture_fitted(doc, image_path, max_w_cm, max_h_cm):
+def add_picture_fitted(doc, image_path, max_w_cm, max_h_cm, alt=None):
     with Image.open(image_path) as im:
         px_w, px_h = im.size
     ratio = px_w / px_h
@@ -213,7 +215,12 @@ def add_picture_fitted(doc, image_path, max_w_cm, max_h_cm):
     pf.space_before = Pt(0)
     pf.space_after = Pt(0)
     pf.keep_with_next = True
-    p.add_run().add_picture(str(image_path), width=Cm(width), height=Cm(height))
+    shape = p.add_run().add_picture(str(image_path), width=Cm(width),
+                                    height=Cm(height))
+    if alt:
+        docPr = shape._inline.docPr
+        docPr.set("descr", alt)
+        docPr.set("title", alt[:120])
     return width, height
 
 
@@ -227,6 +234,7 @@ class Ctx:
         self.tbl_no = tbl_no
         self.chapter = chapter
         self.docx_dir = None
+        self.diagrams_dir = None
 
     def next_fig(self):
         self.fig_no += 1
@@ -403,10 +411,12 @@ def split_row(line):
 # Block renderer
 # ---------------------------------------------------------------------------
 
-def render_lines(doc, lines, ctx, base_dir=None, table_caption=None):
+def render_lines(doc, lines, ctx, base_dir=None, table_caption=None,
+                 image_desc=None):
     """Render a chunk of Markdown body lines into the document."""
     i = 0
     pending_caption = table_caption
+    pending_desc = image_desc
     while i < len(lines):
         raw = lines[i]
         s = raw.strip()
@@ -448,7 +458,8 @@ def render_lines(doc, lines, ctx, base_dir=None, table_caption=None):
             else:
                 i += 1
             add_landscape_figure(doc, base_dir / rel if base_dir else rel,
-                                 alt, source, ctx, base_dir)
+                                 alt, source, ctx, base_dir, desc=pending_desc)
+            pending_desc = None
             continue
 
         if s in ("---", "***", "___"):
@@ -507,11 +518,30 @@ def _heading(doc, level, text):
     return p
 
 
+def add_description(doc, text, base_dir=None):
+    """One-sentence explanation of what a figure shows, under its caption."""
+    p = doc.add_paragraph()
+    pf = p.paragraph_format
+    pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    pf.first_line_indent = Cm(0)
+    pf.left_indent = Cm(0.5)
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(2)
+    pf.line_spacing = 1.0
+    r = p.add_run("Mô tả: ")
+    _set_font(r, 11, bold=True, italic=True, color=GRAY)
+    add_inline(p, text, size=11, italic=True, color=GRAY, base_dir=base_dir)
+    return p
+
+
 def add_landscape_figure(doc, image_path, alt, source, ctx, base_dir=None,
-                         max_w=25.5, max_h=14.2):
+                         max_w=25.5, max_h=14.2, desc=None):
     new_section(doc, landscape=True)
-    add_picture_fitted(doc, image_path, max_w, max_h)
+    add_picture_fitted(doc, image_path, max_w, max_h,
+                       alt=f"{alt}. {desc}" if desc else alt)
     add_caption(doc, ctx.next_fig(), alt)
+    if desc:
+        add_description(doc, desc, base_dir=base_dir)
     if source:
         add_note(doc, source, base_dir=base_dir)
     new_section(doc, landscape=False)
@@ -581,6 +611,65 @@ def parse_specs(md_paths):
 
 
 # ---------------------------------------------------------------------------
+# Figure descriptions
+# ---------------------------------------------------------------------------
+
+# Short, hand-written note on what each group diagram contains.
+GROUP_NOTES = {
+    "07": "Actor là khách vãng lai hoặc khách đã đăng nhập; toàn bộ use case chỉ đọc dữ liệu công khai.",
+    "08": "Actor là ban tổ chức; luồng đi từ tạo nháp, gửi duyệt tới duyệt hoặc từ chối.",
+    "09": "Actor là ban tổ chức; luồng thiết kế sơ đồ ghế và tạo phiên bản snapshot.",
+    "10": "Actor là ban tổ chức; luồng tạo suất diễn, gán snapshot sơ đồ và tạo hạng vé.",
+    "11": "Actor là người mua; luồng giữ chỗ, báo giá, tạo đơn và theo dõi trạng thái đơn.",
+    "12": "Actor là người mua và hệ thống; luồng khởi tạo checkout, capture và xác minh webhook.",
+    "13": "Actor là người mua vé; luồng xem ví vé và cấp mã QR thuộc sở hữu.",
+    "14": "Actor là ban tổ chức; luồng tạo cổng soát vé và phân công nhân viên.",
+    "15": "Actor là nhân viên soát vé; luồng quét QR và ghi nhận check-in trực tuyến.",
+}
+
+
+def _clean(value):
+    value = html.unescape(value or "")
+    return re.sub(r"\s+", " ", value.replace("&#10;", " ")).strip()
+
+
+def _seq_facts(drawio_path):
+    """Return (participants, message_count) read from a sequence .drawio file."""
+    try:
+        text = Path(drawio_path).read_text(encoding="utf-8")
+    except OSError:
+        return [], 0
+    lanes = re.findall(
+        r'<mxCell id="(lane-\d+)" value="([^"]*)"[^>]*style="([^"]*)"', text)
+    lanes.sort(key=lambda t: int(t[0].split("-")[1]))
+    participants = [_clean(v) for _, v, st in lanes if "lifeline" in st.lower()]
+    messages = re.findall(r'<mxCell id="message-\d+" value="[^"]*"[^>]*edge="1"',
+                          text)
+    return participants, len(messages)
+
+
+def describe_sequence(drawio_path, uc_name):
+    """Build a factual one-sentence description from the .drawio source."""
+    participants, count = _seq_facts(drawio_path)
+    if not participants or count == 0:
+        return None
+    head = (f"Sơ đồ tuần tự của use case này gồm {count} thông điệp trao đổi "
+            f"giữa {len(participants)} lifeline, trải từ “{participants[0]}” "
+            f"tới “{participants[-1]}”.")
+    shown = participants if len(participants) <= 6 else participants[:6]
+    more = (f" và {len(participants) - 6} thành phần khác"
+            if len(participants) > 6 else "")
+    return (f"{head} Các thành phần tham gia: {', '.join(shown)}{more}. "
+            f"Nội dung thông điệp bám theo “{uc_name}”.")
+
+
+def describe_group(code, name, ids):
+    note = GROUP_NOTES.get(code, "")
+    return (f"Sơ đồ use case nhóm {code} ({name}) với {len(ids)} use case được "
+            f"chọn: {', '.join(ids)}. {note}".strip())
+
+
+# ---------------------------------------------------------------------------
 # Chapter entry point
 # ---------------------------------------------------------------------------
 
@@ -591,6 +680,8 @@ def render_usecase_chapter(doc, md_paths, docx_dir, fig_no=0, tbl_no=0,
     _DOCX_DIR = Path(docx_dir)
 
     ctx = Ctx(fig_no, tbl_no, chapter)
+    ctx.docx_dir = str(docx_dir)
+    ctx.diagrams_dir = str(Path(docx_dir) / "diagrams")
     blocks, preambles, notes = parse_specs(md_paths)
 
     by_group = {}
@@ -624,7 +715,8 @@ def render_usecase_chapter(doc, md_paths, docx_dir, fig_no=0, tbl_no=0,
             f"Use case diagram nhóm {code} — {name}",
             f"Nguồn: docs/diagrams/usecase/uc-full-he-thong.drawio — trang "
             f"{code}.1 trong 42 trang.",
-            ctx, figures_dir)
+            ctx, figures_dir,
+            desc=describe_group(code, name, [b["id"] for b in items]))
         for b in items:
             render_uc(doc, b, ctx)
 
@@ -640,6 +732,8 @@ def render_usecase_chapter(doc, md_paths, docx_dir, fig_no=0, tbl_no=0,
 def render_uc(doc, block, ctx):
     _heading(doc, 3, f"{block['id']} — {block['name']}")
     base = block["src"].parent
+    seq_drawio = (Path(ctx.diagrams_dir) / "sequence" / "by-usecase"
+                  / f"seq-{block['id']}.drawio")
     for title, body in split_h3(block["body"]):
         if not title:
             render_lines(doc, body, ctx, base_dir=base)
@@ -648,4 +742,8 @@ def render_uc(doc, block, ctx):
         caption = None
         if title[:2] in ("1.", "2.") and "Đặc tả" in title:
             caption = f"Đặc tả use case {block['id']}"
-        render_lines(doc, body, ctx, base_dir=base, table_caption=caption)
+        desc = None
+        if title.startswith("3."):
+            desc = describe_sequence(seq_drawio, block["name"])
+        render_lines(doc, body, ctx, base_dir=base, table_caption=caption,
+                     image_desc=desc)
