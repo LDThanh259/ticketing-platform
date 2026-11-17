@@ -906,8 +906,14 @@ def add_chapter3(doc):
         "Trang quản trị: sự kiện, đơn hàng, người dùng, vai trò, audit.",
     ]:
         add_bullet(doc, t)
-    add_figure_placeholder(doc, "Hình 3.5. Giao diện chọn ghế")
-    add_figure_placeholder(doc, "Hình 3.6. Giao diện thanh toán")
+    add_figure(doc, REPO_ROOT / "docs" / "datn" / "screenshots" / "datn-04-booking-seat.png",
+               "Hình 3.5. Giao diện chọn ghế trên sơ đồ", width_cm=16.0)
+    add_figure(doc, REPO_ROOT / "docs" / "datn" / "screenshots" / "datn-03-event-detail.png",
+               "Hình 3.6. Trang chi tiết sự kiện", width_cm=16.0)
+    add_note(doc,
+        "Ảnh chụp từ stack Docker Compose chạy local ngày 16/11/2026 (frontend http://localhost:3000, API http://localhost:5000, "
+        "PostgreSQL 16 trong container). Màn hình thanh toán và vé/QR chưa có ảnh vì môi trường local chưa cấu hình PayPal sandbox; "
+        "đây là hạn chế đã ghi ở mục Kết luận.")
 
     add_h2(doc, "3.5. Bảo mật")
     add_body(doc,
@@ -963,6 +969,7 @@ def add_chapter3(doc):
         "Vận hành: health check /health/live và /health/ready, log có correlation ID, metrics Prometheus, alert Alertmanager, backup PostgreSQL.",
         "CI/CD: 12 job gồm build backend/frontend, test PostgreSQL, security scan, build image và deploy; có workflow riêng cho pull request.",
         "Bảo mật hạ tầng: mọi port chỉ bind loopback, TLS ở lớp proxy, secret không nằm trong image.",
+        "Truy cập: hệ thống hiện chạy local qua Docker Compose tại http://localhost:3000; link public đang chờ cấp.",
     ]:
         add_bullet(doc, t)
     add_figure(doc, FIG_DIR / "fig-3-7-deployment.png",
@@ -1069,15 +1076,19 @@ def add_appendix(doc):
         "Chạy frontend: cd production/frontend && npm run dev (cổng 5173).",
         "Truy cập http://localhost:3000 khi chạy bằng Docker Compose; kiểm tra health tại http://localhost:5000/health/ready.",
         "Đăng nhập bằng tài khoản seed hoặc tài khoản admin do hệ thống khởi tạo.",
+        "Link public của hệ thống đang chờ cấp; ở thời điểm viết báo cáo, hệ thống mới chạy ở môi trường local.",
     ]:
         add_bullet(doc, t)
 
     add_h2(doc, "Phụ lục C. Hình ảnh giao diện")
-    add_body(doc, "Sinh viên chèn các ảnh chụp màn hình thực tế của hệ thống tại đây.")
-    add_figure_placeholder(doc, "Hình C.1. Trang chủ / danh mục sự kiện")
-    add_figure_placeholder(doc, "Hình C.2. Chi tiết sự kiện và sơ đồ ghế")
-    add_figure_placeholder(doc, "Hình C.3. Thanh toán")
-    add_figure_placeholder(doc, "Hình C.4. Vé điện tử và mã QR")
+    add_body(doc,
+        "Các ảnh dưới đây chụp từ stack Docker Compose chạy local ngày 16/11/2026. Ảnh gốc lưu tại docs/datn/screenshots/.")
+    add_figure(doc, REPO_ROOT / "docs" / "datn" / "screenshots" / "datn-01-home.png",
+               "Hình C.1. Trang chủ", width_cm=16.0)
+    add_figure(doc, REPO_ROOT / "docs" / "datn" / "screenshots" / "datn-02-catalog.png",
+               "Hình C.2. Danh mục sự kiện", width_cm=16.0)
+    add_figure_placeholder(doc, "Hình C.3. Thanh toán (chờ môi trường PayPal sandbox)")
+    add_figure_placeholder(doc, "Hình C.4. Vé điện tử và mã QR (chờ đơn thanh toán)")
 
     add_h2(doc, "Phụ lục D. Nhật ký thực hiện ĐATN")
     add_table(doc,
