@@ -684,7 +684,7 @@ def add_chapter2(doc):
 
     add_h2(doc, "2.3. Phân tích yêu cầu chức năng")
     add_body(doc,
-        "Yêu cầu chức năng được xác định bằng cách rà soát toàn bộ mã nguồn backend: trích 231 route riêng biệt bằng Roslyn,"
+        "Yêu cầu chức năng được xác định bằng cách rà soát toàn bộ mã nguồn backend: trích 231 route riêng biệt bằng Roslyn, "
         "sau đó gộp thành 284 use case thuộc 28 nhóm chức năng. Năm nhóm actor nghiệp vụ gồm Khách, Người mua vé, Ban tổ chức, "
         "Nhân viên soát vé và Quản trị viên; ngoài ra còn các actor hỗ trợ như PayPal, VNPAY (chỉ khi bật cấu hình), Brevo, FCM, "
         "MinIO và hệ thống giám sát. Bảng 2.2 tóm tắt 28 nhóm chức năng.")
