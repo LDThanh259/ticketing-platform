@@ -33,6 +33,24 @@ Số liệu đo trực tiếp trên `DATN-BaoCaoMau.docx` bằng `python-docx`: 
 10 `inline_shapes`, 22 caption, 10 file trong `word/media/`. Hai chỗ chờ ảnh còn lại là
 `Hình C.3` (thanh toán) và `Hình C.4` (vé/QR) — đã có caption và ô `[Chờ chèn ảnh]`.
 
+### 2.1. Xác minh lại các con số trong báo cáo
+
+| Con số trong báo cáo | Nguồn xác minh | Kết quả |
+|---|---|---|
+| 231 route | `docs/diagrams/usecase/ENDPOINT-COVERAGE.csv` | ✅ đúng 231 dòng dữ liệu |
+| 1.383 test method (1.322 `[Fact]` + 61 `[Theory]`, 244 `[InlineData]`) | đếm trên `production/tests/**/*.cs` | ✅ 1322 + 61, InlineData 244 |
+| 466 test frontend trong 54 file | đếm trên `production/frontend/src/**/*.test.*` | ✅ 466 / 54 |
+| 28 nhóm chức năng, 284 use case | `docs/datn/10-core-usecase-catalog.md` + `uc-full-he-thong.drawio` | ✅ khớp |
+| 10 module, 11 DbContext, 67 DbSet | rà soát `production/backend/src/Modules` | ✅ khớp |
+
+Đã soát danh sách điều cấm trong `05-su-that-du-an.md`: **không còn** khẳng định
+`.NET 9`, `Keycloak`, `RabbitMQ cho mọi event`, `VNPay đang hoạt động`, `<50 ms`,
+`231 endpoint OpenAPI`. Chỗ nói 231 route luôn kèm đúng ngữ cảnh "route riêng biệt",
+kèm câu "OpenAPI mới bao phủ 71/231 route".
+
+Đã sửa 1 lỗi thật: đường dẫn `docs/00-tong-quan/kien-trac-tong-the.md` → `kien-truc-tong-the.md`
+trong script sinh báo cáo, sau đó sinh lại DOCX và PDF.
+
 ## 3. PDF
 
 | Lần | Kết quả |

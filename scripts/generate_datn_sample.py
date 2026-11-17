@@ -684,8 +684,8 @@ def add_chapter2(doc):
 
     add_h2(doc, "2.3. Phân tích yêu cầu chức năng")
     add_body(doc,
-        "Yêu cầu chức năng được xác định bằng cách rà soát toàn bộ mã nguồn backend: trích 231 route riêng biệt bằng Roslyn, "
-        " sau đó gộp thành 284 use case thuộc 28 nhóm chức năng. Năm nhóm actor nghiệp vụ gồm Khách, Người mua vé, Ban tổ chức, "
+        "Yêu cầu chức năng được xác định bằng cách rà soát toàn bộ mã nguồn backend: trích 231 route riêng biệt bằng Roslyn,"
+        "sau đó gộp thành 284 use case thuộc 28 nhóm chức năng. Năm nhóm actor nghiệp vụ gồm Khách, Người mua vé, Ban tổ chức, "
         "Nhân viên soát vé và Quản trị viên; ngoài ra còn các actor hỗ trợ như PayPal, VNPAY (chỉ khi bật cấu hình), Brevo, FCM, "
         "MinIO và hệ thống giám sát. Bảng 2.2 tóm tắt 28 nhóm chức năng.")
     add_table(doc,
@@ -798,7 +798,7 @@ def add_chapter3(doc):
         "Brevo và FCM cùng bộ giám sát OpenTelemetry, Prometheus và Alertmanager.")
     add_figure(doc, FIG_DIR / "fig-3-1-architecture.png",
                "Hình 3.1. Sơ đồ kiến trúc tổng thể", width_cm=16.5)
-    add_note(doc, "Nguồn: production/docker-compose.yml, production/backend/src, docs/00-tong-quan/kien-trac-tong-the.md.")
+    add_note(doc, "Nguồn: production/docker-compose.yml, production/backend/src, docs/00-tong-quan/kien-truc-tong-the.md.")
     add_figure(doc, FIG_DIR / "fig-class-overview.png",
                "Hình 3.2. Sơ đồ lớp nghiệp vụ cốt lõi", width_cm=16.5)
     add_note(doc,
