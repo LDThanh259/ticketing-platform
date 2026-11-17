@@ -20,6 +20,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [08-finalize-checklist.md](08-finalize-checklist.md) | Checklist nghiệm thu, vướng mắc PDF, việc còn lại | 8 |
 | [09-diagrams-and-screenshots.md](09-diagrams-and-screenshots.md) | 4 loại sơ đồ, ảnh chụp từ Docker Compose, link demo | GĐ 2 |
 | [10-core-usecase-catalog.md](10-core-usecase-catalog.md) | Danh mục 29 use case cốt lõi (đóng băng), tiêu chí, lý do loại | GĐ 3 |
+| [usecases/](usecases/) | Đặc tả backend 9 UC nhóm 08/09/10 (5 mục theo skill `backend-usecase-report`) | GĐ 4 |
 
 ## Nguyên tắc làm việc
 
@@ -48,6 +49,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | 5 | Chương I + Chương II | ✅ Hoàn tất |
 | 6 | Chương III (kiến trúc, CSDL, API, giao diện) | ✅ Hoàn tất |
 | 7 | Chương III (triển khai, bảo mật, kiểm thử) + kết luận | ✅ Hoàn tất |
-| 8 | Hoàn thiện, xuất PDF, nghiệm thu | 🟡 Xong DOCX, **thiếu PDF** |
-| GĐ 2 | 4 loại sơ đồ + ảnh giao diện + link demo | 🟡 Thiếu PDF, thiếu link public |
+| 8 | Hoàn thiện, xuất PDF, nghiệm thu | ✅ DOCX + PDF 33 trang |
+| GĐ 2 | 4 loại sơ đồ + ảnh giao diện + link demo | 🟡 Thiếu link public, thiếu ảnh thanh toán/check-in |
 | GĐ 3 | Danh mục UC cốt lõi | ✅ 29 UC, có sequence 1:1 |
+| GĐ 4 | Đặc tả backend nhóm 08/09/10 | ✅ 3 file, 9 UC |

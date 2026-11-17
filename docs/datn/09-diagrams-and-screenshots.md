@@ -10,7 +10,7 @@
 | 4. Class diagram | `Hình 3.2` + file `.drawio` nguồn | ✅ |
 | 5. Sequence diagram | `Hình 3.3` từ `seq-UC11-05.png` | ✅ |
 | 6. ERD | `Hình 3.4` + file `.drawio` nguồn | ✅ |
-| 7. Rà soát, xuất PDF | DOCX đã cập nhật; **PDF chưa xuất được** | 🟡 |
+| 7. Rà soát, xuất PDF | DOCX + PDF 33 trang (10 ảnh) | ✅ |
 
 ## 2. Bốn loại sơ đồ trong báo cáo
 
@@ -48,6 +48,34 @@ nhãn trên cạnh; nội suy toạ độ cha–con cho container; đọc `fillC
 
 Giới hạn: chưa hỗ trợ `edgeStyle=orthogonalEdgeStyle` (đang vẽ đường thẳng nối tâm 2 hộp)
 và chưa xuống dòng tự động theo bề rộng hộp.
+
+### 2.3. Tách trang use case theo nhóm cho từng đặc tả
+
+`uc-full-he-thong.drawio` có 42 trang. Để mỗi file đặc tả có đúng sơ đồ use case của nhóm mình,
+đã render riêng 3 trang bằng `scripts/render_drawio.py` (2200×1500):
+
+| File PNG | Trang nguồn trong `uc-full-he-thong.drawio` | Nhóm |
+|---|---|---|
+| `docs/datn/usecases/uc-08-1-quan-ly-su-kien.png` | `08.1 · Quản lý và duyệt sự kiện` (trang 13/42) | 08 |
+| `docs/datn/usecases/uc-09-1-dia-diem-so-do-ghe.png` | `09.1 · Quản lý địa điểm và sơ đồ ghế` (trang 15/42) | 09 |
+| `docs/datn/usecases/uc-10-1-suat-dien-hang-ve.png` | `10.1 · Quản lý suất diễn và hạng vé` (trang 16/42) | 10 |
+
+### 2.4. Đối chiếu sequence với UC ID/tên
+
+Đã đọc trực tiếp text trong 9 file `docs/diagrams/sequence/by-usecase/seq-*.drawio`. Tiêu đề
+bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
+
+| UC | Tiêu đề trong sequence | Khớp |
+|---|---|---|
+| UC08-05 | `SEQ-UC08-05 · Tạo sự kiện nháp` | ✅ |
+| UC08-07 | `SEQ-UC08-07 · Gửi duyệt / công bố sự kiện theo cấu hình` | ✅ |
+| UC08-08 | `SEQ-UC08-08 · Duyệt hoặc từ chối sự kiện` | ✅ |
+| UC09-01 | `SEQ-UC09-01 · Tạo địa điểm tổ chức` | ✅ |
+| UC09-06 | `SEQ-UC09-06 · Thiết kế và lưu khu vực, hàng, ghế, ảnh nền` | ✅ |
+| UC09-07 | `SEQ-UC09-07 · Tạo phiên bản snapshot của sơ đồ` | ✅ |
+| UC10-01 | `SEQ-UC10-01 · Tạo suất diễn` | ✅ |
+| UC10-03 | `SEQ-UC10-03 · Gán phiên bản sơ đồ cho suất diễn` | ✅ |
+| UC10-04 | `SEQ-UC10-04 · Tạo hạng vé` | ✅ |
 
 ## 3. Ảnh giao diện chụp từ Docker Compose
 
@@ -97,9 +125,10 @@ Báo cáo ghi rõ:
 
 ## 5. Còn lại
 
+- [x] Xuất PDF từ DOCX — `docs/DATN-BaoCaoMau.pdf`, 33 trang, 10 ảnh
 - [ ] Cấp URL public → chèn vào mục 3.7, Phụ lục B và phần đầu báo cáo
 - [ ] Cấu hình PayPal sandbox → chụp màn hình thanh toán, vé/QR, check-in
-- [ ] Xuất PDF từ DOCX (Word COM bị treo trong session không tương tác)
+- [ ] Cập nhật TOC trong Word (`Update Field`) sau khi mở DOCX
 
 ## 6. Lệnh tái lập
 
