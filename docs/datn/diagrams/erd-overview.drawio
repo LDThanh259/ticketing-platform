@@ -1,0 +1,61 @@
+<mxfile host="app.diagrams.net" version="24.7.17" compressed="false">
+  <diagram id="DATN-ERD-overview" name="DATN ERD overview">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1560" pageHeight="900" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="d_booking" value="Booking&amp;#xa;orders&amp;#xa;order_items&amp;#xa;holds&amp;#xa;hold_items" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#E8E0F5;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="620" y="330" width="250" height="164" as="geometry" />
+        </mxCell>
+        <mxCell id="d_catalog" value="Catalog&amp;#xa;events&amp;#xa;shows&amp;#xa;venues&amp;#xa;ticket_types" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#DDF0E3;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="30" y="40" width="250" height="164" as="geometry" />
+        </mxCell>
+        <mxCell id="d_map" value="MapDefinition&amp;#xa;sections&amp;#xa;rows&amp;#xa;seat_definitions&amp;#xa;map_versions" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#DDF0E3;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="30" y="360" width="250" height="164" as="geometry" />
+        </mxCell>
+        <mxCell id="d_inv" value="Inventory&amp;#xa;inventory_units&amp;#xa;inventory_buckets&amp;#xa;inventory_bucket_holds" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#DDF0E3;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="30" y="680" width="250" height="138" as="geometry" />
+        </mxCell>
+        <mxCell id="d_pay" value="Payment&amp;#xa;payment_attempts&amp;#xa;provider_fee_records&amp;#xa;payment_exceptions" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FBE6D2;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="330" width="250" height="138" as="geometry" />
+        </mxCell>
+        <mxCell id="d_tick" value="Ticketing&amp;#xa;tickets&amp;#xa;ticket_qr_issue_audits&amp;#xa;ticket_issuance_failures" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FBE6D2;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="40" width="250" height="138" as="geometry" />
+        </mxCell>
+        <mxCell id="d_adm" value="Admission&amp;#xa;check_ins&amp;#xa;scan_attempts&amp;#xa;gates&amp;#xa;check_in_assignments" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#FBE6D2;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="680" width="250" height="164" as="geometry" />
+        </mxCell>
+        <mxCell id="d_id" value="Identity + Auth&amp;#xa;users&amp;#xa;sessions&amp;#xa;roles&amp;#xa;permissions&amp;#xa;audit_logs&amp;#xa;openiddict_*" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#ECECEC;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="620" y="40" width="250" height="216" as="geometry" />
+        </mxCell>
+        <mxCell id="d_media" value="Media · Notification&amp;#xa;media_assets&amp;#xa;media_variants&amp;#xa;notifications&amp;#xa;templates" style="rounded=0;whiteSpace=wrap;html=0;fillColor=#ECECEC;strokeColor=#44546A;fontColor=#1F1F1F;fontSize=17;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="620" y="680" width="250" height="164" as="geometry" />
+        </mxCell>
+        <mxCell id="r1" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_catalog" target="d_booking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_map" target="d_booking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_inv" target="d_booking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r4" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_booking" target="d_pay">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r5" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_booking" target="d_tick">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r6" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_tick" target="d_adm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r7" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_id" target="d_booking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r8" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#44546A;fontColor=#1F3864;fontSize=16;" edge="1" parent="1" source="d_media" target="d_tick">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
