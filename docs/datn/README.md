@@ -20,7 +20,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [08-finalize-checklist.md](08-finalize-checklist.md) | Checklist nghiệm thu, vướng mắc PDF, việc còn lại | 8 |
 | [09-diagrams-and-screenshots.md](09-diagrams-and-screenshots.md) | 4 loại sơ đồ, ảnh chụp từ Docker Compose, link demo | GĐ 2 |
 | [10-core-usecase-catalog.md](10-core-usecase-catalog.md) | Danh mục 29 use case cốt lõi (đóng băng), tiêu chí, lý do loại | GĐ 3 |
-| [usecases/](usecases/) | Đặc tả backend 24 UC thuộc 6 nhóm 07/08/09/10/11/12 (5 mục theo skill `backend-usecase-report`) | GĐ 4–7 |
+| [usecases/](usecases/) | Đặc tả backend **29 UC** thuộc 9 nhóm 07–15 (đủ theo catalog) — 5 mục theo skill `backend-usecase-report` | GĐ 4–8 |
 
 ## Nguyên tắc làm việc
 
@@ -56,3 +56,4 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | GĐ 5 | Đặc tả backend nhóm 07 | ✅ 1 file, 6 UC |
 | GĐ 6 | Đặc tả backend nhóm 11 | ✅ 1 file, 5 UC |
 | GĐ 7 | Đặc tả backend nhóm 12 | ✅ 1 file, 4 UC |
+| GĐ 8 | Đặc tả backend nhóm 13/14/15 | ✅ 1 file, 5 UC (tổng 29/29) |

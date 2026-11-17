@@ -52,7 +52,7 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 ### 2.3. Tách trang use case theo nhóm cho từng đặc tả
 
 `uc-full-he-thong.drawio` có 42 trang. Để mỗi file đặc tả có đúng sơ đồ use case của nhóm mình,
-đã render riêng 6 trang bằng `scripts/render_drawio.py` (2200×1500):
+đã render riêng 9 trang bằng `scripts/render_drawio.py` (2200×1500):
 
 | File PNG | Trang nguồn trong `uc-full-he-thong.drawio` | Nhóm |
 |---|---|---|
@@ -62,10 +62,13 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 | `docs/datn/usecases/uc-10-1-suat-dien-hang-ve.png` | `10.1 · Quản lý suất diễn và hạng vé` (trang 16/42) | 10 |
 | `docs/datn/usecases/uc-11-1-giu-chon-dat-don.png` | `11.1 · Giữ chỗ và đặt đơn` (trang 17/42) | 11 |
 | `docs/datn/usecases/uc-12-1-thanh-toan-paypal.png` | `12.1 · Thanh toán và xác nhận từ cổng` (trang 18/42) | 12 |
+| `docs/datn/usecases/uc-13-1-xem-ve-qr.png` | `13.1 · Xem và phát hành vé QR` (trang 19/42) | 13 |
+| `docs/datn/usecases/uc-14-1-van-hanh-cong.png` | `14.1 · Vận hành cổng và phân công soát vé` (trang 20/42) | 14 |
+| `docs/datn/usecases/uc-15-1-soat-ve-truc-tuyen.png` | `15.1 · Soát vé trực tuyến, ngoại tuyến và Android` (trang 21/42) | 15 |
 
 ### 2.4. Đối chiếu sequence với UC ID/tên
 
-Đã đọc trực tiếp text trong 24 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–12). Tiêu đề
+Đã đọc trực tiếp text trong 29 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–15). Tiêu đề
 bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 
 | UC | Tiêu đề trong sequence | Khớp |
@@ -94,6 +97,11 @@ bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 | UC12-04 | `SEQ-UC12-04 · Yêu cầu capture giao dịch PayPal` | ✅ |
 | UC12-05 | `SEQ-UC12-05 · Tiếp nhận và xác minh webhook PayPal` | ✅ |
 | UC12-06 | `SEQ-UC12-06 · Xem kết quả trở về từ cổng và trạng thái máy chủ` | ✅ |
+| UC13-01 | `SEQ-UC13-01 · Xem ví vé và chi tiết vé đã mua` | ✅ |
+| UC13-02 | `SEQ-UC13-02 · Xem mã QR của vé thuộc sở hữu` | ✅ |
+| UC14-02 | `SEQ-UC14-02 · Phân công nhân viên cho suất và cổng` | ✅ |
+| UC14-05 | `SEQ-UC14-05 · Tạo cổng soát vé` | ✅ |
+| UC15-01 | `SEQ-UC15-01 · Quét QR và ghi nhận check-in trực tuyến` | ✅ |
 
 ## 3. Ảnh giao diện chụp từ Docker Compose
 
