@@ -52,7 +52,7 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 ### 2.3. Tách trang use case theo nhóm cho từng đặc tả
 
 `uc-full-he-thong.drawio` có 42 trang. Để mỗi file đặc tả có đúng sơ đồ use case của nhóm mình,
-đã render riêng 4 trang bằng `scripts/render_drawio.py` (2200×1500):
+đã render riêng 5 trang bằng `scripts/render_drawio.py` (2200×1500):
 
 | File PNG | Trang nguồn trong `uc-full-he-thong.drawio` | Nhóm |
 |---|---|---|
@@ -60,10 +60,11 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 | `docs/datn/usecases/uc-08-1-quan-ly-su-kien.png` | `08.1 · Quản lý và duyệt sự kiện` (trang 13/42) | 08 |
 | `docs/datn/usecases/uc-09-1-dia-diem-so-do-ghe.png` | `09.1 · Quản lý địa điểm và sơ đồ ghế` (trang 15/42) | 09 |
 | `docs/datn/usecases/uc-10-1-suat-dien-hang-ve.png` | `10.1 · Quản lý suất diễn và hạng vé` (trang 16/42) | 10 |
+| `docs/datn/usecases/uc-11-1-giu-chon-dat-don.png` | `11.1 · Giữ chỗ và đặt đơn` (trang 17/42) | 11 |
 
 ### 2.4. Đối chiếu sequence với UC ID/tên
 
-Đã đọc trực tiếp text trong 15 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–10). Tiêu đề
+Đã đọc trực tiếp text trong 20 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–11). Tiêu đề
 bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 
 | UC | Tiêu đề trong sequence | Khớp |
@@ -83,6 +84,11 @@ bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 | UC10-01 | `SEQ-UC10-01 · Tạo suất diễn` | ✅ |
 | UC10-03 | `SEQ-UC10-03 · Gán phiên bản sơ đồ cho suất diễn` | ✅ |
 | UC10-04 | `SEQ-UC10-04 · Tạo hạng vé` | ✅ |
+| UC11-01 | `SEQ-UC11-01 · Giữ chỗ ghế / vé GA` | ✅ |
+| UC11-03 | `SEQ-UC11-03 · Xem báo giá, phí và tổng tiền máy chủ` | ✅ |
+| UC11-05 | `SEQ-UC11-05 · Tạo đơn mua vé từ giữ chỗ` | ✅ |
+| UC11-08 | `SEQ-UC11-08 · Xem trạng thái / chi tiết đơn mua vé` | ✅ |
+| UC11-10 | `SEQ-UC11-10 · Nhập thông tin người mua và chấp thuận điều khoản` | ✅ |
 
 ## 3. Ảnh giao diện chụp từ Docker Compose
 
