@@ -52,7 +52,7 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 ### 2.3. Tách trang use case theo nhóm cho từng đặc tả
 
 `uc-full-he-thong.drawio` có 42 trang. Để mỗi file đặc tả có đúng sơ đồ use case của nhóm mình,
-đã render riêng 5 trang bằng `scripts/render_drawio.py` (2200×1500):
+đã render riêng 6 trang bằng `scripts/render_drawio.py` (2200×1500):
 
 | File PNG | Trang nguồn trong `uc-full-he-thong.drawio` | Nhóm |
 |---|---|---|
@@ -61,10 +61,11 @@ và chưa xuống dòng tự động theo bề rộng hộp.
 | `docs/datn/usecases/uc-09-1-dia-diem-so-do-ghe.png` | `09.1 · Quản lý địa điểm và sơ đồ ghế` (trang 15/42) | 09 |
 | `docs/datn/usecases/uc-10-1-suat-dien-hang-ve.png` | `10.1 · Quản lý suất diễn và hạng vé` (trang 16/42) | 10 |
 | `docs/datn/usecases/uc-11-1-giu-chon-dat-don.png` | `11.1 · Giữ chỗ và đặt đơn` (trang 17/42) | 11 |
+| `docs/datn/usecases/uc-12-1-thanh-toan-paypal.png` | `12.1 · Thanh toán và xác nhận từ cổng` (trang 18/42) | 12 |
 
 ### 2.4. Đối chiếu sequence với UC ID/tên
 
-Đã đọc trực tiếp text trong 20 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–11). Tiêu đề
+Đã đọc trực tiếp text trong 24 file `docs/diagrams/sequence/by-usecase/seq-*.drawio` (nhóm 07–12). Tiêu đề
 bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 
 | UC | Tiêu đề trong sequence | Khớp |
@@ -89,6 +90,10 @@ bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 | UC11-05 | `SEQ-UC11-05 · Tạo đơn mua vé từ giữ chỗ` | ✅ |
 | UC11-08 | `SEQ-UC11-08 · Xem trạng thái / chi tiết đơn mua vé` | ✅ |
 | UC11-10 | `SEQ-UC11-10 · Nhập thông tin người mua và chấp thuận điều khoản` | ✅ |
+| UC12-03 | `SEQ-UC12-03 · Tạo checkout PayPal` | ✅ |
+| UC12-04 | `SEQ-UC12-04 · Yêu cầu capture giao dịch PayPal` | ✅ |
+| UC12-05 | `SEQ-UC12-05 · Tiếp nhận và xác minh webhook PayPal` | ✅ |
+| UC12-06 | `SEQ-UC12-06 · Xem kết quả trở về từ cổng và trạng thái máy chủ` | ✅ |
 
 ## 3. Ảnh giao diện chụp từ Docker Compose
 
