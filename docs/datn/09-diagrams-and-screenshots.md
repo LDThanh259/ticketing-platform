@@ -11,6 +11,7 @@
 | 5. Sequence diagram | `Hình 3.3` từ `seq-UC11-05.png` | ✅ |
 | 6. ERD | `Hình 3.4` + file `.drawio` nguồn | ✅ |
 | 7. Rà soát, xuất PDF | DOCX + PDF 33 trang (10 ảnh) | ✅ |
+| 8. Tích hợp catalog + đặc tả UC (GĐ 9) | Chương IV: 29 UC, 9 use case diagram nhóm + 29 sequence, 237 trang | ✅ |
 
 ## 2. Bốn loại sơ đồ trong báo cáo
 
@@ -187,5 +188,30 @@ docker compose -f production/docker-compose.yml ps
 # 4. Chụp ảnh (cần cookie đăng nhập ở .tmp/datn-cookies.json)
 python scripts\capture_datn_screenshots.py .tmp\datn-targets.json
 
-# 5. Sinh DOCX
+# 5. Sinh DOCX (gồm Chương IV — 29 UC đặc tả + 38 hình)
 python scripts\generate_datn_sample.py
+
+# 6. Xuất PDF (Word COM, cập nhật TOC + danh mục hình/bảng)
+powershell -ExecutionPolicy Bypass -File scripts\export_datn_pdf.ps1
+```
+
+## 7. Bố cục chương đặc tả use case trong DOCX
+
+Chương IV ("ĐẶC TẢ USE CASE CHI TIẾT") được sinh tự động từ 7 file Markdown trong
+`docs/datn/usecases/` và catalog `docs/datn/10-core-usecase-catalog.md`.
+
+| Thành phần | Bố cục |
+|---|---|
+| Mục lục | Trường `TOC \o "1-3"` — vào tới cấp use case (29 mục UC) |
+| Danh mục hình | Trường `TOC \t "CaptionHinh,1"` — 50 hình (38 hình chương IV) |
+| Danh mục bảng | Trường `TOC \t "Caption,1"` — 39 bảng (29 bảng đặc tả UC) |
+| Sơ đồ use case nhóm | Trang **ngang** riêng, 1 hình + chú thích + nguồn |
+| Sequence diagram | Trang **ngang** riêng, 1 hình + chú thích + nguồn |
+| Văn bản đặc tả | Trang **dọc**, chạy tiếp giữa các hình |
+
+Cơ chế: mỗi hình mở một `section` mới với `WD_ORIENT.LANDSCAPE` (297×210 mm, lề
+1.8/1.6/1.5 cm) rồi mở lại `section` dọc; section break tạo ngắt trang trước và sau
+hình. Số trang được giữ liên tục vì `w:pgNumType/@start` bị xoá trên các section mới.
+
+Kích thước ảnh khi in: use case diagram 3300×2250 px, sequence 4446–4536×3000 px,
+hiển thị rộng 20–25 cm ⇒ 400–550 DPI trên bản DOCX gốc.

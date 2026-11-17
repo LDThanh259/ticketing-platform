@@ -49,7 +49,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | 5 | Chương I + Chương II | ✅ Hoàn tất |
 | 6 | Chương III (kiến trúc, CSDL, API, giao diện) | ✅ Hoàn tất |
 | 7 | Chương III (triển khai, bảo mật, kiểm thử) + kết luận | ✅ Hoàn tất |
-| 8 | Hoàn thiện, xuất PDF, nghiệm thu | ✅ DOCX + PDF 33 trang |
+| 8 | Hoàn thiện, xuất PDF, nghiệm thu | ✅ DOCX + PDF (trước khi tích hợp UC: 33 trang) |
 | GĐ 2 | 4 loại sơ đồ + ảnh giao diện + link demo | 🟡 Thiếu link public, thiếu ảnh thanh toán/check-in |
 | GĐ 3 | Danh mục UC cốt lõi | ✅ 29 UC, có sequence 1:1 |
 | GĐ 4 | Đặc tả backend nhóm 08/09/10 | ✅ 3 file, 9 UC |
@@ -57,3 +57,4 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | GĐ 6 | Đặc tả backend nhóm 11 | ✅ 1 file, 5 UC |
 | GĐ 7 | Đặc tả backend nhóm 12 | ✅ 1 file, 4 UC |
 | GĐ 8 | Đặc tả backend nhóm 13/14/15 | ✅ 1 file, 5 UC (tổng 29/29) |
+| GĐ 9 | Tích hợp catalog + đặc tả vào DOCX/PDF | ✅ Chương IV: 29 UC, 38 hình (9 use case + 29 sequence), 237 trang |

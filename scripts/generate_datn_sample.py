@@ -18,6 +18,8 @@ from docx.oxml import OxmlElement
 from pathlib import Path
 import csv
 import os
+
+from datn_usecase_docx import render_usecase_chapter
 from collections import Counter
 
 FONT = "Times New Roman"
@@ -120,6 +122,29 @@ def setup_styles(doc):
         st.paragraph_format.first_line_indent = Cm(0)
         st.paragraph_format.space_before = Pt(0)
         st.paragraph_format.space_after = Pt(0)
+
+    # Caption variants: "CaptionHinh" is used for figures only, so that the
+    # list of figures can be built from it without pulling in table captions.
+    try:
+        cap_hinh = doc.styles["CaptionHinh"]
+    except KeyError:
+        cap_hinh = doc.styles.add_style("CaptionHinh", WD_STYLE_TYPE.PARAGRAPH)
+        cap_hinh.base_style = doc.styles["Caption"]
+    style_font(cap_hinh, 11, bold=True)
+    cap_hinh.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    cap_hinh.paragraph_format.space_before = Pt(6)
+    cap_hinh.paragraph_format.space_after = Pt(3)
+    cap_hinh.paragraph_format.first_line_indent = Cm(0)
+    cap_hinh.paragraph_format.line_spacing = 1.0
+
+    # Heading 4 is used for the 5 required sub-sections of every use case.
+    h4 = doc.styles["Heading 4"]
+    style_font(h4, 12, bold=True)
+    h4.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    h4.paragraph_format.space_before = Pt(6)
+    h4.paragraph_format.space_after = Pt(2)
+    h4.paragraph_format.first_line_indent = Cm(0)
+    h4.paragraph_format.keep_with_next = True
 
 
 def setup_section(section):
@@ -263,8 +288,8 @@ def add_note(doc, text):
     return p
 
 
-def add_caption(doc, text):
-    p = doc.add_paragraph(style="Caption")
+def add_caption(doc, text, style="Caption"):
+    p = doc.add_paragraph(style=style)
     r = p.add_run(text)
     set_font(r, 11, bold=True)
     return p
@@ -331,12 +356,28 @@ def add_toc(doc):
     p.paragraph_format.first_line_indent = Cm(0)
     r = p.add_run()
     f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
-    it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = 'TOC \\o "1-2" \\h \\z \\u'
+    it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = 'TOC \\o "1-3" \\h \\z \\u'
     f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "separate")
     t = OxmlElement("w:t"); t.text = "Nhấp chuột phải > Update Field để cập nhật mục lục."
     f3 = OxmlElement("w:fldChar"); f3.set(qn("w:fldCharType"), "end")
     r._r.append(f1); r._r.append(it); r._r.append(f2); r._r.append(t); r._r.append(f3)
     set_font(r, 13)
+    return p
+
+
+def add_style_toc(doc, style_name, placeholder):
+    """TOC field built from a paragraph style (used for the figure/table lists)."""
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    r = p.add_run()
+    f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin")
+    it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve")
+    it.text = 'TOC \\h \\z \\t "%s,1"' % style_name
+    f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "separate")
+    t = OxmlElement("w:t"); t.text = placeholder
+    f3 = OxmlElement("w:fldChar"); f3.set(qn("w:fldCharType"), "end")
+    r._r.append(f1); r._r.append(it); r._r.append(f2); r._r.append(t); r._r.append(f3)
+    set_font(r, 12)
     return p
 
 
@@ -352,7 +393,7 @@ def add_figure(doc, image_path, caption, width_cm=16.0):
         label = "[Chờ chèn ảnh]" if not image_path else "[Chưa có hình: %s]" % image_path
         r = p.add_run(label)
         set_font(r, 12, italic=True, color=GRAY)
-    add_caption(doc, caption)
+    add_caption(doc, caption, style="CaptionHinh")
 
 
 def add_figure_placeholder(doc, caption):
@@ -535,6 +576,14 @@ def add_toc_page(doc):
     add_h1(doc, "MỤC LỤC", break_before=True)
     add_toc(doc)
     add_note(doc, "Ghi chú: nhấp chuột phải vào mục lục > Update Field để cập nhật số trang sau khi chỉnh sửa nội dung.")
+
+    add_h1(doc, "DANH MỤC HÌNH", break_before=True)
+    add_style_toc(doc, "CaptionHinh", "Nhấp chuột phải > Update Field để cập nhật danh mục hình.")
+    add_note(doc, "Danh mục hình được sinh tự động từ các đoạn chú thích dạng “Hình 4.N” trong báo cáo.")
+
+    add_h1(doc, "DANH MỤC BẢNG", break_before=True)
+    add_style_toc(doc, "Caption", "Nhấp chuột phải > Update Field để cập nhật danh mục bảng.")
+    add_note(doc, "Danh mục bảng được sinh tự động từ các đoạn chú thích dạng “Bảng 4.N” trong báo cáo.")
 
 
 # ---------------------------------------------------------------------------
@@ -979,6 +1028,37 @@ def add_chapter3(doc):
         "docs/00-tong-quan/van-hanh-chung.md.")
 
 
+def add_chapter4_usecases(doc):
+    add_h1(doc, "CHƯƠNG IV. ĐẶC TẢ USE CASE CHI TIẾT", break_before=True)
+
+    add_h2(doc, "4.0 Giới thiệu chương")
+    add_body(doc,
+        "Chương này trình bày đặc tả chi tiết cho toàn bộ use case đã được chọn trong danh mục "
+        "use case đã đóng băng (docs/datn/10-core-usecase-catalog.md). Danh mục gồm 29 use case "
+        "thuộc 9 nhóm 07–15; mỗi use case có một mã ổn định dạng UCxx-yy và một sequence diagram "
+        "đánh số SEQ-UCxx-yy tương ứng.")
+    add_body(doc,
+        "Cách đọc: mỗi nhóm mở đầu bằng sơ đồ use case của nhóm đặt trên trang ngang, sau đó là "
+        "đặc tả từng use case theo đúng năm mục bắt buộc — (1) tóm tắt chức năng, (2) đặc tả use "
+        "case dạng bảng thuộc tính, (3) sequence diagram, (4) bảng dữ liệu liên quan và (5) ánh xạ "
+        "hành động người dùng với cơ sở dữ liệu. Các hình và sequence khổ rộng đều được đặt trên "
+        "trang ngang, có ngắt trang trước và sau, kèm chú thích và nguồn; phần văn bản tiếp tục "
+        "theo chiều dọc.")
+    add_body(doc,
+        "Các đoạn SQL trong mục ánh xạ là SQL tương đương, trích từ mã nguồn nhằm mô tả đúng thứ tự "
+        "và điều kiện xử lý; chúng không phải là bản ghi lại từ runtime. Những điểm chưa đủ căn cứ "
+        "được đánh dấu “Cần xác nhận” thay vì suy diễn. Nhóm 15 chỉ trình bày luồng check-in trực "
+        "tuyến theo đúng phạm vi catalog; nhánh soát ngoại tuyến bị loại bằng tiêu chí L3 và được "
+        "giải thích ở mục 4.1.")
+
+    md_dir = REPO_ROOT / "docs" / "datn" / "usecases"
+    md_files = sorted(md_dir.glob("nhom-*.md"))
+    stats = render_usecase_chapter(
+        doc, md_files, docx_dir=str(REPO_ROOT / "docs"),
+        fig_no=0, tbl_no=0, chapter=4)
+    print("usecase chapter: %(uc)d UC, %(fig)d figures, %(tbl)d tables" % stats)
+
+
 def add_conclusion(doc):
     add_h1(doc, "KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN", break_before=True)
     add_h2(doc, "Kết luận")
@@ -1149,6 +1229,7 @@ def build():
     add_chapter1(doc)
     add_chapter2(doc)
     add_chapter3(doc)
+    add_chapter4_usecases(doc)
     add_conclusion(doc)
     add_references(doc)
     add_appendix(doc)
