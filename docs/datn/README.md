@@ -21,6 +21,9 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [09-diagrams-and-screenshots.md](09-diagrams-and-screenshots.md) | 4 loại sơ đồ, ảnh chụp từ Docker Compose, link demo | GĐ 2 |
 | [10-core-usecase-catalog.md](10-core-usecase-catalog.md) | Danh mục 29 use case cốt lõi (đóng băng), tiêu chí, lý do loại | GĐ 3 |
 | [usecases/](usecases/) | Đặc tả backend **29 UC** thuộc 9 nhóm 07–15 (đủ theo catalog) — 5 mục theo skill `backend-usecase-report` | GĐ 4–8 |
+| [11-demo-data-plan.md](11-demo-data-plan.md) | Entity, số lượng, IDs, trạng thái và bất biến của dataset demo local | Dữ liệu demo |
+| [12-demo-flow.md](12-demo-flow.md) | Chạy seed, booking, PayPal sandbox, QR, check-in và reset an toàn | Dữ liệu demo |
+| [13-demo-capture.md](13-demo-capture.md) | Checklist route, vai trò và record cần cho từng ảnh báo cáo | Dữ liệu demo |
 
 ## Nguyên tắc làm việc
 
@@ -58,3 +61,4 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | GĐ 7 | Đặc tả backend nhóm 12 | ✅ 1 file, 4 UC |
 | GĐ 8 | Đặc tả backend nhóm 13/14/15 | ✅ 1 file, 5 UC (tổng 29/29) |
 | GĐ 9 | Tích hợp catalog + đặc tả vào DOCX/PDF | ✅ Chương IV: 29 UC, 38 hình (9 use case + 29 sequence), 237 trang |
+| Dữ liệu demo | Seed, media MinIO, catalog/map/inventory, booking, ticket/QR, check-in và capture | 🟡 Luồng nội bộ đã chạy; settlement dùng webhook mô phỏng. PayPal buyer approval/capture thật còn thiếu; QR trong ảnh cần che trước khi công bố |

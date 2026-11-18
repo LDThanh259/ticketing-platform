@@ -123,35 +123,40 @@ bên trong khớp 100% với UC ID và tên trong `10-core-usecase-catalog.md`:
 |---|---|---|
 | `datn-01-home.png` | Trang chủ | `/` |
 | `datn-02-catalog.png` | Danh mục sự kiện | `/catalog` |
-| `datn-03-event-detail.png` | Chi tiết sự kiện | `/event/0f571530-...` |
-| `datn-04-booking-seat.png` | Chọn ghế trên sơ đồ | `/event/0f571530-.../booking` |
+| `datn-03-event-detail.png` | Chi tiết sự kiện Đêm Mộc | `/event/c1100000-0000-0000-0000-000000000001` |
+| `datn-04-booking-seat.png` | Chọn ghế trên sơ đồ (sau khi chọn Khán đài A) | `/event/c1100000-0000-0000-0000-000000000001/booking` |
+| `datn-05-event-usd.png` | Chi tiết sự kiện USD (Ngày Hội Công Nghệ Mở) | `/event/c1100000-0000-0000-0000-000000000002` |
+| `datn-06-tickets.png` | Ví vé của customer demo | `/account/tickets` |
+| `datn-07-ticket-qr.png` | QR vé đã phát hành | `/account/tickets/{ticketId}/qr` |
+| `datn-08-paypal-sandbox.png` | Màn hình đăng nhập/tiếp tục PayPal sandbox (chưa approve) | approval URL của attempt |
+| `datn-09-scanner.png` | Màn hình quét của staff demo | `/scanner` |
 
-Sự kiện dùng để chụp là sự kiện có **356 ghế Available**; các sự kiện seed sẵn
-(`c1000000-...`) có show **không có bản ghi `inventory_units`** nên sơ đồ ghế báo
-"Không tải được tồn vé" — đã kiểm tra và loại khỏi bộ ảnh.
+Dataset demo mới được mô tả trong [11-demo-data-plan.md](11-demo-data-plan.md). Ba event mới dùng IDs `c1100000-...`; show 1 có 82 inventory units, show 2 có 72 units và cả ba show có GA bucket. Public map API đã trả đúng sections và seat count cho cả ba show. **Cả 9 ảnh đã được chụp lại từ dataset mới** bằng `scripts/capture_datn_demo.mjs` (Playwright, 1440×1000, `fullPage`) — không còn ảnh cũ tham chiếu event `0f571530-...`.
 
-### 3.3. Chưa chụp được
+### 3.3. Trạng thái từng màn hình
 
-| Màn hình | Lý do |
-|---|---|
-| Thanh toán (C.3) | Sự kiện demo đang mở bán dùng **VND**; `PaymentEndpoints.CreatePayPalAttempt` chặn đơn VND vì PayPal sandbox trả `422 CURRENCY_NOT_SUPPORTED` cho VND. Mọi sự kiện `Currency = 'USD'` trong DB đều ở trạng thái `Completed` (show đã đóng, không tạo được đơn mới). |
-| Vé điện tử / QR (C.4) | Cần một đơn đã thanh toán. Chưa có đơn nào thuộc tài khoản demo: 22 đơn `Paid` trong DB thuộc tài khoản khác, không có credential. |
-| Check-in | Cần vé hợp lệ ở trạng thái đã phát hành |
-| Trang quản trị | Tài khoản demo là user thường, chưa có role admin |
+| Màn hình | Trạng thái | Ghi chú |
+|---|---|---|
+| Trang chủ / danh mục / chi tiết / chọn ghế | ✅ Đã chụp | Banner và giá đọc từ dataset mới; sơ đồ ghế vẽ trên canvas sau khi chọn khu vực |
+| Thanh toán (C.3) | ⚠️ Đã chụp màn hình sandbox, **chưa** có capture | Attempt thật trên sandbox (`6JX37400FF627902F`) ban đầu `Pending`; sau đó local simulate webhook đưa attempt sang `Paid`. Không có buyer approve/capture thật; không dùng đơn VND cho PayPal |
+| Vé điện tử / QR (C.4) | ✅ Đã chụp | Order chuyển `Paid` qua **webhook mô phỏng local** → 3 vé `Issued`; QR là token ES256 |
+| Check-in | ✅ Đã chụp `/scanner` + có kết quả API | `200 result=accepted` (ghế A-10); quét lại `409 TICKET_ALREADY_USED` |
+| Trang quản trị | ❌ Chưa chụp | Tài khoản demo là user thường/staff, chưa có role admin |
 
 **Đã thử trong lần chạy này** (không còn là phỏng đoán):
 
 | Bước | Kết quả |
 |---|---|
-| Đăng nhập OIDC qua `http://localhost:3000` (không phải `:5000`) | ✅ `ticketing_session` + `ticketing_auth` + `XSRF-TOKEN` |
-| Giữ chỗ 2 ghế + lấy báo giá | ✅ `holdId` + `buyerTotalMinor = 1.300.000 VND` |
-| Tạo đơn | ✅ `orderId`, trạng thái `PendingPayment`, `currency = VND` |
-| Kiểm tra credential PayPal sandbox | ✅ OAuth `200`, client id/secret trong `.env` hợp lệ |
-| Gọi PayPal attempt cho đơn VND | ❌ bị chặn ở tầng application: `SupportsCurrency(VND) = false` |
+| Seed + upload MinIO | ✅ `media_assets.StorageProvider = MinIO`, 6 SVG lên bucket `ticketing-media` |
+| Banner/ảnh nền qua API | ✅ `302` → presigned MinIO → `200 image/svg+xml` (873/829/853/1303 B) |
+| Fee policy USD | ❌ v2 chặn `FEE_EXCEEDS_TICKET_SUBTOTAL` → ✅ v3 (`demo-fee-policy.ps1`) cho quote USD 19.00 |
+| Giữ chỗ 1 ghế VIP + 2 GA (VND) | ✅ `holdId`, `buyerTotalMinor = 2.100.000`, đơn `PendingPayment` |
+| Giữ chỗ 1 ghế EarlyBird + 2 GA (USD) | ✅ `holdId`, `buyerTotalMinor = 1900`, đơn `PendingPayment` |
+| PayPal attempt (USD) | ✅ tạo bằng provider sandbox, có approval URL; ❌ buyer chưa approve/capture. Sau đó chính attempt được settle bằng local simulator (không phải xác nhận PayPal) |
+| Settle → Paid → vé | ✅ qua webhook mô phỏng (có nhãn), 3 vé `Issued` |
+| Check-in | ✅ `200 accepted`; quét lại `409 TICKET_ALREADY_USED` |
 
-Hướng xử lý còn lại (chưa làm): tạo một sự kiện **USD** hoàn chỉnh (Draft → show → hạng vé GA →
-submit → auto-approve) để có đơn USD chạy được PayPal sandbox, hoặc cấp credential tài khoản
-đang giữ đơn `Paid`.
+Dataset USD đã được thêm qua seed local với show/ticket/map/inventory; các bước payment, phát hành ticket/QR và check-in đã chạy qua nghiệp vụ thật ở mức local (settle bằng webhook mô phỏng, **không** phải capture PayPal). Xem [12-demo-flow.md](12-demo-flow.md) và [13-demo-capture.md](13-demo-capture.md).
 
 ## 4. Link demo
 
@@ -168,7 +173,8 @@ Báo cáo ghi rõ:
 
 - [x] Xuất PDF từ DOCX — `docs/DATN-BaoCaoMau.pdf`, 33 trang, 10 ảnh
 - [ ] Cấp URL public → chèn vào mục 3.7, Phụ lục B và phần đầu báo cáo
-- [ ] Cấu hình PayPal sandbox → chụp màn hình thanh toán, vé/QR, check-in
+- [x] Tạo customer/staff demo, chạy hold → order → settle → vé/QR → check-in, chụp lại 9 ảnh `datn-01…09`
+- [ ] Chạy PayPal sandbox có **buyer approve thật** (cần sandbox buyer account) → chụp capture, webhook đã xác minh
 - [ ] Cập nhật TOC trong Word (`Update Field`) sau khi mở DOCX
 
 ## 6. Lệnh tái lập
@@ -185,8 +191,11 @@ python scripts\render_drawio.py docs\datn\diagrams\erd-overview.drawio   docs\da
 docker compose -f production/docker-compose.yml up -d --build
 docker compose -f production/docker-compose.yml ps
 
-# 4. Chụp ảnh (cần cookie đăng nhập ở .tmp/datn-cookies.json)
-python scripts\capture_datn_screenshots.py .tmp\datn-targets.json
+# 4. Chụp ảnh (Playwright tự đăng nhập bằng UI; không cần export cookie)
+$dir = "$env:TEMP\pwcap"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Push-Location $dir; npm init -y | Out-Null; npm i playwright@1.49.1 | Out-Null; npx playwright install chromium | Out-Null; Pop-Location
+$env:PLAYWRIGHT_MODULE = "$dir\node_modules\playwright\index.mjs"
+node scripts\capture_datn_demo.mjs
 
 # 5. Sinh DOCX (gồm Chương IV — 29 UC đặc tả + 38 hình)
 python scripts\generate_datn_sample.py
