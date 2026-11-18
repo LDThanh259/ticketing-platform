@@ -76,3 +76,6 @@ __pycache__/
 *.pyc
 
 *.tsbuildinfo
+
+# Playwright CLI capture artifacts (local screenshots/logs)
+.playwright-cli/

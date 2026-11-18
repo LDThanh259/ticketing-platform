@@ -226,7 +226,7 @@ services:
       ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
-      ConnectionStrings__Postgres: &ticketing-postgres-connection "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
+      ConnectionStrings__Postgres: &ticketing-postgres-connection "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true;Options=-c search_path=public,identity,auth}"
       Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
 
       # Brevo transactional email. Set BREVO_API_KEY in the host environment;
