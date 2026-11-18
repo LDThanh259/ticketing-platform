@@ -24,18 +24,26 @@ public partial class AddOrganizationScope : Migration
             type: "uuid",
             nullable: true);
 
+        // Backfill chỉ có nghĩa với DB đã có dữ liệu catalog cũ. Trên database trắng
+        // (fresh install) migration Catalog chạy TRƯỚC khi schema identity tồn tại,
+        // nên phải kiểm tra to_regclass trước khi tham chiếu identity.organization_members.
         migrationBuilder.Sql("""
-            UPDATE "events" e
-            SET "OrganizationId" = m.org_id
-            FROM organization_members m
-            JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
-            WHERE e."OrganizationId" IS NULL AND m.user_id = e."OrganizerId" AND m.status = 'active';
-            UPDATE venues v
-            SET "OrganizationId" = m.org_id
-            FROM organization_members m
-            JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
-            WHERE v."OrganizationId" IS NULL AND v."OrganizerId" = m.user_id AND m.status = 'active';
-            INSERT INTO organizations (id, legal_name, display_name, status, version, created_at, updated_at)
+            DO $$
+            BEGIN
+                IF to_regclass('identity.organization_members') IS NOT NULL THEN
+                    UPDATE "events" e
+                    SET "OrganizationId" = m.org_id
+                    FROM identity.organization_members m
+                    JOIN identity.organizations o ON o.id = m.org_id AND o.status = 'active'
+                    WHERE e."OrganizationId" IS NULL AND m.user_id = e."OrganizerId" AND m.status = 'active';
+                    UPDATE venues v
+                    SET "OrganizationId" = m.org_id
+                    FROM identity.organization_members m
+                    JOIN identity.organizations o ON o.id = m.org_id AND o.status = 'active'
+                    WHERE v."OrganizationId" IS NULL AND v."OrganizerId" = m.user_id AND m.status = 'active';
+                END IF;
+            END $$;
+            INSERT INTO identity.organizations (id, legal_name, display_name, status, version, created_at, updated_at)
             SELECT '00000000-0000-0000-0000-000000000001', 'Legacy Catalog', 'Legacy Catalog', 'active', 1, now(), now()
             WHERE EXISTS (SELECT 1 FROM events WHERE "OrganizationId" IS NULL)
                OR EXISTS (SELECT 1 FROM venues WHERE "OrganizationId" IS NULL)
@@ -49,20 +57,14 @@ public partial class AddOrganizationScope : Migration
 
         migrationBuilder.CreateIndex("IX_events_OrganizationId", "events", "OrganizationId");
         migrationBuilder.CreateIndex("IX_venues_OrganizationId", "venues", "OrganizationId");
-        migrationBuilder.AddForeignKey(
-            name: "FK_events_organizations_OrganizationId",
-            table: "events",
-            column: "OrganizationId",
-            principalTable: "organizations",
-            principalColumn: "id",
-            onDelete: ReferentialAction.Restrict);
-        migrationBuilder.AddForeignKey(
-            name: "FK_venues_organizations_OrganizationId",
-            table: "venues",
-            column: "OrganizationId",
-            principalTable: "organizations",
-            principalColumn: "id",
-            onDelete: ReferentialAction.Restrict);
+        // FK trỏ sang identity.organizations (catalog ở schema public) — phải qualify
+        // tường minh, vì migration chạy trên search_path mặc định.
+        migrationBuilder.Sql("""
+            ALTER TABLE events ADD CONSTRAINT "FK_events_organizations_OrganizationId"
+                FOREIGN KEY ("OrganizationId") REFERENCES identity.organizations (id) ON DELETE RESTRICT;
+            ALTER TABLE venues ADD CONSTRAINT "FK_venues_organizations_OrganizationId"
+                FOREIGN KEY ("OrganizationId") REFERENCES identity.organizations (id) ON DELETE RESTRICT;
+            """);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
