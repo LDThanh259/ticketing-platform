@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.EntityFrameworkCore.Models;
@@ -26,12 +26,15 @@ public sealed class AuthDbContext : IdentityUserContext<ApplicationUser, Guid>
     {
         base.OnModelCreating(builder);
 
-        builder.HasDefaultSchema("identity");
+        // AuthDbContext chỉ sở hữu 4 bảng OpenIddict trong schema `auth`.
+        // Các bảng ASP.NET Identity (users/roles/user_roles/...) thuộc IdentityDbContext
+        // (schema identity) -> ExcludeFromMigrations để không context nào tạo hai lần.
+        builder.HasDefaultSchema("auth");
         builder.UseOpenIddict<Guid>();
 
         builder.Entity<ApplicationUser>(b =>
         {
-            b.ToTable("users");
+            b.ToTable("users", "identity", t => t.ExcludeFromMigrations());
             b.Property(e => e.Id).HasColumnName("id");
             b.Property(e => e.UserName).HasColumnName("user_name");
             b.Property(e => e.NormalizedUserName).HasColumnName("normalized_user_name");
@@ -71,7 +74,7 @@ public sealed class AuthDbContext : IdentityUserContext<ApplicationUser, Guid>
 
         builder.Entity<IdentityUserClaim<Guid>>(b =>
         {
-            b.ToTable("user_claims");
+            b.ToTable("user_claims", "identity", t => t.ExcludeFromMigrations());
             b.Property(e => e.Id).HasColumnName("id");
             b.Property(e => e.UserId).HasColumnName("user_id");
             b.Property(e => e.ClaimType).HasColumnName("claim_type");
@@ -79,7 +82,7 @@ public sealed class AuthDbContext : IdentityUserContext<ApplicationUser, Guid>
         });
         builder.Entity<IdentityUserLogin<Guid>>(b =>
         {
-            b.ToTable("user_logins");
+            b.ToTable("user_logins", "identity", t => t.ExcludeFromMigrations());
             b.Property(e => e.LoginProvider).HasColumnName("login_provider");
             b.Property(e => e.ProviderKey).HasColumnName("provider_key");
             b.Property(e => e.ProviderDisplayName).HasColumnName("provider_display_name");
@@ -87,16 +90,16 @@ public sealed class AuthDbContext : IdentityUserContext<ApplicationUser, Guid>
         });
         builder.Entity<IdentityUserToken<Guid>>(b =>
         {
-            b.ToTable("user_tokens");
+            b.ToTable("user_tokens", "identity", t => t.ExcludeFromMigrations());
             b.Property(e => e.UserId).HasColumnName("user_id");
             b.Property(e => e.LoginProvider).HasColumnName("login_provider");
             b.Property(e => e.Name).HasColumnName("name");
             b.Property(e => e.Value).HasColumnName("value");
         });
 
-        builder.Entity<OpenIddictEntityFrameworkCoreApplication<Guid>>().ToTable("openiddict_applications");
-        builder.Entity<OpenIddictEntityFrameworkCoreAuthorization<Guid>>().ToTable("openiddict_authorizations");
-        builder.Entity<OpenIddictEntityFrameworkCoreScope<Guid>>().ToTable("openiddict_scopes");
-        builder.Entity<OpenIddictEntityFrameworkCoreToken<Guid>>().ToTable("openiddict_tokens");
+        builder.Entity<OpenIddictEntityFrameworkCoreApplication<Guid>>().ToTable("openiddict_applications", "auth");
+        builder.Entity<OpenIddictEntityFrameworkCoreAuthorization<Guid>>().ToTable("openiddict_authorizations", "auth");
+        builder.Entity<OpenIddictEntityFrameworkCoreScope<Guid>>().ToTable("openiddict_scopes", "auth");
+        builder.Entity<OpenIddictEntityFrameworkCoreToken<Guid>>().ToTable("openiddict_tokens", "auth");
     }
 }
