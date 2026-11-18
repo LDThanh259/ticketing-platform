@@ -34,6 +34,12 @@ public sealed class BookingRateLimitOptions
     public int ReadPermitPerActor { get; set; } = 120;
     public int ReadPermitPerIp { get; set; } = 600;
 
+    /// <summary>
+    /// Cho phép tắt rate limit booking (chỉ dùng cho stack demo local, ví dụ script tạo
+    /// 45 đơn liên tục). Mặc định true — production không đổi hành vi.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
     public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
@@ -78,8 +84,13 @@ public static class BookingRateLimiterSetup
 
         var budgets = new BudgetRegistry(window, cfg.MaxTrackedBudgets);
         var sharedStoreEnabled = !string.IsNullOrWhiteSpace(configuration.GetConnectionString("Postgres"));
-        Add(options, BookingRateLimitPolicies.Write, cfg.WritePermitPerActor, cfg.WritePermitPerIp, window, budgets, sharedStoreEnabled);
-        Add(options, BookingRateLimitPolicies.Read, cfg.ReadPermitPerActor, cfg.ReadPermitPerIp, window, budgets, sharedStoreEnabled);
+        // Enabled=false -> ngân sách gần như vô hạn (vẫn giữ policy để endpoint resolve được).
+        var actorWrite = cfg.Enabled ? cfg.WritePermitPerActor : int.MaxValue;
+        var ipWrite = cfg.Enabled ? cfg.WritePermitPerIp : int.MaxValue;
+        var actorRead = cfg.Enabled ? cfg.ReadPermitPerActor : int.MaxValue;
+        var ipRead = cfg.Enabled ? cfg.ReadPermitPerIp : int.MaxValue;
+        Add(options, BookingRateLimitPolicies.Write, actorWrite, ipWrite, window, budgets, sharedStoreEnabled);
+        Add(options, BookingRateLimitPolicies.Read, actorRead, ipRead, window, budgets, sharedStoreEnabled);
         // Rejection mặc định của ASP.NET Core là text thuần, lệch với Problem Details mà
         // mọi endpoint khác trong repo trả về. Ghi đè để 429 cùng shape với phần còn lại.
         options.OnRejected = async (rejected, _) =>
