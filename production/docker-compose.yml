@@ -284,6 +284,13 @@ services:
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "${JWT_REQUIRE_HTTPS_METADATA:-false}"
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
+      # Local demo: tắt rate limit booking để script demo tạo được hàng loạt đơn
+      # (mặc định production là 20 write/phút). Bật lại bằng BOOKING_RATE_ENABLED=true.
+      Booking__RateLimit__Enabled: ${BOOKING_RATE_ENABLED:-false}
+      Booking__RateLimit__WritePermitPerActor: ${BOOKING_RATE_WRITE_ACTOR:-400}
+      Booking__RateLimit__WritePermitPerIp: ${BOOKING_RATE_WRITE_IP:-800}
+      Booking__RateLimit__ReadPermitPerActor: ${BOOKING_RATE_READ_ACTOR:-600}
+      Booking__RateLimit__ReadPermitPerIp: ${BOOKING_RATE_READ_IP:-1200}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
       # Khóa ký QR chỉ dùng local, được tạo và giữ trong named volume qr-signing-key.
