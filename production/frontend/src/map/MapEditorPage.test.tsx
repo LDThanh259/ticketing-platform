@@ -97,6 +97,20 @@ const map: VenueMapDto = {
   }],
 };
 
+/** EventEditorDto mà GET /events/{id}/editor trả về (status dạng chuỗi). */
+function editorDto(eventStatus: string) {
+  return {
+    eventId: 'event-1',
+    eventTitle: 'Concert',
+    eventStatus,
+    venueId: 'venue-1',
+    venueName: 'Hall',
+    venueTemplateMap: map,
+    shows: [],
+    serverDraft: null,
+  };
+}
+
 const draftScope = mapDraftStorageScope('organizer-1');
 const draftKey = mapDraftStorageKey('event-1', draftScope)!;
 const pendingKey = pendingRelinkStorageKey('event-1', draftScope)!;
@@ -180,6 +194,22 @@ describe('MapEditorPage relink state', () => {
     expect(await screen.findByText(/trạng thái chỉ xem/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lưu sơ đồ' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Nhập JSON' })).toBeDisabled();
+  });
+
+  // Editor endpoint là đường tải chính; nó không đi qua getMyEvent nên phải tự khoá.
+  it('locks a published event loaded through the editor endpoint', async () => {
+    vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('Published') as never);
+    renderEditor();
+    expect(await screen.findByText(/trạng thái chỉ xem/)).toBeInTheDocument();
+    expect(screen.getByText(/Trạng thái event: 2/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu cấu hình suất' })).toBeDisabled();
+  });
+
+  it('keeps a pending-review event editable through the editor endpoint', async () => {
+    vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('PendingReview') as never);
+    renderEditor();
+    await screen.findByText(/Sơ đồ sự kiện/);
+    expect(screen.queryByText(/trạng thái chỉ xem/)).not.toBeInTheDocument();
   });
 
   it('keeps dirty and retries a relink after the map save succeeds', async () => {
