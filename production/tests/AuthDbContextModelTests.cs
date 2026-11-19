@@ -13,7 +13,7 @@ public sealed class AuthDbContextModelTests
         using var db = CreateContext();
         var entity = db.Model.FindEntityType(typeof(ApplicationUser))!;
 
-        Assert.Equal("auth", entity.GetSchema());
+        Assert.Equal("identity", entity.GetSchema());
         Assert.Equal("users", entity.GetTableName());
         Assert.Equal(typeof(Guid), entity.FindPrimaryKey()!.Properties.Single().ClrType);
     }

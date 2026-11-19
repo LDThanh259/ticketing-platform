@@ -21,6 +21,8 @@ namespace Ticketing.InventoryBooking.Tests;
 public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
 {
     private readonly string _applicationName = "AvailabilityNotifyTests-" + Guid.NewGuid().ToString("N");
+    private readonly string _databaseName = "mvprem_notify_" + Guid.NewGuid().ToString("N");
+    private readonly string _adminConnectionString;
     private readonly string _connectionString;
 
     private InventoryNotifyListener? _listener;
@@ -35,19 +37,32 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
             ?? "Host=localhost;Port=5433;Database=ticketing_inv_test;Username=postgres;Password=postgres")
         {
             ApplicationName = _applicationName,
+            Database = _databaseName,
+            Pooling = false,
             MaxPoolSize = 20,
             ConnectionIdleLifetime = 60
         };
         _connectionString = builder.ConnectionString;
+        builder.Database = "postgres";
+        _adminConnectionString = builder.ConnectionString;
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public async Task InitializeAsync()
+    {
+        // Other inventory fixtures recreate their database. LISTEN sessions need
+        // their own database so concurrent fixture resets cannot disconnect them.
+        await using var connection = new NpgsqlConnection(_adminConnectionString);
+        await connection.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_databaseName}\"", connection);
+        await create.ExecuteNonQueryAsync();
+    }
 
     public async Task DisposeAsync()
     {
         if (_listenerB is not null)
         {
             await _listenerB.StopAsync(CancellationToken.None);
+            _listenerB.Dispose();
         }
         _listenerB_Cts?.Cancel();
         _listenerB_Cts?.Dispose();
@@ -56,10 +71,16 @@ public class AvailabilityNotifyIntegrationTests : IAsyncLifetime
         if (_listener is not null)
         {
             await _listener.StopAsync(CancellationToken.None);
+            _listener.Dispose();
         }
         _listenerCts?.Cancel();
         _listenerCts?.Dispose();
         _listener = null;
+
+        await using var connection = new NpgsqlConnection(_adminConnectionString);
+        await connection.OpenAsync();
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_databaseName}\" WITH (FORCE)", connection);
+        await drop.ExecuteNonQueryAsync();
     }
 
     private InventoryDbContext CreateDb() =>

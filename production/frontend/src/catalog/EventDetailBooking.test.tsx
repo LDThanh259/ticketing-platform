@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import EventDetailPage from './EventDetailPage';
+import EventDetailPage, { EventBookingPage } from './EventDetailPage';
 import { checkoutStorage } from '../checkout/checkoutStorage';
 
 // Trang công khai dùng `useAuth()`; chỉ cần hai trạng thái phiên này cho flow mua vé.
@@ -28,15 +28,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); auth.authenticated = true; }
 
 const EVENT = {
   id: 'public-event', title: 'Public concert', status: 2, mode: 0, venueId: 'venue',
-  startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
+  startAt: '2030-10-01T10:00:00Z', endAt: '2030-10-01T12:00:00Z',
   shows: [{
-    id: 'show', status: 0, startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
+    id: 'show', status: 0, startAt: '2030-10-01T10:00:00Z', endAt: '2030-10-01T12:00:00Z',
     ticketTypes: [{ id: 'ticket', name: 'Standard', price: 100, status: 1, minPerOrder: 1, maxPerOrder: 4 }],
   }],
   categories: [{ slug: 'live-music', name: 'Nhạc sống' }],
 };
 const AVAILABILITY = {
-  showId: 'show', snapshotVersion: 4, serverTime: '2026-10-01T10:00:00Z',
+  showId: 'show', snapshotVersion: 4, serverTime: '2030-10-01T10:00:00Z',
   seats: [{ id: 'unit-a1', ticketTypeId: 'ticket', seatDefinitionId: 'sd-1', status: 0, version: 1, rowLabel: 'A', seatNumber: '1' }],
   buckets: [{ id: 'bucket-ga', ticketTypeId: 'ticket', version: 1, available: 3 }],
 };
@@ -61,7 +61,7 @@ function stubFetch(impl: FetchImpl) {
 const happyPath: FetchImpl = async (url) => {
   if (url.endsWith('/availability')) return raw(AVAILABILITY);
   if (url.endsWith('/api/booking/holds')) {
-    return raw({ holdId: 'hold-1', expiresAt: '2026-10-01T10:15:00Z', serverTime: '2026-10-01T10:00:00Z' }, 201);
+    return raw({ holdId: 'hold-1', expiresAt: '2030-10-01T10:15:00Z', serverTime: '2030-10-01T10:00:00Z' }, 201);
   }
   if (url.includes('/events/')) return raw({ success: true, data: EVENT });
   return raw(null, 404);
@@ -75,13 +75,18 @@ function LocationProbe() {
   currentSearch = location.search;
   return null;
 }
-function open() {
+function open(path = '/event/public-event/booking') {
   currentPath = '';
   currentSearch = '';
   return render(
-    <MemoryRouter initialEntries={['/event/public-event']}>
+    <MemoryRouter initialEntries={[path]}>
       <LocationProbe />
-      <Routes><Route path="/event/:id" element={<EventDetailPage />} /></Routes>
+      <Routes>
+        <Route path="/event/:id" element={<EventDetailPage />} />
+        <Route path="/event/:id/booking" element={<EventBookingPage />} />
+        <Route path="/auth" element={<p>Sign in</p>} />
+        <Route path="/checkout/:holdId" element={<p>Checkout</p>} />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -93,7 +98,7 @@ const keyOf = (call: unknown[]) => new Headers((call[1] as RequestInit).headers)
 /** Chọn 1 vé GA để có lựa chọn hợp lệ rồi bấm CTA. */
 async function selectGaAndBuy() {
   fireEvent.click(await screen.findByRole('button', { name: 'Tăng Standard' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Mua vé ngay' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Giữ vé và tiếp tục thanh toán' }));
 }
 
 it('creates a real hold from the GA selection and navigates to checkout', async () => {
@@ -114,7 +119,7 @@ it('never creates a hold for an empty selection', async () => {
   open();
   await screen.findByRole('button', { name: 'Tăng Standard' });
 
-  const cta = screen.getByRole('button', { name: 'Mua vé ngay' });
+  const cta = screen.getByRole('button', { name: 'Vui lòng chọn vé' });
   expect(cta).toBeDisabled();
   fireEvent.click(cta);
   expect(holdCalls()).toHaveLength(0);
@@ -125,12 +130,12 @@ it('sends the buyer through the auth flow instead of holding a ticket unauthenti
   auth.authenticated = false;
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'Tăng Standard' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Mua vé ngay' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Giữ vé và tiếp tục thanh toán' }));
 
   expect(holdCalls()).toHaveLength(0);
   // Chuyển tới /auth kèm đường dẫn quay lại, chưa tạo hold.
   await waitFor(() => expect(currentPath).toBe('/auth'));
-  expect(currentSearch).toBe('?redirect=%2Fevent%2Fpublic-event');
+  expect(currentSearch).toBe('?redirect=%2Fevent%2Fpublic-event%2Fbooking');
 });
 
 it('reports an availability conflict and reuses the key only while the payload is unchanged', async () => {
@@ -141,7 +146,7 @@ it('reports an availability conflict and reuses the key only while the payload i
       attempt += 1;
       return attempt === 1
         ? problem(409, { errorCode: 'INVENTORY_UNAVAILABLE' })
-        : raw({ holdId: 'hold-1', expiresAt: '2026-10-01T10:15:00Z', serverTime: '2026-10-01T10:00:00Z' }, 201);
+        : raw({ holdId: 'hold-1', expiresAt: '2030-10-01T10:15:00Z', serverTime: '2030-10-01T10:00:00Z' }, 201);
     }
     if (url.includes('/events/')) return raw({ success: true, data: EVENT });
     return raw(null, 404);
@@ -149,12 +154,12 @@ it('reports an availability conflict and reuses the key only while the payload i
   open();
 
   fireEvent.click(await screen.findByRole('button', { name: 'Tăng Standard' }));
-  const cta = screen.getByRole('button', { name: 'Mua vé ngay' });
+  const cta = screen.getByRole('button', { name: 'Giữ vé và tiếp tục thanh toán' });
   fireEvent.click(cta);
   // Thông báo lỗi xuất hiện ở cả dòng giải thích dưới CTA và khối cảnh báo.
   expect((await screen.findAllByText(/Vé vừa được người khác giữ/)).length).toBeGreaterThan(0);
   // Vẫn ở trang sự kiện: hold thất bại thì không được điều hướng đi nơi khác.
-  expect(currentPath).toBe('/event/public-event');
+  expect(currentPath).toBe('/event/public-event/booking');
 
   fireEvent.click(cta);
   await waitFor(() => expect(currentPath).toBe('/checkout/hold-1'));
@@ -174,36 +179,40 @@ it('sends the buyer to login when the session expires between selection and hold
   open();
 
   fireEvent.click(await screen.findByRole('button', { name: 'Tăng Standard' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Mua vé ngay' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Giữ vé và tiếp tục thanh toán' }));
 
   await waitFor(() => expect(currentPath).toBe('/auth'));
-  expect(currentSearch).toBe('?redirect=%2Fevent%2Fpublic-event');
+  expect(currentSearch).toBe('?redirect=%2Fevent%2Fpublic-event%2Fbooking');
 });
 
-it('hides the purchase CTA while availability failed to load', async () => {
+it('allows opening the booking page but blocks checkout when availability failed to load', async () => {
   stubFetch(async (url) => {
     if (url.endsWith('/availability')) return raw({ error: 'boom' }, 500);
     if (url.includes('/events/')) return raw({ success: true, data: EVENT });
     return raw(null, 404);
   });
-  open();
+  open('/event/public-event');
 
   expect(await screen.findByText(/Không tải được tồn vé/)).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Mua vé ngay' })).not.toBeInTheDocument();
-  await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn vé' }));
+  await waitFor(() => expect(currentPath).toBe('/event/public-event/booking'));
+  expect(await screen.findByText(/Không thể xác nhận tình trạng ghế hiện tại/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Vui lòng chọn vé' })).toBeDisabled();
   expect(holdCalls()).toHaveLength(0);
 });
 
-it('hides the purchase CTA until inventory is provisioned for the ticket type', async () => {
+it('blocks ticket selection until inventory is provisioned for the ticket type', async () => {
   stubFetch(async (url) => {
-    if (url.endsWith('/availability')) return raw({ showId: 'show', snapshotVersion: 1, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [] });
+    if (url.endsWith('/availability')) return raw({ showId: 'show', snapshotVersion: 1, serverTime: '2030-10-01T10:00:00Z', seats: [], buckets: [] });
     if (url.includes('/events/')) return raw({ success: true, data: EVENT });
     return raw(null, 404);
   });
-  open();
+  open('/event/public-event');
 
-  expect((await screen.findAllByText(/Tồn vé đang được chuẩn bị/)).length).toBeGreaterThan(0);
-  expect(screen.queryByRole('button', { name: 'Mua vé ngay' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Giữ chỗ và thanh toán' })).not.toBeInTheDocument();
+  expect(await screen.findByText(/Tồn kho cập nhật lúc/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn vé' }));
+  await waitFor(() => expect(currentPath).toBe('/event/public-event/booking'));
+  expect(await screen.findByRole('button', { name: 'Tăng Standard' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Vui lòng chọn vé' })).toBeDisabled();
   expect(holdCalls()).toHaveLength(0);
 });

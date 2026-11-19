@@ -147,7 +147,7 @@ function OrganizerPortfolioOverview() {
             <p className="mt-1 text-sm text-[#cbd5e1]">Số liệu toàn thời gian của tổ chức đang chọn. Doanh thu được tách theo tiền tệ.</p>
           </div>
           <label className="grid gap-1 text-xs font-semibold text-[#cbd5e1]">Lọc sự kiện
-            <select value={selectedEventId} onChange={(event) => { const next = new URLSearchParams(params); event.target.value ? next.set('eventId', event.target.value) : next.delete('eventId'); setParams(next); setPage(1); }} className="h-10 min-w-56 rounded-lg border border-[#1f2937] bg-[#111419] px-3 text-sm text-white outline-none focus:border-[#22c55e]">
+            <select value={selectedEventId} onChange={(event) => { const next = new URLSearchParams(params); if (event.target.value) next.set('eventId', event.target.value); else next.delete('eventId'); setParams(next); setPage(1); }} className="h-10 min-w-56 rounded-lg border border-[#1f2937] bg-[#111419] px-3 text-sm text-white outline-none focus:border-[#22c55e]">
               <option value="">Tất cả sự kiện</option>
               {(data?.events ?? []).map((event) => <option key={event.eventId} value={event.eventId}>{event.title}</option>)}
             </select>
@@ -336,7 +336,10 @@ function OrganizerPortfolioTicketsPage() {
 
   const changeFilters = (values: Record<string, string>) => {
     const next = new URLSearchParams(params);
-    for (const [key, value] of Object.entries(values)) value ? next.set(key, value) : next.delete(key);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
     if (!('page' in values)) next.set('page', '1');
     setParams(next);
   };

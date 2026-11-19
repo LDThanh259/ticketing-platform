@@ -124,6 +124,39 @@ public class PermissionCacheTests
     }
 
     [Fact]
+    public async Task MismatchedRoleAndAssignmentScopes_DoNotGrantPermissionsFromCache()
+    {
+        var user = NewUser();
+        var org = Guid.NewGuid();
+        _store.Organizations[org] = ("Org", "org", "active");
+        _store.AddOrgMember(org, user, "active");
+
+        var globalPermission = await _permissions.CreateAsync(
+            new CreatePermissionRequest("identity.users.read.global", "identity", "global"));
+        var orgPermission = await _permissions.CreateAsync(
+            new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
+        var globalRole = await _roles.CreateAsync(new CreateRoleRequest("admin", null, "global"));
+        var orgRole = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
+        await _roles.AddPermissionAsync(globalRole.Id, globalPermission.Id);
+        await _roles.AddPermissionAsync(orgRole.Id, orgPermission.Id);
+
+        // Bypass assignment validation to model stale/corrupt persisted rows. A global
+        // role assigned to an organization and an organization role assigned globally
+        // must remain inert even if the cache is asked for those matching row scopes.
+        var assignments = _store.UserRolesByUser.GetOrAdd(user, _ => new());
+        assignments[(globalRole.Id, org)] = new InMemoryRbacStore.UserRoleRow(
+            Guid.NewGuid(), user, globalRole.Id, org, null, DateTime.UtcNow);
+        assignments[(orgRole.Id, null)] = new InMemoryRbacStore.UserRoleRow(
+            Guid.NewGuid(), user, orgRole.Id, null, null, DateTime.UtcNow);
+
+        var orgSet = await _cache.GetUserPermissionSetAsync(user, org);
+        var globalSet = await _cache.GetUserPermissionSetAsync(user, null);
+
+        Assert.DoesNotContain("identity.users.read.global", orgSet.Effects.Keys);
+        Assert.DoesNotContain("identity.users.lock.org", globalSet.Effects.Keys);
+    }
+
+    [Fact]
     public async Task CacheHit_RevalidatesUserOverridesAgainstSource()
     {
         var countingPermissions = new CountingUserPermissionService(_userPermissions);

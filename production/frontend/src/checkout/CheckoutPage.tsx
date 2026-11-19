@@ -894,7 +894,7 @@ export function CheckoutPage() {
                 <VerificationStep number={1} state="done" title="Đã quay lại từ PayPal" detail="Trình duyệt đã nhận kết quả chuyển hướng, chưa phải xác nhận thanh toán." />
                 <VerificationStep
                   number={2}
-                  state={Boolean(paypalReturn.captureStatus) ? 'done' : 'active'}
+                  state={paypalReturn.captureStatus ? 'done' : 'active'}
                   title={paypalReturn.captureStatus ? 'Đã gửi yêu cầu capture' : paypalReturn.captureError ? 'Chưa gửi được yêu cầu capture' : 'Đang kiểm tra kết quả capture'}
                   detail={paypalReturn.captureStatus ? `Kết quả yêu cầu: ${paypalReturn.captureStatus}.` : paypalReturn.captureError || 'Kết quả chuyển hướng sẽ được xác nhận từ máy chủ.'}
                 />
@@ -1028,7 +1028,15 @@ export function CheckoutPage() {
                   disabled={order ? expired : submitting || expired || !shownQuote || !buyerCanContinue}
                   className="min-h-14 w-full rounded-xl bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#1b2026] disabled:text-[#7d8793] disabled:opacity-100"
                 >
-                  {order ? 'Tiếp tục thanh toán' : submitting ? 'Đang xử lý...' : shownQuote ? `Tiếp tục thanh toán · ${formatMinor(acceptedTotal, acceptedCurrency)}` : 'Đang tính tổng thanh toán…'}
+                  {order
+                    ? 'Tiếp tục thanh toán'
+                    : submitting
+                      ? 'Đang xử lý...'
+                      : pendingPrice
+                        ? 'Xác nhận giá mới và tạo đơn'
+                        : shownQuote
+                          ? `Tiếp tục thanh toán · ${formatMinor(acceptedTotal, acceptedCurrency)}`
+                          : 'Đang tính tổng thanh toán…'}
                 </button>
                 <p className="text-center text-sm text-muted">
                   {order

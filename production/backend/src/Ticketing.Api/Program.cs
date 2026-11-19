@@ -791,10 +791,9 @@ public class Program
             connectionString,
             cancellationToken);
 
-        await global::Ticketing.Identity.Infrastructure.Persistence.IdentitySchemaInitializer.EnsureConsolidatedSchemaAsync(
-            connectionString,
-            app.Logger,
-            cancellationToken);
+        // Schema identity + auth do EF migrations sở hữu (IdentityDbContext / AuthDbContext).
+        // DDL consolidated lúc runtime đã bị loại bỏ: nó không theo kịp model và gây lệch
+        // schema trên database trắng (xem migration 20261118100100_AddAspNetIdentityColumns).
 
         var identityDb = scope.ServiceProvider.GetService<IdentityDbContext>();
         if (identityDb is not null)
@@ -851,7 +850,17 @@ public class Program
         {
             var developmentBackfill = IsDevelopmentDeployment(app.Configuration, app.Environment)
                 && app.Configuration.GetValue<bool>("Catalog:BackfillPublishedShowMapsOnStartup");
+            // Backfill đọc e."VenueAddressDetail" — cột này do migration AddEventVenueSnapshot
+            // thêm về sau. Trên database trắng, cột chưa tồn tại tại thời điểm này, nên phải
+            // bỏ qua backfill (không có dữ liệu cũ để backfill) rồi migrate hết.
+            var venueSnapshotColumnReady = await catalogDb.Database
+                .SqlQueryRaw<int>("""
+                    SELECT 1 AS "Value" FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'events' AND column_name = 'VenueAddressDetail'
+                    """)
+                .AnyAsync(cancellationToken);
             if (developmentBackfill
+                && venueSnapshotColumnReady
                 && (await catalogDb.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
             {
                 var pendingCatalogMigrations = catalogDb.Database.GetPendingMigrations().ToList();
@@ -910,6 +919,22 @@ public class Program
         }
 
         await EnsureInboxOutboxTablesAsync(app.Configuration, cancellationToken);
+
+        // Nhiều truy vấn trong module Identity dùng tên bảng không qualify (sessions,
+        // organization_members, outbox_events...). Trước đây DDL consolidated đặt
+        // search_path ở mức database; nay migration sở hữu schema nên đặt lại tường minh
+        // (chỉ áp dụng cho kết nối mới, không phải DDL bảng).
+        await using (var searchPathConn = new NpgsqlConnection(connectionString))
+        {
+            await searchPathConn.OpenAsync(cancellationToken);
+            await using var setSearchPath = new NpgsqlCommand("""
+                DO $$
+                BEGIN
+                    EXECUTE format('ALTER DATABASE %I SET search_path TO public, identity, auth', current_database());
+                END $$;
+                """, searchPathConn);
+            await setSearchPath.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 
     private static async Task<NpgsqlConnection> AcquirePersistenceMigrationLockAsync(
@@ -1184,6 +1209,15 @@ public class Program
             ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS lease_until timestamp with time zone;
             ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS claim_token uuid;
 
+            -- Cutover chỉ áp dụng cho DB cũ (identity.outbox_events dạng legacy có retry_count).
+            -- Trên DB mới, schema identity được tạo dạng consolidated (không có retry_count)
+            -- nên phải bỏ qua, nếu không migration cutover sẽ chết trên cột không tồn tại.
+            DO $$
+            BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'identity' AND table_name = 'outbox_events' AND column_name = 'retry_count'
+            ) THEN
             WITH moved AS (
                 INSERT INTO outbox_messages (
                     id, aggregate_type, aggregate_id, event_type, payload_json,
@@ -1199,7 +1233,7 @@ public class Program
                     e.retry_count,
                     now(),
                     NULL
-                FROM outbox_events e
+                FROM identity.outbox_events e
                 WHERE e.status = 'pending'
                   AND e.event_type IN (
                     'identity.email_confirmation_requested',
@@ -1208,11 +1242,13 @@ public class Program
                     SELECT 1 FROM outbox_messages m WHERE m.id = e.id)
                 RETURNING id
             )
-            UPDATE outbox_events e
+            UPDATE identity.outbox_events e
             SET status = 'published',
                 published_at = now()
             FROM moved
             WHERE e.id = moved.id;
+            END IF;
+            END $$;
             """,
             connection);
 

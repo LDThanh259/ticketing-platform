@@ -87,9 +87,22 @@ public sealed class MediaService : IMediaService
         await _storageProvider.SaveAsync(key, command.Content, command.ContentType, ct);
 
         // Magic-byte sniffing: xác thực content-type thực tế.
-        // Chỉ reject khi sniff ra định dạng KHÁC loại khai báo (ví dụ khai image/jpeg
-        // nhưng thực chất là PDF). Không reject khi sniff null (định dạng lạ, chưa có trong whitelist).
+        // Với ảnh, không nhận dạng được magic byte nghĩa là định dạng lạ (TIFF/GIF/...):
+        // từ chối tại đây thay vì đẩy bytes đó vào decoder.
+        // Với tài liệu/video thì chỉ reject khi sniff ra định dạng KHÁC loại khai báo
+        // (ví dụ khai image/jpeg nhưng thực chất là PDF); sniff null được bỏ qua vì
+        // chúng không đi vào decoder.
         var detected = SniffContentType(command.Content);
+        if (asset.Kind == MediaKind.Image && command.Content.CanSeek && detected is null)
+        {
+            _logger.LogWarning(
+                "Image media {MediaId} has unrecognized magic bytes; rejecting before decode.",
+                asset.Id);
+            await _storageProvider.DeleteAsync(key, ct);
+            throw new ValidationException(
+                message: "Uploaded file is not a supported image format.");
+        }
+
         if (detected is not null && !string.Equals(detected, command.ContentType, StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning(
@@ -108,7 +121,7 @@ public sealed class MediaService : IMediaService
                 command.Content.Position = 0;
             }
 
-            await GenerateThumbnailAsync(asset, command.Content, command.ContentType, ct);
+            await GenerateThumbnailOrRejectAsync(asset, command.Content, () => _storageProvider.DeleteAsync(key, ct), ct);
         }
 
         await FinalizeUploadAsync(asset, isNew: true, ct);
@@ -168,6 +181,14 @@ public sealed class MediaService : IMediaService
             throw new ValidationException(message: "Uploaded object size does not match metadata.");
         }
         var detected = SniffContentType(stream);
+        if (asset.Kind == MediaKind.Image && stream.CanSeek && detected is null)
+        {
+            asset.MarkFailed("Uploaded object has unrecognized magic bytes.");
+            await _mediaRepository.UpdateAsync(asset, ct);
+            throw new ValidationException(
+                message: "Uploaded file is not a supported image format.");
+        }
+
         if (detected is not null && !string.Equals(detected, asset.ContentType, StringComparison.OrdinalIgnoreCase))
         {
             asset.MarkFailed("Uploaded object content type does not match metadata.");
@@ -176,7 +197,11 @@ public sealed class MediaService : IMediaService
         }
         if (asset.Kind == MediaKind.Image)
         {
-            await GenerateThumbnailAsync(asset, stream, asset.ContentType, ct);
+            await GenerateThumbnailOrRejectAsync(asset, stream, async () =>
+            {
+                asset.MarkFailed("Uploaded object could not be processed as an image.");
+                await _mediaRepository.UpdateAsync(asset, ct);
+            }, ct);
         }
 
         await FinalizeUploadAsync(asset, isNew: false, ct);
@@ -705,10 +730,37 @@ public sealed class MediaService : IMediaService
         }
     }
 
-    private async Task GenerateThumbnailAsync(MediaAsset asset, Stream source, string contentType, CancellationToken ct)
+    /// <summary>
+    /// Sinh thumbnail cho ảnh. Mọi lỗi decode là lỗi DỮ LIỆU, không phải lỗi hệ thống:
+    /// dọn object (hoặc đánh dấu asset failed) rồi trả 400 thay vì để exception của
+    /// decoder nổi lên thành 500. Chi tiết lỗi chỉ ghi log, không trả về client.
+    /// </summary>
+    private async Task GenerateThumbnailOrRejectAsync(
+        MediaAsset asset,
+        Stream source,
+        Func<Task> cleanupAsync,
+        CancellationToken ct)
+    {
+        try
+        {
+            await GenerateThumbnailAsync(asset, source, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Thumbnail generation failed for media {MediaId}.", asset.Id);
+            await cleanupAsync();
+            throw new ValidationException(message: "Image could not be processed.");
+        }
+    }
+
+    private async Task GenerateThumbnailAsync(MediaAsset asset, Stream source, CancellationToken ct)
     {
         var (bytes, width, height, thumbContentType) =
-            await _imageProcessingService.GenerateThumbnailAsync(source, contentType, ct);
+            await _imageProcessingService.GenerateThumbnailAsync(source, ct);
         var variantKey = $"{asset.StorageKey}.thumb-200.png";
         await using var ms = new MemoryStream(bytes);
         await _storageProvider.SaveAsync(variantKey, ms, thumbContentType, ct);

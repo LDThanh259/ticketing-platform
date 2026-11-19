@@ -1,0 +1,18 @@
+{
+  "orgs": [
+    { "key": "a", "legal": "Công ty TNHH Sân Khấu Mộc", "display": "Sân Khấu Mộc", "slug": "san-khau-moc" },
+    { "key": "b", "legal": "Công ty CP Sự Kiện Số", "display": "Sự Kiện Số", "slug": "su-kien-so" },
+    { "key": "c", "legal": "HTX Văn Hoá Cửa Nam", "display": "Văn Hoá Cửa Nam", "slug": "van-hoa-cua-nam" }
+  ],
+  "accounts": [
+    { "key": "a", "role": "owner", "email": "owner-a@example.test", "name": "Nguyễn Minh Anh" },
+    { "key": "a", "role": "organizer", "email": "org-a@example.test", "name": "Trần Bảo Ngọc" },
+    { "key": "a", "role": "staff", "email": "staff-a@example.test", "name": "Lê Hoàng Phúc" },
+    { "key": "b", "role": "owner", "email": "owner-b@example.test", "name": "Phạm Thu Hà" },
+    { "key": "b", "role": "organizer", "email": "org-b@example.test", "name": "Đỗ Quang Huy" },
+    { "key": "b", "role": "staff", "email": "staff-b@example.test", "name": "Vũ Thanh Trúc" },
+    { "key": "c", "role": "owner", "email": "owner-c@example.test", "name": "Bùi Nhật Nam" },
+    { "key": "c", "role": "organizer", "email": "org-c@example.test", "name": "Hoàng Lan Chi" },
+    { "key": "c", "role": "staff", "email": "staff-c@example.test", "name": "Ngô Gia Bảo" }
+  ]
+}

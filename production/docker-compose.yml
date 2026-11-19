@@ -20,14 +20,17 @@
 #   qr-key-init: tạo khóa ký QR local và lưu trong named volume, không cần secret file trên host
 #   backend   : Ticketing API (ASP.NET Core 10) — migrations + seed + swagger
 #   frontend  : Nginx serve static + reverse proxy /api /hubs /auth /health → backend
-#   minio     : object storage used by media/integration smoke (same stack)
+#   minio     : object storage TUỲ CHỌN (profile "minio") — xem ghi chú bên dưới
 #
 # Keycloak/MinIO KHÔNG nằm trong stack mặc định (xem bên dưới & docs):
 #   - Auth/OIDC local chạy bằng OpenIddict nhúng trong backend (AuthServer),
 #     Keycloak chỉ cần cho luồng OIDC ngoài / legacy Keycloak user import.
 #     Muốn chạy kèm Keycloak: docker compose -f infra/docker/docker-compose.keycloak.yml up -d
 #     rồi đặt JWT_AUTHORITY (mặc định đã trỏ host.docker.internal:8080).
-#   - Media dùng MinIO trong cùng stack; không có compose integration riêng.
+#   - Media mặc định dùng LocalStorageProvider (volume media-data). MinIO đã bị gỡ khỏi
+#     Docker Hub nên không kéo được image ở máy sạch; nếu có image (mirror riêng hoặc
+#     cache sẵn) thì bật bằng: docker compose --profile minio up -d
+#     và đặt MEDIA_STORAGE_PROVIDER=MinIO.
 #
 # URL sau khi up (mặc định, bind loopback 127.0.0.1):
 #   Frontend : http://localhost:3000
@@ -113,6 +116,9 @@ services:
   minio:
     image: minio/minio:latest
     container_name: ticketing-minio
+    # MinIO là tuỳ chọn: image minio/minio + minio/mc đã bị gỡ khỏi Docker Hub
+    # (pull access denied). Bật bằng: docker compose --profile minio up -d
+    profiles: ["minio"]
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -133,6 +139,7 @@ services:
   minio-init:
     image: minio/mc:latest
     container_name: ticketing-minio-init
+    profiles: ["minio"]
     depends_on:
       minio:
         condition: service_healthy
@@ -198,10 +205,6 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
-      minio:
-        condition: service_healthy
-      minio-init:
-        condition: service_completed_successfully
       data-protection-keys-init:
         condition: service_completed_successfully
       auth-certificate-store-init:
@@ -226,7 +229,7 @@ services:
       ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_KNOWN_NETWORK_0:-}
 
       # PostgreSQL — migrations apply khi backend start (Migrations__ApplyOnStartup)
-      ConnectionStrings__Postgres: &ticketing-postgres-connection "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true}"
+      ConnectionStrings__Postgres: &ticketing-postgres-connection "${POSTGRES_CONNECTION_STRING:-Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing_dev};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true;Options=-c search_path=public,identity,auth}"
       Migrations__ApplyOnStartup: "${MIGRATIONS_APPLY_ON_STARTUP:-true}"
 
       # Brevo transactional email. Set BREVO_API_KEY in the host environment;
@@ -284,6 +287,13 @@ services:
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "${JWT_REQUIRE_HTTPS_METADATA:-false}"
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
+      # Local demo: tắt rate limit booking để script demo tạo được hàng loạt đơn
+      # (mặc định production là 20 write/phút). Bật lại bằng BOOKING_RATE_ENABLED=true.
+      Booking__RateLimit__Enabled: ${BOOKING_RATE_ENABLED:-false}
+      Booking__RateLimit__WritePermitPerActor: ${BOOKING_RATE_WRITE_ACTOR:-400}
+      Booking__RateLimit__WritePermitPerIp: ${BOOKING_RATE_WRITE_IP:-800}
+      Booking__RateLimit__ReadPermitPerActor: ${BOOKING_RATE_READ_ACTOR:-600}
+      Booking__RateLimit__ReadPermitPerIp: ${BOOKING_RATE_READ_IP:-1200}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
       # Khóa ký QR chỉ dùng local, được tạo và giữ trong named volume qr-signing-key.
@@ -337,8 +347,10 @@ services:
       Payment__Reconciliation__RefundCircuitBreakerFailureThreshold: ${PAYMENT_REFUND_CIRCUIT_FAILURE_THRESHOLD:-5}
       Payment__Reconciliation__RefundCircuitBreakerOpenSeconds: ${PAYMENT_REFUND_CIRCUIT_OPEN_SECONDS:-300}
 
-      # Media — MinIO là backend object storage duy nhất của compose local/CI.
-      Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-MinIO}
+      # Media — Local là mặc định để `docker compose up` chạy được mà không cần MinIO.
+      # Muốn dùng object storage (khi đã có image minio/minio + minio/mc, ví dụ mirror
+      # riêng): docker compose --profile minio up -d
+      Media__StorageProvider: ${MEDIA_STORAGE_PROVIDER:-Local}
       Media__Local__RootPath: /app/App_Data/media
       Media__MinIO__Endpoint: minio:9000
       Media__MinIO__PublicEndpoint: ${MINIO_PUBLIC_ENDPOINT:-127.0.0.1:9000}

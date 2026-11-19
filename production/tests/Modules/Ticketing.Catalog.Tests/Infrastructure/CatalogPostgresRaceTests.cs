@@ -5,6 +5,7 @@ using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Domain;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Identity.Infrastructure.Persistence;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Infrastructure.Persistence;
@@ -390,8 +391,10 @@ public sealed class CatalogPostgresRaceTests
         release.TrySetResult();
         var results = await CaptureAsync(firstTask, secondTask);
 
-        Assert.Single(results, result => result.Succeeded);
-        Assert.Single(results, result => result.FailedWith is ConflictException);
+        Assert.True(
+            results.Count(result => result.Succeeded) == 1
+                && results.Count(result => result.FailedWith is ConflictException) == 1,
+            $"Expected one success and one ConflictException, got: {Describe(results)}");
         await using var verifyDb = fixture.CreateContext();
         Assert.Equal(1, await verifyDb.TicketTypes.CountAsync(ticket => ticket.Id == clientId));
     }
@@ -692,6 +695,12 @@ public sealed class CatalogPostgresRaceTests
 
     private sealed record Attempt(bool Succeeded, Exception? FailedWith);
 
+    /// <summary>Cho assertion in ra thắng/thua thật sự — log CI chỉ có dòng [FAIL].</summary>
+    private static string Describe(IReadOnlyList<Attempt> results) =>
+        string.Join(" | ", results.Select(result => result.Succeeded
+            ? "Succeeded"
+            : $"{result.FailedWith?.GetType().Name}: {result.FailedWith?.Message}"));
+
     private sealed class PostgresCatalogFixture : IAsyncDisposable
     {
         private readonly string _adminConnectionString;
@@ -715,23 +724,36 @@ public sealed class CatalogPostgresRaceTests
             await using var command = connection.CreateCommand();
             command.CommandText = $"CREATE SCHEMA \"{schema}\"";
             await command.ExecuteNonQueryAsync();
-            command.CommandText = $"""
-                CREATE TABLE "{schema}".organizations (
-                    id uuid PRIMARY KEY, legal_name text NOT NULL, display_name text NOT NULL,
-                    status text NOT NULL, version integer NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
-                );
-                CREATE TABLE "{schema}".organization_members (
-                    org_id uuid NOT NULL, user_id uuid NOT NULL, status text NOT NULL
-                );
-                """;
-            await command.ExecuteNonQueryAsync();
             var builder = new NpgsqlConnectionStringBuilder(admin) { SearchPath = schema };
             var fixture = new PostgresCatalogFixture(admin, schema, builder.ConnectionString);
+            // Mọi fixture dùng chung database chứa schema `identity`, nên migration identity
+            // phải nối tiếp nhau. Trước đây mỗi fixture gọi MigrateAsync song song: chúng
+            // cùng tạo __EFMigrationsHistory và có thể nhận 42P07/40P01, biến một test
+            // không liên quan thành đỏ. Khoá advisory theo transaction tự nhả khi xong/lỗi.
+            await using (var migrationGate = await connection.BeginTransactionAsync())
+            {
+                await using (var gate = connection.CreateCommand())
+                {
+                    gate.Transaction = (NpgsqlTransaction)migrationGate;
+                    gate.CommandText =
+                        "SELECT pg_advisory_xact_lock(hashtext('ticketing.catalog-tests.identity-migration')::bigint)";
+                    await gate.ExecuteNonQueryAsync();
+                }
+
+                await using (var identityDb = new IdentityDbContext(
+                    new DbContextOptionsBuilder<IdentityDbContext>().UseNpgsql(admin).Options))
+                {
+                    await identityDb.Database.MigrateAsync();
+                }
+
+                await migrationGate.CommitAsync();
+            }
+
             await using var db = fixture.CreateContext();
             await db.Database.MigrateAsync(migrateTo);
             await db.Database.OpenConnectionAsync();
             await using var seedOrganization = db.Database.GetDbConnection().CreateCommand();
-            seedOrganization.CommandText = "INSERT INTO \"organizations\" (id, legal_name, display_name, status, version, created_at, updated_at) VALUES (@id, 'Race', 'Race', 'active', 1, now(), now())";
+            seedOrganization.CommandText = "INSERT INTO identity.organizations (id, legal_name, display_name, status, version, created_at, updated_at) VALUES (@id, 'Race', 'Race', 'active', 1, now(), now()) ON CONFLICT (id) DO NOTHING";
             var organizationParameter = seedOrganization.CreateParameter();
             organizationParameter.ParameterName = "id";
             organizationParameter.Value = Organization;

@@ -357,7 +357,18 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var memberList = await client.GetAsync($"/api/v1/orgs/{targetOrgId}/members");
 
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, memberList.StatusCode);
+        // Header lệch route: đây là 400 của EnsureRequestOrganizationMatches, không phải
+        // một quyết định phân quyền (guard này chạy trước cả bước xác thực).
+        Assert.Equal(HttpStatusCode.BadRequest, memberList.StatusCode);
+
+        // Header trỏ đúng org trên route, nhưng actor không phải member của org đó:
+        // bước phân quyền vẫn phải từ chối 403. Không có case này thì test trên chỉ
+        // chứng minh guard header, và sẽ vẫn xanh với một client vô danh.
+        var routeScopedClient = await NewAdminClientAsync(factory);
+        routeScopedClient.DefaultRequestHeaders.Add("X-Organization-Id", targetOrgId.ToString());
+        var routeScopedMemberList = await routeScopedClient.GetAsync($"/api/v1/orgs/{targetOrgId}/members");
+        Assert.Equal(HttpStatusCode.Forbidden, routeScopedMemberList.StatusCode);
+
         Assert.DoesNotContain(targetRole.Id, await userRoles.GetRoleIdsAsync(target, targetOrgId));
     }
 
