@@ -44,6 +44,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// Test này render 3 nhóm category qua nhiều lượt fetch tuần tự nên chậm hơn hẳn
+// mặt bằng (748ms khi chạy riêng, có thể vượt 5s khi cả suite chạy song song trên
+// máy chậm). Nâng timeout riêng thay vì nới timeout toàn cục để timeout mặc định
+// vẫn bắt được các test bị treo thật.
 it('renders only real public API cards in honest categories, including Completed and uncategorized', async () => {
   const feed = [
     event(),
@@ -75,7 +79,7 @@ it('renders only real public API cards in honest categories, including Completed
   expect(fetchStub.mock.calls[0][0]).toMatch(/\/api\/catalog\/events\?/);
   fireEvent.click(screen.getAllByRole('link', { name: /API concert/ })[0]);
   expect(screen.getByText('Event detail destination')).toBeInTheDocument();
-});
+}, 15000);
 
 it('fetches each semantic home section independently and exposes matching more links', async () => {
   const categoryEvent = event({ id: 'category-event', title: 'Category event' });
