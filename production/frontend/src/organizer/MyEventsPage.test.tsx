@@ -112,7 +112,6 @@ describe('MyEventsPage quick actions', () => {
     ['Vé & check-in', '/my-events/tickets?eventId=event-1'],
     ['Đơn hàng', '/my-events/orders?eventId=event-1'],
     ['Sơ đồ ghế', '/my-events/event-1/map'],
-    ['Chỉnh sửa', '/edit/event-1'],
   ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
     renderPage();
     await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeInTheDocument());
@@ -123,6 +122,30 @@ describe('MyEventsPage quick actions', () => {
     fireEvent.click(eventAction);
 
     await waitFor(() => expect(currentPath).toBe(expected));
+  });
+
+  // Sự kiện đã phát hành mở wizard ra chỉ là form khoá toàn bộ, nên không hiện nút.
+  it('hides "Chỉnh sửa" for a published (upcoming) event', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Đêm nhạc')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['draft', 0],
+    ['pending', 1],
+  ])('keeps "Chỉnh sửa" for a %s event (status %i)', async (_label, status) => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [{ ...event, status }], totalCount: 1, pageNumber: 1, pageSize: 5,
+      totalPages: 1, hasNext: false, hasPrevious: false,
+    });
+    renderPage();
+    const actions = await screen.findAllByRole('button', { name: 'Chỉnh sửa' });
+    const editAction = actions[actions.length - 1];
+    if (!editAction) throw new Error('quick action not found: Chỉnh sửa');
+    fireEvent.click(editAction);
+
+    await waitFor(() => expect(currentPath).toBe('/edit/event-1'));
   });
 
   it('không hiện cảnh báo duyệt khi trang hiện tại không có sự kiện chờ duyệt', async () => {
