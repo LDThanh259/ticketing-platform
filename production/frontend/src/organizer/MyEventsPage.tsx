@@ -159,8 +159,13 @@ function EventCard({
 
   // Quyền quyết định nút nào có việc để làm. Nút không có quyền thì không render — thay vì
   // render rồi bấm không phản hồi.
+  // "Chỉnh sửa" chỉ có nghĩa khi event còn sửa được: Draft (sửa toàn bộ) hoặc PendingReview
+  // (chỉ sửa capacity/liên kết sơ đồ). Event đã phát hành / đã qua / đã hủy mở ra chỉ là
+  // form khoá toàn bộ, nên ẩn hẳn thay vì dẫn người dùng vào ngõ cụt.
   const allowed = (key: string) => {
-    if (key === 'edit') return canEdit;
+    if (key === 'edit') {
+      return canEdit && (event.status === 'draft' || event.status === 'pending');
+    }
     if (key === 'tickets') return canReadAttendees;
     if (key === 'overview' || key === 'orders') return canReadReports;
     return true;
