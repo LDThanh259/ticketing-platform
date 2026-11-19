@@ -6,9 +6,13 @@ using Xunit;
 namespace Ticketing.Api.Tests;
 
 /// <summary>
-/// Regression cover for RepairLegacyExternalSubject: AddCutoverState used the email as
-/// a placeholder subject, and that value must be replaced without touching real IdP
-/// subjects or rows whose canonical subject is already taken by another user.
+/// Regression cover for RepairLegacyExternalSubject. The email ended up in
+/// external_subject through two producers — the AddCutoverState backfill and bug F2, where
+/// the issued <c>sub</c> was the email and provisioning wrote it back. Both must be
+/// repaired, while real IdP subjects, rows already carrying their canonical id, and rows
+/// whose canonical id is taken by another user stay untouched. A row whose
+/// legacy_keycloak_subject is also the email is the one case where the IdP itself issues an
+/// email as its subject, so the guard must skip it.
 /// </summary>
 public sealed class LegacyExternalSubjectMigrationTests
 {
@@ -44,6 +48,8 @@ public sealed class LegacyExternalSubjectMigrationTests
             var localId = Guid.NewGuid();
             var takenId = Guid.NewGuid();
             var holderId = Guid.NewGuid();
+            var idpEmailSubjectId = Guid.NewGuid();
+            var idpSubjectPlaceholderId = Guid.NewGuid();
 
             db.Users.AddRange(
                 // Subject placeholder do AddCutoverState sinh ra.
@@ -55,9 +61,20 @@ public sealed class LegacyExternalSubjectMigrationTests
                 // id::text của hàng này đang do hàng khác giữ: phải bỏ qua để không
                 // vi phạm unique index users_external_subject_uq.
                 User(takenId, "taken@example.test", "taken@example.test"),
-                User(holderId, takenId.ToString(), "holder@example.test"));
+                User(holderId, takenId.ToString(), "holder@example.test"),
+                // Subject = email, và legacy_keycloak_subject cũng là email đó: IdP thật sự
+                // dùng email làm sub — KHÔNG được sửa.
+                User(idpEmailSubjectId, "idp.email@example.test", "idp.email@example.test"),
+                // Subject = email nhưng legacy subject là UUID của Keycloak: placeholder
+                // do F2, phải được sửa.
+                User(idpSubjectPlaceholderId, "f2.placeholder@example.test", "f2.placeholder@example.test"));
 
             await db.SaveChangesAsync();
+
+            // legacy_keycloak_subject không nằm trong model EF (cột do raw SQL quản lý),
+            // nên phải set trực tiếp để kiểm chứng nhánh guard của migration.
+            await SetLegacySubjectAsync(db, idpEmailSubjectId, "idp.email@example.test");
+            await SetLegacySubjectAsync(db, idpSubjectPlaceholderId, "kc|22222222-3333-4444-5555-666666666666");
 
             await db.Database.MigrateAsync(AfterRepair);
 
@@ -68,6 +85,10 @@ public sealed class LegacyExternalSubjectMigrationTests
             Assert.Equal(localId.ToString(), subjects[localId].ExternalSubject);
             Assert.Equal("taken@example.test", subjects[takenId].ExternalSubject);
             Assert.Equal(takenId.ToString(), subjects[holderId].ExternalSubject);
+            // IdP dùng email làm sub: guard legacy_keycloak_subject phải chặn migration.
+            Assert.Equal("idp.email@example.test", subjects[idpEmailSubjectId].ExternalSubject);
+            // Cùng dạng placeholder nhưng legacy subject là UUID: vẫn phải sửa.
+            Assert.Equal(idpSubjectPlaceholderId.ToString(), subjects[idpSubjectPlaceholderId].ExternalSubject);
         }
         finally
         {
@@ -77,6 +98,14 @@ public sealed class LegacyExternalSubjectMigrationTests
                 $"DROP DATABASE IF EXISTS \"{databaseName}\" WITH (FORCE)", admin);
             await dropDatabase.ExecuteNonQueryAsync();
         }
+    }
+
+    private static async Task SetLegacySubjectAsync(IdentityDbContext db, Guid userId, string subject)
+    {
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE identity.users SET legacy_keycloak_subject = {0} WHERE id = {1}::uuid",
+            subject,
+            userId.ToString());
     }
 
     private static UserEntity User(Guid id, string externalSubject, string email) => new()
