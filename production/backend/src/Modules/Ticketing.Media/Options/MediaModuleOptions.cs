@@ -16,6 +16,17 @@ public class MediaModuleOptions
     public string[] AllowedImageContentTypes { get; set; } =
         ["image/jpeg", "image/png", "image/webp"];
 
+    /// <summary>
+    /// Trần pixel (width × height) khi decode ảnh để sinh thumbnail. Chặn ảnh quá lớn
+    /// và decompression bomb trước khi cấp phát bộ nhớ. 0 = dùng mặc định của service.
+    /// </summary>
+    public long MaxImagePixels { get; set; } = 25_000_000;
+
+    /// <summary>
+    /// Trần dung lượng file ảnh trước khi decode (byte). 0 = dùng mặc định của service.
+    /// </summary>
+    public long MaxImageBytes { get; set; } = 32 * 1024 * 1024;
+
     public string[] AllowedDocumentContentTypes { get; set; } =
         ["application/pdf"];
 
