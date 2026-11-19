@@ -164,7 +164,9 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         var assignments = await _userRoles.ListForUserAsync(userId, cancellationToken);
         foreach (var assignment in assignments)
         {
-            if (!InMemoryRbacStore.SameScope(assignment.OrgId, orgId))
+            var expectedRoleScope = orgId is null ? "global" : "organization";
+            if (!InMemoryRbacStore.SameScope(assignment.OrgId, orgId)
+                || !string.Equals(assignment.RoleScope, expectedRoleScope, StringComparison.Ordinal))
             {
                 continue;
             }

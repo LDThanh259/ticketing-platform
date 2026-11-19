@@ -43,6 +43,25 @@ import {
 } from '../shared/catalogApi';
 import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapRequest, type SaveVenueMapResult, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
+
+interface ServerShowDraft {
+  showConfigRevision?: number;
+  draftGeneration?: number;
+  zones?: EditorZone[];
+  bgImageUrl?: string;
+  bgRotation?: number;
+  ticketAssignments?: Array<{
+    ticketTypeId: string;
+    salesMode?: TicketSalesMode;
+    sectionId?: string | null;
+    overrideCapacity?: number | null;
+  }>;
+}
+
+interface ServerEventDraft {
+  selectedShowId?: string | null;
+  shows?: Record<string, ServerShowDraft>;
+}
 import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
 import { validateEditorZones, validationMessage } from './mapValidation';
 import { editorZoneSignature, mapContentMatches, mergeZoneThreeWay, venueSnapshotsMatch } from './mapRecovery';
@@ -664,7 +683,7 @@ export default function MapEditorPage() {
     committedGeneration: number;
   }
   const perShowDraftsRef = useRef<Map<string, ShowDraftCache>>(new Map());
-  const serverDraftRef = useRef<{ selectedShowId?: string | null; shows?: Record<string, any> } | null>(null);
+  const serverDraftRef = useRef<ServerEventDraft | null>(null);
   const pendingCommitRef = useRef<PendingCommit | null>(null);
   const [showDirty, setShowDirty] = useState(false);
   const [draftCleanupError, setDraftCleanupError] = useState<string | null>(null);
@@ -1043,10 +1062,10 @@ export default function MapEditorPage() {
           setServerDraftRevision(editorData.serverDraft?.revision ?? 0);
 
           let initialShowId: string | null = null;
-          let parsedDraft: any = null;
+          let parsedDraft: ServerEventDraft | null = null;
           if (editorData.serverDraft?.draftJson) {
             try {
-              parsedDraft = JSON.parse(editorData.serverDraft.draftJson);
+              parsedDraft = JSON.parse(editorData.serverDraft.draftJson) as ServerEventDraft;
               serverDraftRef.current = parsedDraft;
             } catch {
               parsedDraft = null;
@@ -1064,7 +1083,7 @@ export default function MapEditorPage() {
           setSelectedShowId(initialShowId);
 
           if (parsedDraft?.shows && typeof parsedDraft.shows === 'object') {
-            for (const [sId, sData] of Object.entries<any>(parsedDraft.shows)) {
+            for (const [sId, sData] of Object.entries(parsedDraft.shows)) {
               if (sData) {
                 const showObj = loadedShows.find((s) => s.showId === sId);
                 // Obsolescence check (Issue 2):
@@ -1074,14 +1093,15 @@ export default function MapEditorPage() {
                   continue;
                 }
                 let mergedTickets = showObj ? [...showObj.ticketTypes] : [];
-                if (sData.ticketAssignments && Array.isArray(sData.ticketAssignments)) {
+                const assignments = sData.ticketAssignments;
+                if (assignments && Array.isArray(assignments)) {
                   mergedTickets = mergedTickets.map((t) => {
-                    const found = sData.ticketAssignments.find((a: any) => a.ticketTypeId === t.id);
+                    const found = assignments.find((assignment) => assignment.ticketTypeId === t.id);
                     if (found) {
                       return {
                         ...t,
-                        salesMode: found.salesMode,
-                        seatMapSectionId: found.sectionId ?? null,
+                        salesMode: found.salesMode ?? t.salesMode ?? TicketSalesMode.Unconfigured,
+                        seatMapSectionId: found.sectionId ?? undefined,
                         capacity: found.overrideCapacity ?? t.capacity,
                       };
                     }
@@ -1367,7 +1387,7 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, routeVenueId, isDirectVenueMode, organizationId, setVersionSyncStage]);
+  }, [eventId, routeVenueId, isDirectVenueMode, organizationId, searchParams, setVersionSyncStage]);
 
   // Persist the complete unsaved aggregate, not only the Catalog retry queue.
   // A remount can therefore restore geometry/background and still fail safely
@@ -2219,7 +2239,7 @@ export default function MapEditorPage() {
       }
 
       // Preserve previously drafted shows that were not discarded
-      const showsDraftRecord: Record<string, any> = {};
+      const showsDraftRecord: Record<string, ServerShowDraft> = {};
       if (serverDraftRef.current?.shows && typeof serverDraftRef.current.shows === 'object') {
         Object.assign(showsDraftRecord, serverDraftRef.current.shows);
       }
@@ -2269,7 +2289,7 @@ export default function MapEditorPage() {
       // If the show that had a failed cleanup was just drafted with a new revision, clear the cleanup target!
       if (draftCleanupTarget && showsDraftRecord[draftCleanupTarget.showId]) {
         const savedDraft = showsDraftRecord[draftCleanupTarget.showId];
-        if (savedDraft.showConfigRevision >= draftCleanupTarget.cleanBeforeConfigRevision) {
+        if ((savedDraft.showConfigRevision ?? 0) >= draftCleanupTarget.cleanBeforeConfigRevision) {
           setDraftCleanupTarget(null);
           setDraftCleanupError(null);
         }
@@ -2277,7 +2297,7 @@ export default function MapEditorPage() {
 
       toast.success('Đã lưu bản nháp lên máy chủ.');
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictMessage('Bản nháp đã bị cập nhật bởi phiên khác. Bản sửa hiện tại được giữ nguyên; hãy lưu lại khi sẵn sàng.');
       } else {
@@ -2462,7 +2482,7 @@ export default function MapEditorPage() {
       }
 
       try {
-        const remainingShowsRecord: Record<string, any> = {};
+        const remainingShowsRecord: Record<string, ServerShowDraft> = {};
         if (serverDraftRef.current?.shows) {
           Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
         }
@@ -2492,7 +2512,7 @@ export default function MapEditorPage() {
               bgRotation: cached.bgRotation,
               ticketAssignments: (cached.tickets ?? []).map((t) => ({
                 ticketTypeId: t.id,
-                salesMode: t.salesMode,
+                salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
                 sectionId: t.seatMapSectionId ?? null,
                 overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
               })),
@@ -2512,7 +2532,7 @@ export default function MapEditorPage() {
         setServerDraftRevision(draftRes.revision);
         setDraftCleanupError(null);
         setDraftCleanupTarget(null);
-      } catch (cleanErr: any) {
+      } catch (cleanErr: unknown) {
         console.warn('Could not clean up draft for show:', cleanErr);
         const errDetail = cleanErr instanceof ApiError && cleanErr.status === 409
           ? 'Bản nháp máy chủ bị xung đột (409).'
@@ -2525,7 +2545,7 @@ export default function MapEditorPage() {
         setDraftCleanupError(errDetail);
         toast.error(`Đã lưu cấu hình suất diễn thành công, nhưng chưa đồng bộ xóa được bản nháp trên máy chủ: ${errDetail}`);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictMessage('Cấu hình suất diễn đã bị thay đổi trên máy chủ. Bản chỉnh sửa hiện tại được giữ nguyên; hãy tải lại dữ liệu trước khi lưu.');
       } else {
@@ -2534,12 +2554,12 @@ export default function MapEditorPage() {
     } finally {
       setSaving(false);
     }
-  }, [eventId, selectedShowId, venueId, shows, showTickets, zones, bgImageUrl, bgRotation, venueTemplateMap, serverDraftRevision, draftCleanupTarget, toast]);
+  }, [eventId, selectedShowId, venueId, shows, showTickets, zones, bgImageUrl, bgRotation, serverDraftRevision, draftCleanupTarget, toast]);
 
   const handleRetryDraftCleanup = useCallback(async () => {
     if (!eventId || !draftCleanupTarget) return;
     try {
-      const remainingShowsRecord: Record<string, any> = {};
+      const remainingShowsRecord: Record<string, ServerShowDraft> = {};
       if (serverDraftRef.current?.shows) {
         Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
       }
@@ -2584,7 +2604,7 @@ export default function MapEditorPage() {
           bgRotation: cached.bgRotation,
           ticketAssignments: (cached.tickets ?? []).map((t) => ({
             ticketTypeId: t.id,
-            salesMode: t.salesMode,
+            salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
             sectionId: t.seatMapSectionId ?? null,
             overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
           })),
@@ -2603,7 +2623,7 @@ export default function MapEditorPage() {
           bgRotation,
           ticketAssignments: showTickets.map((t) => ({
             ticketTypeId: t.id,
-            salesMode: t.salesMode,
+            salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
             sectionId: t.seatMapSectionId ?? null,
             overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
           })),
@@ -2624,7 +2644,7 @@ export default function MapEditorPage() {
       setDraftCleanupError(null);
       setDraftCleanupTarget(null);
       toast.success('Đã dọn dẹp bản nháp trên máy chủ thành công.');
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Không thể dọn bản nháp.');
     }
   }, [eventId, draftCleanupTarget, selectedShowId, shows, showTickets, zones, bgImageUrl, bgRotation, dirty, showDirty, serverDraftRevision, toast]);
@@ -2650,7 +2670,7 @@ export default function MapEditorPage() {
     pendingCommitRef.current = null;
     setShowDirty(true);
     toast.success('Đã tạo loại vé thành công.');
-  }, [selectedShowId, shows, toast]);
+  }, [selectedShowId, toast]);
 
   const handleUpdateTicketSubmit = useCallback(async (data: { name: string; price: number; capacity: number }) => {
     if (!editTicketModalTarget || !selectedShowId) return;

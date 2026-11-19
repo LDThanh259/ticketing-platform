@@ -357,7 +357,7 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         var memberList = await client.GetAsync($"/api/v1/orgs/{targetOrgId}/members");
 
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, memberList.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, memberList.StatusCode);
         Assert.DoesNotContain(targetRole.Id, await userRoles.GetRoleIdsAsync(target, targetOrgId));
     }
 

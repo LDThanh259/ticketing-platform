@@ -21,11 +21,11 @@ public partial class AlignUserAssignmentColumns : Migration
     {
         migrationBuilder.Sql("""
             UPDATE identity.user_permissions p
-            SET assigned_at = COALESCE(p.assigned_at, p.created_at, now())
+            SET assigned_at = COALESCE(p.assigned_at, now())
             WHERE p.assigned_at IS NULL;
 
             UPDATE identity.user_roles r
-            SET assigned_at = COALESCE(r.assigned_at, r.assigned_at, now())
+            SET assigned_at = COALESCE(r.assigned_at, now())
             WHERE r.assigned_at IS NULL;
 
             ALTER TABLE identity.user_permissions ALTER COLUMN assigned_at SET DEFAULT now();

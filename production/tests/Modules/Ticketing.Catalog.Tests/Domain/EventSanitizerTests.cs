@@ -52,6 +52,18 @@ public sealed class EventSanitizerTests
         Assert.Equal("<p>Updated</p><div>text</div><a>bad</a>", eventAggregate.Description);
     }
 
+    [Theory]
+    [InlineData("<div><template shadowrootmode=\"open\"><script>alert(1)</script></template></div><p>Safe</p>")]
+    [InlineData("<math><annotation-xml encoding=\"text/html\"><svg><foreignObject><img src=x onerror=alert(1)></foreignObject></svg></annotation-xml></math><p>Safe</p>")]
+    public void Create_RemovesTemplateAndForeignContentPayloads(string description)
+    {
+        var sanitized = CreateEvent(description).Description!;
+
+        Assert.Contains("<p>Safe</p>", sanitized);
+        foreach (var fragment in new[] { "<script", "<template", "shadowrootmode", "<math", "<svg", "onerror", "<img" })
+            Assert.DoesNotContain(fragment, sanitized, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task PersistedDescription_RemainsSafeInPublicDto()
     {

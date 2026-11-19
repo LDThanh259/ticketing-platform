@@ -28,7 +28,19 @@ public sealed class PostgresBootstrapAdminService(
             return;
         }
 
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        // Serialize replicas before UserManager or the SQL-only fallback creates an account.
+        // The fallback has no normalized-email uniqueness until an auth user is provisioned.
+        await using (var bootstrapLock = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0));", connection, transaction))
+        {
+            bootstrapLock.Parameters.AddWithValue("key", $"identity.bootstrap-admin:{email}");
+            await bootstrapLock.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         Guid userId = Guid.Empty;
+        var createdByBootstrap = false;
 
         // D5: Ensure admin account in UserManager<ApplicationUser> with secure credential state
         if (scopeFactory is not null)
@@ -53,14 +65,26 @@ public sealed class PostgresBootstrapAdminService(
                         CreatedAt = DateTime.UtcNow,
                         UpdatedAt = DateTime.UtcNow
                     };
-                    await userManager.CreateAsync(appUser);
+                    var result = await userManager.CreateAsync(appUser);
+                    if (!result.Succeeded)
+                    {
+                        // Another replica may have inserted the same normalized email after
+                        // FindByEmailAsync. Adopt that winner and keep bootstrap idempotent.
+                        appUser = await userManager.FindByEmailAsync(email);
+                        if (appUser is null)
+                        {
+                            var errors = string.Join(", ", result.Errors.Select(error => error.Code));
+                            throw new InvalidOperationException($"Bootstrap admin account could not be created ({errors}).");
+                        }
+                    }
+                    else
+                    {
+                        createdByBootstrap = true;
+                    }
                 }
                 userId = appUser.Id;
             }
         }
-
-        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         var adminRoleId = await FindAdminRoleIdAsync(connection, transaction, cancellationToken);
 
@@ -76,7 +100,11 @@ public sealed class PostgresBootstrapAdminService(
                 INSERT INTO identity.users (id, external_subject, email, display_name, status, created_at, updated_at)
                 VALUES (@id, @subject, @email, @display, 'active', now(), now())
                 ON CONFLICT (id) DO UPDATE SET
-                    external_subject = EXCLUDED.external_subject,
+                    external_subject = CASE
+                        WHEN @created_by_bootstrap OR NULLIF(identity.users.external_subject, '') IS NULL
+                            THEN EXCLUDED.external_subject
+                        ELSE identity.users.external_subject
+                    END,
                     email = EXCLUDED.email,
                     display_name = EXCLUDED.display_name,
                     updated_at = now();
@@ -86,6 +114,7 @@ public sealed class PostgresBootstrapAdminService(
             upsert.Parameters.AddWithValue("subject", userId.ToString());
             upsert.Parameters.AddWithValue("email", email);
             upsert.Parameters.AddWithValue("display", DisplayName(email));
+            upsert.Parameters.AddWithValue("created_by_bootstrap", createdByBootstrap);
             await upsert.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -131,7 +160,8 @@ public sealed class PostgresBootstrapAdminService(
             """
             SELECT id FROM identity.users
             WHERE external_subject = @subject
-               OR (email = @email AND (external_subject IS NULL OR external_subject = ''))
+               OR lower(email) = @email
+            ORDER BY CASE WHEN external_subject = @subject THEN 0 ELSE 1 END, created_at, id
             LIMIT 1;
             """,
             connection, transaction);
@@ -147,6 +177,7 @@ public sealed class PostgresBootstrapAdminService(
         string email,
         CancellationToken cancellationToken)
     {
+        var id = Guid.NewGuid();
         await using var cmd = new NpgsqlCommand(
             """
             INSERT INTO identity.users (id, external_subject, email, display_name, status, created_at, updated_at)
@@ -158,13 +189,13 @@ public sealed class PostgresBootstrapAdminService(
             RETURNING id;
             """,
             connection, transaction);
-        cmd.Parameters.AddWithValue("id", Guid.NewGuid());
-        cmd.Parameters.AddWithValue("subject", email);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("subject", id.ToString());
         cmd.Parameters.AddWithValue("email", email);
         cmd.Parameters.AddWithValue("display", DisplayName(email));
         var scalar = await cmd.ExecuteScalarAsync(cancellationToken);
-        return scalar is Guid id
-            ? id
+        return scalar is Guid userId
+            ? userId
             : throw new InvalidOperationException("Bootstrap admin user upsert failed.");
     }
 
@@ -199,15 +230,14 @@ public sealed class InMemoryBootstrapAdminService(
         var user = users.Users.Values.FirstOrDefault(u =>
                 string.Equals(u.ExternalSubject, email, StringComparison.OrdinalIgnoreCase))
             ?? users.Users.Values.FirstOrDefault(u =>
-                string.IsNullOrWhiteSpace(u.ExternalSubject)
-                && string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
+                string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
 
         if (user is null)
         {
             var newId = Guid.NewGuid();
             user = users.Seed(newId, status: "active", externalSubject: newId.ToString(), email: email, displayName: DisplayName(email));
         }
-        else if (user.ExternalSubject == email)
+        else if (string.IsNullOrWhiteSpace(user.ExternalSubject))
         {
             user = user with { ExternalSubject = user.Id.ToString() };
             users.Users[user.Id] = user;

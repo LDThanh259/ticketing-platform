@@ -764,7 +764,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
   });
 
   it('lưu nháp sự kiện và hạng vé mà không tự đồng bộ map version cho các suất (A5)', async () => {
-    let createdTicketPayload: any = null;
+    const createdTicketPayloads: Array<Record<string, unknown>> = [];
     const draftWithReservedTicket = {
       ...mockEventDraft,
       shows: [{
@@ -792,7 +792,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         return jsonResponse(draftWithReservedTicket);
       }
       if (init?.method === 'POST' && url.includes('/api/catalog/shows/show-1/ticket-types')) {
-        createdTicketPayload = JSON.parse(String(init.body));
+        createdTicketPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({
           id: 'ticket-new-created',
           showId: 'show-1',
@@ -817,15 +817,15 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
 
     await waitFor(() => {
-      expect(createdTicketPayload).toBeTruthy();
+      expect(createdTicketPayloads).toHaveLength(1);
     });
     // Bỏ tự đồng bộ map: không gọi createMapVersion hay assignMapVersion
     expect(fetchMock.mock.calls.some(([url]) =>
       String(url).includes('/api/map/venues/venue-456/versions'))).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) =>
       String(url).includes('/api/catalog/shows/show-1/map-version'))).toBe(false);
-    expect(createdTicketPayload.salesMode).toBe(2);
-    expect(createdTicketPayload.seatMapSectionId).toBe('section-1');
+    expect(createdTicketPayloads[0].salesMode).toBe(2);
+    expect(createdTicketPayloads[0].seatMapSectionId).toBe('section-1');
   });
 
   it('bỏ qua suất đã đóng: không tạo map version và không ghi hạng vé của suất đó', async () => {
@@ -1265,9 +1265,9 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 });
 
   it('TC-01: Tạo sự kiện với suất và vé chưa có map, bấm "Lưu nháp và mở map" lưu vé Unconfigured và điều hướng', async () => {
-    let createdEventPayload: any = null;
-    let createdShowPayload: any = null;
-    let createdTicketPayloads: any[] = [];
+    let createdEventPayload: Record<string, unknown> | null = null;
+    let createdShowPayload: Record<string, unknown> | null = null;
+    const createdTicketPayloads: Array<Record<string, unknown>> = [];
     const eventId = 'new-event-tc01';
 
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -1278,7 +1278,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         createdEventPayload = JSON.parse(String(init.body));
         return jsonResponse({
           id: eventId,
-          title: createdEventPayload.title,
+          title: String(createdEventPayload?.title ?? ''),
           status: 0,
           mode: 0,
           venueId: 'venue-456',
@@ -1290,8 +1290,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         return jsonResponse({
           id: 'show-tc01-1',
           eventId,
-          startAt: createdShowPayload.startAt,
-          endAt: createdShowPayload.endAt,
+          startAt: String(createdShowPayload?.startAt ?? ''),
+          endAt: String(createdShowPayload?.endAt ?? ''),
           status: 0,
           ticketTypes: [],
         }, 201);
@@ -1373,7 +1373,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
   });
 
   it('lưu thay đổi chế độ bán salesMode khi các trường khác giữ nguyên', async () => {
-    let ticketPutPayload: any = null;
+    const ticketPutPayloads: Array<Record<string, unknown>> = [];
     const draftWithUnconfiguredTicket = {
       ...mockEventDraft,
       shows: [{
@@ -1399,10 +1399,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         return jsonResponse(draftWithUnconfiguredTicket);
       }
       if (init?.method === 'PUT' && url.includes('/api/catalog/ticket-types/ticket-unconfigured-1')) {
-        ticketPutPayload = JSON.parse(String(init.body));
+        ticketPutPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({
           ...draftWithUnconfiguredTicket.shows[0].ticketTypes[0],
-          ...ticketPutPayload,
+          ...ticketPutPayloads[ticketPutPayloads.length - 1],
           revision: 2,
         });
       }
@@ -1429,11 +1429,11 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
 
     await waitFor(() => {
-      expect(ticketPutPayload).toBeTruthy();
+      expect(ticketPutPayloads).toHaveLength(1);
     });
-    expect(ticketPutPayload.salesMode).toBe(1); // GeneralAdmission
-    expect(ticketPutPayload.expectedRevision).toBe(1);
-    expect(ticketPutPayload.seatMapSectionId).toBeUndefined();
+    expect(ticketPutPayloads[0].salesMode).toBe(1); // GeneralAdmission
+    expect(ticketPutPayloads[0].expectedRevision).toBe(1);
+    expect(ticketPutPayloads[0].seatMapSectionId).toBeUndefined();
   });
 
   it('chuyển ID suất mới từ client ID sang backend ID trước khi điều hướng sang Map Editor', async () => {
@@ -1531,7 +1531,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
   });
 
   it('cho phép sửa số lượng vé GA và cho phép bỏ chọn GA chuyển về Chưa cấu hình khi địa điểm chưa có map', async () => {
-    let ticketPutPayload: any = null;
+    const ticketPutPayloads: Array<Record<string, unknown>> = [];
     const venueWithoutMap = {
       ...mockVenue,
       id: 'venue-no-map',
@@ -1564,10 +1564,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
         return jsonResponse(draftWithGaTicket);
       }
       if (init?.method === 'PUT' && url.includes('/api/catalog/ticket-types/ticket-ga-1')) {
-        ticketPutPayload = JSON.parse(String(init.body));
+        ticketPutPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({
           ...draftWithGaTicket.shows[0].ticketTypes[0],
-          ...ticketPutPayload,
+          ...ticketPutPayloads[ticketPutPayloads.length - 1],
           revision: 2,
         });
       }
@@ -1601,10 +1601,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
 
     await waitFor(() => {
-      expect(ticketPutPayload).toBeTruthy();
+      expect(ticketPutPayloads).toHaveLength(1);
     });
     // Vé phải chuyển sang Unconfigured (0), sức chứa được cập nhật thành 120, không bị ép về GA
-    expect(ticketPutPayload.salesMode).toBe(0);
-    expect(ticketPutPayload.capacity).toBe(120);
-    expect(ticketPutPayload.seatMapSectionId).toBeUndefined();
+    expect(ticketPutPayloads[0].salesMode).toBe(0);
+    expect(ticketPutPayloads[0].capacity).toBe(120);
+    expect(ticketPutPayloads[0].seatMapSectionId).toBeUndefined();
   });

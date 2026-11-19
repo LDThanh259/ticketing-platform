@@ -1,4 +1,4 @@
-import { createElement, forwardRef, type ReactNode } from 'react';
+import { createElement, forwardRef, type MouseEventHandler, type ReactNode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,8 @@ import {
   catalogApi,
   TicketSalesMode,
   type EventEditorDto,
+  type SaveShowConfigurationRequest,
+  type ShowDto,
   type ShowEditorDto,
   type TicketTypeDto,
 } from '../shared/catalogApi';
@@ -13,6 +15,24 @@ import { mapApi, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
 import MapEditorPage from './MapEditorPage';
 import { sectionToEditorZone, editorZonesToSnapshot, isGuid, type EditorZone } from './mapModel';
+
+interface SavedShowDraft {
+  showConfigRevision?: number;
+  zones?: EditorZone[];
+}
+
+interface SavedEventDraft {
+  shows: Record<string, SavedShowDraft>;
+}
+
+function parseSavedEventDraft(draftJson: string): SavedEventDraft {
+  return JSON.parse(draftJson) as SavedEventDraft;
+}
+
+function requireSavedEventDraft(payload: SavedEventDraft | null): SavedEventDraft {
+  if (!payload) throw new Error('Saved event draft was not captured.');
+  return payload;
+}
 
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
@@ -49,7 +69,7 @@ vi.mock('../map/VenueSeatingMapView', () => ({
 
 vi.mock('react-konva', () => {
   const passthrough = (tag: string) => {
-    const Component = forwardRef<HTMLDivElement, { children?: ReactNode; onClick?: any }>(
+    const Component = forwardRef<HTMLDivElement, { children?: ReactNode; onClick?: MouseEventHandler<HTMLDivElement> }>(
       ({ children, onClick, ...props }, ref) =>
         createElement(
           tag,
@@ -353,7 +373,7 @@ describe('MapEditorUnified (Task A4)', () => {
 
   // TC-03: Create & edit show in-editor
   it('TC-03: creates and edits show in editor without leaving page', async () => {
-    const createdShow = {
+    const createdShow: ShowDto = {
       id: 'show-3',
       eventId: 'event-1',
       startAt: '2026-11-12T19:00:00Z',
@@ -361,13 +381,15 @@ describe('MapEditorUnified (Task A4)', () => {
       status: 0,
       ticketTypes: [],
     };
-    vi.spyOn(catalogApi, 'createShow').mockResolvedValue(createdShow as any);
+    vi.spyOn(catalogApi, 'createShow').mockResolvedValue(createdShow);
     vi.spyOn(catalogApi, 'updateShowSchedule').mockResolvedValue({
       id: 'show-1',
+      eventId: 'event-1',
       startAt: '2026-11-10T20:00:00Z',
       endAt: '2026-11-10T23:00:00Z',
       status: 0,
-    } as any);
+      ticketTypes: [],
+    });
 
     renderEditor();
 
@@ -1108,16 +1130,15 @@ describe('MapEditorUnified (Task A4)', () => {
   // TC-23: Giữ nguyên payload và ID khi thử lại một lần lưu (Issue [P2])
   it('TC-23: reuses exact same idempotencyKey and section GUIDs when retrying saveShowConfiguration', async () => {
     let attempts = 0;
-    let firstCallArgs: any = null;
-    let secondCallArgs: any = null;
+    const retryCalls: { first?: SaveShowConfigurationRequest; second?: SaveShowConfigurationRequest } = {};
 
     vi.spyOn(catalogApi, 'saveShowConfiguration').mockImplementation(async (showId, req) => {
       attempts++;
       if (attempts === 1) {
-        firstCallArgs = req;
+        retryCalls.first = req;
         throw new Error('Network timeout: Gateway Timeout 504');
       }
-      secondCallArgs = req;
+      retryCalls.second = req;
       return {
         showId,
         configRevision: 2,
@@ -1147,11 +1168,12 @@ describe('MapEditorUnified (Task A4)', () => {
     });
 
     // Verify idempotencyKey and section IDs are 100% IDENTICAL across attempts!
-    expect(firstCallArgs).not.toBeNull();
-    expect(secondCallArgs).not.toBeNull();
-    expect(secondCallArgs.idempotencyKey).toBe(firstCallArgs.idempotencyKey);
-    expect(secondCallArgs.mapSnapshot.sections[0].id).toBe(firstCallArgs.mapSnapshot.sections[0].id);
-    expect(secondCallArgs.mapSnapshot.sections[1].id).toBe(firstCallArgs.mapSnapshot.sections[1].id);
+    const firstRequest = retryCalls.first;
+    const secondRequest = retryCalls.second;
+    if (!firstRequest?.mapSnapshot || !secondRequest?.mapSnapshot) throw new Error('Save retry requests were not captured.');
+    expect(secondRequest.idempotencyKey).toBe(firstRequest.idempotencyKey);
+    expect(secondRequest.mapSnapshot.sections[0].id).toBe(firstRequest.mapSnapshot.sections[0].id);
+    expect(secondRequest.mapSnapshot.sections[1].id).toBe(firstRequest.mapSnapshot.sections[1].id);
   });
 
   // TC-24: Không coi draft được khôi phục là cấu hình đã commit (Issue [P2])
@@ -1271,7 +1293,7 @@ describe('MapEditorUnified (Task A4)', () => {
   // TC-26: Gắn thao tác dọn nháp với suất diễn đã lưu (Issue [P1])
   it('TC-26: associates draft cleanup retry with saved showId and preserves other shows draft', async () => {
     let callCount = 0;
-    let savedDraftPayload: any = null;
+    let savedDraftPayload: SavedEventDraft | null = null;
 
     vi.spyOn(catalogApi, 'saveEventDraft').mockImplementation(async (_eventId, req) => {
       callCount++;
@@ -1279,7 +1301,7 @@ describe('MapEditorUnified (Task A4)', () => {
         // First call is the draft cleanup right after saveShowConfiguration for Show 1 (fails)
         throw new ApiError(409, 'Conflict: draft was updated concurrently');
       }
-      savedDraftPayload = JSON.parse(req.draftJson);
+      savedDraftPayload = parseSavedEventDraft(req.draftJson);
       return { revision: 10, updatedAt: new Date().toISOString() };
     });
 
@@ -1323,25 +1345,24 @@ describe('MapEditorUnified (Task A4)', () => {
     // 4. Verify saveEventDraft payload:
     // - Show 1 ('show-1') MUST be removed/cleaned up!
     // - Show 2 ('show-2') draft MUST be preserved!
-    expect(savedDraftPayload).not.toBeNull();
-    expect(savedDraftPayload.shows['show-1']).toBeUndefined();
-    expect(savedDraftPayload.shows['show-2']).toBeDefined();
-    expect(savedDraftPayload.shows['show-2'].zones.some((z: any) => z.name === 'Khu GA Suất 2 Mới')).toBe(true);
+    const savedDraft = requireSavedEventDraft(savedDraftPayload);
+    expect(savedDraft.shows['show-1']).toBeUndefined();
+    expect(savedDraft.shows['show-2']).toBeDefined();
+    expect(savedDraft.shows['show-2'].zones?.some((zone) => zone.name === 'Khu GA Suất 2 Mới')).toBe(true);
   });
 
   // TC-27: Vô hiệu hóa payload retry khi người dùng sửa map (Issue [P1])
   it('TC-27: invalidates retry payload and generates new idempotencyKey and snapshot when user modifies map', async () => {
     let attempts = 0;
-    let call1Args: any = null;
-    let call2Args: any = null;
+    const retryCalls: { first?: SaveShowConfigurationRequest; second?: SaveShowConfigurationRequest } = {};
 
     vi.spyOn(catalogApi, 'saveShowConfiguration').mockImplementation(async (showId, req) => {
       attempts++;
       if (attempts === 1) {
-        call1Args = req;
+        retryCalls.first = req;
         throw new Error('Network timeout: Gateway Timeout 504');
       }
-      call2Args = req;
+      retryCalls.second = req;
       return {
         showId,
         configRevision: 2,
@@ -1363,9 +1384,9 @@ describe('MapEditorUnified (Task A4)', () => {
       expect(toast.error).toHaveBeenCalledWith('Network timeout: Gateway Timeout 504');
     });
 
-    expect(call1Args).not.toBeNull();
-    const initialKey = call1Args.idempotencyKey;
-    const initialSectionName = call1Args.mapSnapshot.sections[0].name;
+    if (!retryCalls.first?.mapSnapshot) throw new Error('First save request was not captured.');
+    const initialKey = retryCalls.first.idempotencyKey;
+    const initialSectionName = retryCalls.first.mapSnapshot.sections[0].name;
 
     // 2. User edits the map: select zone and change its name
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`Thu nhỏ về khu vực ${initialSectionName}`, 'i') }));
@@ -1380,17 +1401,17 @@ describe('MapEditorUnified (Task A4)', () => {
       expect(toast.success).toHaveBeenCalledWith('Đã lưu cấu hình suất diễn thành công.');
     });
 
-    expect(call2Args).not.toBeNull();
+    if (!retryCalls.second?.mapSnapshot) throw new Error('Retry save request was not captured.');
     // Verify idempotencyKey is ROTATED / NEW because user edited the map!
-    expect(call2Args.idempotencyKey).not.toBe(initialKey);
+    expect(retryCalls.second.idempotencyKey).not.toBe(initialKey);
     // Verify snapshot reflects the modified zone name instead of the stale snapshot!
-    expect(call2Args.mapSnapshot.sections.some((s: any) => s.name === 'Khu Đã Sửa Tên Sau Lỗi')).toBe(true);
+    expect(retryCalls.second.mapSnapshot.sections.some((section) => section.name === 'Khu Đã Sửa Tên Sau Lỗi')).toBe(true);
   });
 
   // TC-28: Giữ bản nháp mới của suất đang chờ dọn nháp cũ (Issue [P1])
   it('TC-28: preserves new post-commit draft when saving draft for a show pending previous cleanup and clears cleanup banner', async () => {
     let draftCallCount = 0;
-    let savedDraftPayload: any = null;
+    let savedDraftPayload: SavedEventDraft | null = null;
 
     vi.spyOn(catalogApi, 'saveEventDraft').mockImplementation(async (_eventId, req) => {
       draftCallCount++;
@@ -1399,7 +1420,7 @@ describe('MapEditorUnified (Task A4)', () => {
         throw new ApiError(409, 'Conflict: draft was updated concurrently');
       }
       // Second call: user manually saves draft for Show 1 after editing
-      savedDraftPayload = JSON.parse(req.draftJson);
+      savedDraftPayload = parseSavedEventDraft(req.draftJson);
       return { revision: 15, updatedAt: new Date().toISOString() };
     });
 
@@ -1434,10 +1455,10 @@ describe('MapEditorUnified (Task A4)', () => {
 
     // 4. Verify draft payload:
     // - Show 1 draft is preserved with post-commit revision and modified zone name
-    expect(savedDraftPayload).not.toBeNull();
-    expect(savedDraftPayload.shows['show-1']).toBeDefined();
-    expect(savedDraftPayload.shows['show-1'].showConfigRevision).toBeGreaterThanOrEqual(2);
-    expect(savedDraftPayload.shows['show-1'].zones.some((z: any) => z.name === 'Khu Khán Đài A VIP Post-Commit')).toBe(true);
+    const savedDraft = requireSavedEventDraft(savedDraftPayload);
+    expect(savedDraft.shows['show-1']).toBeDefined();
+    expect(savedDraft.shows['show-1'].showConfigRevision ?? 0).toBeGreaterThanOrEqual(2);
+    expect(savedDraft.shows['show-1'].zones?.some((zone) => zone.name === 'Khu Khán Đài A VIP Post-Commit')).toBe(true);
 
     // 5. Verify the pending draft cleanup banner is cleared
     expect(
@@ -1448,7 +1469,7 @@ describe('MapEditorUnified (Task A4)', () => {
   // TC-29: Thử dọn nháp lại không xóa bản chỉnh live sau commit của suất đang chờ
   it('TC-29: retry draft cleanup preserves post-commit live edits of target show', async () => {
     let draftCallCount = 0;
-    let savedDraftPayload: any = null;
+    let savedDraftPayload: SavedEventDraft | null = null;
 
     vi.spyOn(catalogApi, 'saveEventDraft').mockImplementation(async (_eventId, req) => {
       draftCallCount++;
@@ -1456,7 +1477,7 @@ describe('MapEditorUnified (Task A4)', () => {
         // Automatic cleanup fails
         throw new ApiError(409, 'Conflict: draft was updated concurrently');
       }
-      savedDraftPayload = JSON.parse(req.draftJson);
+      savedDraftPayload = parseSavedEventDraft(req.draftJson);
       return { revision: 16, updatedAt: new Date().toISOString() };
     });
 
@@ -1489,9 +1510,9 @@ describe('MapEditorUnified (Task A4)', () => {
     });
 
     // 4. Verify Show 1's live edits are preserved as a post-commit draft, not purged
-    expect(savedDraftPayload).not.toBeNull();
-    expect(savedDraftPayload.shows['show-1']).toBeDefined();
-    expect(savedDraftPayload.shows['show-1'].zones.some((z: any) => z.name === 'Khu Khán Đài A Live Edits')).toBe(true);
+    const savedDraft = requireSavedEventDraft(savedDraftPayload);
+    expect(savedDraft.shows['show-1']).toBeDefined();
+    expect(savedDraft.shows['show-1'].zones?.some((zone) => zone.name === 'Khu Khán Đài A Live Edits')).toBe(true);
   });
 
   // TC-30: Kiểm tra khu vực và ghế trước khi báo sẵn sàng mở bán (Issue [P2]) - Khu vực bị xóa

@@ -19,6 +19,8 @@ const toast = vi.hoisted(() => ({
   warning: vi.fn(),
 }));
 
+let setTestContainerSize = (_width: number, _height: number): void => undefined;
+
 vi.mock('../components/ui/Toast', () => ({ useToast: () => toast }));
 
 vi.mock('../organizer/OrganizerLayout', () => ({
@@ -47,7 +49,7 @@ vi.mock('../map/VenueSeatingMapView', () => ({
 
 vi.mock('react-konva', () => {
   const passthrough = (name: string, tag = 'div') => {
-    const Component = forwardRef<HTMLDivElement, { children?: ReactNode; onClick?: any; width?: number; height?: number }>(
+    const Component = forwardRef<HTMLDivElement, { children?: ReactNode; onClick?: React.MouseEventHandler<HTMLDivElement>; width?: number; height?: number }>(
       ({ children, onClick, width, height, ...props }, ref) =>
         createElement(
           tag,
@@ -214,7 +216,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
       },
     });
 
-    (globalThis as any).__setTestContainerSize = (w: number, h: number) => {
+    setTestContainerSize = (w: number, h: number) => {
       containerWidth = w;
       containerHeight = h;
     };
@@ -225,7 +227,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
   });
 
   it('measures container dimensions upon mounting and sets Stage size correctly (not default 900x520)', async () => {
-    (globalThis as any).__setTestContainerSize(680, 450);
+    setTestContainerSize(680, 450);
 
     let resolveContext!: (val: EventEditorDto) => void;
     vi.spyOn(catalogApi, 'getEventEditor').mockImplementation(
@@ -270,7 +272,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
   });
 
   it('updates Stage size when container resizes via ResizeObserver callback', async () => {
-    (globalThis as any).__setTestContainerSize(700, 500);
+    setTestContainerSize(700, 500);
     vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(mockEventEditor);
     vi.spyOn(mapApi, 'getMapVersion').mockResolvedValue(mockVenueTemplateMap);
 
@@ -288,7 +290,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
     expect(stage).toHaveAttribute('data-height', '500');
 
     // Simulate layout change / window resize where container shrinks to 550x380
-    (globalThis as any).__setTestContainerSize(550, 380);
+    setTestContainerSize(550, 380);
     act(() => {
       for (const cb of resizeCallbacks) {
         cb([
@@ -305,7 +307,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
   });
 
   it('updates size and does not keep stale dimensions when switching modes: Design -> Preview -> Design', async () => {
-    (globalThis as any).__setTestContainerSize(750, 500);
+    setTestContainerSize(750, 500);
     vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(mockEventEditor);
     vi.spyOn(mapApi, 'getMapVersion').mockResolvedValue(mockVenueTemplateMap);
     vi.spyOn(catalogApi, 'getShowPreview').mockResolvedValue({
@@ -342,7 +344,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
     expect(disconnectCount).toBeGreaterThan(0);
 
     // Resize container while in preview (e.g., user resized window or sidebar adjusted)
-    (globalThis as any).__setTestContainerSize(620, 410);
+    setTestContainerSize(620, 410);
 
     // Exit preview back to Tickets/Design mode
     const designBtn = screen.getByRole('button', { name: 'Thiết kế map' });
@@ -357,7 +359,7 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
   });
 
   it('venue template editor (direct venue mode) also bounds canvas and attaches ResizeObserver', async () => {
-    (globalThis as any).__setTestContainerSize(800, 520);
+    setTestContainerSize(800, 520);
     vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Nhà thi đấu A' }]);
     vi.spyOn(mapApi, 'getVenueMap').mockResolvedValue(mockVenueTemplateMap);
 
