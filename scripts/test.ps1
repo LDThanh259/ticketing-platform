@@ -25,9 +25,7 @@ $projects = Get-ChildItem (Join-Path $PSScriptRoot '..\production\tests') -Recur
 if ($Project) { $projects = $projects | Where-Object { $Project -contains $_.BaseName } }
 if (-not $projects) { throw "Không tìm thấy test project nào khớp: $Project" }
 
-# -v n (không phải q): verbosity `q` chặn luôn phần "Error Message"/stack của test đỏ,
-# nên CI chỉ thấy dòng [FAIL] mà không biết vì sao. `n` vẫn gọn nhưng in đủ chi tiết.
-$extra = @('--nologo', '-v', 'n')
+$extra = @('--nologo', '-v', 'q')
 if ($Filter) { $extra += @('--filter', $Filter) }
 if ($Logger) { $extra += @('--logger', $Logger) }
 
