@@ -43,6 +43,7 @@ import {
 } from '../shared/catalogApi';
 import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapRequest, type SaveVenueMapResult, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
+import { eventStatusNumber } from '../admin/catalogLabels';
 
 interface ServerShowDraft {
   showConfigRevision?: number;
@@ -57,6 +58,9 @@ interface ServerShowDraft {
     overrideCapacity?: number | null;
   }>;
 }
+
+/** Lý do khoá map khi event không còn ở trạng thái cho phép sửa sơ đồ. */
+const MAP_READONLY_REASON = 'Sự kiện đã phát hành; sơ đồ chỗ ngồi ở trạng thái chỉ xem.';
 
 interface ServerEventDraft {
   selectedShowId?: string | null;
@@ -1052,7 +1056,15 @@ export default function MapEditorPage() {
           if (cancelled) return;
           setIsUnifiedMode(true);
           setEventTitle(editorData.eventTitle);
-          setEventStatus(editorData.eventStatus === 'Draft' ? 0 : 2);
+          // EventEditorDto trả status dạng chuỗi (Draft/PendingReview/Published/...).
+          // Map chỉ sửa được ở Draft + PendingReview; các trạng thái còn lại phải khoá
+          // ngay tại đây, vì editor API không đi qua nhánh getMyEvent bên dưới.
+          const editorStatus = eventStatusNumber(editorData.eventStatus);
+          setEventStatus(editorStatus);
+          if (editorStatus !== 0 && editorStatus !== 1) {
+            setMapLocked(true);
+            setMapLockReason(MAP_READONLY_REASON);
+          }
           const vid = editorData.venueId ? String(editorData.venueId) : null;
           setVenueId(vid);
           setVenueName(editorData.venueName ?? '');
@@ -1364,9 +1376,7 @@ export default function MapEditorPage() {
         // shows that still depend on the mutable live map.
         if (!cancelled && ev.status >= 2) {
           setMapLocked(true);
-          setMapLockReason(
-            'Sự kiện đã phát hành; sơ đồ chỗ ngồi ở trạng thái chỉ xem.',
-          );
+          setMapLockReason(MAP_READONLY_REASON);
         }
         setDirty(pendingRelinksRef.current.size > 0 || !!restoredDraft?.mapDirty);
         setMapDirty(!!restoredDraft?.mapDirty);
@@ -3856,6 +3866,16 @@ export default function MapEditorPage() {
     ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones)
     : null;
 
+  // Unified mode renders its own layout, so the read-only banner has to be shared
+  // instead of living only in the classic toolbar branch.
+  const lockBanner = mapLocked ? (
+    <div role="status" className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+      <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="min-w-0 font-semibold">{mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}</span>
+      {eventStatus !== null && <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>}
+    </div>
+  ) : null;
+
   if (isUnifiedMode) {
     const selectedShow = shows.find((s) => s.showId === selectedShowId);
     const unifiedHeaderActions = (
@@ -3863,7 +3883,7 @@ export default function MapEditorPage() {
         <button
           type="button"
           onClick={() => void handleSaveDraft()}
-          disabled={saving}
+          disabled={saving || mapLocked}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e] disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5 text-[#38bdf8]" /> Lưu nháp
@@ -3871,7 +3891,7 @@ export default function MapEditorPage() {
         <button
           type="button"
           onClick={() => void handleSaveShowConfiguration()}
-          disabled={saving || !selectedShowId}
+          disabled={saving || !selectedShowId || mapLocked}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
         >
           {saving ? (
@@ -3918,6 +3938,7 @@ export default function MapEditorPage() {
         onLogout={() => navigate('/')}
       >
         <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
+          {lockBanner}
           {/* Show Selector & Mode Bar */}
           <ShowSelectorBar
             shows={shows}
@@ -3928,7 +3949,7 @@ export default function MapEditorPage() {
             onDeleteShow={handleDeleteShowAction}
             editorMode={editorMode}
             onChangeMode={setEditorMode}
-            disabled={saving}
+            disabled={saving || mapLocked}
             hasUnsavedChanges={dirty || showDirty}
           />
 
@@ -4670,13 +4691,7 @@ export default function MapEditorPage() {
       onLogout={() => navigate('/')}
     >
       <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
-        {mapLocked && (
-          <div role="status" className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="min-w-0 font-semibold">{mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}</span>
-            {eventStatus !== null && <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>}
-          </div>
-        )}
+        {lockBanner}
         {backgroundError && (
           <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200">
             {backgroundError}

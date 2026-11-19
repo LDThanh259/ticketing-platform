@@ -48,6 +48,22 @@ export function eventStatusLabel(status: EventStatusNumber): string {
   return EVENT_STATUS_LABELS[status] ?? 'Không rõ';
 }
 
+/**
+ * Map nhãn enum (chuỗi) mà API trả về — ví dụ `EventEditorDto.eventStatus` —
+ * sang EventStatusNumber. Gặp giá trị lạ thì trả về Published (2) để giao diện
+ * khoá ghi thay vì mở toang.
+ */
+export function eventStatusNumber(label: string): EventStatusNumber {
+  switch (label) {
+    case 'Draft': return 0;
+    case 'PendingReview': return 1;
+    case 'Published': return 2;
+    case 'Completed': return 3;
+    case 'Cancelled': return 4;
+    default: return 2;
+  }
+}
+
 export function eventModeLabel(mode: EventModeNumber): string {
   return EVENT_MODE_LABELS[mode] ?? 'Không rõ';
 }
