@@ -126,10 +126,9 @@ public sealed class InMemoryUserRoleService : IUserRoleService
         {
             foreach (var key in assignments.Keys)
             {
-                var expectedRoleScope = orgId is null ? "global" : "organization";
                 if (InMemoryRbacStore.SameScope(key.OrgId, orgId)
                     && _store.Roles.TryGetValue(key.RoleId, out var role)
-                    && role.Scope == expectedRoleScope)
+                    && RbacGuard.IsRoleScopeCompatible(role.Scope, orgId))
                 {
                     ids.Add(key.RoleId);
                 }
@@ -277,7 +276,7 @@ public sealed class PostgresUserRoleService(
             connection);
         cmd.Parameters.AddWithValue("user", userId);
         cmd.Parameters.AddWithValue("org", (object?)orgId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("scope", orgId is null ? "global" : "organization");
+        cmd.Parameters.AddWithValue("scope", RbacGuard.ExpectedRoleScope(orgId));
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         var ids = new List<Guid>();
         while (await reader.ReadAsync(cancellationToken))
