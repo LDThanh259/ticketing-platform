@@ -5,6 +5,22 @@ namespace Ticketing.Identity.Infrastructure;
 /// <summary>Shared existence guards for Rbac Postgres services.</summary>
 public static class RbacGuard
 {
+    /// <summary>
+    /// Role scope an assignment must carry for the given org scope: a global assignment
+    /// (null org) carries global roles, an org assignment carries organization roles.
+    /// A mismatch can never grant anything, so every read path filters on it.
+    /// </summary>
+    public static string ExpectedRoleScope(Guid? orgId) => orgId is null ? "global" : "organization";
+
+    /// <summary>
+    /// True when a role's scope is usable for an assignment at <paramref name="orgId"/>.
+    /// Keep this as the single definition: the permission-set builder, its cache
+    /// validator and the role-id lookups must agree, otherwise a cached set and its
+    /// version list describe different assignments.
+    /// </summary>
+    public static bool IsRoleScopeCompatible(string? roleScope, Guid? orgId) =>
+        string.Equals(roleScope, ExpectedRoleScope(orgId), StringComparison.Ordinal);
+
     public static void EnsureOrganizationActive(InMemoryRbacStore store, Guid orgId)
     {
         if (!store.Organizations.TryGetValue(orgId, out var org))
