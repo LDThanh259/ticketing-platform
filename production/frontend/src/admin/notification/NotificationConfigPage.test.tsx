@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationConfigPage } from './NotificationConfigPage';
+import { ConfirmProvider } from '../../components/ui/ConfirmDialog';
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
@@ -10,6 +11,10 @@ vi.mock('../../shared/auth', () => ({ useAuth: () => ({ hasPermission }) }));
 
 const orgHeaders = vi.hoisted(() => vi.fn(() => ({} as Record<string, string>)));
 vi.mock('../../shared/organizationContext', () => ({ organizationHeaders: orgHeaders }));
+
+function renderPage() {
+  return render(<ConfirmProvider><NotificationConfigPage /></ConfirmProvider>);
+}
 
 const KEYS = {
   groups: [
@@ -96,7 +101,7 @@ describe('NotificationConfigPage', () => {
   });
 
   it('liệt kê key hệ thống và sự kiện trên cùng màn cấu hình', async () => {
-    render(<NotificationConfigPage />);
+    renderPage();
 
     expect(await screen.findByText('Thông báo sự kiện')).toBeInTheDocument();
     expect(screen.getByText('Thông báo hệ thống')).toBeInTheDocument();
@@ -115,14 +120,14 @@ describe('NotificationConfigPage', () => {
       return Promise.resolve(undefined);
     });
 
-    render(<NotificationConfigPage />);
+    renderPage();
 
     expect(await screen.findByText(/đang kế thừa/i)).toBeInTheDocument();
     expect(screen.getByText('Mặc định hệ thống')).toBeInTheDocument();
   });
 
   it('chặn lưu khi dùng biến chưa khai báo, báo lỗi tại chỗ và ở bảng tổng', async () => {
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
@@ -145,7 +150,7 @@ describe('NotificationConfigPage', () => {
   });
 
   it('lưu cấu hình theo đúng key và phạm vi đang chọn', async () => {
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     // Chờ config nạp xong (preview chỉ có khi response đã về) rồi mới gõ — gõ lúc
     // đang tải sẽ bị loadConfig xoá mất, và test sẽ chập chờn tuỳ tải máy.
@@ -192,7 +197,7 @@ describe('NotificationConfigPage', () => {
       return Promise.resolve(configResponse({ canManage: false, scope: 2, eventId: 'event-1' }));
     });
 
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
 
     expect(await screen.findByText(/chỉ có quyền xem cấu hình/i)).toBeInTheDocument();
@@ -204,7 +209,7 @@ describe('NotificationConfigPage', () => {
     // backend từ chối mọi quyền org-scoped và cả trang cấu hình trả 403.
     orgHeaders.mockReturnValue({ 'X-Organization-Id': 'org-77' });
 
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalled());
@@ -228,7 +233,7 @@ describe('NotificationConfigPage', () => {
       return Promise.resolve(configResponse());
     });
 
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
     const title = await screen.findByLabelText('Tiêu đề push');
@@ -249,7 +254,7 @@ describe('NotificationConfigPage', () => {
   });
 
   it('chỉ hiện phạm vi hợp lệ với nhóm của key đang chọn', async () => {
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
 
     // Mặc định chọn key sự kiện đầu tiên → không có nút phạm vi hệ thống.
@@ -282,7 +287,7 @@ describe('NotificationConfigPage', () => {
       }));
     });
 
-    render(<NotificationConfigPage />);
+    renderPage();
     expect(await screen.findAllByRole('button', { name: /Đổi mật khẩu thành công/ })).toHaveLength(1);
 
     expect(screen.queryByText('Booking thành công')).toBeNull();
@@ -306,7 +311,7 @@ describe('NotificationConfigPage', () => {
       return Promise.resolve(undefined);
     });
 
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     await waitFor(() => expect(pending).toHaveLength(1));
 
@@ -354,7 +359,7 @@ describe('NotificationConfigPage', () => {
       return Promise.resolve(configResponse({ scope: 2, eventId: null, canManage: true }));
     });
 
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
 
     expect(await screen.findByText(/chưa chọn được sự kiện nào/i)).toBeInTheDocument();
@@ -368,9 +373,7 @@ describe('NotificationConfigPage', () => {
   });
 
   it('hỏi trước khi đổi key khi còn bản nháp chưa lưu, và giữ bản nháp nếu từ chối', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
@@ -378,30 +381,26 @@ describe('NotificationConfigPage', () => {
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
     // Từ chối đổi key.
-    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
 
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/thay đổi chưa lưu/i);
+    expect(await screen.findByRole('alertdialog', { name: 'Bỏ bản nháp chưa lưu?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }));
     // Vẫn ở key cũ và bản nháp còn nguyên — không mất, không tải lại.
     expect(title).toHaveValue('BẢN NHÁP CHƯA LƯU');
     expect(screen.getByText('Thành công ABC12345')).toBeInTheDocument();
 
-    confirmSpy.mockRestore();
   });
 
   it('chuyển key và nạp cấu hình mới khi người dùng đồng ý bỏ bản nháp', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
-    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
-
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }));
     await waitFor(() => {
       const requested = apiFetch.mock.calls
         .map((c) => String(c[0]))
@@ -413,19 +412,15 @@ describe('NotificationConfigPage', () => {
       expect(screen.getByLabelText('Tiêu đề push')).toHaveValue('Thành công {{BookingCode}}')
     );
 
-    confirmSpy.mockRestore();
   });
 
   it('không hỏi khi chưa sửa gì', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-
-    render(<NotificationConfigPage />);
+    renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
-    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
-
-    expect(confirmSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => {
       const requested = apiFetch.mock.calls
         .map((c) => String(c[0]))
@@ -433,6 +428,5 @@ describe('NotificationConfigPage', () => {
       expect(requested.some((p) => p.includes('key=booking.failed'))).toBe(true);
     });
 
-    confirmSpy.mockRestore();
   });
 });

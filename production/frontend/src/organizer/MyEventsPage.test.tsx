@@ -56,6 +56,7 @@ function renderPage() {
           <Route path="/my-events/:eventId/reports" element={<LocationProbe />} />
           <Route path="/my-events/:eventId/map" element={<LocationProbe />} />
           <Route path="/edit/:id" element={<LocationProbe />} />
+          <Route path="*" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>
     </ToastProvider>,
@@ -107,18 +108,44 @@ describe('MyEventsPage quick actions', () => {
   });
 
   it.each([
-    ['Tổng quan', '/my-events/event-1'],
-    ['Thành viên', '/my-events/event-1/attendees'],
-    ['Đơn hàng', '/my-events/event-1/reports?tab=orders'],
+    ['Tổng quan', '/my-events/overview?eventId=event-1'],
+    ['Vé & check-in', '/my-events/tickets?eventId=event-1'],
+    ['Đơn hàng', '/my-events/orders?eventId=event-1'],
     ['Sơ đồ ghế', '/my-events/event-1/map'],
-    ['Chỉnh sửa', '/edit/event-1'],
   ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
     renderPage();
     await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    const actions = screen.getAllByRole('button', { name: label });
+    const eventAction = actions[actions.length - 1];
+    if (!eventAction) throw new Error(`quick action not found: ${label}`);
+    fireEvent.click(eventAction);
 
     await waitFor(() => expect(currentPath).toBe(expected));
+  });
+
+  // Sự kiện đã phát hành mở wizard ra chỉ là form khoá toàn bộ, nên không hiện nút.
+  it('hides "Chỉnh sửa" for a published (upcoming) event', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Đêm nhạc')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['draft', 0],
+    ['pending', 1],
+  ])('keeps "Chỉnh sửa" for a %s event (status %i)', async (_label, status) => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [{ ...event, status }], totalCount: 1, pageNumber: 1, pageSize: 5,
+      totalPages: 1, hasNext: false, hasPrevious: false,
+    });
+    renderPage();
+    const actions = await screen.findAllByRole('button', { name: 'Chỉnh sửa' });
+    const editAction = actions[actions.length - 1];
+    if (!editAction) throw new Error('quick action not found: Chỉnh sửa');
+    fireEvent.click(editAction);
+
+    await waitFor(() => expect(currentPath).toBe('/edit/event-1'));
   });
 
   it('không hiện cảnh báo duyệt khi trang hiện tại không có sự kiện chờ duyệt', async () => {
@@ -158,7 +185,7 @@ describe('MyEventsPage quick actions', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Thành viên/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Vé & check-in/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Tổng quan/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Đơn hàng/ })).toBeNull();
     // "Sơ đồ ghế" không phụ thuộc quyền bán hàng nên vẫn còn.

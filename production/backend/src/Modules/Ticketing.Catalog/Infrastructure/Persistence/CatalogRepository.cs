@@ -468,11 +468,16 @@ public sealed class CatalogRepository : ICatalogRepository
         }
     }
 
+    // Giữ danh sách này khớp với thông điệp lỗi ngay dưới: nếu một unique index của
+    // ticket_types va nhau mà không nằm trong đây, client nhận 500 thay vì 409.
     private static bool IsTicketConstraintCollision(DbUpdateException exception) =>
         exception.InnerException is PostgresException
         {
             SqlState: "23505",
-            ConstraintName: "PK_ticket_types" or "ticket_types_pkey" or "PK_ticket_type_seat_allocations"
+            ConstraintName: "PK_ticket_types"
+                or "ticket_types_pkey"
+                or "PK_ticket_type_seat_allocations"
+                or "IX_ticket_types_ShowId_SeatMapSectionId"
         };
 
     private static bool IsRetryablePostgresFailure(Exception exception) =>

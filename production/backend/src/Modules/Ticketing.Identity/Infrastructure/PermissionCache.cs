@@ -150,7 +150,8 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
     {
         var assignments = await _userRoles.ListForUserAsync(userId, cancellationToken);
         return assignments
-            .Where(a => InMemoryRbacStore.SameScope(a.OrgId, orgId))
+            .Where(a => InMemoryRbacStore.SameScope(a.OrgId, orgId)
+                        && RbacGuard.IsRoleScopeCompatible(a.RoleScope, orgId))
             .Select(a => (a.RoleId, a.PermissionVersion))
             .OrderBy(x => x.RoleId)
             .ToList();
@@ -164,7 +165,8 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         var assignments = await _userRoles.ListForUserAsync(userId, cancellationToken);
         foreach (var assignment in assignments)
         {
-            if (!InMemoryRbacStore.SameScope(assignment.OrgId, orgId))
+            if (!InMemoryRbacStore.SameScope(assignment.OrgId, orgId)
+                || !RbacGuard.IsRoleScopeCompatible(assignment.RoleScope, orgId))
             {
                 continue;
             }

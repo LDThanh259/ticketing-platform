@@ -255,7 +255,7 @@ public class BootstrapAdminTests
 
         var admin = Assert.Single(users.Users.Values, u => u.Email == "admin@example.com");
         Assert.Equal("active", admin.Status);
-        Assert.Equal("admin@example.com", admin.ExternalSubject);
+        Assert.Equal(admin.Id.ToString(), admin.ExternalSubject);
 
         var adminRole = rbac.Roles.Values.Single(r => r.Name == "admin");
         var assigned = await userRoles.GetRoleIdsAsync(admin.Id, null);
@@ -273,10 +273,24 @@ public class BootstrapAdminTests
 
         var admin = Assert.Single(users.Users.Values, u => u.Email == "admin@example.com");
         Assert.Equal(existingId, admin.Id);
-        Assert.Equal("admin@example.com", admin.ExternalSubject);
+        Assert.Equal(existingId.ToString(), admin.ExternalSubject);
 
         var adminRole = rbac.Roles.Values.Single(r => r.Name == "admin");
         Assert.Contains(adminRole.Id, await userRoles.GetRoleIdsAsync(existingId, null));
+    }
+
+    [Fact]
+    public async Task Bootstrap_PreservesExistingExternalSubject_WhenAdoptingByEmail()
+    {
+        var (_, users, _, bootstrap) = Create(withEmail: true);
+        var existingId = Guid.NewGuid();
+        users.Seed(existingId, "active", externalSubject: "oidc-provider-subject", email: "admin@example.com", displayName: "existing admin");
+
+        await bootstrap.BootstrapAsync();
+
+        var admin = Assert.Single(users.Users.Values, u => u.Email == "admin@example.com");
+        Assert.Equal(existingId, admin.Id);
+        Assert.Equal("oidc-provider-subject", admin.ExternalSubject);
     }
 
     [Fact]

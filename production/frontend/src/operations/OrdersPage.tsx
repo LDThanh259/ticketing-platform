@@ -102,7 +102,7 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [base, eventId, headers, organizerManagement, page, q, status]
+    [base, headers, page, q, status]
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -122,7 +122,10 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
     setSelection(null);
     setNotice('');
     const next = new URLSearchParams(params);
-    for (const [key, value] of Object.entries(values)) value ? next.set(key, value) : next.delete(key);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
     if (!('page' in values)) next.set('page', '1');
     setParams(next);
   };

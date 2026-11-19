@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
 import { mapApi, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
+import { sectionToEditorZone } from './mapModel';
 import MapEditorPage, {
   MAP_DRAFT_MAX_BYTES,
   mapDraftStorageKey,
@@ -96,6 +97,20 @@ const map: VenueMapDto = {
   }],
 };
 
+/** EventEditorDto mà GET /events/{id}/editor trả về (status dạng chuỗi). */
+function editorDto(eventStatus: string) {
+  return {
+    eventId: 'event-1',
+    eventTitle: 'Concert',
+    eventStatus,
+    venueId: 'venue-1',
+    venueName: 'Hall',
+    venueTemplateMap: map,
+    shows: [],
+    serverDraft: null,
+  };
+}
+
 const draftScope = mapDraftStorageScope('organizer-1');
 const draftKey = mapDraftStorageKey('event-1', draftScope)!;
 const pendingKey = pendingRelinkStorageKey('event-1', draftScope)!;
@@ -179,6 +194,22 @@ describe('MapEditorPage relink state', () => {
     expect(await screen.findByText(/trạng thái chỉ xem/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lưu sơ đồ' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Nhập JSON' })).toBeDisabled();
+  });
+
+  // Editor endpoint là đường tải chính; nó không đi qua getMyEvent nên phải tự khoá.
+  it('locks a published event loaded through the editor endpoint', async () => {
+    vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('Published') as never);
+    renderEditor();
+    expect(await screen.findByText(/trạng thái chỉ xem/)).toBeInTheDocument();
+    expect(screen.getByText(/Trạng thái event: 2/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu cấu hình suất' })).toBeDisabled();
+  });
+
+  it('keeps a pending-review event editable through the editor endpoint', async () => {
+    vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('PendingReview') as never);
+    renderEditor();
+    await screen.findByText(/Sơ đồ sự kiện/);
+    expect(screen.queryByText(/trạng thái chỉ xem/)).not.toBeInTheDocument();
   });
 
   it('keeps dirty and retries a relink after the map save succeeds', async () => {
@@ -1628,10 +1659,10 @@ describe('MapEditorPage relink state', () => {
       mapImageRotation: 0,
       mapDirty: true,
       pendingRelinks: [],
-      zones: [{ ...premium(), clientId: 'c1' }],
-      baselineZones: [{ ...premium({ name: bigString }), clientId: 'c1' }],
+      zones: [{ ...sectionToEditorZone(premium()), clientId: 'c1' }],
+      baselineZones: [{ ...sectionToEditorZone(premium({ name: bigString })), clientId: 'c1' }],
     };
-    const res1 = persistMapDraft(undefined, 'venue', draftWithBigBaseline as any, 'venue-1');
+    const res1 = persistMapDraft(undefined, 'venue', draftWithBigBaseline, 'venue-1');
     expect(res1.success).toBe(true);
     const saved1 = JSON.parse(window.sessionStorage.getItem(key)!);
     expect(saved1.zones).toBeDefined();
@@ -1645,9 +1676,9 @@ describe('MapEditorPage relink state', () => {
       mapImageRotation: 0,
       mapDirty: true,
       pendingRelinks: [],
-      zones: [{ ...premium({ name: 'y'.repeat(MAP_DRAFT_MAX_BYTES + 100) }), clientId: 'c1' }],
+      zones: [{ ...sectionToEditorZone(premium({ name: 'y'.repeat(MAP_DRAFT_MAX_BYTES + 100) })), clientId: 'c1' }],
     };
-    const res2 = persistMapDraft(undefined, 'venue', draftWithGiantZones as any, 'venue-1');
+    const res2 = persistMapDraft(undefined, 'venue', draftWithGiantZones, 'venue-1');
     expect(res2.success).toBe(false);
     expect(res2.reason).toBe('too-large');
     // Existing storage was preserved!
@@ -1772,7 +1803,8 @@ describe('MapEditorPage relink state', () => {
   it('releases saving lock immediately when user switches from Venue A to Venue B while save is pending', async () => {
     let saveSignal!: AbortSignal;
     vi.mocked(mapApi.saveVenueMap).mockImplementation((_vid, _payload, opts) => {
-      saveSignal = opts?.signal!;
+      if (!opts?.signal) throw new Error('Save signal was not provided.');
+      saveSignal = opts.signal;
       return new Promise(() => {}); // never resolves
     });
     vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([
@@ -1823,7 +1855,7 @@ describe('MapEditorPage relink state', () => {
   });
 
   it('ignores stale save response when navigating A -> B -> A', async () => {
-    let resolveSaveA1!: (val: any) => void;
+    let resolveSaveA1!: (value: VenueMapDto) => void;
     vi.mocked(mapApi.saveVenueMap).mockImplementation((vid, _payload, opts) => {
       if (vid === 'venue-1') {
         return new Promise((resolve, reject) => {

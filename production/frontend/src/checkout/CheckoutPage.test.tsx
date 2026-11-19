@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CheckoutPage } from './CheckoutPage';
 import { checkoutStorage } from './checkoutStorage';
 import { bookingApi } from '../shared/bookingApi';
+import { ConfirmProvider } from '../components/ui/ConfirmDialog';
 
 const redirect = vi.hoisted(() => ({ calls: [] as string[] }));
 vi.mock('./redirect', () => ({ redirectToProvider: (url: string) => { redirect.calls.push(url); } }));
@@ -22,23 +23,23 @@ const problem = (status: number, extra: Record<string, unknown>) =>
 
 const EVENT = {
   id: 'event-1', title: 'Concert', status: 2, mode: 0,
-  shows: [{ id: 'show-1', startAt: '2026-10-01T10:00:00Z', endAt: '2026-10-01T12:00:00Z',
+  shows: [{ id: 'show-1', startAt: '2030-10-01T10:00:00Z', endAt: '2030-10-01T12:00:00Z',
     ticketTypes: [{ id: 'tt-vip', name: 'VIP', price: 500000, status: 1, minPerOrder: 1, maxPerOrder: 4 }] }],
 };
 const AVAILABILITY = {
-  showId: 'show-1', snapshotVersion: 3, serverTime: '2026-10-01T10:00:00Z',
+  showId: 'show-1', snapshotVersion: 3, serverTime: '2030-10-01T10:00:00Z',
   seats: [{ id: 'unit-1', ticketTypeId: 'tt-vip', seatDefinitionId: 'sd-1', status: 0, version: 1, rowLabel: 'A', seatNumber: '1' }],
   buckets: [],
 };
 const HOLD = {
   id: 'hold-1', showId: 'show-1', status: 'Active', effectiveStatus: 'Active',
-  expiresAt: '2026-10-01T10:15:00Z', serverTime: '2026-10-01T10:00:00Z',
+  expiresAt: '2030-10-01T10:15:00Z', serverTime: '2030-10-01T10:00:00Z',
   items: [{ inventoryUnitId: 'unit-1', bucketId: null, quantity: 1 }],
 };
 const ORDER = {
   orderId: 'order-1', holdId: 'hold-1', status: 'PendingPayment',
   amountMinor: 500000, currency: 'VND',
-  expiresAt: '2026-10-01T10:15:00Z', createdAt: '2026-10-01T10:01:00Z',
+  expiresAt: '2030-10-01T10:15:00Z', createdAt: '2030-10-01T10:01:00Z',
   ticketSubtotalMinor: 500000, platformFeeMinor: 0, vatOnFeeMinor: 0, buyerTotalMinor: 500000,
   feeBearer: 'Organizer', feePolicyId: 'policy-1', feePolicyVersion: 1,
   items: [{ ticketTypeId: 'tt-vip', quantity: 1, unitPriceMinor: 500000 }],
@@ -72,9 +73,11 @@ function defaultRoutes(order?: () => Response) {
 
 function renderCheckout() {
   return render(
-    <MemoryRouter initialEntries={['/checkout/hold-1']}>
-      <Routes><Route path="/checkout/:holdId" element={<CheckoutPage />} /></Routes>
-    </MemoryRouter>,
+    <ConfirmProvider>
+      <MemoryRouter initialEntries={['/checkout/hold-1']}>
+        <Routes><Route path="/checkout/:holdId" element={<CheckoutPage />} /></Routes>
+      </MemoryRouter>
+    </ConfirmProvider>,
   );
 }
 
@@ -84,9 +87,9 @@ function open() {
 }
 
 function fillBuyer() {
-  fireEvent.change(screen.getByLabelText('Họ và tên'), { target: { value: 'Nguyễn Văn A' } });
-  fireEvent.change(screen.getByLabelText('Email nhận vé'), { target: { value: 'a@example.com' } });
-  fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: '0987654321' } });
+  fireEvent.change(screen.getByLabelText(/Họ và tên/), { target: { value: 'Nguyễn Văn A' } });
+  fireEvent.change(screen.getByLabelText(/Email nhận vé/), { target: { value: 'a@example.com' } });
+  fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0987654321' } });
   fireEvent.click(screen.getByRole('checkbox'));
 }
 
@@ -119,10 +122,10 @@ it('sends the verified checkout contract: buyer, terms, termsVersion and the con
 
   await waitForPrice();
   // Deadline 15 phút kể từ `serverTime` của DB, không phụ thuộc đồng hồ trình duyệt.
-  expect(screen.getByRole('timer')).toHaveTextContent(/Còn 1[45]:\d\d/);
+  expect(screen.getByRole('timer')).toHaveTextContent(/1[45]:\d\d/);
 
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
 
   await screen.findByText(/Mã đơn/);
   expect(bodyOf(orderCalls()[0])).toEqual({
@@ -145,14 +148,18 @@ it('blocks submit until terms are accepted and validates buyer fields before cal
   open();
   await waitForPrice();
 
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  expect(await screen.findByText('Bạn cần đồng ý với điều khoản trước khi thanh toán.')).toBeInTheDocument();
+  const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
 
-  fireEvent.change(screen.getByLabelText('Email nhận vé'), { target: { value: 'khong-hop-le' } });
+  fireEvent.change(screen.getByLabelText(/Họ và tên/), { target: { value: 'Nguyễn Văn A' } });
+  fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0987654321' } });
+  fireEvent.change(screen.getByLabelText(/Email nhận vé/), { target: { value: 'khong-hop-le' } });
+  fireEvent.blur(screen.getByLabelText(/Email nhận vé/));
   fireEvent.click(screen.getByRole('checkbox'));
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
   expect(await screen.findByText('Email không hợp lệ.')).toBeInTheDocument();
+  expect(submit).toBeDisabled();
   expect(orderCalls()).toHaveLength(0);
 });
 
@@ -172,7 +179,7 @@ it('reuses one idempotency key for a retried identical checkout and blocks doubl
   await waitForPrice();
   fillBuyer();
 
-  const submit = screen.getByRole('button', { name: /Tạo đơn/ });
+  const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
   // Double click khi request đang bay: chỉ một request thoát ra ngoài.
   fireEvent.click(submit);
   fireEvent.click(submit);
@@ -205,8 +212,8 @@ it('shows the server price on PRICE_CHANGED and only re-sends after the buyer co
   await waitForPrice();
   fillBuyer();
 
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
-  expect(await screen.findByText(/Giá vé hoặc chính sách phí đã thay đổi/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
+  expect(await screen.findByText(/Giá vé hoặc phí đã thay đổi/)).toBeInTheDocument();
   // Giá server hiện ở cả bảng báo và nút submit nên dùng findAll.
   expect((await screen.findAllByText(NEW_PRICE)).length).toBeGreaterThan(0);
   // Chưa tự gửi lại trước khi buyer xác nhận.
@@ -231,7 +238,7 @@ it('redirects to the VNPay redirectUrl and sends no amount the client could tamp
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('VNPay');
 
   fireEvent.click(await paymentButton('VNPay'));
@@ -262,7 +269,7 @@ it('continues the SAME PayPal approval when the server replays the attempt', asy
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
 
   fireEvent.click(await paymentButton('PayPal'));
@@ -292,7 +299,7 @@ it('does not invent a PayPal approval URL when the attempt is no longer usable',
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
 
   fireEvent.click(await paymentButton('PayPal'));
@@ -314,7 +321,7 @@ it('reports approval_url_unavailable instead of inventing a URL or claiming succ
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
 
   fireEvent.click(await paymentButton('PayPal'));
@@ -345,7 +352,7 @@ it('rotates the PayPal idempotency key after checkout_creation_failed so the ret
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   const paypal = await paymentButton('PayPal');
 
   fireEvent.click(paypal);
@@ -372,7 +379,7 @@ it('surfaces the payment conflict instead of retrying blindly', async () => {
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('VNPay');
   fireEvent.click(await paymentButton('VNPay'));
 
@@ -395,12 +402,12 @@ it('lets the buyer manually refresh the order after an unresolved payment', asyn
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   fireEvent.click(await paymentButton('VNPay'));
 
   fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra trạng thái' }));
   expect(await screen.findByText('Thanh toán đã được xác nhận.')).toBeInTheDocument();
-  expect(screen.getByText('Paid', { exact: true })).toBeInTheDocument();
+  expect(screen.getByText('Đã thanh toán')).toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/booking/orders/order-1'))).toBe(true);
   expect(redirect.calls).toEqual([]);
 });
@@ -419,7 +426,7 @@ it('names the blocking provider when another one is still in progress', async ()
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
   fireEvent.click(await paymentButton('PayPal'));
 
@@ -441,7 +448,7 @@ it('falls back to the generic conflict message for an unrecognised provider', as
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
   fireEvent.click(await paymentButton('PayPal'));
 
@@ -467,7 +474,7 @@ it('explains an unsupported currency instead of inviting a pointless retry', asy
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
 
   fireEvent.click(await paymentButton('PayPal'));
@@ -493,7 +500,7 @@ it('explains that a zero-total order cannot start a payment session', async () =
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   fireEvent.click(await paymentButton('PayPal'));
 
   expect(await screen.findByText(/không có số tiền cần thanh toán/)).toBeInTheDocument();
@@ -532,7 +539,7 @@ it('explains a key already consumed by the other provider and recovers on retry'
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   await paymentButton('PayPal');
 
   fireEvent.click(await paymentButton('PayPal'));
@@ -553,7 +560,7 @@ it('stops the checkout on an expired hold without creating an order', async () =
   });
   open();
 
-  expect(await screen.findByText(/giữ chỗ đã hết hạn/)).toBeInTheDocument();
+  expect(await screen.findByText(/Thời gian giữ vé đã hết/)).toBeInTheDocument();
   expect(orderCalls()).toHaveLength(0);
   expect(screen.getByRole('link', { name: 'Chọn vé lại' })).toHaveAttribute('href', '/event/event-1');
 });
@@ -563,7 +570,7 @@ it('reports an availability conflict and never claims an order was created', asy
   open();
   await waitForPrice();
   fillBuyer();
-  fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
 
   expect(await screen.findByText(/không còn khả dụng/)).toBeInTheDocument();
   expect(screen.queryByText(/Mã đơn/)).not.toBeInTheDocument();
@@ -574,7 +581,7 @@ it('asks the buyer to re-select when the hold cannot be priced after a restore',
   // Không có sessionStorage ⇒ không giá định ra được ⇒ không gửi acceptedTotal bịa.
   renderCheckout();
 
-  expect(await screen.findByText(/Không có dữ liệu giá đã lưu/)).toBeInTheDocument();
+  expect(await screen.findByText('Chưa xác định được giá vé.')).toBeInTheDocument();
   expect(orderCalls()).toHaveLength(0);
 });
 
@@ -590,7 +597,8 @@ it('cancels the hold through DELETE and forgets the stored pointer', async () =>
   });
   open();
   await waitForPrice();
-  fireEvent.click(screen.getByRole('button', { name: /Hủy giữ chỗ/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Hủy và quay lại chọn vé/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Hủy lượt giữ vé' }));
 
   await waitFor(() => {
     const deleted = fetchMock.mock.calls.find(
@@ -610,8 +618,8 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     expect(await screen.findByText(/Mã đơn/)).toBeInTheDocument();
     expect(await paymentButton('VNPay')).toBeInTheDocument();
     // Không bắt buyer tạo đơn thứ hai — server sẽ trả ORDER_ALREADY_CREATED.
-    expect(screen.queryByRole('button', { name: /Tạo đơn/ })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Họ và tên')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tiếp tục thanh toán/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Họ và tên/)).not.toBeInTheDocument();
     expect(screen.getByRole('timer')).toBeInTheDocument();
     // `orderCalls()` chỉ khớp POST /orders — GET order-1 có hậu tố khác.
     expect(orderCalls()).toHaveLength(0);
@@ -625,7 +633,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
     open();
 
-    expect(await screen.findByText('Paid')).toBeInTheDocument();
+    expect(await screen.findByText('Đã thanh toán')).toBeInTheDocument();
     expect(screen.queryByText(/không thể tiếp tục|Không thể tiếp tục thanh toán/)).not.toBeInTheDocument();
     // Đã trả tiền thì không còn cho chọn cổng thanh toán.
     expect(screen.queryByRole('button', { name: /Thanh toán .* qua VNPay/ })).not.toBeInTheDocument();
@@ -637,7 +645,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     open();
 
     await waitForPrice();
-    expect(screen.getByRole('button', { name: /Tạo đơn/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tiếp tục thanh toán/ })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/booking/orders/order-1'))).toBe(false);
   });
 
@@ -653,7 +661,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     open();
 
     await waitForPrice();
-    expect(screen.getByRole('button', { name: /Tạo đơn/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tiếp tục thanh toán/ })).toBeInTheDocument();
     expect(checkoutStorage.order()).toBeNull();
   });
 
@@ -672,7 +680,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     expect(await screen.findByText('Tạm thời chưa tải được đơn hàng')).toBeInTheDocument();
     expect(screen.getByText(/mã đơn vẫn được giữ/i)).toBeInTheDocument();
     // Hold vẫn Active nhưng KHÔNG được đẩy về form tạo đơn lần hai.
-    expect(screen.queryByRole('button', { name: /Tạo đơn/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tiếp tục thanh toán/ })).not.toBeInTheDocument();
     expect(checkoutStorage.order()).toEqual({ orderId: 'order-1', holdId: 'hold-1' });
   });
 
@@ -741,13 +749,14 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
       throw new Error(`unexpected request ${url}`);
     });
     open();
+    await screen.findByRole('heading', { name: 'Concert' });
 
     // 500 USD = 500,00 US$ — không phải 500 ₫ và không phải 500,00 ₫.
     expect(await screen.findAllByText(/500,00\s*US\$/)).not.toHaveLength(0);
     expect(screen.queryByText(/₫/)).not.toBeInTheDocument();
 
     fillBuyer();
-    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
 
     await screen.findByText(/Mã đơn/);
     // Client xác nhận bằng chính currency catalog trả về, không phải currency hardcode.
@@ -773,7 +782,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     expect(await screen.findAllByText(/500\.000\s*₫/)).not.toHaveLength(0);
 
     fillBuyer();
-    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
 
     await screen.findByText(/Mã đơn/);
     expect(bodyOf(orderCalls()[0]).acceptedCurrency).toBe('VND');
@@ -792,11 +801,12 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
       if (url.endsWith('/api/booking/orders')) return raw({ ...ORDER, amountMinor: 50000, currency: 'USD' }, 201);
       throw new Error(`unexpected request ${url}`);
     });
+    vi.spyOn(bookingApi, 'getFeeQuote').mockResolvedValue({ ...FEE_QUOTE, ticketSubtotalMinor: 50000, buyerTotalMinor: 50000, currency: 'USD' });
     open();
     await screen.findAllByText(/500,00\s*US\$/);
 
     fillBuyer();
-    fireEvent.click(screen.getByRole('button', { name: /Tạo đơn/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
     await screen.findByText(/Mã đơn/);
     fetchMock.mockImplementation(async () =>
       raw({ error: 'currency_not_supported', provider: 'VNPay', currency: 'USD' }, 409),
@@ -805,7 +815,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     fireEvent.click(await paymentButton('VNPay'));
 
     // Thông báo phải nói rõ CỔNG nào không dùng được và vì sao, không phải lỗi chung.
-    expect(await screen.findByText(/VNPay/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/VNPay/);
     expect(screen.getByText(/USD/)).toBeInTheDocument();
   });
 });

@@ -43,6 +43,29 @@ import {
 } from '../shared/catalogApi';
 import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapRequest, type SaveVenueMapResult, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
+import { eventStatusNumber } from '../admin/catalogLabels';
+
+interface ServerShowDraft {
+  showConfigRevision?: number;
+  draftGeneration?: number;
+  zones?: EditorZone[];
+  bgImageUrl?: string;
+  bgRotation?: number;
+  ticketAssignments?: Array<{
+    ticketTypeId: string;
+    salesMode?: TicketSalesMode;
+    sectionId?: string | null;
+    overrideCapacity?: number | null;
+  }>;
+}
+
+/** Lý do khoá map khi event không còn ở trạng thái cho phép sửa sơ đồ. */
+const MAP_READONLY_REASON = 'Sự kiện đã phát hành; sơ đồ chỗ ngồi ở trạng thái chỉ xem.';
+
+interface ServerEventDraft {
+  selectedShowId?: string | null;
+  shows?: Record<string, ServerShowDraft>;
+}
 import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
 import { validateEditorZones, validationMessage } from './mapValidation';
 import { editorZoneSignature, mapContentMatches, mergeZoneThreeWay, venueSnapshotsMatch } from './mapRecovery';
@@ -664,7 +687,7 @@ export default function MapEditorPage() {
     committedGeneration: number;
   }
   const perShowDraftsRef = useRef<Map<string, ShowDraftCache>>(new Map());
-  const serverDraftRef = useRef<{ selectedShowId?: string | null; shows?: Record<string, any> } | null>(null);
+  const serverDraftRef = useRef<ServerEventDraft | null>(null);
   const pendingCommitRef = useRef<PendingCommit | null>(null);
   const [showDirty, setShowDirty] = useState(false);
   const [draftCleanupError, setDraftCleanupError] = useState<string | null>(null);
@@ -1033,7 +1056,15 @@ export default function MapEditorPage() {
           if (cancelled) return;
           setIsUnifiedMode(true);
           setEventTitle(editorData.eventTitle);
-          setEventStatus(editorData.eventStatus === 'Draft' ? 0 : 2);
+          // EventEditorDto trả status dạng chuỗi (Draft/PendingReview/Published/...).
+          // Map chỉ sửa được ở Draft + PendingReview; các trạng thái còn lại phải khoá
+          // ngay tại đây, vì editor API không đi qua nhánh getMyEvent bên dưới.
+          const editorStatus = eventStatusNumber(editorData.eventStatus);
+          setEventStatus(editorStatus);
+          if (editorStatus !== 0 && editorStatus !== 1) {
+            setMapLocked(true);
+            setMapLockReason(MAP_READONLY_REASON);
+          }
           const vid = editorData.venueId ? String(editorData.venueId) : null;
           setVenueId(vid);
           setVenueName(editorData.venueName ?? '');
@@ -1043,10 +1074,10 @@ export default function MapEditorPage() {
           setServerDraftRevision(editorData.serverDraft?.revision ?? 0);
 
           let initialShowId: string | null = null;
-          let parsedDraft: any = null;
+          let parsedDraft: ServerEventDraft | null = null;
           if (editorData.serverDraft?.draftJson) {
             try {
-              parsedDraft = JSON.parse(editorData.serverDraft.draftJson);
+              parsedDraft = JSON.parse(editorData.serverDraft.draftJson) as ServerEventDraft;
               serverDraftRef.current = parsedDraft;
             } catch {
               parsedDraft = null;
@@ -1064,7 +1095,7 @@ export default function MapEditorPage() {
           setSelectedShowId(initialShowId);
 
           if (parsedDraft?.shows && typeof parsedDraft.shows === 'object') {
-            for (const [sId, sData] of Object.entries<any>(parsedDraft.shows)) {
+            for (const [sId, sData] of Object.entries(parsedDraft.shows)) {
               if (sData) {
                 const showObj = loadedShows.find((s) => s.showId === sId);
                 // Obsolescence check (Issue 2):
@@ -1074,14 +1105,15 @@ export default function MapEditorPage() {
                   continue;
                 }
                 let mergedTickets = showObj ? [...showObj.ticketTypes] : [];
-                if (sData.ticketAssignments && Array.isArray(sData.ticketAssignments)) {
+                const assignments = sData.ticketAssignments;
+                if (assignments && Array.isArray(assignments)) {
                   mergedTickets = mergedTickets.map((t) => {
-                    const found = sData.ticketAssignments.find((a: any) => a.ticketTypeId === t.id);
+                    const found = assignments.find((assignment) => assignment.ticketTypeId === t.id);
                     if (found) {
                       return {
                         ...t,
-                        salesMode: found.salesMode,
-                        seatMapSectionId: found.sectionId ?? null,
+                        salesMode: found.salesMode ?? t.salesMode ?? TicketSalesMode.Unconfigured,
+                        seatMapSectionId: found.sectionId ?? undefined,
                         capacity: found.overrideCapacity ?? t.capacity,
                       };
                     }
@@ -1344,9 +1376,7 @@ export default function MapEditorPage() {
         // shows that still depend on the mutable live map.
         if (!cancelled && ev.status >= 2) {
           setMapLocked(true);
-          setMapLockReason(
-            'Sự kiện đã phát hành; sơ đồ chỗ ngồi ở trạng thái chỉ xem.',
-          );
+          setMapLockReason(MAP_READONLY_REASON);
         }
         setDirty(pendingRelinksRef.current.size > 0 || !!restoredDraft?.mapDirty);
         setMapDirty(!!restoredDraft?.mapDirty);
@@ -1367,7 +1397,7 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, routeVenueId, isDirectVenueMode, organizationId, setVersionSyncStage]);
+  }, [eventId, routeVenueId, isDirectVenueMode, organizationId, searchParams, setVersionSyncStage]);
 
   // Persist the complete unsaved aggregate, not only the Catalog retry queue.
   // A remount can therefore restore geometry/background and still fail safely
@@ -2219,7 +2249,7 @@ export default function MapEditorPage() {
       }
 
       // Preserve previously drafted shows that were not discarded
-      const showsDraftRecord: Record<string, any> = {};
+      const showsDraftRecord: Record<string, ServerShowDraft> = {};
       if (serverDraftRef.current?.shows && typeof serverDraftRef.current.shows === 'object') {
         Object.assign(showsDraftRecord, serverDraftRef.current.shows);
       }
@@ -2269,7 +2299,7 @@ export default function MapEditorPage() {
       // If the show that had a failed cleanup was just drafted with a new revision, clear the cleanup target!
       if (draftCleanupTarget && showsDraftRecord[draftCleanupTarget.showId]) {
         const savedDraft = showsDraftRecord[draftCleanupTarget.showId];
-        if (savedDraft.showConfigRevision >= draftCleanupTarget.cleanBeforeConfigRevision) {
+        if ((savedDraft.showConfigRevision ?? 0) >= draftCleanupTarget.cleanBeforeConfigRevision) {
           setDraftCleanupTarget(null);
           setDraftCleanupError(null);
         }
@@ -2277,7 +2307,7 @@ export default function MapEditorPage() {
 
       toast.success('Đã lưu bản nháp lên máy chủ.');
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictMessage('Bản nháp đã bị cập nhật bởi phiên khác. Bản sửa hiện tại được giữ nguyên; hãy lưu lại khi sẵn sàng.');
       } else {
@@ -2462,7 +2492,7 @@ export default function MapEditorPage() {
       }
 
       try {
-        const remainingShowsRecord: Record<string, any> = {};
+        const remainingShowsRecord: Record<string, ServerShowDraft> = {};
         if (serverDraftRef.current?.shows) {
           Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
         }
@@ -2492,7 +2522,7 @@ export default function MapEditorPage() {
               bgRotation: cached.bgRotation,
               ticketAssignments: (cached.tickets ?? []).map((t) => ({
                 ticketTypeId: t.id,
-                salesMode: t.salesMode,
+                salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
                 sectionId: t.seatMapSectionId ?? null,
                 overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
               })),
@@ -2512,7 +2542,7 @@ export default function MapEditorPage() {
         setServerDraftRevision(draftRes.revision);
         setDraftCleanupError(null);
         setDraftCleanupTarget(null);
-      } catch (cleanErr: any) {
+      } catch (cleanErr: unknown) {
         console.warn('Could not clean up draft for show:', cleanErr);
         const errDetail = cleanErr instanceof ApiError && cleanErr.status === 409
           ? 'Bản nháp máy chủ bị xung đột (409).'
@@ -2525,7 +2555,7 @@ export default function MapEditorPage() {
         setDraftCleanupError(errDetail);
         toast.error(`Đã lưu cấu hình suất diễn thành công, nhưng chưa đồng bộ xóa được bản nháp trên máy chủ: ${errDetail}`);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setConflictMessage('Cấu hình suất diễn đã bị thay đổi trên máy chủ. Bản chỉnh sửa hiện tại được giữ nguyên; hãy tải lại dữ liệu trước khi lưu.');
       } else {
@@ -2534,12 +2564,12 @@ export default function MapEditorPage() {
     } finally {
       setSaving(false);
     }
-  }, [eventId, selectedShowId, venueId, shows, showTickets, zones, bgImageUrl, bgRotation, venueTemplateMap, serverDraftRevision, draftCleanupTarget, toast]);
+  }, [eventId, selectedShowId, venueId, shows, showTickets, zones, bgImageUrl, bgRotation, serverDraftRevision, draftCleanupTarget, toast]);
 
   const handleRetryDraftCleanup = useCallback(async () => {
     if (!eventId || !draftCleanupTarget) return;
     try {
-      const remainingShowsRecord: Record<string, any> = {};
+      const remainingShowsRecord: Record<string, ServerShowDraft> = {};
       if (serverDraftRef.current?.shows) {
         Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
       }
@@ -2584,7 +2614,7 @@ export default function MapEditorPage() {
           bgRotation: cached.bgRotation,
           ticketAssignments: (cached.tickets ?? []).map((t) => ({
             ticketTypeId: t.id,
-            salesMode: t.salesMode,
+            salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
             sectionId: t.seatMapSectionId ?? null,
             overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
           })),
@@ -2603,7 +2633,7 @@ export default function MapEditorPage() {
           bgRotation,
           ticketAssignments: showTickets.map((t) => ({
             ticketTypeId: t.id,
-            salesMode: t.salesMode,
+            salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
             sectionId: t.seatMapSectionId ?? null,
             overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
           })),
@@ -2624,7 +2654,7 @@ export default function MapEditorPage() {
       setDraftCleanupError(null);
       setDraftCleanupTarget(null);
       toast.success('Đã dọn dẹp bản nháp trên máy chủ thành công.');
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Không thể dọn bản nháp.');
     }
   }, [eventId, draftCleanupTarget, selectedShowId, shows, showTickets, zones, bgImageUrl, bgRotation, dirty, showDirty, serverDraftRevision, toast]);
@@ -2650,7 +2680,7 @@ export default function MapEditorPage() {
     pendingCommitRef.current = null;
     setShowDirty(true);
     toast.success('Đã tạo loại vé thành công.');
-  }, [selectedShowId, shows, toast]);
+  }, [selectedShowId, toast]);
 
   const handleUpdateTicketSubmit = useCallback(async (data: { name: string; price: number; capacity: number }) => {
     if (!editTicketModalTarget || !selectedShowId) return;
@@ -3836,6 +3866,16 @@ export default function MapEditorPage() {
     ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones)
     : null;
 
+  // Unified mode renders its own layout, so the read-only banner has to be shared
+  // instead of living only in the classic toolbar branch.
+  const lockBanner = mapLocked ? (
+    <div role="status" className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+      <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="min-w-0 font-semibold">{mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}</span>
+      {eventStatus !== null && <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>}
+    </div>
+  ) : null;
+
   if (isUnifiedMode) {
     const selectedShow = shows.find((s) => s.showId === selectedShowId);
     const unifiedHeaderActions = (
@@ -3843,7 +3883,7 @@ export default function MapEditorPage() {
         <button
           type="button"
           onClick={() => void handleSaveDraft()}
-          disabled={saving}
+          disabled={saving || mapLocked}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e] disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5 text-[#38bdf8]" /> Lưu nháp
@@ -3851,7 +3891,7 @@ export default function MapEditorPage() {
         <button
           type="button"
           onClick={() => void handleSaveShowConfiguration()}
-          disabled={saving || !selectedShowId}
+          disabled={saving || !selectedShowId || mapLocked}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
         >
           {saving ? (
@@ -3898,6 +3938,7 @@ export default function MapEditorPage() {
         onLogout={() => navigate('/')}
       >
         <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
+          {lockBanner}
           {/* Show Selector & Mode Bar */}
           <ShowSelectorBar
             shows={shows}
@@ -3908,7 +3949,7 @@ export default function MapEditorPage() {
             onDeleteShow={handleDeleteShowAction}
             editorMode={editorMode}
             onChangeMode={setEditorMode}
-            disabled={saving}
+            disabled={saving || mapLocked}
             hasUnsavedChanges={dirty || showDirty}
           />
 
@@ -4650,13 +4691,7 @@ export default function MapEditorPage() {
       onLogout={() => navigate('/')}
     >
       <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
-        {mapLocked && (
-          <div role="status" className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="min-w-0 font-semibold">{mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}</span>
-            {eventStatus !== null && <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>}
-          </div>
-        )}
+        {lockBanner}
         {backgroundError && (
           <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200">
             {backgroundError}
