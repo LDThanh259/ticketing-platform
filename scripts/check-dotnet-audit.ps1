@@ -4,18 +4,18 @@
 # luôn exit 0, nên tự nó không phải là một gate. Ở đây ta đọc output và fail nếu có
 # package Critical/High nằm NGOÀI danh sách baseline.
 #
-# Baseline duy nhất — R-04 trong
-# docs/reviews/2026-11-19-mvp-business-technical-traceability.md:
-#   SixLabors.ImageSharp 3.1.8 — bản vá yêu cầu license thương mại cho build Release,
-#   môi trường kiểm chứng chưa có license. Mọi advisory High/Critical khác đều fail,
-#   nên baseline không thể phình ra trong im lặng.
+# Baseline hiện RỖNG: R-04 (SixLabors.ImageSharp 3.1.8) đã đóng bằng cách thay engine
+# thumbnail sang SkiaSharp (MIT) — xem
+# docs/reviews/2026-11-19-mvp-business-technical-traceability.md.
+# Tham số -BaselinePackages vẫn giữ để khai báo exception; mỗi phần tử phải kèm owner
+# và ngày hết hạn trong PR/commit tạo ra nó.
 #
 #   pwsh ./scripts/check-dotnet-audit.ps1
 #   pwsh ./scripts/check-dotnet-audit.ps1 -Solution production/backend/Ticketing.sln
 
 param(
     [string]   $Solution = 'production/Ticketing.sln',
-    [string[]] $BaselinePackages = @('SixLabors.ImageSharp')
+    [string[]] $BaselinePackages = @()
 )
 
 $ErrorActionPreference = 'Stop'
