@@ -25,6 +25,10 @@ jobs:
       - name: Restore solution
         run: dotnet restore production/Ticketing.sln
 
+      - name: Audit NuGet dependencies
+        shell: pwsh
+        run: ./scripts/check-dotnet-audit.ps1
+
       - name: Build backend
         run: dotnet build production/Ticketing.sln --configuration Release --no-restore
 
