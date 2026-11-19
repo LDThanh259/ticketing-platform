@@ -33,13 +33,13 @@ function Get-ComposeValue([string]$name, [string]$fallback) {
 $database = Get-ComposeValue 'POSTGRES_DB' 'ticketing_dev'
 $user = Get-ComposeValue 'POSTGRES_USER' 'postgres'
 $password = Get-ComposeValue 'POSTGRES_PASSWORD' 'postgres'
-$storageProvider = if ($Storage) { $Storage } else { Get-ComposeValue 'MEDIA_STORAGE_PROVIDER' 'MinIO' }
+$storageProvider = if ($Storage) { $Storage } else { Get-ComposeValue 'MEDIA_STORAGE_PROVIDER' 'Local' }
 
 if ($database -cne 'ticketing_dev') {
     throw "Seed refused: resolved Compose database name is '$database', expected ticketing_dev."
 }
 
-# Mặc định MinIO trong docker-compose.yml; chỉ đổi khi .env override.
+# Local là mặc định của docker-compose.yml (MinIO phải bật bằng profile "minio").
 $minioUser = Get-ComposeValue 'MINIO_ROOT_USER' 'minioadmin'
 $minioPassword = Get-ComposeValue 'MINIO_ROOT_PASSWORD' 'minioadmin'
 $minioBucket = Get-ComposeValue 'MEDIA_MINIO_BUCKET' 'ticketing-media'
