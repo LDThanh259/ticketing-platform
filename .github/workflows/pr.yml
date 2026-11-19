@@ -69,6 +69,10 @@ jobs:
       - name: Restore
         run: dotnet restore production/Ticketing.sln
 
+      - name: Audit NuGet dependencies
+        shell: pwsh
+        run: ./scripts/check-dotnet-audit.ps1
+
       - name: Create isolated PostgreSQL test databases
         env:
           PGPASSWORD: ticketing
