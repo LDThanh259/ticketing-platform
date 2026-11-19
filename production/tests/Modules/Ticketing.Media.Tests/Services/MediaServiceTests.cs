@@ -100,6 +100,31 @@ public class MediaServiceTests
     }
 
     [Fact]
+    public async Task CreateDirectUpload_ImageWithUnknownMagicBytes_Rejected()
+    {
+        var svc = CreateService();
+        // GIF không có magic byte trong whitelist: trước đây file vẫn được lưu rồi mới đi
+        // vào decoder, nay phải bị từ chối ngay tại đầu pipeline.
+        var content = new MemoryStream(
+            Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"));
+
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            svc.CreateDirectUploadAsync(new DirectUploadCommand
+            {
+                OwnerModule = "Catalog",
+                OrganizationId = _organizationId,
+                OwnerEntityId = Guid.NewGuid(),
+                FileName = "avatar.png",
+                ContentType = "image/png",
+                SizeBytes = content.Length,
+                Content = content
+            }));
+
+        Assert.Empty(_storage.Objects);
+        Assert.Empty(_mediaRepo.Assets);
+    }
+
+    [Fact]
     public async Task CreateDirectUpload_Video_QueuesTranscodeAndStaysProcessing()
     {
         var svc = CreateService();
