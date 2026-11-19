@@ -55,6 +55,16 @@ RUN dotnet publish production/backend/src/Ticketing.TicketIssuance.Worker/Ticket
     --output /app/publish/ticket-issuance \
     /p:UseAppHost=false
 
+# SkiaSharp (thumbnail) chỉ ship native lib cho RID linux-x64 khi publish portable —
+# các RID khác (win-x64, osx, linux-arm, musl, ...) là ~470MB và không bao giờ chạy
+# trong image này. Phải prune ở ĐÂY (build stage) chứ không phải sau COPY: xoá ở
+# runtime stage vẫn giữ bytes trong layer trước đó. win-x64 chỉ cần cho dev/CI Windows.
+RUN for app in api ticket-issuance; do \
+        if [ -d "/app/publish/$app/runtimes" ]; then \
+            find "/app/publish/$app/runtimes" -mindepth 1 -maxdepth 1 -type d ! -name linux-x64 -exec rm -rf {} +; \
+        fi; \
+    done
+
 # ---------------------------------------------------------------------------
 # Stage runtime — image ASP.NET nhỏ nhất phù hợp (net10.0), chạy non-root
 # ---------------------------------------------------------------------------
