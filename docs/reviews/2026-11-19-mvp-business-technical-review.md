@@ -50,7 +50,7 @@ Kết quả backend và migration ở bảng trên được kiểm chứng trong
 
 **Mốc rà soát gốc:** migration database mới và backend/frontend test gates chưa đạt.
 
-**Nhánh remediation (kiểm tra local):** backend **1.685 pass, 0 fail, 0 skip**, frontend **593/593**, build Release, lint, typecheck, API drift và migration regression pass; chi tiết ở [bảng recheck](2026-11-19-mvp-business-technical-traceability.md#recheck-tren-nhanh-remediation). `npm audit` **0 vulnerability**; HtmlSanitizer/AngleSharp đã nâng bản vá. ImageSharp vẫn còn high/moderate advisory: bản vá yêu cầu license cho Release, hiện chưa có license trong môi trường kiểm chứng. R-04 còn mở, hosted CI chưa chạy lại; repo chưa đủ bằng chứng để nghiệm thu MVP/pilot.
+**Nhánh remediation (kiểm tra local):** backend **1.685 pass, 0 fail, 0 skip**, frontend **593/593**, build Release, lint, typecheck, API drift và migration regression pass; chi tiết ở [bảng recheck](2026-11-19-mvp-business-technical-traceability.md#recheck-tren-nhanh-remediation). `npm audit` **0 vulnerability**; HtmlSanitizer/AngleSharp đã nâng bản vá. ImageSharp 3.1.8 **đã được thay bằng SkiaSharp 4.157.0 (MIT)** — `dotnet list package --vulnerable --include-transitive` không còn advisory Critical/High nào và gate `scripts/check-dotnet-audit.ps1` pass với baseline rỗng; đường decode ảnh được siết thêm (từ chối magic byte lạ, whitelist định dạng tại decoder, trần dung lượng/pixel trước khi decode). R-04 đóng ở mức local, hosted CI chưa chạy lại; repo chưa đủ bằng chứng để nghiệm thu MVP/pilot.
 
 **Môi trường kiểm thử:** PostgreSQL 16, Redis 7.4.6 và RabbitMQ 4.3.6 sandbox cô lập đã chạy full backend suite, gồm 11 test từng skip vì thiếu Redis/RabbitMQ; migration regression, migrate lặp và migrate song song đã pass. Không có kết quả hosted CI mới, PayPal sandbox, staging, load test, backup/restore hay rehearsal rollback.
 
@@ -63,6 +63,6 @@ Kết quả backend và migration ở bảng trên được kiểm chứng trong
 3. Trước pilot: Product/Operations xác nhận xử lý các event VND cũ bằng inventory chỉ đọc và quyết định owner; không migrate/convert tự động.
 4. Xác định owner/ngày sign-off cho PayPal sandbox, staging rehearsal, production configuration và go-live. Test sandbox không tự tạo production approval.
 5. Xác nhận rule/risk threshold cho auto-publish khi review policy là Optional. Đây vẫn là giả định cần xác nhận trong MVP scope.
-6. Tech/Ops xác nhận license ImageSharp phù hợp và cấu hình key/file an toàn cho build CI/container để nâng bản vá, hoặc phê duyệt thay engine. Chưa có exception bảo mật được duyệt cho việc giữ ImageSharp 3.1.8.
+6. Tech/Ops xác nhận chấp thuận phương án thay engine ảnh (SkiaSharp, MIT) và cấu hình `Media:MaxImageBytes`/`Media:MaxImagePixels` theo profile pilot; hosted CI có bước `Audit NuGet dependencies` cần chạy xanh trước khi coi R-04 đóng hẳn.
 
 Guest checkout không phải blocker chính sách của MVP hiện tại vì đã được chốt tắt. Chỉ cần chủ sản phẩm quyết định lại nếu mở rộng scope.
