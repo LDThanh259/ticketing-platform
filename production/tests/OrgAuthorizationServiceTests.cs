@@ -100,13 +100,13 @@ public class OrgAuthorizationServiceTests
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
         await _roles.AddPermissionAsync(role.Id, perm.Id);
-        await Assert.ThrowsAsync<Ticketing.Core.Exceptions.NotFoundException>(() => _userRoles.AssignAsync(user, role.Id, org, null));
+        await _userRoles.AssignAsync(user, role.Id, org, null);
 
         Assert.False(await _decisions.HasPermissionAsync(user, "identity.users.lock.org", org));
     }
 
     [Fact]
-    public async Task NonMember_OrgScopedPermission_IsDenied_EvenWithRoleAssignment()
+    public async Task NonMember_CannotReceiveOrgScopedRoleAssignment_OrPermission()
     {
         var user = Guid.NewGuid();
         _store.KnownUsers[user] = 1;
@@ -115,7 +115,7 @@ public class OrgAuthorizationServiceTests
         var role = await _roles.CreateAsync(new CreateRoleRequest("org_admin", null, "organization"));
         var perm = await _permissions.CreateAsync(new CreatePermissionRequest("identity.users.lock.org", "identity", "organization"));
         await _roles.AddPermissionAsync(role.Id, perm.Id);
-        await _userRoles.AssignAsync(user, role.Id, org, null);
+        await Assert.ThrowsAsync<Ticketing.Core.Exceptions.NotFoundException>(() => _userRoles.AssignAsync(user, role.Id, org, null));
 
         Assert.False(await _decisions.HasPermissionAsync(user, "identity.users.lock.org", org));
     }

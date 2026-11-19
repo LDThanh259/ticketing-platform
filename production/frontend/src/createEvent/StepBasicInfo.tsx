@@ -114,13 +114,14 @@ export default function StepBasicInfo({
   // Tiptap Editor setup
   const editor = useEditor({
     extensions: [
-      StarterKit,
+      StarterKit.configure({ link: false, underline: false, trailingNode: false }),
       TextStyle,
       Color,
       Underline,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
     ],
     content: data.description || '',
+    shouldRerenderOnTransaction: true,
     editable: !readOnly,
     onUpdate: ({ editor }) => {
       onChange({ description: editor.getHTML() });
@@ -136,7 +137,7 @@ export default function StepBasicInfo({
   // Sync loaded description to editor when fetched asynchronously
   useEffect(() => {
     if (editor && data.description && editor.getHTML() !== data.description) {
-      editor.commands.setContent(data.description);
+      editor.commands.setContent(data.description, { emitUpdate: false });
     }
   }, [editor, data.description]);
 

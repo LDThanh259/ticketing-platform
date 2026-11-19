@@ -9,6 +9,27 @@ jobs:
     name: Build & Test Backend
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7.4.6-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4.3.6-management
+        env:
+          RABBITMQ_DEFAULT_USER: ticketing
+          RABBITMQ_DEFAULT_PASS: ticketing
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       postgres:
         image: postgres:16
         env:
@@ -23,6 +44,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      TEST_REDIS: localhost:6379
+      TEST_RABBITMQ: amqp://ticketing:ticketing@localhost:5672/
       TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing_api_tests;Username=ticketing;Password=ticketing
       ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing_api_tests;Username=ticketing;Password=ticketing
       TICKETING_TEST_DB: Host=localhost;Port=5432;Database=ticketing_booking_tests;Username=ticketing;Password=ticketing
@@ -198,6 +221,10 @@ jobs:
       - name: Run frontend tests
         working-directory: production/frontend
         run: npm test
+
+      - name: Audit frontend dependencies
+        working-directory: production/frontend
+        run: npm audit --audit-level=moderate
 
       - name: Type check
         working-directory: production/frontend

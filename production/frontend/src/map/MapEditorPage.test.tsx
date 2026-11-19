@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
 import { mapApi, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
+import { sectionToEditorZone } from './mapModel';
 import MapEditorPage, {
   MAP_DRAFT_MAX_BYTES,
   mapDraftStorageKey,
@@ -1628,10 +1629,10 @@ describe('MapEditorPage relink state', () => {
       mapImageRotation: 0,
       mapDirty: true,
       pendingRelinks: [],
-      zones: [{ ...premium(), clientId: 'c1' }],
-      baselineZones: [{ ...premium({ name: bigString }), clientId: 'c1' }],
+      zones: [{ ...sectionToEditorZone(premium()), clientId: 'c1' }],
+      baselineZones: [{ ...sectionToEditorZone(premium({ name: bigString })), clientId: 'c1' }],
     };
-    const res1 = persistMapDraft(undefined, 'venue', draftWithBigBaseline as any, 'venue-1');
+    const res1 = persistMapDraft(undefined, 'venue', draftWithBigBaseline, 'venue-1');
     expect(res1.success).toBe(true);
     const saved1 = JSON.parse(window.sessionStorage.getItem(key)!);
     expect(saved1.zones).toBeDefined();
@@ -1645,9 +1646,9 @@ describe('MapEditorPage relink state', () => {
       mapImageRotation: 0,
       mapDirty: true,
       pendingRelinks: [],
-      zones: [{ ...premium({ name: 'y'.repeat(MAP_DRAFT_MAX_BYTES + 100) }), clientId: 'c1' }],
+      zones: [{ ...sectionToEditorZone(premium({ name: 'y'.repeat(MAP_DRAFT_MAX_BYTES + 100) })), clientId: 'c1' }],
     };
-    const res2 = persistMapDraft(undefined, 'venue', draftWithGiantZones as any, 'venue-1');
+    const res2 = persistMapDraft(undefined, 'venue', draftWithGiantZones, 'venue-1');
     expect(res2.success).toBe(false);
     expect(res2.reason).toBe('too-large');
     // Existing storage was preserved!
@@ -1772,7 +1773,8 @@ describe('MapEditorPage relink state', () => {
   it('releases saving lock immediately when user switches from Venue A to Venue B while save is pending', async () => {
     let saveSignal!: AbortSignal;
     vi.mocked(mapApi.saveVenueMap).mockImplementation((_vid, _payload, opts) => {
-      saveSignal = opts?.signal!;
+      if (!opts?.signal) throw new Error('Save signal was not provided.');
+      saveSignal = opts.signal;
       return new Promise(() => {}); // never resolves
     });
     vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([
@@ -1823,7 +1825,7 @@ describe('MapEditorPage relink state', () => {
   });
 
   it('ignores stale save response when navigating A -> B -> A', async () => {
-    let resolveSaveA1!: (val: any) => void;
+    let resolveSaveA1!: (value: VenueMapDto) => void;
     vi.mocked(mapApi.saveVenueMap).mockImplementation((vid, _payload, opts) => {
       if (vid === 'venue-1') {
         return new Promise((resolve, reject) => {

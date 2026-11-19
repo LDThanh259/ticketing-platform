@@ -5,6 +5,7 @@ using Ticketing.Catalog.Application.Commands;
 using Ticketing.Catalog.Domain;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Identity.Infrastructure.Persistence;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Infrastructure.Persistence;
@@ -715,23 +716,19 @@ public sealed class CatalogPostgresRaceTests
             await using var command = connection.CreateCommand();
             command.CommandText = $"CREATE SCHEMA \"{schema}\"";
             await command.ExecuteNonQueryAsync();
-            command.CommandText = $"""
-                CREATE TABLE "{schema}".organizations (
-                    id uuid PRIMARY KEY, legal_name text NOT NULL, display_name text NOT NULL,
-                    status text NOT NULL, version integer NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
-                );
-                CREATE TABLE "{schema}".organization_members (
-                    org_id uuid NOT NULL, user_id uuid NOT NULL, status text NOT NULL
-                );
-                """;
-            await command.ExecuteNonQueryAsync();
             var builder = new NpgsqlConnectionStringBuilder(admin) { SearchPath = schema };
             var fixture = new PostgresCatalogFixture(admin, schema, builder.ConnectionString);
+            await using (var identityDb = new IdentityDbContext(
+                new DbContextOptionsBuilder<IdentityDbContext>().UseNpgsql(admin).Options))
+            {
+                await identityDb.Database.MigrateAsync();
+            }
+
             await using var db = fixture.CreateContext();
             await db.Database.MigrateAsync(migrateTo);
             await db.Database.OpenConnectionAsync();
             await using var seedOrganization = db.Database.GetDbConnection().CreateCommand();
-            seedOrganization.CommandText = "INSERT INTO \"organizations\" (id, legal_name, display_name, status, version, created_at, updated_at) VALUES (@id, 'Race', 'Race', 'active', 1, now(), now())";
+            seedOrganization.CommandText = "INSERT INTO identity.organizations (id, legal_name, display_name, status, version, created_at, updated_at) VALUES (@id, 'Race', 'Race', 'active', 1, now(), now()) ON CONFLICT (id) DO NOTHING";
             var organizationParameter = seedOrganization.CreateParameter();
             organizationParameter.ParameterName = "id";
             organizationParameter.Value = Organization;

@@ -5,9 +5,11 @@
 **Phạm vi:** production/MVP trong `production/`, yêu cầu nghiệp vụ trong `docs/product/`, API/schema/test/CI hiện hành. Prototype, spike và tài liệu lịch sử chỉ dùng làm ngữ cảnh.
 **Thay đổi sản phẩm:** không sửa source hoặc dữ liệu sản phẩm; chỉ thêm báo cáo này và [ma trận truy vết, backlog xử lý](2026-11-19-mvp-business-technical-traceability.md).
 
+> **Cập nhật remediation cùng ngày:** các kết quả ban đầu dưới đây mô tả mốc rà soát trên `develop`; việc kiểm chứng lại sau thay đổi trên nhánh `mvp-readiness-remediation` được ghi tại mục [Recheck trên nhánh remediation](2026-11-19-mvp-business-technical-traceability.md#recheck-tren-nhanh-remediation). Đây là snapshot rà soát gốc, không phải số gate mới nhất.
+
 ## Kết luận
 
-Luồng MVP chính đã có implementation đáng kể: organization/RBAC, event và map, giữ vé/đơn hàng, payment settlement, phát hành vé và check-in. Một số test PostgreSQL chuyên biệt cho allocation, payment muộn và webhook lặp đã có trong repo. Tuy nhiên trạng thái hiện tại **chưa đạt readiness để nghiệm thu MVP/pilot**: bootstrap schema trên database mới thất bại, backend/frontend CI gates đang đỏ và chưa có bằng chứng PayPal sandbox E2E hoặc staging rehearsal.
+Luồng MVP chính đã có implementation đáng kể: organization/RBAC, event và map, giữ vé/đơn hàng, payment settlement, phát hành vé và check-in. Tại mốc rà soát gốc, repo **chưa đạt readiness để nghiệm thu MVP/pilot** do migration database mới và backend/frontend test gates đang đỏ; cũng chưa có bằng chứng PayPal sandbox E2E hoặc staging rehearsal. Recheck sau remediation đã xử lý migration và làm xanh các gate local; bằng chứng hosted CI, provider và môi trường triển khai vẫn còn mở như nêu dưới đây.
 
 Đây là kết luận về repo và môi trường kiểm chứng hiện có, **không phải kết luận về trạng thái production**. Không truy cập production, không gọi provider thật, không chạy load/restore trên staging và không thay đổi dữ liệu ứng dụng. Toàn bộ PostgreSQL trong đợt kiểm chứng là container sandbox riêng `ticketing-audit-pg-ade1b9b7`, dùng dữ liệu tổng hợp.
 
@@ -18,7 +20,7 @@ Luồng MVP chính đã có implementation đáng kể: organization/RBAC, event
 - [API audit](../api-audit/README.md) mô tả tĩnh 11 module, 56 nhóm chức năng và 228 method/path; báo cáo đó không chứng minh cấu hình, dữ liệu hay trạng thái runtime của môi trường triển khai.
 - Các lệnh chính: `dotnet build production/Ticketing.sln --configuration Release --no-restore`; `scripts/test.ps1`; `npm test`; `npm run lint`; `npm run typecheck`; `npm run build`; `dotnet list production/Ticketing.sln package --vulnerable --include-transitive`; sinh API types từ `docs/api/openapi.yaml` và so sánh sau khi chuẩn hóa newline.
 
-## Kết quả kiểm chứng
+## Kết quả kiểm chứng tại mốc rà soát gốc
 
 | Gate | Kết quả trên mốc rà soát | Ý nghĩa |
 |---|---|---|
@@ -32,7 +34,7 @@ Luồng MVP chính đã có implementation đáng kể: organization/RBAC, event
 | Dependency audit | npm snapshot: **6 high, 28 moderate** (34 mục trong dependency tree; direct có `react-router-dom` và `vite` mức high). NuGet: ImageSharp 3.1.8 có high advisories; AngleSharp 0.17.1 và HtmlSanitizer 8.0.744 có moderate advisories | Chưa phân tích reachability/exploitability hoặc tách đầy đủ build/test graph với production runtime; cần triage và nâng phiên bản phù hợp. Không diễn giải số advisory thành khai thác đã xảy ra. |
 | PayPal sandbox / staging / production | Chưa kiểm chứng | Chưa có PayPal sandbox E2E, staging rehearsal/rollback, inventory sự kiện VND hiện hữu hay xác nhận cấu hình ngoài repo. Không có cơ sở tuyên bố production-ready. |
 
-Kết quả backend và migration được kiểm chứng trong database container sandbox; frontend chạy trên working copy tại mốc trên. Các suite nhắm riêng theo finding cần chạy lại sau khi sửa. Tệp audit npm, báo cáo JSON test và file API sinh tạm đã được xóa sau khi tổng hợp.
+Kết quả backend và migration ở bảng trên được kiểm chứng trong database container sandbox; frontend chạy trên working copy tại mốc rà soát gốc. Tệp audit npm, báo cáo JSON test và file API sinh tạm đã được xóa sau khi tổng hợp. Recheck của nhánh remediation được ghi riêng trong [traceability report](2026-11-19-mvp-business-technical-traceability.md#recheck-tren-nhanh-remediation).
 
 ## Đối chiếu finding cũ
 
@@ -46,9 +48,11 @@ Kết quả backend và migration được kiểm chứng trong database contain
 
 ## Readiness
 
-**Repo:** có nền tảng chức năng và test cho phần lớn luồng cốt lõi, nhưng chưa ready cho nghiệm thu MVP vì migration database mới hỏng và các backend/frontend gates chưa đạt. Dependency advisories cần được triage trước khi mở pilot công khai.
+**Mốc rà soát gốc:** migration database mới và backend/frontend test gates chưa đạt.
 
-**Môi trường kiểm thử:** PostgreSQL 16 sandbox cô lập sẵn sàng dùng để kiểm thử; nhưng migration thất bại nên chưa sẵn sàng làm baseline green. Frontend build/typecheck hoạt động, còn lint/test không đạt. Không có kết quả hosted CI mới, PayPal sandbox, staging, load test, backup/restore hay rehearsal rollback trong lần rà soát này.
+**Nhánh remediation (kiểm tra local):** backend **1.685 pass, 0 fail, 0 skip**, frontend **593/593**, build Release, lint, typecheck, API drift và migration regression pass; chi tiết ở [bảng recheck](2026-11-19-mvp-business-technical-traceability.md#recheck-tren-nhanh-remediation). `npm audit` **0 vulnerability**; HtmlSanitizer/AngleSharp đã nâng bản vá. ImageSharp vẫn còn high/moderate advisory: bản vá yêu cầu license cho Release, hiện chưa có license trong môi trường kiểm chứng. R-04 còn mở, hosted CI chưa chạy lại; repo chưa đủ bằng chứng để nghiệm thu MVP/pilot.
+
+**Môi trường kiểm thử:** PostgreSQL 16, Redis 7.4.6 và RabbitMQ 4.3.6 sandbox cô lập đã chạy full backend suite, gồm 11 test từng skip vì thiếu Redis/RabbitMQ; migration regression, migrate lặp và migrate song song đã pass. Không có kết quả hosted CI mới, PayPal sandbox, staging, load test, backup/restore hay rehearsal rollback.
 
 **Production:** chưa đánh giá được readiness. Cấu hình/secret runtime, provider, topology, backup/restore, capacity, staging sign-off và go-live approval không được xác nhận từ repo hoặc môi trường sandbox.
 
@@ -59,5 +63,6 @@ Kết quả backend và migration được kiểm chứng trong database contain
 3. Trước pilot: Product/Operations xác nhận xử lý các event VND cũ bằng inventory chỉ đọc và quyết định owner; không migrate/convert tự động.
 4. Xác định owner/ngày sign-off cho PayPal sandbox, staging rehearsal, production configuration và go-live. Test sandbox không tự tạo production approval.
 5. Xác nhận rule/risk threshold cho auto-publish khi review policy là Optional. Đây vẫn là giả định cần xác nhận trong MVP scope.
+6. Tech/Ops xác nhận license ImageSharp phù hợp và cấu hình key/file an toàn cho build CI/container để nâng bản vá, hoặc phê duyệt thay engine. Chưa có exception bảo mật được duyệt cho việc giữ ImageSharp 3.1.8.
 
 Guest checkout không phải blocker chính sách của MVP hiện tại vì đã được chốt tắt. Chỉ cần chủ sản phẩm quyết định lại nếu mở rộng scope.

@@ -56,6 +56,7 @@ function renderPage() {
           <Route path="/my-events/:eventId/reports" element={<LocationProbe />} />
           <Route path="/my-events/:eventId/map" element={<LocationProbe />} />
           <Route path="/edit/:id" element={<LocationProbe />} />
+          <Route path="*" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>
     </ToastProvider>,
@@ -107,16 +108,19 @@ describe('MyEventsPage quick actions', () => {
   });
 
   it.each([
-    ['Tổng quan', '/my-events/event-1'],
-    ['Thành viên', '/my-events/event-1/attendees'],
-    ['Đơn hàng', '/my-events/event-1/reports?tab=orders'],
+    ['Tổng quan', '/my-events/overview?eventId=event-1'],
+    ['Vé & check-in', '/my-events/tickets?eventId=event-1'],
+    ['Đơn hàng', '/my-events/orders?eventId=event-1'],
     ['Sơ đồ ghế', '/my-events/event-1/map'],
     ['Chỉnh sửa', '/edit/event-1'],
   ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
     renderPage();
     await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    const actions = screen.getAllByRole('button', { name: label });
+    const eventAction = actions[actions.length - 1];
+    if (!eventAction) throw new Error(`quick action not found: ${label}`);
+    fireEvent.click(eventAction);
 
     await waitFor(() => expect(currentPath).toBe(expected));
   });
@@ -158,7 +162,7 @@ describe('MyEventsPage quick actions', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Thành viên/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Vé & check-in/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Tổng quan/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Đơn hàng/ })).toBeNull();
     // "Sơ đồ ghế" không phụ thuộc quyền bán hàng nên vẫn còn.
