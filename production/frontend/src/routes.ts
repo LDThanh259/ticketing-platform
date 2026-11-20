@@ -9,12 +9,8 @@ import { NotificationsPage } from './admin/notification/NotificationsPage';
 import { NotificationConfigPage } from './admin/notification/NotificationConfigPage';
 import { PreferencesPage } from './admin/notification/PreferencesPage';
 import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
-import ThemeLab from './theme/ThemeLab';
 import DashboardDefault from './views/admin/default';
-import DataTables from './views/admin/dataTables';
-import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
-import RTL from './views/admin/rtl';
 import { EventReviewPage } from './admin/catalog/EventReviewPage';
 import { FeePoliciesPage } from './admin/finance/FeePoliciesPage';
 import { PaymentReviewPage } from './admin/finance/PaymentReviewPage';
@@ -179,41 +175,11 @@ export const adminRoutes: (AppRoute & {
     component: DeviceTokensPage,
   },
   {
-    name: 'Bảng dữ liệu',
-    path: 'data-tables',
-    icon: 'table',
-    group: 'Thông báo',
-    component: DataTables,
-  },
-  {
-    name: 'Chợ NFT',
-    path: 'marketplace',
-    icon: 'store',
-    group: 'Khác',
-    component: NFTMarketplace,
-    secondary: true,
-  },
-  {
     name: 'Hồ sơ',
     path: 'profile',
     icon: 'user',
     group: 'Khác',
     component: Profile,
-  },
-  {
-    name: 'Quản trị RTL',
-    path: 'rtl',
-    icon: 'globe',
-    group: 'Khác',
-    component: RTL,
-  },
-  {
-    name: 'Thử giao diện',
-    path: 'theme-lab',
-    icon: 'palette',
-    group: 'Khác',
-    component: ThemeLab,
-    secondary: true,
   },
 ].map((route) =>
   // Route nào không khai báo quyền nào thì mặc định role admin — như `permissionKeys`
