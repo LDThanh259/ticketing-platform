@@ -4,11 +4,17 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { formatMinor } from '../../shared/money';
 import { useAuth } from '../../shared/auth';
 import { operationError } from '../../shared/operationErrors';
+import { formatDateTime } from '../catalogLabels';
 import { EventPayoutsPanel } from './EventPayoutsPanel';
 import './payouts.css';
 
 const field = 'payout-input';
 const button = 'payout-button';
+/** Ngày theo giờ máy người dùng, không phải UTC — xem `localDateInputValue`. */
+function localDateInputValue(date = new Date()): string {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+}
 type Payout = {
   orderId: string;
   amountMinor: number | null;
@@ -152,11 +158,15 @@ export function PayoutsPage() {
               {error}
             </p>
           )}
-          {notice && <p role="status">{notice}</p>}
+          {notice && (
+            <p className="ui-success-banner" role="status">
+              {notice}
+            </p>
+          )}
           {data && (
             <form
               onSubmit={(e) => void submit(e)}
-              className="space-y-4 rounded-xl border border-border bg-surface p-5"
+              className="t-panel t-panel-bd space-y-4"
             >
               <dl className="grid gap-4 sm:grid-cols-3">
                 <div>
@@ -180,7 +190,7 @@ export function PayoutsPage() {
               </dl>
               {data.confirmedAt && (
                 <p className="text-sm text-muted">
-                  Xác nhận lúc {new Date(data.confirmedAt).toLocaleString('vi-VN')}
+                  Xác nhận lúc {formatDateTime(data.confirmedAt)}
                 </p>
               )}
               {transition && (
@@ -209,7 +219,7 @@ export function PayoutsPage() {
                     Tôi đã kiểm tra chứng từ và xác nhận chuyển sang bước tiếp theo.
                   </label>
                   <button
-                    className={button}
+                    className="payout-primary"
                     disabled={busy || !confirmed || data.amountMinor === null}
                   >
                     {transition === 'reconcile'
@@ -237,7 +247,7 @@ export function PayoutsPage() {
 }
 
 function DailyRefunds() {
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateInputValue());
   const [data, setData] = useState<{
     date: string;
     totals: { currency: string; refundCount: number; grossRefundedMinor: number }[];
@@ -258,7 +268,7 @@ function DailyRefunds() {
     }
   };
   return (
-    <section className="space-y-4 rounded-xl border border-border bg-surface p-5">
+    <section className="t-panel t-panel-bd space-y-4">
       <h2 className="text-lg font-bold">Hoàn tiền theo ngày (UTC)</h2>
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => void load(e)}>
         <label className="grid gap-1 text-sm">
