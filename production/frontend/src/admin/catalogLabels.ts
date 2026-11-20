@@ -24,7 +24,7 @@ export const EVENT_STATUS_LABELS: Record<EventStatusNumber, string> = {
 
 /** Backend enum EventMode. */
 export const EVENT_MODE_LABELS: Record<EventModeNumber, string> = {
-  0: 'Offline',
+  0: 'Trực tiếp',
   1: 'Trực tuyến',
 };
 
