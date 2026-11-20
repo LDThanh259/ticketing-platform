@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Loader2, RefreshCw, Users } from 'lucide-react';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
+import { AppLink } from '../../components/common/AppLink';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { operationError } from '../../shared/operationErrors';
 import { getCurrentOrganizationId, setCurrentOrganizationId } from '../../shared/organizationContext';
+import { DataState, PageHeader } from '../ui';
 
 type Org = { id: string; displayName: string; status: string };
 type Member = {
@@ -23,6 +26,18 @@ type RoleAssignment = { roleId: string; roleName: string; orgId?: string | null 
 type PermissionAssignment = { permissionId: string; permissionKey: string; effect: 'allow' | 'deny' };
 
 const field = 'form-select';
+
+/** id của panel phân quyền; nút "Vai trò và quyền" trỏ vào đây bằng aria-controls. */
+const MEMBER_EDITOR_ID = 'member-access-panel';
+
+/** Người dùng yêu cầu giảm chuyển động thì cuộn tức thì, không cuộn mượt. */
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 export function OrgMembersPage() {
   const confirm = useConfirm();
@@ -62,6 +77,7 @@ export function OrgMembersPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const editorRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,8 +122,8 @@ export function OrgMembersPage() {
       return;
     }
     const targetOrgId = orgId;
-    setMembers([]);
-    setMembersOrgId('');
+    // Giữ danh sách cũ trong lúc tải tổ chức mới: xoá trắng làm hàng biến mất
+    // rồi hiện lại. `membersOrgId` cho biết danh sách đang giữ thuộc tổ chức nào.
     setLoadingMembers(true);
     setMemberError('');
     try {
@@ -138,6 +154,22 @@ export function OrgMembersPage() {
     void loadMembers(controller.signal);
     return () => controller.abort();
   }, [loadMembers]);
+
+  // Panel phân quyền nằm ở cuối trang: mở là cuộn tới, không bắt người dùng tự tìm.
+  useEffect(() => {
+    if (!selected) return;
+    editorRef.current?.scrollIntoView?.({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }, [selected]);
+
+  /** Nút "Làm mới" ở header dùng lại đúng hàm tải của danh sách thành viên. */
+  const refresh = async () => {
+    setNotice('');
+    setError('');
+    await loadMembers();
+  };
 
   useEffect(() => {
     if (!orgId || !canManageOrg) {
@@ -224,7 +256,12 @@ export function OrgMembersPage() {
     return () => controller.abort();
   }, [canManageOrg, loadAssignments, selected]);
 
-  const memberByUserId = useMemo(() => new Map(members.map((member) => [member.userId, member] as const)), [members]);
+  // Chỉ coi là thành viên của tổ chức đang chọn: danh sách cũ vẫn hiện trong
+  // lúc tải nhưng không được dùng cho kiểm tra "thêm lại" của tổ chức mới.
+  const memberByUserId = useMemo(
+    () => new Map((membersOrgId === orgId ? members : []).map((member) => [member.userId, member] as const)),
+    [members, membersOrgId, orgId]
+  );
   const updateUrlOrganization = (nextOrgId: string) => {
     const next = new URLSearchParams(searchParams);
     if (nextOrgId) next.set('orgId', nextOrgId);
@@ -342,22 +379,46 @@ export function OrgMembersPage() {
   };
 
   const selectedOrg = orgs.find((org) => org.id === orgId);
-  const visibleMembers = membersOrgId === orgId ? members : [];
-  const loading = loadingOrgs || loadingMembers || (!!orgId && membersOrgId !== orgId && !memberError);
+  const membersReady = membersOrgId === orgId;
+  // Hàng của tổ chức trước vẫn nằm đó trong lúc tải tổ chức mới (không nhảy
+  // layout); DataState chỉ hiện khi chưa có gì để hiện.
+  const visibleMembers = members;
+  const rowsStale = !membersReady;
+  const loading = loadingOrgs || loadingMembers || (!!orgId && !membersReady && !memberError);
+  // Ba banner lỗi rời (tổ chức / thành viên / thao tác) gộp về một chỗ.
+  const bannerError = orgError || memberError || error;
+  // Số thành viên chỉ nêu khi danh sách đã thuộc về tổ chức đang chọn.
+  const memberCountLabel =
+    !loading && membersReady && orgId
+      ? ` ${visibleMembers.length.toLocaleString('vi-VN')} thành viên.`
+      : '';
 
   return (
-    <section className="t-stack" aria-labelledby="org-members-title">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title" id="org-members-title">Thành viên tổ chức</h2>
-          <p className="page-subtitle">Thành viên và phân quyền áp dụng trên toàn tổ chức, có thể ảnh hưởng các sự kiện khác thuộc tổ chức này.</p>
-        </div>
-      </div>
+    <section className="t-stack">
+      <PageHeader
+        eyebrow="Hệ thống"
+        title="Thành viên tổ chức"
+        description={
+          <>
+            Thành viên và phân quyền áp dụng trên toàn tổ chức, có thể ảnh hưởng các sự kiện khác thuộc tổ chức này.
+            {selectedOrg ? ` Đang xem ${selectedOrg.displayName}.${memberCountLabel}` : ''}
+          </>
+        }
+        actions={
+          <>
+            <button className="btn btn-secondary" type="button" onClick={() => void refresh()} disabled={busy}>
+              <RefreshCw className={loading ? 't-ic t-ic-s t-spin' : 't-ic t-ic-s'} aria-hidden="true" />
+              Làm mới
+            </button>
+            <AppLink className="btn btn-secondary" to="/admin/organizations">
+              Danh sách tổ chức
+            </AppLink>
+          </>
+        }
+      />
 
-      {orgError && <div className="ui-error-banner" role="alert">{orgError}</div>}
-      {memberError && <div className="ui-error-banner" role="alert">{memberError}</div>}
-      {error && <div className="ui-error-banner" role="alert">{error}</div>}
-      {notice && <p role="status">{notice}</p>}
+      {bannerError && <div className="ui-error-banner" role="alert">{bannerError}</div>}
+      {notice && <p className="ui-success-banner" role="status">{notice}</p>}
 
       <div className="t-panel">
         <div className="t-panel-bd">
@@ -377,7 +438,6 @@ export function OrgMembersPage() {
           {loadingOrgs && <p role="status">Đang tải tổ chức…</p>}
           {!loadingOrgs && !orgError && orgs.length === 0 && <p className="t-hint">Bạn chưa có quyền truy cập tổ chức nào đang hoạt động.</p>}
           {!loadingOrgs && orgs.length > 1 && !orgId && <p className="t-hint">Chọn một tổ chức để xem thành viên.</p>}
-          {selectedOrg && <p className="t-hint">Đang xem: <strong>{selectedOrg.displayName}</strong></p>}
         </div>
       </div>
 
@@ -411,24 +471,42 @@ export function OrgMembersPage() {
 
       <div className="t-panel">
         <div className="t-panel-hd"><div><div className="t-panel-t">Thành viên{selectedOrg ? ` · ${selectedOrg.displayName}` : ''}</div><div className="t-panel-x">Tài khoản và trạng thái membership là hai trạng thái riêng.</div></div></div>
-        <div className="t-panel-bd">
-          {loading && <p role="status">Đang tải thành viên…</p>}
+        <div className="t-panel-bd" aria-busy={loading || undefined}>
+          {/* Chỉ hiện trạng thái tải khi chưa có hàng nào để giữ chỗ. */}
+          {loading && visibleMembers.length === 0 && (
+            <DataState
+              tone="loading"
+              title="Đang tải thành viên…"
+              icon={<Loader2 className="t-ic t-ic-s t-spin" aria-hidden="true" />}
+            />
+          )}
           {!loading && !orgId && orgs.length > 0 && <p className="t-hint">Chọn tổ chức để xem thành viên.</p>}
-          {!loading && orgId && !memberError && visibleMembers.length === 0 && <p className="t-hint">Tổ chức này chưa có thành viên đang hoạt động.</p>}
-          {!loading && visibleMembers.length > 0 && <div className="t-stack">
+          {!loading && membersReady && orgId && !memberError && visibleMembers.length === 0 && (
+            <DataState
+              tone="empty"
+              title="Chưa có thành viên"
+              description="Tổ chức này chưa có thành viên đang hoạt động."
+              icon={<Users className="t-ic" aria-hidden="true" />}
+            />
+          )}
+          {loading && rowsStale && visibleMembers.length > 0 && (
+            <p className="t-hint">Đang tải thành viên của tổ chức vừa chọn…</p>
+          )}
+          {visibleMembers.length > 0 && <div className="t-stack">
             {visibleMembers.map((member) => {
               const isSelf = member.userId === session?.subject;
               return <article className="t-panel" key={member.userId}>
                 <div className="t-panel-bd">
-                  <div className="filter-row">
+                  <div className="t-member-row">
                     <div>
                       <strong>{member.displayName || member.email || member.userId}</strong>
                       {member.email && member.displayName && <div className="t-hint">{member.email}</div>}
                     </div>
                     <div className="t-bd t-bd-plain">{membershipStatusLabel(member.status)}</div>
-                    {member.status !== 'left' && canManageOrg && !isSelf && <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={() => void mutateMember(member, member.status === 'active' ? 'suspended' : 'active')}>{member.status === 'active' ? 'Tạm đình chỉ' : 'Kích hoạt lại'}</button>}
-                    {member.status !== 'left' && canManageGlobally && !isSelf && <button className="btn btn-danger btn-sm" type="button" disabled={busy} onClick={() => void mutateMember(member, 'left')}>Gỡ khỏi tổ chức</button>}
-                    {canManageOrg && member.status === 'active' && <button className="btn btn-secondary btn-sm" type="button" aria-expanded={selected?.userId === member.userId} onClick={() => setSelected((current) => current?.userId === member.userId ? null : member)}>{selected?.userId === member.userId ? 'Đóng phân quyền' : 'Vai trò và quyền'}</button>}
+                    {/* Hàng của tổ chức trước chỉ để giữ chỗ: không thao tác trên đó. */}
+                    {member.status !== 'left' && canManageOrg && !isSelf && <button className="btn btn-secondary btn-sm" type="button" disabled={busy || rowsStale} onClick={() => void mutateMember(member, member.status === 'active' ? 'suspended' : 'active')}>{member.status === 'active' ? 'Tạm đình chỉ' : 'Kích hoạt lại'}</button>}
+                    {member.status !== 'left' && canManageGlobally && !isSelf && <button className="btn btn-danger btn-sm" type="button" disabled={busy || rowsStale} onClick={() => void mutateMember(member, 'left')}>Gỡ khỏi tổ chức</button>}
+                    {canManageOrg && member.status === 'active' && <button className="btn btn-secondary btn-sm" type="button" disabled={rowsStale} aria-expanded={selected?.userId === member.userId} aria-controls={selected?.userId === member.userId ? MEMBER_EDITOR_ID : undefined} onClick={() => setSelected((current) => current?.userId === member.userId ? null : member)}>{selected?.userId === member.userId ? 'Đóng phân quyền' : 'Vai trò và quyền'}</button>}
                   </div>
                   {isSelf && <p className="t-hint">Bạn không thể tự tạm đình chỉ hoặc rời khỏi tổ chức tại đây.</p>}
                 </div>
@@ -438,7 +516,7 @@ export function OrgMembersPage() {
         </div>
       </div>
 
-      {selected && canManageOrg && <section className="t-panel" aria-labelledby="member-access-title">
+      {selected && canManageOrg && <section className="t-panel" id={MEMBER_EDITOR_ID} ref={editorRef} aria-labelledby="member-access-title">
         <div className="t-panel-hd"><div><h3 className="t-panel-t" id="member-access-title">Quyền truy cập · {selected.displayName || selected.email || selected.userId}</h3><div className="t-panel-x">Vai trò và quyền riêng chỉ áp dụng trong tổ chức đang chọn.</div></div></div>
         <div className="t-panel-bd">
           {catalogError && <p className="ui-error-banner" role="alert">{catalogError}</p>}
