@@ -4,6 +4,7 @@ import { ApiError } from '../../shared/apiTypes';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { formatMinor } from '../../shared/money';
 import { useAuth } from '../../shared/auth';
+import { DataState, Pagination, StatusBadge } from '../ui';
 
 const API = '/api/admin/payment-exceptions';
 const PAGE_SIZE = 25;
@@ -11,6 +12,18 @@ const PAYMENT_REVIEW = 'PaymentRequiresManualReview';
 const AMOUNT_MISMATCH = 'AmountMismatch';
 const REFUND_PENDING = 'RefundPendingProviderConfirmation';
 const PAYMENT_REFUND_PERMISSION = 'financial.payments.refund.global';
+
+/** Nhãn tiếng Việt cho `paymentStatus` của payment attempt. Mã lạ → giữ nguyên. */
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  Paid: 'Đã thanh toán',
+  Pending: 'Đang chờ',
+  Failed: 'Thất bại',
+  Refunded: 'Đã hoàn tiền',
+  Refunding: 'Đang hoàn tiền',
+  Cancelled: 'Đã hủy',
+  Authorized: 'Đã ủy quyền',
+  UnknownPendingReconciliation: 'Chưa xác định, chờ đối soát',
+};
 
 type PaymentException = {
   exceptionId: string;
@@ -213,31 +226,29 @@ export function PaymentReviewPage() {
           Loại ngoại lệ
           <select className={fieldClass} value={type} onChange={(event) => { setPage(1); setType(event.target.value); }}>
             <option value="">Tất cả loại</option>
-            <option value={PAYMENT_REVIEW}>Cần kiểm tra payment</option>
+            <option value={PAYMENT_REVIEW}>Cần kiểm tra thanh toán</option>
             <option value={AMOUNT_MISMATCH}>Sai lệch số tiền</option>
             <option value={REFUND_PENDING}>Đang chờ xác nhận hoàn tiền</option>
           </select>
         </label>
-        <label className="flex min-h-11 items-center gap-3 self-end rounded-lg border border-border bg-base px-3 py-2 text-sm font-semibold text-ink">
+        <label className="t-check-row self-end">
           <input className="size-4 accent-current" type="checkbox" checked={manualOnly} onChange={(event) => { setPage(1); setManualOnly(event.target.checked); }} />
           Chỉ việc cần rà soát
         </label>
-        <label className="flex min-h-11 items-center gap-3 self-end rounded-lg border border-border bg-base px-3 py-2 text-sm font-semibold text-ink">
+        <label className="t-check-row self-end">
           <input className="size-4 accent-current" type="checkbox" checked={excludeAcknowledged} onChange={(event) => { setPage(1); setExcludeAcknowledged(event.target.checked); }} />
           Ẩn mục đã tiếp nhận
         </label>
       </section>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
         <section className="rounded-xl border border-border bg-surface p-4" aria-labelledby="payment-queue-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="payment-queue-heading" className="text-sm font-bold text-ink">Hàng chờ xử lý</h2>
+            <h2 id="payment-queue-heading" className="t-panel-t">Hàng chờ xử lý</h2>
             <span className="text-sm text-muted">{total.toLocaleString('vi-VN')} mục</span>
           </div>
-          {loading ? <p role="status" className="mt-4 text-sm text-muted">Đang tải giao dịch…</p> : items.length === 0 ? (
-            <div className="mt-4 rounded-lg border border-dashed border-border p-5 text-sm text-muted">
-              Không có ngoại lệ phù hợp với bộ lọc.
-            </div>
+          {loading ? <DataState tone="loading" title="Đang tải giao dịch…" /> : items.length === 0 ? (
+            <DataState tone="empty" title="Không có ngoại lệ phù hợp" description="Nới bộ lọc hoặc tải lại hàng chờ để thử lại." />
           ) : (
             <ul className="mt-3 space-y-2">
               {items.map((item) => (
@@ -253,9 +264,7 @@ export function PaymentReviewPage() {
                         <span className="block break-all text-sm font-bold text-ink">Đơn {shortId(item.orderId)}</span>
                         <span className="mt-1 block text-sm text-muted">{typeLabel(item.type)} · {item.provider}</span>
                       </span>
-                      <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-800">
-                        {statusLabel(item.status)}
-                      </span>
+                      <span className="shrink-0"><StatusBadge tone={statusTone(item.status)}>{statusLabel(item.status)}</StatusBadge></span>
                     </span>
                     <span className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span className="font-semibold text-ink">{formatMinor(item.amountMinor, item.currency)}</span>
@@ -266,43 +275,45 @@ export function PaymentReviewPage() {
               ))}
             </ul>
           )}
-          <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
-            <span className="text-xs text-muted">Trang {page} / {pageCount}</span>
-            <div className="flex gap-2">
-              <button type="button" className={buttonClass} onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1 || loading}>Trước</button>
-              <button type="button" className={buttonClass} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} disabled={page >= pageCount || loading}>Sau</button>
-            </div>
+          <div className="mt-4 border-t border-border pt-3">
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              onChange={(next) => { if (!loading) setPage(next); }}
+              summary={`Trang ${page} / ${pageCount}`}
+            />
           </div>
         </section>
 
         <section className="rounded-xl border border-border bg-surface p-4 lg:sticky lg:top-4 lg:self-start" aria-labelledby="payment-detail-heading">
-          <h2 id="payment-detail-heading" className="text-sm font-bold text-ink">Chi tiết và thao tác</h2>
+          <h2 id="payment-detail-heading" className="t-panel-t">Chi tiết và thao tác</h2>
+          {error && <div className="ui-error-banner mt-4" role="alert">{error}</div>}
           {!selected ? (
             <p className="mt-4 text-sm text-muted">Chọn một mục trong hàng chờ để xem chi tiết.</p>
           ) : (
             <>
               <div className="mt-4 flex items-start gap-3">
-                <span className="rounded-lg bg-amber-500/10 p-2 text-amber-800" aria-hidden="true">
+                <span className="rounded-lg bg-amber-500/10 p-2 text-[color:var(--t-warn)]" aria-hidden="true">
                   {selected.requiresManualReview || selected.paymentAttemptRequiresManualReview
                     ? <AlertTriangle size={20} /> : <Clock3 size={20} />}
                 </span>
                 <div className="min-w-0">
                   <p className="font-bold text-ink">{typeLabel(selected.type)}</p>
-                  <p className="mt-1 text-sm text-muted">{statusLabel(selected.status)} · payment {selected.paymentStatus}</p>
+                  <p className="mt-1 text-sm text-muted">{statusLabel(selected.status)} · {paymentStatusLabel(selected.paymentStatus)}</p>
                 </div>
               </div>
 
               <dl className="mt-4 grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2">
-                <Detail label="Order ID" value={selected.orderId} />
-                <Detail label="Payment attempt" value={selected.paymentAttemptId} />
+                <Detail label="Mã đơn" value={selected.orderId} />
+                <Detail label="Lần thử thanh toán" value={selected.paymentAttemptId} />
                 <Detail label="Số tiền dự kiến" value={formatMinor(selected.amountMinor, selected.currency)} />
                 <Detail label="Số tiền cổng báo" value={selected.actualAmountMinor == null ? '—' : formatMinor(selected.actualAmountMinor, selected.actualCurrency ?? selected.currency)} />
                 <Detail label="Cổng thanh toán" value={selected.provider} />
                 <Detail label="Số lần đối soát" value={String(selected.reconciliationAttempts)} />
                 <Detail label="Tạo lúc" value={formatDate(selected.createdAt)} />
-                <Detail label="Payment reference" value={selected.providerReference} copyable />
-                {selected.providerRefundReference && <Detail label="Refund reference" value={selected.providerRefundReference} copyable />}
-                {selected.providerEventKey && <Detail label="Provider event" value={selected.providerEventKey} copyable />}
+                <Detail label="Mã tham chiếu thanh toán" value={selected.providerReference} copyable />
+                {selected.providerRefundReference && <Detail label="Mã tham chiếu hoàn tiền" value={selected.providerRefundReference} copyable />}
+                {selected.providerEventKey && <Detail label="Sự kiện từ cổng thanh toán" value={selected.providerEventKey} copyable />}
               </dl>
 
               {(selected.reason || selected.reconciliationNote) && (
@@ -390,15 +401,17 @@ export function PaymentReviewPage() {
   );
 }
 
+type CopyState = 'idle' | 'done' | 'error';
+
 function Detail({ label, value, copyable = false }: { label: string; value: string; copyable?: boolean }) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<CopyState>('idle');
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      setCopyState('done');
+      window.setTimeout(() => setCopyState('idle'), 2000);
     } catch {
-      setCopied(false);
+      setCopyState('error');
     }
   };
   return (
@@ -406,11 +419,20 @@ function Detail({ label, value, copyable = false }: { label: string; value: stri
       <dt className="text-xs font-semibold text-muted">{label}</dt>
       <dd className="mt-1 flex min-w-0 items-start justify-between gap-2 break-all text-ink">
         <span>{value}</span>
-        {copyable && <button type="button" className="shrink-0 rounded p-1 text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={copied ? `Đã sao chép ${label}` : `Sao chép ${label}`} onClick={() => void copy()}>
-          <span className="flex min-h-11 min-w-11 items-center justify-center"><Copy size={14} aria-hidden="true" /></span>
-          <span className="sr-only">{copied ? 'Đã sao chép' : 'Sao chép'}</span>
-        </button>}
+        {copyable && (
+          <span className="flex shrink-0 items-center gap-1">
+            {copyState === 'done' && <StatusBadge tone="success">Đã chép</StatusBadge>}
+            <button type="button" className="shrink-0 rounded p-1 text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={copyState === 'done' ? `Đã sao chép ${label}` : `Sao chép ${label}`} onClick={() => void copy()}>
+              <span className="flex min-h-11 min-w-11 items-center justify-center"><Copy size={14} aria-hidden="true" /></span>
+            </button>
+          </span>
+        )}
       </dd>
+      {copyState === 'error' && (
+        <p className="mt-1 text-xs font-semibold text-[color:var(--t-cancel)]" role="alert">
+          Không chép được tự động — hãy chọn nội dung và sao chép thủ công.
+        </p>
+      )}
     </div>
   );
 }
@@ -419,9 +441,18 @@ function statusLabel(status: PaymentException['status']) {
   return status === 'Pending' ? 'Đang chờ' : status === 'Resolved' ? 'Đã xử lý' : 'Đã hoàn tiền';
 }
 
+/** Tông màu badge theo trạng thái ngoại lệ — chỉ là hình thức. */
+function statusTone(status: PaymentException['status']): 'warning' | 'success' | 'info' {
+  return status === 'Pending' ? 'warning' : status === 'Resolved' ? 'success' : 'info';
+}
+
+function paymentStatusLabel(status: string) {
+  return PAYMENT_STATUS_LABELS[status] ?? status;
+}
+
 function typeLabel(type: string) {
   const labels: Record<string, string> = {
-    [PAYMENT_REVIEW]: 'Cần kiểm tra payment',
+    [PAYMENT_REVIEW]: 'Cần kiểm tra thanh toán',
     [AMOUNT_MISMATCH]: 'Sai lệch số tiền',
     [REFUND_PENDING]: 'Đang chờ xác nhận hoàn tiền',
     LateSuccessRefundPending: 'Thanh toán đến muộn, chờ hoàn tiền',
