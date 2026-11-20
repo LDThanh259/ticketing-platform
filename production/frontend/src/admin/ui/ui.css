@@ -19,13 +19,18 @@
 }
 
 /* --- 1. Page header ------------------------------------------------ */
+/* Giữ đúng hình học của `.page-header` / `.page-title` mà theme đang có
+   (28px + đường kẻ dưới + margin 18px). Đặt cỡ khác thì các trang đã
+   chuyển sang component này sẽ lệch hẳn so với các trang chưa chuyển. */
 .admin-layout.admin-theme-tbx .t-page-head {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  padding-bottom: 12px;
   margin-bottom: 18px;
+  border-bottom: 1px solid var(--t-rule);
 }
 .admin-layout.admin-theme-tbx .t-page-head-main {
   min-width: 0;
@@ -41,14 +46,15 @@
 }
 .admin-layout.admin-theme-tbx .t-page-title {
   margin: 0;
-  font-size: var(--t-fs-2);
+  font-size: var(--t-fs-3);
   font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
   color: var(--t-ink);
 }
 .admin-layout.admin-theme-tbx .t-page-desc {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
+  max-width: 62ch;
   font-size: var(--t-fs-0);
   line-height: 1.5;
   color: var(--t-muted);
@@ -60,10 +66,7 @@
   flex-wrap: wrap;
   flex: 0 0 auto;
 }
-/* Nút chính trong header luôn cao bằng nút phụ, không lệch 4px. */
-.admin-layout.admin-theme-tbx .t-page-actions .btn {
-  min-height: 40px;
-}
+/* Nút trong header dùng đúng .btn 32px của theme, không nới riêng. */
 
 /* --- 2. Trạng thái dữ liệu ----------------------------------------- */
 .admin-layout.admin-theme-tbx .t-ds {
