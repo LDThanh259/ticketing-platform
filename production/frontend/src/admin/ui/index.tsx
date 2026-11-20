@@ -227,8 +227,8 @@ export function Modal({
   description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  /** md = 520px, lg = 720px, xl = 920px */
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** sm = 420px, md = 520px, form = 600px, lg = 720px, xl = 920px */
+  size?: 'sm' | 'md' | 'form' | 'lg' | 'xl';
 }) {
   const titleId = useId();
   const descId = useId();

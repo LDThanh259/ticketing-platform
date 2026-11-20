@@ -313,6 +313,9 @@
 .t-modal[data-size='sm'] {
   width: min(420px, 100%);
 }
+.t-modal[data-size='form'] {
+  width: min(600px, 100%);
+}
 .t-modal[data-size='lg'] {
   width: min(720px, 100%);
 }
@@ -534,4 +537,84 @@
 .ntf-token,
 .ntf-version-meta {
   font-size: var(--t-fs-m2);
+}
+
+/* --- 16. Ô bảng nhiều dòng ------------------------------------------- */
+/* UsersPage trước đây nhúng fontWeight/fontSize/color ngay trong JSX
+   (0.8rem / 0.75rem + --text-muted/--text-dim, lệch thang --t-fs-*). */
+.t-cell-main {
+  font-weight: 600;
+  color: var(--t-ink);
+}
+.t-cell-sub {
+  font-size: var(--t-fs-m1);
+  color: var(--t-muted);
+}
+.t-cell-dim {
+  margin-top: 2px;
+  font-size: var(--t-fs-m2);
+  color: var(--t-dim);
+}
+
+/* Tiêu đề trạng thái rỗng: `.t-empty h2` (tbx-admin.css:1810) buộc dùng
+   <h2>, đụng cấp heading của trang; class riêng giữ đúng cỡ 16px/600. */
+.t-empty .t-empty-t {
+  margin: 0;
+  font-size: var(--t-fs-1);
+  font-weight: 600;
+  color: var(--t-ink);
+}
+
+/* --- 17. Popover thao tác hàng --------------------------------------- */
+/* tbx-admin.css:1518 khai `.t-user-action-popover .btn-danger` với hex cứng
+   #f87171, ngoài thang token. ui.css nạp sau (layouts/admin/index.tsx:17) nên
+   cùng độ đặc hiệu thì lớp này thắng. */
+.t-user-action-popover .btn-danger {
+  color: var(--t-cancel);
+}
+
+/* --- 18. Hàng thành viên tổ chức -------------------------------------- */
+/* `.filter-row` canh `align-items: flex-end` nên cụm tên nhiều dòng bị đẩy
+   lên so với hàng nút; lưới hai cột canh giữa giữ tên và nút thẳng hàng. */
+.t-member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+@media (max-width: 820px) {
+  .t-member-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- 19. Ô ma trận quyền chỉ để đọc ---------------------------------- */
+/* `.t-cbx` (tbx-admin.css:635-648) là checkbox THẬT: `cursor: pointer` +
+   viền sáng khi hover. Trong ma trận vai trò × quyền (RolesPage) các ô
+   không có handler, nên con trỏ bàn tay và hover đó là affordance giả.
+   `aria-checked` cũng không dùng được (ô mang role="img"), nên trạng thái
+   đủ / cấp một phần đi qua data-full / data-mixed.
+   Giữ prefix `.admin-layout.admin-theme-tbx` vì rule gốc có độ đặc hiệu
+   0-3-0; selector trần sẽ thua dù ui.css nạp sau. */
+.admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx,
+.admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx:hover {
+  cursor: default;
+}
+.admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx:hover {
+  border-color: color-mix(in oklch, var(--t-ink) 40%, transparent);
+}
+/* Cấp đủ: ô đặc accent, dấu tích màu nền. */
+.admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx[data-full='true'] {
+  background: var(--t-done);
+  border-color: var(--t-done);
+  color: var(--t-bg);
+}
+/* Cấp một phần: cùng dấu tích nhưng mờ, nền chỉ phớt nhẹ. */
+.admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx[data-mixed='true'] {
+  background: color-mix(in oklch, var(--t-done) 20%, transparent);
+  border-color: color-mix(in oklch, var(--t-done) 46%, transparent);
+  color: var(--t-done);
+}
+.admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx[data-mixed='true'] .t-ic {
+  opacity: 0.5;
 }
