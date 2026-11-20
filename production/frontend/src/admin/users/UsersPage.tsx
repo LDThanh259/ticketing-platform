@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ban,
@@ -18,6 +18,7 @@ import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
+import { Modal, StatusBadge, type Tone } from '../ui';
 
 export interface UserDto {
   id: string;
@@ -46,11 +47,50 @@ export interface UserPermissionAssignment {
   orgId?: string;
 }
 
+/** Giá trị mặc định của ô "Thời lượng khóa"; reset về đây mỗi lần mở hộp thoại. */
+const DEFAULT_LOCK_MINUTES = 30;
+
+/**
+ * Nhãn + tone của từng trạng thái. Status lạ (backend thêm giá trị mới)
+ * rơi về badge trung tính có in giá trị thô, không phải ô trống.
+ */
+const STATUS_META: Record<string, { tone: Tone; label: string } | undefined> = {
+  active: { tone: 'success', label: 'Đang hoạt động' },
+  locked: { tone: 'warning', label: 'Tạm khóa' },
+  banned: { tone: 'danger', label: 'Bị cấm' },
+  disabled: { tone: 'neutral', label: 'Đã vô hiệu hóa' },
+};
+
+type ActionModal = 'edit' | 'lock' | 'ban' | 'disable' | 'assignments';
+
+/**
+ * Phản hồi inline cho thân modal. Trước đây trang dùng alert() (chặn luồng,
+ * không đọc được) và banner của trang lại nằm DƯỚI backdrop của modal.
+ */
+function InlineFeedback({ error, notice }: { error: string | null; notice: string | null }) {
+  if (!error && !notice) return null;
+  return (
+    <>
+      {error ? (
+        <div className="ui-error-banner" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="ui-success-banner" role="status">
+          {notice}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function UsersPage() {
   const confirm = useConfirm();
   const [users, setUsers] = useState<UserDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [selectedUser, setSelectedUser] = useState<UserDto | null>(null);
   const [actionMenu, setActionMenu] = useState<{
     user: UserDto;
@@ -59,10 +99,8 @@ export function UsersPage() {
   } | null>(null);
 
   // Action Modals
-  const [activeModal, setActiveModal] = useState<
-    'edit' | 'lock' | 'ban' | 'disable' | 'assignments' | null
-  >(null);
-  const [lockMinutes, setLockMinutes] = useState(30);
+  const [activeModal, setActiveModal] = useState<ActionModal | null>(null);
+  const [lockMinutes, setLockMinutes] = useState(DEFAULT_LOCK_MINUTES);
   const [reason, setReason] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editEmail, setEditEmail] = useState('');
@@ -83,7 +121,7 @@ export function UsersPage() {
       const data = await apiFetch<UserDto[]>('/api/v1/identity/users');
       setUsers(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load users');
+      setError(err instanceof Error ? err.message : 'Không tải được danh sách người dùng');
     } finally {
       setLoading(false);
     }
@@ -93,7 +131,50 @@ export function UsersPage() {
     loadUsers();
   }, [loadUsers]);
 
+  /**
+   * `reason` và `lockMinutes` dùng chung cho cả ba hộp thoại khóa/cấm/vô hiệu
+   * hóa. Trước đây chúng chỉ được set ở trang nên lý do đã gõ rồi bấm Hủy vẫn
+   * còn đó và bị điền sẵn (rồi ghi vào audit log) ở hộp thoại kế tiếp.
+   */
+  const resetActionForm = useCallback(() => {
+    setReason('');
+    setLockMinutes(DEFAULT_LOCK_MINUTES);
+  }, []);
+
+  const closeModal = useCallback(() => {
+    setActiveModal(null);
+    resetActionForm();
+    setError(null);
+    setNotice(null);
+  }, [resetActionForm]);
+
+  const openActionModal = useCallback(
+    (modal: ActionModal, user: UserDto) => {
+      setSelectedUser(user);
+      resetActionForm();
+      setError(null);
+      setNotice(null);
+      if (modal === 'edit') {
+        setEditDisplayName(user.displayName);
+        setEditEmail(user.email);
+      }
+      setActiveModal(modal);
+    },
+    [resetActionForm]
+  );
+
+  // Popover row-action: Esc đóng được như một menu thật.
+  useEffect(() => {
+    if (!actionMenu) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActionMenu(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [actionMenu]);
+
   const loadAssignments = async (user: UserDto) => {
+    setError(null);
     try {
       const [roles, perms, availableRoles, availablePerms] = await Promise.all([
         apiFetch<UserRoleAssignment[]>(`/api/v1/identity/users/${user.id}/roles`),
@@ -106,8 +187,8 @@ export function UsersPage() {
       setAllRoles(availableRoles);
       setAllPermissions(availablePerms);
     } catch (err) {
-      alert(
-        'Failed to load assignments: ' + (err instanceof Error ? err.message : 'Unknown error')
+      setError(
+        'Không tải được phân quyền: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
       );
     }
   };
@@ -124,14 +205,15 @@ export function UsersPage() {
           expectedRowVersion: selectedUser.rowVersion,
         }),
       });
-      setActiveModal(null);
+      closeModal();
       loadUsers();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        alert('Conflict: Dữ liệu User đã bị thay đổi bởi thao tác khác. Đang tải lại...');
+        // loadUsers() xoá error trước, nên set sau để thông báo xung đột còn hiện.
         loadUsers();
+        setError('Dữ liệu người dùng đã bị thay đổi bởi thao tác khác. Đang tải lại…');
       } else {
-        alert('Error: ' + (err instanceof Error ? err.message : 'Failed to edit user'));
+        setError('Lỗi: ' + (err instanceof Error ? err.message : 'Không sửa được người dùng'));
       }
     }
   };
@@ -143,20 +225,20 @@ export function UsersPage() {
         method: 'POST',
         body: JSON.stringify({ durationMinutes: lockMinutes, reason }),
       });
-      setActiveModal(null);
+      closeModal();
       loadUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Lock failed');
+      setError(err instanceof Error ? err.message : 'Khóa tài khoản thất bại');
     }
   };
 
   const handleUnlock = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Unlock user?', description: `Unlock ${user.email}?`, confirmLabel: 'Unlock' }))) return;
+    if (!(await confirm({ title: 'Mở khóa người dùng?', description: `Mở khóa ${user.email}?`, confirmLabel: 'Mở khóa' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/unlock`, { method: 'POST' });
       loadUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Unlock failed');
+      setError(err instanceof Error ? err.message : 'Mở khóa thất bại');
     }
   };
 
@@ -167,20 +249,20 @@ export function UsersPage() {
         method: 'POST',
         body: JSON.stringify({ reason }),
       });
-      setActiveModal(null);
+      closeModal();
       loadUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Ban failed');
+      setError(err instanceof Error ? err.message : 'Cấm tài khoản thất bại');
     }
   };
 
   const handleUnban = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Unban user?', description: `Remove the ban for ${user.email}?`, confirmLabel: 'Unban' }))) return;
+    if (!(await confirm({ title: 'Bỏ cấm người dùng?', description: `Bỏ cấm ${user.email}?`, confirmLabel: 'Bỏ cấm' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/unban`, { method: 'POST' });
       loadUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Unban failed');
+      setError(err instanceof Error ? err.message : 'Bỏ cấm thất bại');
     }
   };
 
@@ -191,30 +273,30 @@ export function UsersPage() {
         method: 'POST',
         body: JSON.stringify({ reason }),
       });
-      setActiveModal(null);
+      closeModal();
       loadUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Disable failed');
+      setError(err instanceof Error ? err.message : 'Vô hiệu hóa thất bại');
     }
   };
 
   const handleEnable = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Enable user?', description: `Enable ${user.email}?`, confirmLabel: 'Enable' }))) return;
+    if (!(await confirm({ title: 'Kích hoạt người dùng?', description: `Kích hoạt ${user.email}?`, confirmLabel: 'Kích hoạt' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/enable`, { method: 'POST' });
       loadUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Enable failed');
+      setError(err instanceof Error ? err.message : 'Kích hoạt thất bại');
     }
   };
 
   const handleRevokeSessions = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Revoke active sessions?', description: `Sign ${user.email} out of all active sessions?`, confirmLabel: 'Revoke sessions', tone: 'danger' }))) return;
+    if (!(await confirm({ title: 'Thu hồi các phiên đang hoạt động?', description: `Đăng xuất ${user.email} khỏi tất cả phiên đang hoạt động?`, confirmLabel: 'Thu hồi phiên', tone: 'danger' }))) return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/revoke-sessions`, { method: 'POST' });
-      alert(`Sessions revoked for ${user.email}`);
+      setNotice(`Đã thu hồi phiên của ${user.email}`);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Revoke failed');
+      setError(err instanceof Error ? err.message : 'Thu hồi phiên thất bại');
     }
   };
 
@@ -228,7 +310,7 @@ export function UsersPage() {
       setAssignRoleId('');
       loadAssignments(selectedUser);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Assign role failed');
+      setError(err instanceof Error ? err.message : 'Gán vai trò thất bại');
     }
   };
 
@@ -240,7 +322,7 @@ export function UsersPage() {
       });
       loadAssignments(selectedUser);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Remove role failed');
+      setError(err instanceof Error ? err.message : 'Gỡ vai trò thất bại');
     }
   };
 
@@ -254,7 +336,7 @@ export function UsersPage() {
       setAssignPermId('');
       loadAssignments(selectedUser);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Assign permission failed');
+      setError(err instanceof Error ? err.message : 'Gán quyền thất bại');
     }
   };
 
@@ -266,21 +348,14 @@ export function UsersPage() {
       });
       loadAssignments(selectedUser);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Remove permission failed');
+      setError(err instanceof Error ? err.message : 'Gỡ quyền thất bại');
     }
   };
 
   const getStatusBadge = (user: UserDto) => {
-    switch (user.status) {
-      case 'active':
-        return <span className="badge badge-active">Đang hoạt động</span>;
-      case 'locked':
-        return <span className="badge badge-locked">Tạm khóa</span>;
-      case 'banned':
-        return <span className="badge badge-banned">Bị cấm</span>;
-      case 'disabled':
-        return <span className="badge badge-disabled">Đã vô hiệu hóa</span>;
-    }
+    const meta = STATUS_META[user.status];
+    if (!meta) return <StatusBadge tone="neutral">{user.status}</StatusBadge>;
+    return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
   };
 
   const activeCount = users.filter((u) => u.status === 'active').length;
@@ -293,8 +368,8 @@ export function UsersPage() {
       header: 'Người dùng',
       render: (u) => (
         <div>
-          <div style={{ fontWeight: 600 }}>{u.displayName || 'Chưa có tên'}</div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{u.email}</div>
+          <div className="t-cell-main">{u.displayName || 'Chưa có tên'}</div>
+          <div className="t-cell-sub">{u.email}</div>
         </div>
       ),
     },
@@ -304,11 +379,9 @@ export function UsersPage() {
       render: (u) => (
         <div>
           {getStatusBadge(u)}
-          {u.lockedUntil && (
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.2rem' }}>
-              Đến {new Date(u.lockedUntil).toLocaleTimeString()}
-            </div>
-          )}
+          {u.lockedUntil ? (
+            <div className="t-cell-dim">Đến {new Date(u.lockedUntil).toLocaleTimeString()}</div>
+          ) : null}
         </div>
       ),
     },
@@ -336,6 +409,7 @@ export function UsersPage() {
           type="button"
           aria-label={`Thao tác với ${u.displayName}`}
           title="Thao tác"
+          aria-haspopup="menu"
           aria-expanded={actionMenu?.user.id === u.id}
           onClick={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
@@ -367,7 +441,7 @@ export function UsersPage() {
           <p className="page-subtitle">Quản lý tài khoản, trạng thái và quyền truy cập.</p>
         </div>
         <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
-          <RefreshCw className="t-ic t-ic-s" aria-hidden="true" />
+          <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
           {loading ? 'Đang tải…' : 'Làm mới'}
         </button>
       </div>
@@ -395,11 +469,17 @@ export function UsersPage() {
         </div>
       </div>
 
-      {error && (
+      {/* Cấp trang: lỗi tải danh sách và phản hồi thành công (không có hộp thoại nào mở). */}
+      {!activeModal && error ? (
         <div className="ui-error-banner" role="alert">
           {error}
         </div>
-      )}
+      ) : null}
+      {!activeModal && notice ? (
+        <div className="ui-success-banner" role="status">
+          {notice}
+        </div>
+      ) : null}
 
       <div className="t-panel">
         <div className="t-panel-hd">
@@ -408,6 +488,8 @@ export function UsersPage() {
             <div className="t-panel-x">{users.length.toLocaleString()} tài khoản</div>
           </div>
         </div>
+        {/* TODO: bảng chưa có ô tìm kiếm / sắp xếp / phân trang — danh sách
+            render một lần từ /api/v1/identity/users. Tách thành feature riêng. */}
         <div className="t-tbl-wrap">
           <table className="t-tbl t-users-table">
             <caption className="t-sr">Danh sách tài khoản người dùng</caption>
@@ -432,7 +514,11 @@ export function UsersPage() {
                   <td colSpan={columns.length}>
                     <div className="t-empty">
                       <UserRound className="t-ic" aria-hidden="true" />
-                      <h2>Chưa có người dùng</h2>
+                      <p className="t-empty-t">Chưa có người dùng</p>
+                      <button className="btn btn-secondary btn-sm" type="button" onClick={loadUsers}>
+                        <RefreshCw className="t-ic t-ic-s" aria-hidden="true" />
+                        Làm mới
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -451,247 +537,232 @@ export function UsersPage() {
       </div>
 
       {/* Edit User Modal */}
-      {activeModal === 'edit' && selectedUser && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ width: '600px', maxWidth: 'calc(100vw - 48px)' }}>
-            <h3>Sửa hồ sơ người dùng</h3>
-            <form onSubmit={handleEdit}>
-              <InputField
-                label="Tên hiển thị"
-                value={editDisplayName}
-                onChange={(e) => setEditDisplayName(e.target.value)}
-                required
-              />
-              <InputField
-                label="Địa chỉ email"
-                type="email"
-                value={editEmail}
-                onChange={(e) => setEditEmail(e.target.value)}
-                required
-              />
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '0.5rem',
-                  marginTop: '1.5rem',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setActiveModal(null)}
-                >
-                  Hủy
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Lưu thay đổi
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={activeModal === 'edit' && selectedUser !== null}
+        onClose={closeModal}
+        title="Sửa hồ sơ người dùng"
+        description={selectedUser?.email}
+        size="form"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button type="submit" form="users-edit-form" className="btn btn-primary">
+              Lưu thay đổi
+            </button>
+          </>
+        }
+      >
+        <form id="users-edit-form" onSubmit={handleEdit}>
+          <InlineFeedback error={error} notice={notice} />
+          <InputField
+            label="Tên hiển thị"
+            value={editDisplayName}
+            onChange={(e) => setEditDisplayName(e.target.value)}
+            required
+          />
+          <InputField
+            label="Địa chỉ email"
+            type="email"
+            value={editEmail}
+            onChange={(e) => setEditEmail(e.target.value)}
+            required
+          />
+        </form>
+      </Modal>
 
       {/* Lock User Modal */}
-      {activeModal === 'lock' && selectedUser && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ width: '600px', maxWidth: 'calc(100vw - 48px)' }}>
-            <h3>Khóa tài khoản · {selectedUser.email}</h3>
-            <InputField
-              label="Thời lượng khóa (phút)"
-              type="number"
-              value={lockMinutes}
-              onChange={(e) => setLockMinutes(Number(e.target.value))}
-              min={1}
-            />
-            <InputField
-              label="Lý do"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Hoạt động đáng ngờ"
-            />
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '0.5rem',
-                marginTop: '1.5rem',
-              }}
-            >
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
-                Hủy
-              </button>
-              <button className="btn btn-primary" onClick={handleLock}>
-                Khóa tài khoản
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={activeModal === 'lock' && selectedUser !== null}
+        onClose={closeModal}
+        title="Khóa tài khoản"
+        description={selectedUser?.email}
+        size="form"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button type="button" className="btn btn-primary" onClick={handleLock}>
+              Khóa tài khoản
+            </button>
+          </>
+        }
+      >
+        <InlineFeedback error={error} notice={notice} />
+        <InputField
+          label="Thời lượng khóa (phút)"
+          type="number"
+          value={lockMinutes}
+          onChange={(e) => setLockMinutes(Number(e.target.value))}
+          min={1}
+        />
+        <InputField
+          label="Lý do"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Hoạt động đáng ngờ"
+        />
+      </Modal>
 
       {/* Ban User Modal */}
-      {activeModal === 'ban' && selectedUser && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ width: '600px', maxWidth: 'calc(100vw - 48px)' }}>
-            <h3>Cấm tài khoản · {selectedUser.email}</h3>
-            <InputField
-              label="Lý do"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Vi phạm chính sách"
-            />
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '0.5rem',
-                marginTop: '1.5rem',
-              }}
-            >
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
-                Hủy
-              </button>
-              <button className="btn btn-danger" onClick={handleBan}>
-                Cấm tài khoản
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={activeModal === 'ban' && selectedUser !== null}
+        onClose={closeModal}
+        title="Cấm tài khoản"
+        description={selectedUser?.email}
+        size="form"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button type="button" className="btn btn-danger" onClick={handleBan}>
+              Cấm tài khoản
+            </button>
+          </>
+        }
+      >
+        <InlineFeedback error={error} notice={notice} />
+        <InputField
+          label="Lý do"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Vi phạm chính sách"
+        />
+      </Modal>
 
       {/* Disable User Modal */}
-      {activeModal === 'disable' && selectedUser && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ width: '600px', maxWidth: 'calc(100vw - 48px)' }}>
-            <h3>Vô hiệu hóa tài khoản · {selectedUser.email}</h3>
-            <InputField
-              label="Lý do"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Tài khoản không hoạt động"
-            />
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                gap: '0.5rem',
-                marginTop: '1.5rem',
-              }}
-            >
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
-                Hủy
-              </button>
-              <button className="btn btn-secondary" onClick={handleDisable}>
-                Vô hiệu hóa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={activeModal === 'disable' && selectedUser !== null}
+        onClose={closeModal}
+        title="Vô hiệu hóa tài khoản"
+        description={selectedUser?.email}
+        size="form"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button type="button" className="btn btn-danger" onClick={handleDisable}>
+              Vô hiệu hóa
+            </button>
+          </>
+        }
+      >
+        <InlineFeedback error={error} notice={notice} />
+        <InputField
+          label="Lý do"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Tài khoản không hoạt động"
+        />
+      </Modal>
 
       {/* User Assignments Modal */}
-      {activeModal === 'assignments' && selectedUser && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ width: '600px', maxWidth: 'calc(100vw - 48px)' }}>
-            <h3>Vai trò và quyền · {selectedUser.email}</h3>
+      <Modal
+        open={activeModal === 'assignments' && selectedUser !== null}
+        onClose={closeModal}
+        title="Vai trò và quyền"
+        description={selectedUser?.email}
+        size="form"
+        footer={
+          <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            Đóng
+          </button>
+        }
+      >
+        <InlineFeedback error={error} notice={notice} />
 
-            <div style={{ marginBottom: '1.5rem' }}>
-              <h4>Vai trò toàn hệ thống</h4>
-              <div className="filter-row" style={{ marginBottom: '1rem' }}>
-                <select
-                  className="form-select"
-                  value={assignRoleId}
-                  onChange={(e) => setAssignRoleId(e.target.value)}
+        <div style={{ marginBottom: '1.5rem' }}>
+          <h4>Vai trò toàn hệ thống</h4>
+          <div className="filter-row" style={{ marginBottom: '1rem' }}>
+            <select
+              className="form-select"
+              value={assignRoleId}
+              onChange={(e) => setAssignRoleId(e.target.value)}
+            >
+              <option value="">Chọn vai trò để gán…</option>
+              {allRoles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            <button className="btn btn-primary" type="button" onClick={handleAssignRole}>
+              Gán vai trò
+            </button>
+          </div>
+
+          <div className="badge-list">
+            {userRoles.length === 0 ? (
+              <span className="empty-hint">Chưa gán vai trò toàn hệ thống</span>
+            ) : (
+              userRoles.map((ur) => (
+                <button
+                  key={ur.roleId}
+                  className="badge badge-active badge-removable"
+                  type="button"
+                  aria-label={`Gỡ vai trò ${ur.roleName}`}
+                  onClick={() => handleRemoveRole(ur.roleId)}
                 >
-                  <option value="">Chọn vai trò để gán…</option>
-                  {allRoles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-                <button className="btn btn-primary" type="button" onClick={handleAssignRole}>
-                  Gán vai trò
+                  {ur.roleName} <span aria-hidden="true">×</span>
                 </button>
-              </div>
-
-              <div className="badge-list">
-                {userRoles.length === 0 ? (
-                  <span className="empty-hint">Chưa gán vai trò toàn hệ thống</span>
-                ) : (
-                  userRoles.map((ur) => (
-                    <button
-                      key={ur.roleId}
-                      className="badge badge-active badge-removable"
-                      type="button"
-                      aria-label={`Gỡ vai trò ${ur.roleName}`}
-                      onClick={() => handleRemoveRole(ur.roleId)}
-                    >
-                      {ur.roleName} <span aria-hidden="true">×</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div>
-              <h4>Quyền gán riêng</h4>
-              <div className="filter-row" style={{ marginBottom: '1rem' }}>
-                <select
-                  className="form-select"
-                  value={assignPermId}
-                  onChange={(e) => setAssignPermId(e.target.value)}
-                >
-                  <option value="">Chọn quyền…</option>
-                  {allPermissions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.key}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="form-select"
-                  style={{ width: '120px' }}
-                  value={assignPermEffect}
-                  onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}
-                >
-                  <option value="allow">Cho phép</option>
-                  <option value="deny">Từ chối</option>
-                </select>
-                <button className="btn btn-primary" type="button" onClick={handleAssignPermission}>
-                  Gán quyền
-                </button>
-              </div>
-
-              <div className="badge-list">
-                {userPermissions.length === 0 ? (
-                  <span className="empty-hint">Chưa có quyền gán riêng</span>
-                ) : (
-                  userPermissions.map((up) => (
-                    <button
-                      key={up.permissionId}
-                      className={`badge ${up.effect === 'allow' ? 'badge-active' : 'badge-banned'} badge-removable`}
-                      type="button"
-                      aria-label={`Gỡ quyền ${up.permissionKey}`}
-                      onClick={() => handleRemovePermission(up.permissionId)}
-                    >
-                      {up.permissionKey} ({up.effect === 'allow' ? 'Cho phép' : 'Từ chối'}){' '}
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
-              <button className="btn btn-secondary" onClick={() => setActiveModal(null)}>
-                Đóng
-              </button>
-            </div>
+              ))
+            )}
           </div>
         </div>
-      )}
+
+        <div>
+          <h4>Quyền gán riêng</h4>
+          <div className="filter-row" style={{ marginBottom: '1rem' }}>
+            <select
+              className="form-select"
+              value={assignPermId}
+              onChange={(e) => setAssignPermId(e.target.value)}
+            >
+              <option value="">Chọn quyền…</option>
+              {allPermissions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.key}
+                </option>
+              ))}
+            </select>
+            <select
+              className="form-select"
+              style={{ width: '120px' }}
+              value={assignPermEffect}
+              onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}
+            >
+              <option value="allow">Cho phép</option>
+              <option value="deny">Từ chối</option>
+            </select>
+            <button className="btn btn-primary" type="button" onClick={handleAssignPermission}>
+              Gán quyền
+            </button>
+          </div>
+
+          <div className="badge-list">
+            {userPermissions.length === 0 ? (
+              <span className="empty-hint">Chưa có quyền gán riêng</span>
+            ) : (
+              userPermissions.map((up) => (
+                <button
+                  key={up.permissionId}
+                  className={`badge ${up.effect === 'allow' ? 'badge-active' : 'badge-banned'} badge-removable`}
+                  type="button"
+                  aria-label={`Gỡ quyền ${up.permissionKey}`}
+                  onClick={() => handleRemovePermission(up.permissionId)}
+                >
+                  {up.permissionKey} ({up.effect === 'allow' ? 'Cho phép' : 'Từ chối'}){' '}
+                  <span aria-hidden="true">×</span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      </Modal>
 
       {actionMenu &&
         createPortal(
@@ -699,17 +770,16 @@ export function UsersPage() {
             <div
               className="t-user-action-popover"
               style={{ top: actionMenu.top, right: actionMenu.right }}
+              role="menu"
               aria-label={`Thao tác với ${actionMenu.user.displayName}`}
               onMouseDown={(event) => event.stopPropagation()}
             >
               <button
                 className="btn btn-secondary btn-sm"
                 type="button"
+                role="menuitem"
                 onClick={() => {
-                  setSelectedUser(actionMenu.user);
-                  setEditDisplayName(actionMenu.user.displayName);
-                  setEditEmail(actionMenu.user.email);
-                  setActiveModal('edit');
+                  openActionModal('edit', actionMenu.user);
                   setActionMenu(null);
                 }}
               >
@@ -718,10 +788,10 @@ export function UsersPage() {
               <button
                 className="btn btn-secondary btn-sm"
                 type="button"
+                role="menuitem"
                 onClick={() => {
-                  setSelectedUser(actionMenu.user);
                   loadAssignments(actionMenu.user);
-                  setActiveModal('assignments');
+                  openActionModal('assignments', actionMenu.user);
                   setActionMenu(null);
                 }}
               >
@@ -731,6 +801,7 @@ export function UsersPage() {
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     handleUnlock(actionMenu.user);
                     setActionMenu(null);
@@ -742,9 +813,9 @@ export function UsersPage() {
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
-                    setSelectedUser(actionMenu.user);
-                    setActiveModal('lock');
+                    openActionModal('lock', actionMenu.user);
                     setActionMenu(null);
                   }}
                 >
@@ -755,6 +826,7 @@ export function UsersPage() {
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     handleUnban(actionMenu.user);
                     setActionMenu(null);
@@ -766,9 +838,9 @@ export function UsersPage() {
                 <button
                   className="btn btn-danger btn-sm"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
-                    setSelectedUser(actionMenu.user);
-                    setActiveModal('ban');
+                    openActionModal('ban', actionMenu.user);
                     setActionMenu(null);
                   }}
                 >
@@ -779,6 +851,7 @@ export function UsersPage() {
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     handleEnable(actionMenu.user);
                     setActionMenu(null);
@@ -790,9 +863,9 @@ export function UsersPage() {
                 <button
                   className="btn btn-secondary btn-sm"
                   type="button"
+                  role="menuitem"
                   onClick={() => {
-                    setSelectedUser(actionMenu.user);
-                    setActiveModal('disable');
+                    openActionModal('disable', actionMenu.user);
                     setActionMenu(null);
                   }}
                 >
@@ -802,6 +875,7 @@ export function UsersPage() {
               <button
                 className="btn btn-secondary btn-sm"
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   handleRevokeSessions(actionMenu.user);
                   setActionMenu(null);
