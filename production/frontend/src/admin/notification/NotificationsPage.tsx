@@ -1,9 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eye, RefreshCw, Search, Send, SlidersHorizontal } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
+import { Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
 import { EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   NOTIFICATION_TYPES,
@@ -39,6 +40,9 @@ export function NotificationsPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Trước đây lỗi tải và phản hồi "đã lên lịch" đi qua alert(): chặn cả tab,
+  // không copy được, không có nút thử lại. Hai banner trong trang thay thế.
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Filters (draft = input values, applied = committed on "Lọc")
   const [searchDraft, setSearchDraft] = useState('');
@@ -66,6 +70,25 @@ export function NotificationsPage() {
   const [preview, setPreview] = useState<NotificationPreview | null>(null);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+
+  // Chi tiết: nội dung trong bảng bị cắt còn 2 dòng, cả thân thông báo chỉ đọc
+  // được ở đây.
+  const [detail, setDetail] = useState<NotificationQueryItem | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+
+  // `dirty` / `sending` giữ trong ref vì Modal (../ui) chạy lại effect bẫy focus
+  // mỗi khi `onClose` đổi phiên bản; nếu để state ở đây thì ký tự đầu tiên trong
+  // ô nhập sẽ đẩy focus về đầu hộp thoại. Hàm đóng phải luôn ổn định.
+  const guards = useRef({ dirty: false, sending: false });
+  const markDirty = () => {
+    guards.current.dirty = true;
+  };
+
+  const closeCompose = useCallback(() => {
+    if (guards.current.sending) return;
+    if (guards.current.dirty && !window.confirm('Nội dung chưa gửi sẽ mất. Tiếp tục?')) return;
+    setComposeOpen(false);
+  }, []);
 
   const loadStats = useCallback(async () => {
     setStatsLoading(true);
@@ -133,13 +156,15 @@ export function NotificationsPage() {
       loadNotifications();
       loadStats();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Đánh dấu đã đọc thất bại');
+      setError(err instanceof Error ? err.message : 'Đánh dấu đã đọc thất bại');
     }
   };
 
   /* ------------------------- Compose / Send / Schedule ------------------------- */
 
   const openCompose = async () => {
+    guards.current.dirty = false;
+    setNotice(null);
     setComposeError(null);
     setPreview(null);
     setDataJson('{}');
@@ -178,6 +203,8 @@ export function NotificationsPage() {
   };
 
   const handleTemplateChange = (value: string) => {
+    // Template do người dùng chọn, không phải template tự nạp khi mở hộp thoại.
+    markDirty();
     const template = templates.find((t) => t.id === value);
     if (template) {
       selectTemplate(template);
@@ -208,6 +235,7 @@ export function NotificationsPage() {
   const handleSend = async () => {
     setComposeError(null);
     setSending(true);
+    guards.current.sending = true;
     try {
       const body = buildComposeBody(
         templateCode,
@@ -221,6 +249,7 @@ export function NotificationsPage() {
         method: 'POST',
         body: JSON.stringify(body),
       });
+      guards.current.dirty = false;
       setComposeOpen(false);
       loadNotifications();
       loadStats();
@@ -229,6 +258,7 @@ export function NotificationsPage() {
         'Gửi thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
       );
     } finally {
+      guards.current.sending = false;
       setSending(false);
     }
   };
@@ -240,6 +270,7 @@ export function NotificationsPage() {
       return;
     }
     setSending(true);
+    guards.current.sending = true;
     try {
       const body = buildScheduleBody(
         templateCode,
@@ -253,19 +284,24 @@ export function NotificationsPage() {
         method: 'POST',
         body: JSON.stringify(body),
       });
+      guards.current.dirty = false;
       setComposeOpen(false);
       loadStats();
-      alert('Đã lên lịch gửi thông báo.');
+      setNotice('Đã lên lịch gửi thông báo.');
     } catch (err) {
       setComposeError(
         'Lên lịch thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
       );
     } finally {
+      guards.current.sending = false;
       setSending(false);
     }
   };
 
   /* ---------------------------------- Render ---------------------------------- */
+
+  const detailType = detail ? notificationTypeInfo(detail.type) : null;
+  const detailStatus = detail ? notificationStatusInfo(detail.status) : null;
 
   const columns: DataTableColumn<NotificationQueryItem>[] = [
     {
@@ -301,16 +337,6 @@ export function NotificationsPage() {
       },
     },
     {
-      key: 'read',
-      header: 'Đã đọc',
-      render: (n) =>
-        n.isRead ? (
-          <span className="badge badge-active">Đã đọc</span>
-        ) : (
-          <span className="badge badge-locked">Chưa đọc</span>
-        ),
-    },
-    {
       key: 'createdAt',
       header: 'Thời gian',
       render: (n) => (
@@ -323,19 +349,38 @@ export function NotificationsPage() {
       key: 'actions',
       header: 'Thao tác',
       render: (n) => (
-        <button
-          className="btn btn-secondary ntf-read-action"
-          disabled={n.isRead}
-          onClick={() => markAsRead(n)}
-        >
+        // Hàng mở được bằng chuột/cảm ứng; nút "Chi tiết" là đường bấm bằng
+        // bàn phím, hai nút còn lại chặn lan truyền để không mở hộp thoại.
+        <div className="flex flex-wrap items-center gap-2">
           {n.isRead ? (
-            'Đã đọc'
+            <StatusBadge tone="success">Đã đọc</StatusBadge>
           ) : (
             <>
-              <Check aria-hidden="true" /> Đánh dấu đã đọc
+              <StatusBadge>Chưa đọc</StatusBadge>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm ntf-read-action"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void markAsRead(n);
+                }}
+              >
+                <Check className="t-ic t-ic-s" aria-hidden="true" />
+                Đánh dấu đã đọc
+              </button>
             </>
           )}
-        </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={(event) => {
+              event.stopPropagation();
+              setDetail(n);
+            }}
+          >
+            Chi tiết
+          </button>
+        </div>
       ),
     },
   ];
@@ -343,38 +388,36 @@ export function NotificationsPage() {
   const hasActiveFilters = Boolean(search || isReadFilter || typeFilter);
 
   return (
-    <section className="t-stack ntf-page" aria-labelledby="notifications-title">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title" id="notifications-title">
-            Trung tâm thông báo
-          </h2>
-          <p className="page-subtitle">
-            Theo dõi trạng thái gửi và quản lý nội dung đến tài khoản.
-          </p>
-        </div>
-        <div className="ntf-page-actions">
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              loadNotifications();
-              loadStats();
-            }}
-            disabled={loading || statsLoading}
-          >
-            <RefreshCw
-              className={loading || statsLoading ? 'ntf-spinning' : ''}
-              aria-hidden="true"
-            />
-            Làm mới
-          </button>
-          {canCompose && (
-            <button className="btn btn-accent" onClick={openCompose}>
-              <Send aria-hidden="true" /> Soạn thông báo
+    <section className="t-stack ntf-page">
+      <PageHeader
+        eyebrow="Thông báo"
+        title="Trung tâm thông báo"
+        description="Theo dõi trạng thái gửi và quản lý nội dung gửi tới tài khoản."
+        actions={
+          <>
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setNotice(null);
+                loadNotifications();
+                loadStats();
+              }}
+              disabled={loading || statsLoading}
+            >
+              <RefreshCw
+                className={loading || statsLoading ? 'ntf-spinning' : ''}
+                aria-hidden="true"
+              />
+              Làm mới
             </button>
-          )}
-        </div>
-      </div>
+            {canCompose && (
+              <button className="btn btn-accent" onClick={openCompose}>
+                <Send aria-hidden="true" /> Soạn thông báo
+              </button>
+            )}
+          </>
+        }
+      />
 
       <div className="t-kpis" aria-label="Thống kê thông báo">
         <div className="t-kpi">
@@ -399,7 +442,17 @@ export function NotificationsPage() {
         </div>
       </div>
 
-      {error && <div className="ui-error-banner">{error}</div>}
+      {error && (
+        <div className="ui-error-banner" role="alert">
+          {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="ui-success-banner" role="status">
+          {notice}
+        </div>
+      )}
 
       <form
         className="t-panel ntf-filter-panel"
@@ -479,10 +532,11 @@ export function NotificationsPage() {
 
       <DataTable
         title="Danh sách thông báo"
-        subtitle={`${totalCount.toLocaleString('vi-VN')} thông báo · trang ${page} / ${totalPages}`}
+        subtitle={`${totalCount.toLocaleString('vi-VN')} thông báo`}
         columns={columns}
         rows={items}
         rowKey={(n) => n.id}
+        onRowClick={(n) => setDetail(n)}
         loading={loading}
         loadingText="Đang tải thông báo…"
         emptyMessage={
@@ -492,9 +546,10 @@ export function NotificationsPage() {
         }
       />
 
+      {/* "trang X / Y · N kết quả" chỉ nằm ở đây; DataTable giữ số lượng. */}
       <div className="pagination-footer ntf-pagination">
         <span>
-          Trang {page} / {totalPages} · {totalCount.toLocaleString('vi-VN')} kết quả
+          Trang {page} / {totalPages}
         </span>
         <div className="pagination-actions">
           <button
@@ -515,199 +570,251 @@ export function NotificationsPage() {
       </div>
 
       {/* Compose / Send / Schedule modal */}
-      {composeOpen && (
-        <div className="modal-backdrop" onClick={() => !sending && setComposeOpen(false)}>
-          <div
-            className="modal ntf-modal-wide"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '760px' }}
-          >
-            <h3>Soạn và gửi thông báo</h3>
-            <p className="ntf-muted" style={{ marginTop: '-0.4rem' }}>
-              Gửi ngay hoặc lên lịch. Nội dung được render từ template theo các biến trong Data.
-            </p>
+      <Modal
+        open={composeOpen}
+        onClose={closeCompose}
+        title="Soạn và gửi thông báo"
+        description="Gửi ngay hoặc lên lịch. Nội dung được render từ template theo các biến trong Data."
+        size="lg"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={closeCompose}
+              disabled={sending}
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleSchedule}
+              disabled={sending}
+            >
+              Lên lịch
+            </button>
+            <button
+              type="button"
+              className="btn ntf-btn-primary"
+              onClick={handleSend}
+              disabled={sending}
+            >
+              <Send aria-hidden="true" /> {sending ? 'Đang gửi…' : 'Gửi ngay'}
+            </button>
+          </>
+        }
+      >
+        {composeError && (
+          <div className="ui-error-banner" role="alert">
+            {composeError}
+          </div>
+        )}
 
-            {composeError && <div className="ui-error-banner">{composeError}</div>}
-
-            <div className="ntf-grid-2" style={{ marginBottom: '1rem' }}>
-              <div className="form-group">
-                <label className="form-label" htmlFor="ntf-template">
-                  Template <span style={{ color: 'var(--ntf-red)' }}>*</span>
-                </label>
+        <div className="grid gap-4">
+          <div className="ntf-grid-2">
+            <Field
+              label="Template"
+              htmlFor="ntf-template"
+              required
+              hint={
+                <>
+                  Template code: <code>{templateCode || '—'}</code>
+                </>
+              }
+            >
+              <select
+                id="ntf-template"
+                value={templateId}
+                onChange={(e) => handleTemplateChange(e.target.value)}
+                aria-describedby={hintId('ntf-template')}
+              >
+                {templates.length === 0 && <option value="">Chưa có template...</option>}
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.code} — {t.name} (v{t.currentVersion})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="ntf-grid-2">
+              <Field label="Loại" htmlFor="ntf-compose-type">
                 <select
-                  id="ntf-template"
-                  className="form-select"
-                  value={templateId}
-                  onChange={(e) => handleTemplateChange(e.target.value)}
+                  id="ntf-compose-type"
+                  value={typeValue}
+                  onChange={(e) => {
+                    markDirty();
+                    setTypeValue(Number(e.target.value));
+                  }}
                 >
-                  {templates.length === 0 && <option value="">Chưa có template...</option>}
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.code} — {t.name} (v{t.currentVersion})
+                  {NOTIFICATION_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
                     </option>
                   ))}
                 </select>
-                <span className="ntf-form-hint">
-                  Template code: <code>{templateCode || '—'}</code>
-                </span>
-              </div>
-              <div className="ntf-grid-2">
-                <div className="form-group">
-                  <label className="form-label" htmlFor="ntf-compose-type">
-                    Loại
-                  </label>
-                  <select
-                    id="ntf-compose-type"
-                    className="form-select"
-                    value={typeValue}
-                    onChange={(e) => setTypeValue(Number(e.target.value))}
-                  >
-                    {NOTIFICATION_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="ntf-compose-priority">
-                    Ưu tiên
-                  </label>
-                  <select
-                    id="ntf-compose-priority"
-                    className="form-select"
-                    value={priorityValue}
-                    onChange={(e) => setPriorityValue(Number(e.target.value))}
-                  >
-                    {NOTIFICATION_PRIORITIES.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="ntf-data-json">
-                Data (JSON) <span style={{ color: 'var(--ntf-red)' }}>*</span>
-              </label>
-              <textarea
-                id="ntf-data-json"
-                className="form-input"
-                value={dataJson}
-                onChange={(e) => setDataJson(e.target.value)}
-                spellCheck={false}
-                placeholder='{"Username": "ngocanh", "Otp": "123456"}'
-              />
-              <span className="ntf-form-hint">
-                {'Các biến của template ({{}} trong nội dung) sẽ được thay bằng giá trị ở đây.'}
-              </span>
-            </div>
-
-            <div className="ntf-grid-2">
-              <div className="form-group">
-                <label className="form-label" htmlFor="ntf-action-code">
-                  Action Code (tùy chọn)
-                </label>
-                <input
-                  id="ntf-action-code"
-                  className="form-input"
-                  value={actionCode}
-                  placeholder="booking.detail / ticket.view..."
-                  onChange={(e) => setActionCode(e.target.value)}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="ntf-payload-json">
-                  Payload (JSON, tùy chọn)
-                </label>
-                <input
-                  id="ntf-payload-json"
-                  className="form-input"
-                  value={payloadJson}
-                  placeholder='{"orderId": "..."}'
-                  onChange={(e) => setPayloadJson(e.target.value)}
-                  spellCheck={false}
-                />
-              </div>
-            </div>
-
-            <div className="ntf-grid-2" style={{ margin: '0.5rem 0 1rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <button className="btn btn-secondary" onClick={handlePreview} disabled={sending}>
-                  <Eye aria-hidden="true" /> Xem trước nội dung
-                </button>
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" htmlFor="ntf-schedule-at">
-                  Lên lịch gửi (tùy chọn)
-                </label>
-                <input
-                  id="ntf-schedule-at"
-                  type="datetime-local"
-                  className="form-input"
-                  value={scheduledAt}
-                  onChange={(e) => setScheduledAt(e.target.value)}
-                />
-              </div>
-            </div>
-
-            {preview && (
-              <div className="ntf-ticket" style={{ marginBottom: '1rem' }}>
-                <div className="ntf-ticket-stub">
-                  <div>
-                    <strong>
-                      {preview.pushTitle || preview.emailSubject || 'Xem trước nội dung'}
-                    </strong>
-                    <small>
-                      {preview.pushContent || preview.emailBody || preview.smsContent || '—'}
-                    </small>
-                  </div>
-                  <span className="ntf-badge ntf-badge-system">XEM TRƯỚC</span>
-                </div>
-                <div className="ntf-ticket-body">
-                  {preview.emailBody ? (
-                    <>
-                      <strong style={{ color: 'var(--tbx-accent)' }}>Email:</strong>{' '}
-                      {preview.emailSubject}
-                      <br />
-                      <EmailHtmlPreviewButton
-                        html={preview.emailBody}
-                        title="Email: bản xem trước"
-                      />
-                    </>
-                  ) : null}
-                  {preview.smsContent ? (
-                    <>
-                      {preview.emailBody ? <br /> : null}
-                      <strong style={{ color: 'var(--ntf-green)' }}>SMS:</strong>{' '}
-                      {preview.smsContent}
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setComposeOpen(false)}
-                disabled={sending}
-              >
-                Hủy
-              </button>
-              <button className="btn btn-secondary" onClick={handleSchedule} disabled={sending}>
-                Lên lịch
-              </button>
-              <button className="btn ntf-btn-primary" onClick={handleSend} disabled={sending}>
-                <Send aria-hidden="true" /> {sending ? 'Đang gửi…' : 'Gửi ngay'}
-              </button>
+              </Field>
+              <Field label="Ưu tiên" htmlFor="ntf-compose-priority">
+                <select
+                  id="ntf-compose-priority"
+                  value={priorityValue}
+                  onChange={(e) => {
+                    markDirty();
+                    setPriorityValue(Number(e.target.value));
+                  }}
+                >
+                  {NOTIFICATION_PRIORITIES.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
             </div>
           </div>
+
+          <Field
+            label="Data (JSON)"
+            htmlFor="ntf-data-json"
+            required
+            hint="Các biến của template ({{}} trong nội dung) sẽ được thay bằng giá trị ở đây."
+          >
+            <textarea
+              id="ntf-data-json"
+              className="form-input"
+              value={dataJson}
+              onChange={(e) => {
+                markDirty();
+                setDataJson(e.target.value);
+              }}
+              spellCheck={false}
+              placeholder='{"Username": "ngocanh", "Otp": "123456"}'
+              aria-describedby={hintId('ntf-data-json')}
+            />
+          </Field>
+
+          <div className="ntf-grid-2">
+            <Field label="Action Code (tùy chọn)" htmlFor="ntf-action-code">
+              <input
+                id="ntf-action-code"
+                value={actionCode}
+                placeholder="booking.detail / ticket.view..."
+                onChange={(e) => {
+                  markDirty();
+                  setActionCode(e.target.value);
+                }}
+              />
+            </Field>
+            <Field label="Payload (JSON, tùy chọn)" htmlFor="ntf-payload-json">
+              <input
+                id="ntf-payload-json"
+                value={payloadJson}
+                placeholder='{"orderId": "..."}'
+                spellCheck={false}
+                onChange={(e) => {
+                  markDirty();
+                  setPayloadJson(e.target.value);
+                }}
+              />
+            </Field>
+          </div>
+
+          <div className="ntf-grid-2">
+            <div className="flex items-end">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handlePreview}
+                disabled={sending}
+              >
+                <Eye aria-hidden="true" /> Xem trước nội dung
+              </button>
+            </div>
+            <Field label="Lên lịch gửi (tùy chọn)" htmlFor="ntf-schedule-at">
+              <input
+                id="ntf-schedule-at"
+                type="datetime-local"
+                value={scheduledAt}
+                onChange={(e) => {
+                  markDirty();
+                  setScheduledAt(e.target.value);
+                }}
+              />
+            </Field>
+          </div>
+
+          {preview && (
+            <div className="ntf-ticket">
+              <div className="ntf-ticket-stub">
+                <div>
+                  <strong>
+                    {preview.pushTitle || preview.emailSubject || 'Xem trước nội dung'}
+                  </strong>
+                  <small>
+                    {preview.pushContent || preview.emailBody || preview.smsContent || '—'}
+                  </small>
+                </div>
+                <StatusBadge tone="info">Xem trước</StatusBadge>
+              </div>
+              <div className="ntf-ticket-body">
+                {preview.emailBody ? (
+                  <>
+                    <StatusBadge tone="info">Email</StatusBadge> {preview.emailSubject}
+                    <br />
+                    <EmailHtmlPreviewButton html={preview.emailBody} title="Email: bản xem trước" />
+                  </>
+                ) : null}
+                {preview.smsContent ? (
+                  <>
+                    {preview.emailBody ? <br /> : null}
+                    <StatusBadge tone="success">SMS</StatusBadge> {preview.smsContent}
+                  </>
+                ) : null}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </Modal>
+
+      {/* Chi tiết thông báo: thân đầy đủ, không bị cắt 2 dòng như trong bảng. */}
+      <Modal
+        open={detail !== null}
+        onClose={closeDetail}
+        title={detail?.title || '(không có tiêu đề)'}
+        description={
+          detail ? (
+            <>
+              {detailType?.label} ·{' '}
+              <time dateTime={detail.createdAt}>
+                {new Date(detail.createdAt).toLocaleString('vi-VN')}
+              </time>
+            </>
+          ) : undefined
+        }
+        size="lg"
+        footer={
+          <button type="button" className="btn btn-secondary" onClick={closeDetail}>
+            Đóng
+          </button>
+        }
+      >
+        {detail && detailType && detailStatus ? (
+          <div className="grid gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone={detail.isRead ? 'success' : 'neutral'}>
+                {detail.isRead ? 'Đã đọc' : 'Chưa đọc'}
+              </StatusBadge>
+              <span className={`ntf-badge ntf-badge-${detailType.key.toLowerCase()}`}>
+                {detailType.label}
+              </span>
+              <span className={`ntf-status ntf-status-${detailStatus.key.toLowerCase()}`}>
+                {detailStatus.label}
+              </span>
+            </div>
+            <p className="whitespace-pre-wrap text-ink">{detail.content || '—'}</p>
+          </div>
+        ) : null}
+      </Modal>
     </section>
   );
 }

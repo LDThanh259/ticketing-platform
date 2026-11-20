@@ -518,17 +518,7 @@
   border-radius: 3px;
 }
 
-/* --- 14. Modal rộng của màn soạn thông báo --------------------------- */
-/* `.admin-layout.admin-theme-tbx .modal { width: min(520px,100%) }`
-   (tbx-admin.css:389) có độ đặc hiệu 0-3-0, cao hơn `.ntf-modal-wide`
-   0-1-0, nên màn soạn thông báo luôn bị bóp về 520px dù đã khai
-   720/760px. Giữ nguyên prefix ở ĐÂY để thắng độ đặc hiệu đó. */
-.admin-layout.admin-theme-tbx .modal.ntf-modal-wide {
-  width: min(760px, 100%);
-  max-width: 760px;
-}
-
-/* --- 15. Sàn 12px cho các nhãn nhỏ của màn thông báo ----------------- */
+/* --- 14. Sàn 12px cho các nhãn nhỏ của màn thông báo ----------------- */
 /* notifications.css khai 0.68–0.72rem (~11–11.5px) cho các nhãn này,
    dưới sàn 12px mà chính theme đặt ra (tbx-admin.css:67-74). */
 .ntf-channel,
@@ -539,7 +529,7 @@
   font-size: var(--t-fs-m2);
 }
 
-/* --- 16. Ô bảng nhiều dòng ------------------------------------------- */
+/* --- 15. Ô bảng nhiều dòng ------------------------------------------- */
 /* UsersPage trước đây nhúng fontWeight/fontSize/color ngay trong JSX
    (0.8rem / 0.75rem + --text-muted/--text-dim, lệch thang --t-fs-*). */
 .t-cell-main {
@@ -565,7 +555,7 @@
   color: var(--t-ink);
 }
 
-/* --- 17. Popover thao tác hàng --------------------------------------- */
+/* --- 16. Popover thao tác hàng --------------------------------------- */
 /* tbx-admin.css:1518 khai `.t-user-action-popover .btn-danger` với hex cứng
    #f87171, ngoài thang token. ui.css nạp sau (layouts/admin/index.tsx:17) nên
    cùng độ đặc hiệu thì lớp này thắng. */
@@ -573,7 +563,7 @@
   color: var(--t-cancel);
 }
 
-/* --- 18. Hàng thành viên tổ chức -------------------------------------- */
+/* --- 17. Hàng thành viên tổ chức -------------------------------------- */
 /* `.filter-row` canh `align-items: flex-end` nên cụm tên nhiều dòng bị đẩy
    lên so với hàng nút; lưới hai cột canh giữa giữ tên và nút thẳng hàng. */
 .t-member-row {
@@ -588,7 +578,7 @@
   }
 }
 
-/* --- 19. Ô ma trận quyền chỉ để đọc ---------------------------------- */
+/* --- 18. Ô ma trận quyền chỉ để đọc ---------------------------------- */
 /* `.t-cbx` (tbx-admin.css:635-648) là checkbox THẬT: `cursor: pointer` +
    viền sáng khi hover. Trong ma trận vai trò × quyền (RolesPage) các ô
    không có handler, nên con trỏ bàn tay và hover đó là affordance giả.
@@ -617,4 +607,42 @@
 }
 .admin-layout.admin-theme-tbx .t-cbx.t-mx-cbx[data-mixed='true'] .t-ic {
   opacity: 0.5;
+}
+
+/* --- 19. Banner cảnh báo (thay đổi chưa lưu) -------------------------- */
+/* Trước đây chỉ có .ui-error-banner (đỏ) và .ui-success-banner (xanh);
+   "có thay đổi chưa lưu" không phải lỗi cũng không phải thành công. */
+.ui-warning-banner {
+  border: 1px solid color-mix(in oklch, var(--t-warn) 42%, transparent);
+  background: color-mix(in oklch, var(--t-warn) 10%, transparent);
+  color: var(--t-ink);
+  border-radius: var(--t-r);
+  padding: 10px 14px;
+  font-size: var(--t-fs-m1);
+  line-height: 1.5;
+}
+
+/* --- 20. Thanh thao tác dính đáy (màn cấu hình thông báo) ------------- */
+/* ~10 field đứng trước nút Lưu: cuộn tới field thứ hai là cờ "có thay đổi
+   chưa lưu" đã ra khỏi màn hình. Thanh bám đáy viewport suốt chiều cao panel,
+   nền surface + hairline trên để không lẫn với nội dung cuộn bên dưới.
+
+   Phải là CON TRỰC TIẾP của .t-panel (flex column): item sticky nằm trong grid
+   chỉ dịch được trong grid-area của chính nó, tức là không dính. */
+.ntfc-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  /* Panel bị lưới kéo cao hơn nội dung: đẩy thanh xuống đáy panel. */
+  margin-top: auto;
+  padding: 12px var(--t-pad);
+  background: var(--t-surface);
+  border-top: 1px solid var(--t-rule);
+  /* Khi cuộn hết, thanh nằm đúng đáy panel: bo góc dưới cho khớp viền panel. */
+  border-radius: 0 0 var(--t-r) var(--t-r);
+}
+@media (max-width: 640px) {
+  .ntfc-actions {
+    padding: 10px var(--t-pad);
+  }
 }
