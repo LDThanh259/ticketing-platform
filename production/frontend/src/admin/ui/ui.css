@@ -1,0 +1,499 @@
+/* ===================================================================
+   Admin UI dùng chung — phần bổ sung cho admin-theme-tbx
+   -------------------------------------------------------------------
+   Nạp SAU tbx-admin.css (xem layouts/admin/index.tsx) nên các selector
+   cùng độ đặc hiệu ở đây là lớp thắng. Mọi quy tắc đều nằm trong
+   `.admin-layout.admin-theme-tbx` để không rò ra area khác.
+   =================================================================== */
+
+.admin-layout.admin-theme-tbx .t-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- 1. Page header ------------------------------------------------ */
+.admin-layout.admin-theme-tbx .t-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.admin-layout.admin-theme-tbx .t-page-head-main {
+  min-width: 0;
+  max-width: 72ch;
+}
+.admin-layout.admin-theme-tbx .t-page-eyebrow {
+  margin: 0 0 6px;
+  font-size: var(--t-fs-m2);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-page-title {
+  margin: 0;
+  font-size: var(--t-fs-2);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: var(--t-ink);
+}
+.admin-layout.admin-theme-tbx .t-page-desc {
+  margin: 6px 0 0;
+  font-size: var(--t-fs-0);
+  line-height: 1.5;
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+/* Nút chính trong header luôn cao bằng nút phụ, không lệch 4px. */
+.admin-layout.admin-theme-tbx .t-page-actions .btn {
+  min-height: 40px;
+}
+
+/* --- 2. Trạng thái dữ liệu ----------------------------------------- */
+.admin-layout.admin-theme-tbx .t-ds {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--t-dim);
+}
+.admin-layout.admin-theme-tbx .t-ds[data-tone='loading'] {
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-ds[data-tone='error'] {
+  color: var(--t-cancel);
+}
+.admin-layout.admin-theme-tbx .t-ds-icon {
+  display: inline-flex;
+  color: inherit;
+}
+.admin-layout.admin-theme-tbx .t-ds-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.admin-layout.admin-theme-tbx .t-ds-t {
+  margin: 0;
+  font-size: var(--t-fs-0);
+  font-weight: 600;
+  color: var(--t-ink);
+}
+.admin-layout.admin-theme-tbx .t-ds-d {
+  margin: 0;
+  max-width: 56ch;
+  font-size: var(--t-fs-m1);
+  line-height: 1.5;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.admin-layout.admin-theme-tbx .t-ds-a {
+  margin-top: 4px;
+}
+
+/* --- 3. Khung xương bảng ------------------------------------------- */
+/* `.t-sk` cũ chỉ khai height/radius, không có display/width nên
+   <span> trong <td> không vẽ ra gì cả — bảng trông như trống trơn. */
+.admin-layout.admin-theme-tbx .t-sk-stack {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0;
+}
+.admin-layout.admin-theme-tbx .t-sk-line {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+}
+.admin-layout.admin-theme-tbx .t-sk {
+  display: block;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--t-raise);
+  animation: t-sk-pulse 1.4s ease-in-out infinite;
+}
+.admin-layout.admin-theme-tbx .t-sk-row td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+@keyframes t-sk-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-layout.admin-theme-tbx .t-sk {
+    animation: none;
+  }
+}
+
+/* --- 4. Badge trạng thái ------------------------------------------- */
+.admin-layout.admin-theme-tbx .t-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 2px 9px;
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  background: var(--t-raise);
+  color: var(--t-muted);
+  font-size: var(--t-fs-m2);
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.admin-layout.admin-theme-tbx .t-badge[data-tone='success'] {
+  color: var(--t-done);
+  border-color: color-mix(in oklch, var(--t-done) 42%, transparent);
+  background: color-mix(in oklch, var(--t-done) 14%, transparent);
+}
+.admin-layout.admin-theme-tbx .t-badge[data-tone='warning'] {
+  color: var(--t-warn);
+  border-color: color-mix(in oklch, var(--t-warn) 42%, transparent);
+  background: color-mix(in oklch, var(--t-warn) 14%, transparent);
+}
+.admin-layout.admin-theme-tbx .t-badge[data-tone='danger'] {
+  color: var(--t-cancel);
+  border-color: color-mix(in oklch, var(--t-cancel) 42%, transparent);
+  background: color-mix(in oklch, var(--t-cancel) 14%, transparent);
+}
+.admin-layout.admin-theme-tbx .t-badge[data-tone='info'] {
+  color: var(--t-info);
+  border-color: color-mix(in oklch, var(--t-info) 42%, transparent);
+  background: color-mix(in oklch, var(--t-info) 14%, transparent);
+}
+
+/* --- 5. Phân trang -------------------------------------------------- */
+.admin-layout.admin-theme-tbx .t-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+}
+.admin-layout.admin-theme-tbx .t-pager-summary {
+  font-size: var(--t-fs-m1);
+  color: var(--t-dim);
+  font-variant-numeric: tabular-nums;
+}
+.admin-layout.admin-theme-tbx .t-pager-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.admin-layout.admin-theme-tbx .t-pg {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  background: transparent;
+  color: var(--t-muted);
+  font: inherit;
+  font-size: var(--t-fs-m1);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.admin-layout.admin-theme-tbx .t-pg:hover:not(:disabled) {
+  background: var(--t-raise);
+  color: var(--t-ink);
+}
+.admin-layout.admin-theme-tbx .t-pg[aria-current='page'] {
+  border-color: var(--t-accent);
+  background: var(--t-accent-soft);
+  color: var(--t-accent);
+  font-weight: 700;
+}
+.admin-layout.admin-theme-tbx .t-pg:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.admin-layout.admin-theme-tbx .t-pg:focus-visible {
+  outline: 2px solid var(--t-ink);
+  outline-offset: 2px;
+}
+.admin-layout.admin-theme-tbx .t-pg-gap {
+  min-width: 20px;
+  text-align: center;
+  color: var(--t-dim);
+}
+
+/* Pagination dùng chung nằm cạnh ô "Mỗi trang" trong .t-pager của trang:
+   bỏ padding-top và border-top của lớp trong để cả thanh chỉ còn một viền. */
+.admin-layout.admin-theme-tbx .t-pager > .t-pager {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* --- 6. Modal -------------------------------------------------------- */
+/* Modal render inline trong cây admin nên token --t-* vẫn resolve;
+   nếu portal ra document.body thì mọi token biến mất (lỗi cũ của
+   popover row-action trong UsersPage). */
+.admin-layout.admin-theme-tbx .t-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: oklch(0.09 0 0 / 0.62);
+  overflow: auto;
+}
+.admin-layout.admin-theme-tbx .t-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: min(86dvh, 900px);
+  background: var(--t-surface);
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  box-shadow: var(--tbx-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.5));
+}
+/* data-size thắng `.modal { width: min(520px,100%) }` của tbx-admin.css. */
+.admin-layout.admin-theme-tbx .t-modal[data-size='sm'] {
+  width: min(420px, 100%);
+}
+.admin-layout.admin-theme-tbx .t-modal[data-size='lg'] {
+  width: min(720px, 100%);
+}
+.admin-layout.admin-theme-tbx .t-modal[data-size='xl'] {
+  width: min(920px, 100%);
+}
+.admin-layout.admin-theme-tbx .t-modal-hd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--t-rule);
+}
+.admin-layout.admin-theme-tbx .t-modal-hd-text {
+  min-width: 0;
+}
+.admin-layout.admin-theme-tbx .t-modal-t {
+  margin: 0;
+  font-size: var(--t-fs-1);
+  font-weight: 700;
+  color: var(--t-ink);
+}
+.admin-layout.admin-theme-tbx .t-modal-x {
+  margin: 4px 0 0;
+  font-size: var(--t-fs-m1);
+  line-height: 1.5;
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-modal-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  background: transparent;
+  color: var(--t-muted);
+  cursor: pointer;
+}
+.admin-layout.admin-theme-tbx .t-modal-close:hover {
+  background: var(--t-raise);
+  color: var(--t-ink);
+}
+.admin-layout.admin-theme-tbx .t-modal-close:focus-visible {
+  outline: 2px solid var(--t-ink);
+  outline-offset: 2px;
+}
+.admin-layout.admin-theme-tbx .t-modal-bd {
+  padding: 18px;
+  overflow: auto;
+}
+.admin-layout.admin-theme-tbx .t-modal-ft {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-top: 1px solid var(--t-rule);
+}
+
+/* --- 7. Field -------------------------------------------------------- */
+.admin-layout.admin-theme-tbx .t-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.admin-layout.admin-theme-tbx .t-field-l {
+  font-size: var(--t-fs-m1);
+  font-weight: 600;
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-tbx .t-field-req {
+  color: var(--t-cancel);
+}
+.admin-layout.admin-theme-tbx .t-field-h {
+  margin: 0;
+  font-size: var(--t-fs-m2);
+  line-height: 1.5;
+  color: var(--t-dim);
+}
+.admin-layout.admin-theme-tbx .t-field-e {
+  margin: 0;
+  font-size: var(--t-fs-m2);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--t-cancel);
+}
+.admin-layout.admin-theme-tbx .t-field input,
+.admin-layout.admin-theme-tbx .t-field select,
+.admin-layout.admin-theme-tbx .t-field textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--t-rule);
+  border-radius: var(--t-r);
+  background: var(--t-bg);
+  color: var(--t-ink);
+  font: inherit;
+  font-size: var(--t-fs-0);
+}
+.admin-layout.admin-theme-tbx .t-field textarea {
+  padding: 9px 11px;
+  min-height: 88px;
+  resize: vertical;
+}
+.admin-layout.admin-theme-tbx .t-field input:focus-visible,
+.admin-layout.admin-theme-tbx .t-field select:focus-visible,
+.admin-layout.admin-theme-tbx .t-field textarea:focus-visible {
+  outline: 2px solid var(--t-accent);
+  outline-offset: 1px;
+}
+.admin-layout.admin-theme-tbx .t-field[data-invalid='true'] input,
+.admin-layout.admin-theme-tbx .t-field[data-invalid='true'] select,
+.admin-layout.admin-theme-tbx .t-field[data-invalid='true'] textarea {
+  border-color: var(--t-cancel);
+}
+
+/* --- 8. Chạm nhỏ: nâng .btn-sm 26px lên 32px ------------------------ */
+/* 26px là dưới cả ngưỡng WCAG 2.2 (24px) lẫn ngưỡng chạm 44px mà bộ
+   quy tắc UI đang dùng; 32px vẫn giữ được mật độ của rail/filter. */
+.admin-layout.admin-theme-tbx .btn.btn-sm {
+  min-height: 32px;
+  height: auto;
+  padding: 0 11px;
+  font-size: var(--t-fs-m1);
+}
+
+/* --- 9. Trạng thái đang tải ------------------------------------------ */
+/* Nút Làm mới trước đây chỉ disabled, không đổi nhãn — trông như hỏng. */
+.admin-layout.admin-theme-tbx .t-spin {
+  animation: t-spin 0.9s linear infinite;
+}
+@keyframes t-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-layout.admin-theme-tbx .t-spin {
+    animation: none;
+  }
+}
+
+/* --- 10. Hàng danh sách bấm được ------------------------------------- */
+.admin-layout.admin-theme-tbx .t-overview-row-link {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.admin-layout.admin-theme-tbx .t-overview-row-link:hover strong {
+  color: var(--t-accent);
+}
+.admin-layout.admin-theme-tbx .t-overview-row-link:focus-visible {
+  outline: 2px solid var(--t-ink);
+  outline-offset: 2px;
+}
+
+/* --- 11. Banner thành công ------------------------------------------- */
+/* Trước đây chỉ có .ui-error-banner; phản hồi thành công rơi ra ngoài
+   thành đoạn văn 14px không class, trông y như body copy. */
+.admin-layout.admin-theme-tbx .ui-success-banner {
+  border: 1px solid color-mix(in oklch, var(--t-done) 42%, transparent);
+  background: color-mix(in oklch, var(--t-done) 10%, transparent);
+  color: var(--t-ink);
+  border-radius: var(--t-r);
+  padding: 10px 14px;
+  font-size: var(--t-fs-m1);
+  line-height: 1.5;
+}
+
+/* --- 12. Hàng checkbox (khác hộp select) ------------------------------ */
+.admin-layout.admin-theme-tbx .t-check-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px dashed var(--t-rule);
+  border-radius: var(--t-r);
+  color: var(--t-muted);
+  font-size: var(--t-fs-m1);
+  cursor: pointer;
+}
+.admin-layout.admin-theme-tbx .t-check-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--t-accent);
+  flex: none;
+}
+
+/* --- 13. Nút sắp xếp trong bảng --------------------------------------- */
+.admin-layout.admin-theme-tbx .t-tbl-sort:focus-visible {
+  outline: 2px solid var(--t-ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* --- 14. Modal rộng của màn soạn thông báo --------------------------- */
+/* `.admin-layout.admin-theme-tbx .modal { width: min(520px,100%) }`
+   (tbx-admin.css:389) có độ đặc hiệu cao hơn `.ntf-modal-wide`, nên màn
+   soạn thông báo luôn bị bóp về 520px dù đã khai 720/760px. */
+.admin-layout.admin-theme-tbx .modal.ntf-modal-wide {
+  width: min(760px, 100%);
+  max-width: 760px;
+}
+
+/* --- 15. Sàn 12px cho các nhãn nhỏ của màn thông báo ----------------- */
+/* notifications.css khai 0.68–0.72rem (~11–11.5px) cho các nhãn này,
+   dưới sàn 12px mà chính theme đặt ra (tbx-admin.css:67-74). */
+.admin-layout.admin-theme-tbx .ntf-channel,
+.admin-layout.admin-theme-tbx .ntf-status,
+.admin-layout.admin-theme-tbx .ntf-form-hint,
+.admin-layout.admin-theme-tbx .ntf-token,
+.admin-layout.admin-theme-tbx .ntf-version-meta {
+  font-size: var(--t-fs-m2);
+}
