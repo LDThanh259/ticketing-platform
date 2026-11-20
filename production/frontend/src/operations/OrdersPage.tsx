@@ -7,9 +7,14 @@ import type { components } from '../shared/api.generated';
 import { useAuth } from '../shared/auth';
 import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
+import { formatDateTime } from '../admin/catalogLabels';
+import { DataState, PageHeader, Pagination } from '../admin/ui';
 import EventWorkspace from '../organizer/EventWorkspace';
 import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from '../organizer/OrganizerLayout';
 import { ClipboardList } from 'lucide-react';
+
+/** Một trang danh sách đơn. Dùng chung cho request và cho `pageCount`. */
+const PAGE_SIZE = 25;
 
 const field =
   'min-h-11 w-full rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
@@ -91,9 +96,15 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError('');
-      setData(null);
+      // Không xoá `data` trước mỗi lần tải: đổi bộ lọc / sang trang chỉ cần
+      // tải lại tại chỗ, danh sách cũ vẫn ở nguyên vị trí và không mất scroll.
       try {
-        const query = new URLSearchParams({ q, status, page: String(page), pageSize: '25' });
+        const query = new URLSearchParams({
+          q,
+          status,
+          page: String(page),
+          pageSize: String(PAGE_SIZE),
+        });
         const next = await apiFetch<OrderPage>(`${base}?${query}`, { signal, headers: headers() });
         if (!signal?.aborted) setData(next);
       } catch (e) {
@@ -201,30 +212,27 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
     }
   };
   const selected = selection?.row;
+  const pageCount = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   return (
-    <section className="space-y-5 text-ink" aria-labelledby="orders-heading">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 id="orders-heading" className="text-2xl font-bold">
-            Đơn hàng & phát hành vé
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm text-muted">
-            Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng
-            thiếu vé.
-          </p>
-        </div>
-        <button
-          className={button}
-          disabled={loading || busy}
-          onClick={() => {
-            setSelection(null);
-            void load();
-          }}
-        >
-          <RefreshCw size={16} aria-hidden="true" />
-          Tải lại
-        </button>
-      </header>
+    <section className="space-y-5 text-ink" aria-label="Đơn hàng & phát hành vé">
+      <PageHeader
+        eyebrow="Vận hành"
+        title="Đơn hàng & phát hành vé"
+        description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
+        actions={
+          <button
+            className="btn btn-secondary"
+            disabled={loading || busy}
+            onClick={() => {
+              setSelection(null);
+              void load();
+            }}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            Tải lại
+          </button>
+        }
+      />
       {!eventId && !organizerManagement && (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline"
@@ -381,126 +389,116 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
           </div>
         </form>
       )}
-      {loading ? (
-        <p role="status">Đang tải đơn hàng…</p>
-      ) : (
-        data && (
-          <>
-            <p className="text-sm text-muted">
-              {data.total.toLocaleString('vi-VN')} đơn · Trang {page}
-            </p>
-            {data.items.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-border p-8 text-center text-muted">
-                Không có đơn phù hợp. Khách cần tạo đơn và giữ chỗ trước khi xác nhận thanh toán.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {data.items.map((row) => (
-                  <article
-                    className="rounded-xl border border-border bg-surface p-4 sm:p-5"
-                    key={row.orderId}
-                  >
-                    <div className="flex flex-wrap justify-between gap-3">
-                      <div>
-                        <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
-                        <p className="mt-1 break-all font-mono text-xs text-muted">{row.orderId}</p>
-                      </div>
-                      <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
+      {!data && loading && <DataState tone="loading" title="Đang tải đơn hàng…" />}
+      {data && (
+        <>
+          {data.items.length === 0 ? (
+            <DataState
+              tone="empty"
+              title="Không có đơn phù hợp"
+              description="Khách cần tạo đơn và giữ chỗ trước khi xác nhận thanh toán."
+            />
+          ) : (
+            <div className="space-y-3">
+              {data.items.map((row) => (
+                <article
+                  className="rounded-xl border border-border bg-surface p-4 sm:p-5"
+                  key={row.orderId}
+                >
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <div>
+                      <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
+                      <p className="mt-1 break-all text-[13px] text-muted" title={row.orderId}>
+                        {row.orderId}
+                      </p>
                     </div>
-                    <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                      <div>
-                        <dt className="text-muted">Trạng thái đơn</dt>
-                        <dd className="mt-1 font-semibold">{statuses[row.status] ?? row.status}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Thanh toán</dt>
-                        <dd className="mt-1">
-                          {row.paymentProvider === 'Cash'
-                            ? 'Tiền mặt'
-                            : row.paymentProvider === 'BankTransfer'
-                              ? 'Chuyển khoản'
-                              : (row.paymentProvider ?? 'Chưa tạo phiên')}
-                          {row.paymentStatus &&
-                            ` · ${paymentStatuses[row.paymentStatus] ?? 'Cần kiểm tra'}`}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Vé đã phát hành</dt>
-                        <dd className="mt-1">
-                          {row.issuedTickets} / {row.ticketQuantity}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Hạn thanh toán</dt>
-                        <dd className="mt-1">{new Date(row.expiresAt).toLocaleString('vi-VN')}</dd>
-                      </div>
-                    </dl>
-                    <div className="flex flex-wrap gap-2">
-                      {(!organizerManagement || !!eventId) && canManual && row.status === 'PendingPayment' && !row.hasPaymentAttempt && (
+                    <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
+                  </div>
+                  <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                    <div>
+                      <dt className="text-muted">Trạng thái đơn</dt>
+                      <dd className="mt-1 font-semibold">{statuses[row.status] ?? row.status}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Thanh toán</dt>
+                      <dd className="mt-1">
+                        {row.paymentProvider === 'Cash'
+                          ? 'Tiền mặt'
+                          : row.paymentProvider === 'BankTransfer'
+                            ? 'Chuyển khoản'
+                            : (row.paymentProvider ?? 'Chưa tạo phiên')}
+                        {row.paymentStatus &&
+                          ` · ${paymentStatuses[row.paymentStatus] ?? 'Cần kiểm tra'}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Vé đã phát hành</dt>
+                      <dd className="mt-1">
+                        {row.issuedTickets} / {row.ticketQuantity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Hạn thanh toán</dt>
+                      <dd className="mt-1">{formatDateTime(row.expiresAt)}</dd>
+                    </div>
+                  </dl>
+                  <div className="flex flex-wrap gap-2">
+                    {(!organizerManagement || !!eventId) && canManual && row.status === 'PendingPayment' && !row.hasPaymentAttempt && (
+                      <button
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={() => select(row, 'manual-payment')}
+                      >
+                        <Wallet size={16} aria-hidden="true" />
+                        Xác nhận tiền đã nhận
+                      </button>
+                    )}
+                    {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
+                      <button
+                        className={button}
+                        disabled={busy}
+                        onClick={() => select(row, 'issue-tickets')}
+                      >
+                        <Ticket size={16} aria-hidden="true" />
+                        {row.issuedTickets < row.ticketQuantity
+                          ? 'Phát hành vé còn thiếu'
+                          : 'Kiểm tra / phát hành lại'}
+                      </button>
+                    )}
+                    {(!organizerManagement || !!eventId) && canReconcile &&
+                      row.paymentProvider === 'PayPal' &&
+                      !['Refunded', 'RefundPending'].includes(row.status) && (
                         <button
                           className={button}
                           disabled={busy}
-                          onClick={() => select(row, 'manual-payment')}
+                          onClick={() => select(row, 'reconcile-payment')}
                         >
-                          <Wallet size={16} aria-hidden="true" />
-                          Xác nhận tiền đã nhận
+                          <RefreshCw size={16} aria-hidden="true" />
+                          Đối soát cổng thanh toán
                         </button>
                       )}
-                      {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
-                        <button
-                          className={button}
-                          disabled={busy}
-                          onClick={() => select(row, 'issue-tickets')}
-                        >
-                          <Ticket size={16} aria-hidden="true" />
-                          {row.issuedTickets < row.ticketQuantity
-                            ? 'Phát hành vé còn thiếu'
-                            : 'Kiểm tra / phát hành lại'}
-                        </button>
-                      )}
-                      {(!organizerManagement || !!eventId) && canReconcile &&
-                        row.paymentProvider === 'PayPal' &&
-                        !['Refunded', 'RefundPending'].includes(row.status) && (
-                          <button
-                            className={button}
-                            disabled={busy}
-                            onClick={() => select(row, 'reconcile-payment')}
-                          >
-                            <RefreshCw size={16} aria-hidden="true" />
-                            Đối soát cổng thanh toán
-                          </button>
-                        )}
-                      {!eventId && !organizerManagement && hasPermission('financial.payouts.manage.global') && (
-                        <Link
-                          className={button}
-                          to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}
-                        >
-                          Chi trả ban tổ chức
-                        </Link>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-            <nav aria-label="Phân trang đơn hàng" className="flex gap-3">
-              <button
-                className={button}
-                disabled={page <= 1 || busy}
-                onClick={() => filter({ page: String(page - 1) })}
-              >
-                Trang trước
-              </button>
-              <button
-                className={button}
-                disabled={page * 25 >= data.total || busy}
-                onClick={() => filter({ page: String(page + 1) })}
-              >
-                Trang sau
-              </button>
-            </nav>
-          </>
-        )
+                    {!eventId && !organizerManagement && hasPermission('financial.payouts.manage.global') && (
+                      <Link
+                        className={button}
+                        to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}
+                      >
+                        Chi trả ban tổ chức
+                      </Link>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {data.items.length > 0 && (
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              onChange={(next) => filter({ page: String(next) })}
+              summary={`${data.total.toLocaleString('vi-VN')} đơn · Trang ${page}/${pageCount}`}
+            />
+          )}
+        </>
       )}
     </section>
   );
@@ -522,7 +520,12 @@ export function OrganizerOrderPortfolioPage() {
   return (
     <OrganizerLayout
       activeItem="orders"
-      title={<div className="flex items-center gap-3"><ClipboardList className="h-5 w-5 text-[#22c55e]" aria-hidden="true" /><h1 className="text-lg font-black text-white">Đơn hàng</h1></div>}
+      title={
+        <div className="flex items-center gap-3">
+          <ClipboardList className="h-5 w-5 text-[#22c55e]" aria-hidden="true" />
+          <span className="text-lg font-black text-white">Đơn hàng</span>
+        </div>
+      }
       onNavigate={(item) => navigate(ORGANIZER_NAV_ROUTES[item])}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}

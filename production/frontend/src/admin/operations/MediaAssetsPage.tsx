@@ -3,6 +3,11 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { requireOrganizationHeaders } from '../../shared/organizationContext';
 import { useAuth } from '../../shared/auth';
 import { operationError } from '../../shared/operationErrors';
+import { formatCount } from '../catalogLabels';
+import { PageHeader, Pagination } from '../ui';
+
+/** Số tài nguyên mỗi trang; dùng chung cho request và cho `pageCount`. */
+const PAGE_SIZE = 25;
 
 type Asset = {
   id: string;
@@ -14,8 +19,19 @@ type Asset = {
   createdAt: string;
 };
 const statuses = ['Chờ tải', 'Đang tải', 'Đang xử lý', 'Sẵn sàng', 'Lỗi', 'Đã xóa'];
-const button =
-  'min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:border-accent disabled:opacity-50';
+// PHẢI KHỚP DANH SÁCH MODULE CỦA BACKEND: đây là nguyên nhân duy nhất của
+// dropdown bên dưới — backend chưa có endpoint trả về danh sách module media,
+// nên thêm module mới ở BE thì phải sửa lại mảng này.
+const modules = ['Catalog', 'Identity', 'Notification'];
+/** Nhãn tiếng Việt đi kèm từng mã trạng thái của API (value/label đi cùng nhau). */
+const statusOptions: { value: string; label: string }[] = [
+  { value: 'Pending', label: 'Chờ tải' },
+  { value: 'Uploading', label: 'Đang tải' },
+  { value: 'Processing', label: 'Đang xử lý' },
+  { value: 'Ready', label: 'Sẵn sàng' },
+  { value: 'Failed', label: 'Lỗi' },
+  { value: 'Deleted', label: 'Đã xóa' },
+];
 export function MediaAssetsPage() {
   const { session } = useAuth();
   const [page, setPage] = useState(1);
@@ -30,7 +46,12 @@ export function MediaAssetsPage() {
       setError('');
       setData(null);
       try {
-        const query = new URLSearchParams({ page: String(page), size: '25', status, module });
+        const query = new URLSearchParams({
+          page: String(page),
+          size: String(PAGE_SIZE),
+          status,
+          module,
+        });
         const result = await apiFetch<{ items: Asset[]; totalCount: number }>(
           `/api/admin/media?${query}`,
           { signal, headers: requireOrganizationHeaders() }
@@ -49,20 +70,19 @@ export function MediaAssetsPage() {
     void load(c.signal);
     return () => c.abort();
   }, [load, session]);
+  const pageCount = data ? Math.max(1, Math.ceil(data.totalCount / PAGE_SIZE)) : 1;
   return (
-    <section className="space-y-5 text-ink">
-      <header>
-        <h1 className="text-2xl font-bold">Tài nguyên media</h1>
-        <p className="mt-2 text-sm text-muted">
-          Tài nguyên của tổ chức đang chọn. API kiểm tra quyền và phạm vi tổ chức; không có danh
-          sách media toàn hệ thống.
-        </p>
-      </header>
+    <section className="t-stack text-ink">
+      <PageHeader
+        eyebrow="Hệ thống"
+        title="Tài nguyên media"
+        description="Tài nguyên của tổ chức đang chọn. API kiểm tra quyền và phạm vi tổ chức; không có danh sách media toàn hệ thống."
+      />
       <div className="flex flex-wrap gap-3">
         <label className="grid gap-1 text-sm">
           Module
           <select
-            className={button + ' bg-base'}
+            className="form-select"
             value={module}
             onChange={(e) => {
               setPage(1);
@@ -70,7 +90,7 @@ export function MediaAssetsPage() {
             }}
           >
             <option value="">Tất cả</option>
-            {['Catalog', 'Identity', 'Notification'].map((m) => (
+            {modules.map((m) => (
               <option key={m}>{m}</option>
             ))}
           </select>
@@ -78,7 +98,7 @@ export function MediaAssetsPage() {
         <label className="grid gap-1 text-sm">
           Trạng thái
           <select
-            className={button + ' bg-base'}
+            className="form-select"
             value={status}
             onChange={(e) => {
               setPage(1);
@@ -86,14 +106,18 @@ export function MediaAssetsPage() {
             }}
           >
             <option value="">Tất cả</option>
-            {['Pending', 'Uploading', 'Processing', 'Ready', 'Failed', 'Deleted'].map((s, i) => (
-              <option key={s} value={s}>
-                {statuses[i]}
+            {statusOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </select>
         </label>
-        <button className={button + ' self-end'} disabled={loading} onClick={() => void load()}>
+        <button
+          className="btn btn-secondary self-end"
+          disabled={loading}
+          onClick={() => void load()}
+        >
           Tải lại
         </button>
       </div>
@@ -107,12 +131,12 @@ export function MediaAssetsPage() {
       ) : (
         data && (
           <>
-            <p className="text-sm text-muted">{data.totalCount} tài nguyên</p>
+            <p className="text-sm text-muted">{formatCount(data.totalCount)} tài nguyên</p>
             {data.items.length === 0 ? (
               <p>Không có tài nguyên phù hợp.</p>
             ) : (
               data.items.map((a) => (
-                <article className="rounded-xl border border-border bg-surface p-4" key={a.id}>
+                <article className="t-panel t-panel-bd" key={a.id}>
                   <h2 className="break-words font-semibold">{a.fileName}</h2>
                   <p className="mt-2 text-sm text-muted">
                     {a.ownerModule} · {a.contentType} ·{' '}
@@ -125,18 +149,12 @@ export function MediaAssetsPage() {
                 </article>
               ))
             )}
-            <nav className="flex gap-3" aria-label="Phân trang media">
-              <button className={button} disabled={page === 1} onClick={() => setPage(page - 1)}>
-                Trang trước
-              </button>
-              <button
-                className={button}
-                disabled={page * 25 >= data.totalCount}
-                onClick={() => setPage(page + 1)}
-              >
-                Trang sau
-              </button>
-            </nav>
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              onChange={setPage}
+              summary={`Trang ${page}/${pageCount}`}
+            />
           </>
         )
       )}
