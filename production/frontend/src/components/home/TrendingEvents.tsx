@@ -52,14 +52,14 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
             </div>
 
             {/* content */}
-            <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 p-4">
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-4">
               <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-white transition group-hover:text-brand">
                 {ev.title}
               </h3>
               <p className="text-sm font-bold text-brand">
-                Từ&nbsp;<span className="text-base">{formatPrice(ev.price, ev.currency)}</span>
+                Từ&nbsp;<span className="text-[16px]">{formatPrice(ev.price, ev.currency)}</span>
               </p>
-              <p className="flex items-center gap-1.5 text-xs text-muted">
+              <p className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
                 <CalendarDays className="h-3.5 w-3.5 text-brand" />
                 {ev.date}
               </p>

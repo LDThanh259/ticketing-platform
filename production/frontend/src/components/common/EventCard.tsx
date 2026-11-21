@@ -1,4 +1,4 @@
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, MapPin } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { formatAmount, type SupportedCurrency } from '../../shared/money'
 import Badge from './Badge'
@@ -40,7 +40,7 @@ export default function EventCard({
   return (
     <Link
       to={`/event/${id}`}
-      className="group block overflow-hidden rounded-card bg-base-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-cardhover"
+      className="group flex flex-col overflow-hidden rounded-card bg-base-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-cardhover"
     >
       <div className="relative aspect-[4/3] overflow-hidden">
         <img
@@ -70,21 +70,29 @@ export default function EventCard({
         <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/60 to-transparent" />
       </div>
 
-      <div className="flex flex-col gap-2 p-3.5">
-        <h3 className="line-clamp-2 min-h-[2.75rem] text-[15px] font-semibold leading-snug text-white transition group-hover:text-brand">
+      <div className="flex flex-1 flex-col gap-1.5 p-3.5">
+        <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-white transition group-hover:text-brand">
           {title}
         </h3>
+        {/* `text-[16px]` chứ không `text-base`: text-base còn kéo line-height 1.5rem
+            (24px) làm dòng giá cao hơn và cách tiêu đề xa hơn. */}
         <p className="text-sm font-bold text-brand">
-          Từ&nbsp;<span className="text-base">{formatPrice(price, currency)}</span>
+          Từ&nbsp;<span className="text-[16px]">{formatPrice(price, currency)}</span>
         </p>
-        <div className="flex items-center gap-1.5 text-xs text-muted">
-          <CalendarDays className="h-3.5 w-3.5 text-brand" />
-          <span>{date}</span>
+        {/* Ngày và địa điểm mỗi thứ một dòng: nhét chung một hàng thì địa điểm dài sẽ
+            bóp ngày ("Chủ nhật, 02:00 · 29/11") xuống 3 dòng.
+            `mt-auto` đẩy cụm này xuống đáy, để khoảng trống (nếu tiêu đề chỉ 1 dòng)
+            nằm giữa giá và ngày — giá luôn sát tiêu đề. */}
+        <div className="mt-auto flex flex-col gap-1 pt-1 text-xs text-muted">
+          <span className="flex items-center gap-1.5">
+            <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-brand" />
+            <span className="whitespace-nowrap">{date}</span>
+          </span>
           {location && (
-            <>
-              <span className="text-muted/40">•</span>
-              <span className="truncate">{location}</span>
-            </>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted/60" />
+              <span className="min-w-0 truncate">{location}</span>
+            </span>
           )}
         </div>
       </div>
