@@ -129,6 +129,20 @@ function EventDetail({
 
   const selectedShow = event?.shows.find((show) => show.id === showId) ?? event?.shows[0];
   useEffect(() => {
+    if (!bookingMode) {
+      setAvailability(null);
+      setAvailabilityError(false);
+      setRealtimeError(false);
+      setSelectedSeatIds([]);
+      setGaQuantities({});
+      setSelectedSectionId(null);
+      setHoldError('');
+      setRecoverableHoldId('');
+      setRecoverableOrder(null);
+      availabilityRef.current = null;
+      return;
+    }
+
     const id = selectedShow?.id;
     setAvailability(null);
     setAvailabilityError(false);
@@ -188,7 +202,7 @@ function EventDetail({
       if (availabilityRealtime.current === client) availabilityRealtime.current = null;
       void client.stop();
     };
-  }, [selectedShow?.id, selectedShow?.ticketTypes]);
+  }, [bookingMode, selectedShow?.id, selectedShow?.ticketTypes]);
 
   useEffect(() => {
     let active = true;
@@ -507,7 +521,7 @@ function EventDetail({
 
           <aside className="flex min-h-[34rem] flex-col border-t border-white/10 bg-[#292a2e] lg:min-h-0 lg:border-l lg:border-t-0">
             <div className="border-b border-white/10 bg-[#222326] px-5 py-4">
-              <h2 className="line-clamp-2 text-base font-bold">{event.title}</h2>
+              <h2 className="line-clamp-2 text-base font-bold !text-white">{event.title}</h2>
               <label className="mt-3 block text-xs font-semibold text-white/65" htmlFor="booking-show">Suất diễn</label>
               <div className="relative mt-1.5">
                 <select
@@ -765,7 +779,7 @@ function EventDetail({
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             </div>
-            {inventoryReady && (
+          {(!bookingMode && event.status === 2 && (selectedShow?.ticketTypes.length ?? 0) > 0 || bookingMode && inventoryReady) && (
               <button
                 type="button"
                 onClick={openBooking}
@@ -855,7 +869,7 @@ function EventDetail({
                     {expanded ? <ChevronUp className="h-5 w-5" aria-hidden="true" /> : <ChevronDown className="h-5 w-5" aria-hidden="true" />}
                   </button>
                 </div>
-                {isGeneralAdmissionTicket(ticket.seatMapSectionId, map) && availability && (() => {
+                {bookingMode && isGeneralAdmissionTicket(ticket.seatMapSectionId, map) && availability && (() => {
                   const bucket = availability.buckets.find((item) => item.ticketTypeId === ticket.id);
                   const quantity = gaQuantities[ticket.id] ?? 0;
                   const max = ticket.status === 1 ? Math.min(ticket.maxPerOrder, bucket?.available ?? 0) : 0;
