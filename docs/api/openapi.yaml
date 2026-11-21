@@ -143,6 +143,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicEventPageResponse' }
+  # Danh mục đang bật — nguồn cho menu public (header). Frontend render trực tiếp
+  # từ response này thay vì hard-code danh sách trong client.
+  /catalog/categories:
+    servers: [{ url: /api }]
+    get:
+      tags: [Catalog]
+      operationId: listCatalogCategories
+      description: >-
+        Public: danh mục đang bật (IsActive) và có ít nhất một sự kiện công khai
+        (Published/Completed), sắp theo SortOrder. Dùng cho menu danh mục; slug là
+        giá trị truyền cho bộ lọc `category` của GET /catalog/events.
+      security: []
+      responses:
+        '200':
+          description: Active categories that have public events, ordered by SortOrder
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventCategoryListResponse' }
   /catalog/events/{eventId}:
     servers: [{ url: /api }]
     get:
@@ -3699,6 +3717,17 @@ components:
           type: string
           description: Localized display name.
           example: Nhạc sống
+    EventCategoryListResponse:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/EventCategory' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
     CreateEventRequest:
       type: object
       required: [title, mode, startAt, endAt]

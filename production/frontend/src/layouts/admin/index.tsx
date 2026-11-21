@@ -12,6 +12,9 @@ import { useAccountDisplayName } from '../../organizer/useAccountDisplayName';
 import '../../components/components.css';
 import '../../admin/admin.css';
 import '../../admin/tbx-admin.css';
+// Nạp sau cùng: các component dùng chung (admin/ui) ghi đè có chủ đích
+// (modal size, .btn-sm, khung xương bảng).
+import '../../admin/ui/ui.css';
 
 /** Feature flag: new --tbx-* (dark/green) admin theme.
  *  On by default; roll back with VITE_ADMIN_THEME=legacy in .env or

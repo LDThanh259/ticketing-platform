@@ -129,6 +129,20 @@ function EventDetail({
 
   const selectedShow = event?.shows.find((show) => show.id === showId) ?? event?.shows[0];
   useEffect(() => {
+    if (!bookingMode) {
+      setAvailability(null);
+      setAvailabilityError(false);
+      setRealtimeError(false);
+      setSelectedSeatIds([]);
+      setGaQuantities({});
+      setSelectedSectionId(null);
+      setHoldError('');
+      setRecoverableHoldId('');
+      setRecoverableOrder(null);
+      availabilityRef.current = null;
+      return;
+    }
+
     const id = selectedShow?.id;
     setAvailability(null);
     setAvailabilityError(false);
@@ -188,7 +202,7 @@ function EventDetail({
       if (availabilityRealtime.current === client) availabilityRealtime.current = null;
       void client.stop();
     };
-  }, [selectedShow?.id, selectedShow?.ticketTypes]);
+  }, [bookingMode, selectedShow?.id, selectedShow?.ticketTypes]);
 
   useEffect(() => {
     let active = true;
@@ -402,9 +416,12 @@ function EventDetail({
   );
   if (error || !event) return <main className="page"><ErrorState onRetry={() => setAttempt((n) => n + 1)} /></main>;
 
-  const location = event.mode === 1 ? 'Sự kiện online' : venue
-    ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ')
-    : 'Địa điểm đang cập nhật';
+  const location = event.mode === 1
+    ? 'Sự kiện online'
+    : [venue?.addressDetail, venue?.ward, venue?.district, venue?.province]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        .join(', ') || 'Địa điểm đang cập nhật';
   const venueName = venue?.name ?? (event.mode === 1 ? 'Sự kiện online' : 'Địa điểm đang cập nhật');
 
   if (bookingMode) {
@@ -507,7 +524,7 @@ function EventDetail({
 
           <aside className="flex min-h-[34rem] flex-col border-t border-white/10 bg-[#292a2e] lg:min-h-0 lg:border-l lg:border-t-0">
             <div className="border-b border-white/10 bg-[#222326] px-5 py-4">
-              <h2 className="line-clamp-2 text-base font-bold">{event.title}</h2>
+              <h2 className="line-clamp-2 text-base font-bold !text-white">{event.title}</h2>
               <label className="mt-3 block text-xs font-semibold text-white/65" htmlFor="booking-show">Suất diễn</label>
               <div className="relative mt-1.5">
                 <select
@@ -638,11 +655,18 @@ function EventDetail({
       <main className="mx-auto w-full max-w-page px-4 py-6 sm:py-8">
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
-            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8">
-              <span className="mb-3 w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
-                {event.categories?.[0]?.name ?? event.categoryName
-                  ?? (event.categorySlugs?.[0] ? getCategoryName(event.categorySlugs[0]) : 'Sự kiện')}
-              </span>
+            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8 md:flex-[0_0_37%]">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
+                  {event.categories?.[0]?.name ?? event.categoryName
+                    ?? (event.categorySlugs?.[0] ? getCategoryName(event.categorySlugs[0]) : 'Sự kiện')}
+                </span>
+                {event.status === 3 && (
+                  <span className="w-fit rounded-full bg-orange-500/15 px-3 py-1 text-[11px] font-black uppercase tracking-wide text-orange-300">
+                    Đã kết thúc
+                  </span>
+                )}
+              </div>
 
               <h1 className="text-2xl font-black leading-tight text-ink sm:text-3xl">
                 {event.title}
@@ -671,7 +695,6 @@ function EventDetail({
                 </span>
               </div>
 
-              {event.status === 3 && <p className="mt-2 text-sm font-semibold text-muted">Sự kiện đã kết thúc</p>}
               {event.status === 2 && event.shows.some((show) => show.ticketTypes.length > 0) ? (
                 <>
                   <button
@@ -688,12 +711,12 @@ function EventDetail({
                 </>
               ) : (
                 <p role="status" className="mt-4 text-sm text-muted">
-                  {event.status === 3 ? 'Sự kiện đã kết thúc.' : 'Sự kiện chưa có hạng vé mở bán.'}
+                  {event.status === 3 ? 'Không thể đặt vé cho sự kiện này.' : 'Sự kiện chưa có hạng vé mở bán.'}
                 </p>
               )}
             </div>
 
-            <div className="relative md:w-[320px]">
+            <div className="relative md:flex-[0_0_63%]">
               <div aria-hidden className="absolute left-0 top-0 z-20 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-base" />
               <div aria-hidden className="absolute right-0 top-0 z-20 h-6 w-6 translate-x-1/2 -translate-y-1/2 rounded-full bg-base md:bottom-0 md:left-0 md:right-auto md:top-auto md:-translate-x-1/2 md:translate-y-1/2" />
               <div aria-hidden className="absolute left-0 top-0 z-10 h-px w-full bg-border/80 md:hidden" />
@@ -765,7 +788,7 @@ function EventDetail({
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             </div>
-            {inventoryReady && (
+          {(!bookingMode && event.status === 2 && (selectedShow?.ticketTypes.length ?? 0) > 0 || bookingMode && inventoryReady) && (
               <button
                 type="button"
                 onClick={openBooking}
@@ -855,7 +878,7 @@ function EventDetail({
                     {expanded ? <ChevronUp className="h-5 w-5" aria-hidden="true" /> : <ChevronDown className="h-5 w-5" aria-hidden="true" />}
                   </button>
                 </div>
-                {isGeneralAdmissionTicket(ticket.seatMapSectionId, map) && availability && (() => {
+                {bookingMode && isGeneralAdmissionTicket(ticket.seatMapSectionId, map) && availability && (() => {
                   const bucket = availability.buckets.find((item) => item.ticketTypeId === ticket.id);
                   const quantity = gaQuantities[ticket.id] ?? 0;
                   const max = ticket.status === 1 ? Math.min(ticket.maxPerOrder, bucket?.available ?? 0) : 0;

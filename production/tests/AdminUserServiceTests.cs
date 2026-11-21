@@ -66,6 +66,41 @@ public class AdminUserServiceTests
     }
 
     [Fact]
+    public async Task Search_FiltersSortsAndPagesWithOverallStatusCounts()
+    {
+        var newer = _store.Seed(Guid.NewGuid(), email: "z@example.com", displayName: "Zoe");
+        var older = _store.Seed(Guid.NewGuid(), email: "a@example.com", displayName: "Alice", status: "locked");
+        _store.Users[newer.Id] = newer with { FailedLoginCount = 4 };
+        _store.Users[older.Id] = older with { FailedLoginCount = 1 };
+
+        var first = await _svc.SearchAsync("example.com", "", "name", false, 1, 1);
+        var second = await _svc.SearchAsync("example.com", "", "name", false, 2, 1);
+        var filtered = await _svc.SearchAsync("alice", "locked", "created", true, 1, 20);
+
+        Assert.Equal(2, first.Matched);
+        Assert.Equal(older.Id, first.Items.Single().Id);
+        Assert.Equal(newer.Id, second.Items.Single().Id);
+        Assert.Equal(2, first.Total);
+        Assert.Equal(1, first.Active);
+        Assert.Equal(1, first.Locked);
+        Assert.Equal(1, filtered.Matched);
+        Assert.Equal(older.Id, filtered.Items.Single().Id);
+    }
+
+    [Fact]
+    public async Task Search_ClampsPageAfterResultsShrink()
+    {
+        _store.Seed(Guid.NewGuid(), email: "one@example.com", displayName: "One");
+        _store.Seed(Guid.NewGuid(), email: "two@example.com", displayName: "Two");
+
+        var page = await _svc.SearchAsync("example.com", "", "created", true, 20, 1);
+
+        Assert.Equal(2, page.Matched);
+        Assert.Equal(2, page.Page);
+        Assert.Single(page.Items);
+    }
+
+    [Fact]
     public async Task Update_ChangesProfile_AndBumpsRowVersion()
     {
         var id = NewUser();
@@ -301,5 +336,6 @@ public class AdminUserServiceTests
             Task.FromResult(new UserPermissionSet(userId, orgId, new Dictionary<string, IReadOnlyList<string>>()));
 
         public void InvalidateUserAsync(Guid userId) => Invalidated.Add(userId);
+        public void InvalidatePermissionAsync(string permissionKey) { }
     }
 }

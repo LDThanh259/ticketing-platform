@@ -215,6 +215,92 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public async Task PermissionCatalog_CanUpdateAndDeleteOnlyUnusedCustomPermissions()
+    {
+        var factory = IsolatedFactory();
+        await SeedAdminActorAsync(factory, "identity.roles.manage.global", "identity.permissions.manage.global");
+        using var client = await NewAdminClientAsync(factory);
+        var customKey = $"reports.export.{Guid.NewGuid():N}";
+        using var create = await client.PostAsJsonAsync("/api/v1/identity/permissions",
+            new { key = customKey, module = "reports", scope = "global", description = "Old label" });
+        Assert.Equal(HttpStatusCode.OK, create.StatusCode);
+        var customId = GetProperty(await ReadDataAsync(create), "id").GetGuid();
+
+        using var update = await client.PutAsJsonAsync($"/api/v1/identity/permissions/{customId}",
+            new { key = $"{customKey}.read", module = "reports", scope = "global", description = "New label" });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.Equal($"{customKey}.read", GetProperty(await ReadDataAsync(update), "key").GetString());
+
+        using var list = await client.GetAsync("/api/v1/identity/permissions");
+        var listed = await ReadDataAsync(list);
+        Assert.False(GetProperty(Assert.Single(listed.EnumerateArray(),
+            item => GetProperty(item, "key").GetString() == $"{customKey}.read"), "isBuiltIn").GetBoolean());
+
+        var roles = factory.Services.GetRequiredService<IRoleService>();
+        var role = await roles.CreateAsync(new CreateRoleRequest($"role-{Guid.NewGuid():N}", null));
+        using var assign = await client.PostAsJsonAsync($"/api/v1/identity/roles/{role.Id}/permissions",
+            new { permissionId = customId });
+        Assert.Equal(HttpStatusCode.OK, assign.StatusCode);
+
+        using var assignedDelete = await client.DeleteAsync($"/api/v1/identity/permissions/{customId}");
+        Assert.Equal(HttpStatusCode.Conflict, assignedDelete.StatusCode);
+
+        using var detach = await client.DeleteAsync($"/api/v1/identity/roles/{role.Id}/permissions/{customId}");
+        Assert.Equal(HttpStatusCode.OK, detach.StatusCode);
+        using var delete = await client.DeleteAsync($"/api/v1/identity/permissions/{customId}");
+        Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+    }
+
+    [Fact]
+    public async Task PermissionCatalog_BuiltInPermissionsRemainReadOnly()
+    {
+        var factory = IsolatedFactory();
+        await SeedAdminActorAsync(factory, "identity.permissions.manage.global");
+        using var client = await NewAdminClientAsync(factory);
+        var permissions = factory.Services.GetRequiredService<IPermissionService>();
+        var builtIn = await permissions.CreateAsync(
+            new CreatePermissionRequest("identity.users.read.global", "identity", "global"));
+        Assert.True(builtIn.IsBuiltIn);
+
+        using var update = await client.PutAsJsonAsync($"/api/v1/identity/permissions/{builtIn!.Id}",
+            new { key = builtIn.Key, module = builtIn.Module, scope = builtIn.Scope, description = "Edited" });
+        using var delete = await client.DeleteAsync($"/api/v1/identity/permissions/{builtIn.Id}");
+
+        Assert.Equal(HttpStatusCode.Conflict, update.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+    }
+
+    [Fact]
+    public async Task UserSearch_IsFilteredSortedAndPaginatedOnServer()
+    {
+        var factory = IsolatedFactory();
+        await SeedAdminActorAsync(factory, "identity.users.read.global");
+        var users = factory.Services.GetRequiredService<InMemoryUserStore>();
+        users.Seed(Guid.NewGuid(), email: "zoe@example.com", displayName: "Zoe");
+        users.Seed(Guid.NewGuid(), email: "alice@example.com", displayName: "Alice");
+        users.Seed(Guid.NewGuid(), status: "locked", email: "ada@example.com", displayName: "Ada");
+        using var client = await NewAdminClientAsync(factory);
+
+        using var first = await client.GetAsync(
+            "/api/v1/identity/users/search?query=example.com&sort=name&descending=false&page=1&pageSize=1");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var page = await ReadDataAsync(first);
+        Assert.Equal("Ada", GetProperty(GetProperty(page, "items")[0], "displayName").GetString());
+        Assert.Equal(3, GetProperty(page, "matched").GetInt32());
+        Assert.Equal(4, GetProperty(page, "total").GetInt32());
+        Assert.Equal(1, GetProperty(page, "locked").GetInt32());
+
+        using var filtered = await client.GetAsync(
+            "/api/v1/identity/users/search?query=alice&status=locked&page=1&pageSize=20");
+        var noResults = await ReadDataAsync(filtered);
+        Assert.Equal(0, GetProperty(noResults, "matched").GetInt32());
+        Assert.Empty(GetProperty(noResults, "items").EnumerateArray());
+
+        using var invalid = await client.GetAsync("/api/v1/identity/users/search?page=0");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
     public async Task AssignGlobalRole_ThenRemove_Works()
     {
         var factory = IsolatedFactory();

@@ -1,6 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { operationError } from '../../shared/operationErrors';
+import { DataState, PageHeader, Pagination } from '../ui';
+
+/** Số sự kiện cách ly mỗi trang; dùng chung cho request và cho `page`. */
+const PAGE_SIZE = 25;
 
 type Message = {
   id: string;
@@ -13,8 +17,6 @@ type Message = {
   lastError: string | null;
 };
 type Audit = { id: string; action: string; actor: string; reason: string; at: string };
-const button =
-  'min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:border-accent disabled:opacity-50';
 export function OutboxPage() {
   const [items, setItems] = useState<Message[]>([]);
   const [backlog, setBacklog] = useState<number | null>(null);
@@ -37,9 +39,10 @@ export function OutboxPage() {
       setItems([]);
       try {
         const [queue, count] = await Promise.all([
-          apiFetch<{ items: Message[] }>(`/api/v1/outbox/quarantine?take=25&skip=${skip}`, {
-            signal,
-          }),
+          apiFetch<{ items: Message[] }>(
+            `/api/v1/outbox/quarantine?take=${PAGE_SIZE}&skip=${skip}`,
+            { signal }
+          ),
           apiFetch<{ backlog: number }>('/api/v1/outbox/backlog', { signal }),
         ]);
         if (!signal?.aborted) {
@@ -101,33 +104,49 @@ export function OutboxPage() {
       setBusy(false);
     }
   };
+  const page = Math.floor(skip / PAGE_SIZE) + 1;
+  const hasNext = items.length >= PAGE_SIZE;
+  // API không trả tổng số bản ghi: trang hiện tại là trang cuối khi số dòng
+  // trả về chưa đầy một trang, nên `pageCount` chỉ cần thêm một trang dự phòng.
+  const pageCount = page + (hasNext ? 1 : 0);
+  const goToPage = (next: number) => {
+    setSelected(null);
+    setHistory(null);
+    setSkip(Math.max(0, next - 1) * PAGE_SIZE);
+  };
   return (
-    <section className="space-y-5 text-ink">
-      <header className="flex flex-wrap justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Hàng chờ sự kiện</h1>
-          <p className="mt-2 text-sm text-muted">
-            Theo dõi Outbox và xử lý sự kiện cách ly sau khi đã xác định nguyên nhân.
-          </p>
-        </div>
-        <button className={button} disabled={busy || loading} onClick={() => void load()}>
-          Tải lại
-        </button>
-      </header>
-      <p className="rounded-xl border border-border bg-surface p-4">
-        Sự kiện chưa hoàn tất: <strong>{backlog ?? '—'}</strong>
-      </p>
+    <section className="t-stack text-ink">
+      <PageHeader
+        eyebrow="Hệ thống"
+        title="Hàng chờ sự kiện"
+        description="Theo dõi Outbox và xử lý sự kiện cách ly sau khi đã xác định nguyên nhân."
+        actions={
+          <button
+            className="btn btn-secondary"
+            disabled={busy || loading}
+            onClick={() => void load()}
+          >
+            Tải lại
+          </button>
+        }
+      />
+      <div className="t-panel t-panel-bd">
+        <p className="t-muted">
+          Sự kiện chưa hoàn tất: <strong>{backlog ?? '—'}</strong>
+        </p>
+      </div>
       {error && (
         <p className="ui-error-banner" role="alert">
           {error}
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <p className="ui-success-banner" role="status">
+          {notice}
+        </p>
+      )}
       {selected && (
-        <form
-          className="space-y-3 rounded-xl border border-accent/40 bg-surface p-4"
-          onSubmit={(e) => void submit(e)}
-        >
+        <form className="t-panel t-panel-bd space-y-3" onSubmit={(e) => void submit(e)}>
           <h2 className="font-bold">
             {selected.action === 'replay' ? 'Xác nhận xử lý lại' : 'Xác nhận bỏ qua'} sự kiện
           </h2>
@@ -154,12 +173,12 @@ export function OutboxPage() {
             Tôi đã kiểm tra nguyên nhân và tác động nghiệp vụ.
           </label>
           <div className="flex gap-3">
-            <button className={button} disabled={busy || !confirmed}>
+            <button className="btn btn-primary" disabled={busy || !confirmed}>
               Xác nhận
             </button>
             <button
               type="button"
-              className={button}
+              className="btn btn-secondary"
               disabled={busy}
               onClick={() => setSelected(null)}
             >
@@ -169,15 +188,12 @@ export function OutboxPage() {
         </form>
       )}
       {loading ? (
-        <p role="status">Đang tải…</p>
+        <DataState tone="loading" />
       ) : items.length === 0 ? (
         <p>Không có sự kiện cách ly ở trang này.</p>
       ) : (
         items.map((item) => (
-          <article
-            className="space-y-3 rounded-xl border border-border bg-surface p-4"
-            key={item.id}
-          >
+          <article className="t-panel t-panel-bd space-y-3" key={item.id}>
             <h2 className="font-bold">{item.eventType}</h2>
             <p className="break-all text-sm text-muted">
               {item.aggregateType} · {item.aggregateId} · {item.id}
@@ -192,7 +208,7 @@ export function OutboxPage() {
             <div className="flex flex-wrap gap-3">
               {(['replay', 'dismiss'] as const).map((action) => (
                 <button
-                  className={button}
+                  className="btn"
                   disabled={busy}
                   key={action}
                   onClick={() => {
@@ -205,7 +221,7 @@ export function OutboxPage() {
                   {action === 'replay' ? 'Xử lý lại' : 'Bỏ qua có lý do'}
                 </button>
               ))}
-              <button className={button} disabled={busy} onClick={() => void showHistory(item.id)}>
+              <button className="btn" disabled={busy} onClick={() => void showHistory(item.id)}>
                 Lịch sử xử lý
               </button>
             </div>
@@ -213,10 +229,7 @@ export function OutboxPage() {
         ))
       )}
       {history && (
-        <section
-          className="space-y-2 rounded-xl border border-border p-4"
-          aria-label="Lịch sử xử lý"
-        >
+        <section className="t-panel t-panel-bd space-y-2" aria-label="Lịch sử xử lý">
           <h2 className="font-bold">Lịch sử xử lý</h2>
           {history.length === 0 ? (
             <p>Chưa có thao tác.</p>
@@ -229,30 +242,14 @@ export function OutboxPage() {
           )}
         </section>
       )}
-      <nav className="flex gap-3" aria-label="Phân trang hàng chờ">
-        <button
-          className={button}
-          disabled={skip === 0 || busy || loading}
-          onClick={() => {
-            setSelected(null);
-            setHistory(null);
-            setSkip(skip - 25);
-          }}
-        >
-          Trang trước
-        </button>
-        <button
-          className={button}
-          disabled={items.length < 25 || busy || loading}
-          onClick={() => {
-            setSelected(null);
-            setHistory(null);
-            setSkip(skip + 25);
-          }}
-        >
-          Trang sau
-        </button>
-      </nav>
+      {!loading && (
+        <Pagination
+          page={page}
+          pageCount={pageCount}
+          onChange={goToPage}
+          summary={`${items.length} sự kiện cách ly · Trang ${page}`}
+        />
+      )}
     </section>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { Modal } from '../ui';
 import './email-html-editor.css';
 
 const PREVIEW_CSP =
@@ -32,12 +33,7 @@ export function EmailHtmlPreviewButton({
   title?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (open && dialog && !dialog.open) dialog.showModal();
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
 
   return (
     <>
@@ -49,27 +45,19 @@ export function EmailHtmlPreviewButton({
       >
         {label}
       </button>
-      <dialog
-        ref={dialogRef}
-        className="ntf-email-preview-dialog"
-        aria-label={title}
-        onClose={() => setOpen(false)}
-        onClick={(event) => {
-          if (event.target === dialogRef.current) dialogRef.current?.close();
-        }}
-      >
-        <div className="ntf-email-preview-header">
-          <strong>{title}</strong>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => dialogRef.current?.close()}
-          >
+      <Modal
+        open={open}
+        onClose={close}
+        title={title}
+        size="wide"
+        footer={
+          <button type="button" className="btn btn-secondary" onClick={close}>
             Đóng
           </button>
-        </div>
+        }
+      >
         <EmailHtmlPreview html={html} title={`${title}: nội dung`} />
-      </dialog>
+      </Modal>
     </>
   );
 }

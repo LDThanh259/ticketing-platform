@@ -32,7 +32,7 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
                 src={ev.image}
                 alt={ev.title}
                 loading="lazy"
-                className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                className={`absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105 ${ev.ended ? 'opacity-60 grayscale' : ''}`}
               />
               <span
                 aria-hidden
@@ -44,18 +44,22 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
               >
                 {ev.rank}
               </span>
-              {ev.badge && <Badge className="absolute right-2 top-2">{ev.badge}</Badge>}
+              {ev.ended ? (
+                <Badge className="absolute right-2 top-2 !bg-orange-500/90">Đã kết thúc</Badge>
+              ) : (
+                ev.badge && <Badge className="absolute right-2 top-2">{ev.badge}</Badge>
+              )}
             </div>
 
             {/* content */}
-            <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 p-4">
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-4">
               <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-white transition group-hover:text-brand">
                 {ev.title}
               </h3>
               <p className="text-sm font-bold text-brand">
-                Từ&nbsp;<span className="text-base">{formatPrice(ev.price, ev.currency)}</span>
+                Từ&nbsp;<span className="text-[16px]">{formatPrice(ev.price, ev.currency)}</span>
               </p>
-              <p className="flex items-center gap-1.5 text-xs text-muted">
+              <p className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted">
                 <CalendarDays className="h-3.5 w-3.5 text-brand" />
                 {ev.date}
               </p>

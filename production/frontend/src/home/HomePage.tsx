@@ -7,7 +7,6 @@ import HeroBanner from '../components/home/HeroBanner';
 import SpecialEvents from '../components/home/SpecialEvents';
 import TrendingEvents from '../components/home/TrendingEvents';
 import WeekendEvents from '../components/home/WeekendEvents';
-import ResaleTicket from '../components/home/ResaleTicket';
 import EventSection from '../components/home/EventSection';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -38,6 +37,8 @@ function toHomeEvent(event: CatalogDisplayEvent, rank?: number): Event {
     date: event.dateLabel,
     badge: event.category,
     location: event.location,
+    // BE trả cả sự kiện Completed; thẻ phải nói rõ để khách không tưởng còn bán vé.
+    ended: event.status === 3 || Date.parse(event.endAt) < Date.now(),
     rank,
   };
 }
@@ -263,7 +264,9 @@ export function HomePage() {
               moreHref={`/catalog?from=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.from ?? '')}&to=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.to ?? '')}`}
             />
           )}
+          {/* Tạm ẩn box Vé bán lại; giữ lại để bật lại sau.
           {visibleEvents.length > 0 && <ResaleTicket filter={match} events={homeEvents.slice(0, 2)} />}
+          */}
 
           {HOME_SECTIONS.filter((section) => section.kind === 'category' && grouped.has(section.key)).map((section) => {
             const slug = section.key;

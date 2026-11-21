@@ -4,14 +4,20 @@ import {
   BarChart3,
   CalendarDays,
   ClipboardList,
-  CircleDashed,
   RefreshCw,
 } from 'lucide-react';
 import { AppLink } from '../../../components/common/AppLink';
 import { catalogApi, type CatalogEventDto } from '../../../shared/catalogApi';
 import { apiFetch } from '../../../shared/apiClient.v2';
 import { useAuth } from '../../../shared/auth';
-import { eventStatusLabel } from '../../../admin/catalogLabels';
+import {
+  EVENT_STATUS_LABELS,
+  eventStatusLabel,
+  formatCount,
+  formatDateTime,
+  formatRelative,
+} from '../../../admin/catalogLabels';
+import { DataState, KpiCard, KpiRow, PageHeader, StatusBadge } from '../../../admin/ui';
 
 interface AuditLogEntry {
   id: string;
@@ -27,11 +33,45 @@ interface PagedResult<T> {
   totalCount: number;
 }
 
-const dateTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
+/** Động từ trong mã hành động (`catalog.event.approve`) → tiếng Việt. */
+const AUDIT_VERBS: Record<string, string> = {
+  approve: 'duyệt',
+  reject: 'từ chối',
+  publish: 'xuất bản',
+  unpublish: 'thu hồi',
+  create: 'tạo',
+  update: 'cập nhật',
+  delete: 'xóa',
+  cancel: 'hủy',
+  complete: 'hoàn tất',
+  login: 'đăng nhập',
+  logout: 'đăng xuất',
+  assign: 'gán',
+  remove: 'gỡ',
+  lock: 'khóa',
+  unlock: 'mở khóa',
+  disable: 'vô hiệu',
+  enable: 'kích hoạt',
+  review: 'rà soát',
+  reconcile: 'đối soát',
+  refund: 'hoàn tiền',
+  resolve: 'xử lý',
+};
 
-function eventDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Chưa có thời gian' : dateTime.format(date);
+/**
+ * Mã hành động là dữ liệu máy. Bảng này chỉ để người đọc hiểu nhanh,
+ * không thay thế nhật ký; gặp mã lạ thì hiện nguyên văn kèm `title`.
+ */
+function auditSummary(entry: AuditLogEntry): string {
+  const segments = entry.action.split('.');
+  const verb = AUDIT_VERBS[segments[segments.length - 1]];
+  if (!verb) return entry.action;
+  return `${verb} ${entry.targetType ?? 'hệ thống'}`;
+}
+
+/** Giảm nhiễu GUID: 8 ký tự đầu, đủ để đối chiếu khi cần. */
+function shortId(value: string): string {
+  return value.length > 8 ? value.slice(0, 8) : value;
 }
 
 export default function DashboardDefault() {
@@ -70,7 +110,7 @@ export default function DashboardDefault() {
         .catch((error: unknown) => {
           if (!controller.signal.aborted)
             setAuditError(
-              error instanceof Error ? error.message : 'Không thể tải nhật ký hoạt động.'
+              error instanceof Error ? error.message : 'Không thể tải nhật ký hoạt động.',
             );
         })
         .finally(() => {
@@ -88,6 +128,7 @@ export default function DashboardDefault() {
   const pending = useMemo(
     () =>
       events
+        // 1 = PendingReview; xem EVENT_STATUS_LABELS.
         .filter((event) => event.status === 1)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
     [events]
@@ -107,100 +148,102 @@ export default function DashboardDefault() {
     return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [events]);
 
+  // Danh sách trạng thái lấy từ chính bảng nhãn của Catalog: thêm trạng
+  // thái mới ở backend sẽ tự xuất hiện ở đây thay vì bị bỏ sót.
+  const statusRows = useMemo(
+    () =>
+      (Object.keys(EVENT_STATUS_LABELS) as unknown as string[])
+        .map((key) => Number(key) as CatalogEventDto['status'])
+        .filter((status) => Number.isFinite(status))
+        .map((status) => ({
+          status,
+          label: eventStatusLabel(status),
+          count: events.filter((event) => event.status === status).length,
+        })),
+    [events]
+  );
+
+  const busy = eventsLoading || auditLoading;
   const reload = () => setRefreshing((value) => !value);
 
   return (
-    <section className="t-stack" aria-labelledby="overview-title">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title" id="overview-title">
-            Tổng quan vận hành
-          </h2>
-          <p className="page-subtitle">Số liệu được tải trực tiếp từ các dịch vụ quản trị.</p>
-        </div>
-        <button
-          className="btn btn-secondary"
-          type="button"
-          onClick={reload}
-          disabled={eventsLoading || auditLoading}
-        >
-          <RefreshCw className="t-ic t-ic-s" aria-hidden="true" /> Làm mới
-        </button>
-      </div>
+    <div className="t-stack">
+      <PageHeader
+        eyebrow="Cổng quản trị"
+        title="Tổng quan vận hành"
+        description="Số liệu tải trực tiếp từ các dịch vụ quản trị, không qua bộ nhớ đệm."
+        actions={
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={reload}
+            disabled={busy}
+            aria-busy={busy}
+          >
+            <RefreshCw
+              className={busy ? 't-ic t-ic-s t-spin' : 't-ic t-ic-s'}
+              aria-hidden="true"
+            />
+            {busy ? 'Đang tải…' : 'Làm mới'}
+          </button>
+        }
+      />
 
-      <div className="t-kpis">
-        {[
-          {
-            label: 'Chờ duyệt',
-            value: pending.length,
-            note: 'Sự kiện cần xử lý',
-            icon: ClipboardList,
-          },
-          {
-            label: 'Đã xuất bản',
-            value: publishedCount,
-            note: 'Sự kiện đang hiển thị',
-            icon: CalendarDays,
-          },
-          {
-            label: 'Tổng sự kiện',
-            value: events.length,
-            note: 'Toàn bộ trạng thái',
-            icon: BarChart3,
-          },
-        ].map(({ label, value, note, icon: Icon }) => (
-          <div className="t-kpi" key={label}>
-            <span className="t-kpi-l">{label}</span>
-            <strong
-              className="t-kpi-v"
-              aria-label={
-                eventsLoading ? 'Đang tải' : `${value} ${label.toLocaleLowerCase('vi-VN')}`
-              }
-            >
-              {eventsLoading ? '…' : eventsError ? '—' : value.toLocaleString('vi-VN')}
-            </strong>
-            <span className="t-kpi-d">{note}</span>
-            <Icon className="t-overview-kpi-icon" aria-hidden="true" />
-          </div>
-        ))}
-      </div>
+      <KpiRow>
+        <KpiCard
+          label="Chờ duyệt"
+          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(pending.length)}
+          detail="Sự kiện cần xử lý"
+          icon={<ClipboardList />}
+        />
+        <KpiCard
+          label="Đã xuất bản"
+          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(publishedCount)}
+          detail="Sự kiện đang hiển thị"
+          icon={<CalendarDays />}
+        />
+        <KpiCard
+          label="Tổng sự kiện"
+          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(events.length)}
+          detail="Toàn bộ trạng thái"
+          icon={<BarChart3 />}
+        />
+      </KpiRow>
 
-      {eventsError && (
+      {eventsError ? (
         <div className="ui-error-banner" role="alert">
           Không tải được thống kê sự kiện: {eventsError}
         </div>
-      )}
+      ) : null}
 
       <div className="t-grid12">
         <section className="t-panel t-c8" aria-labelledby="overview-category-title">
           <div className="t-panel-hd">
             <div>
-              <h3 className="t-panel-t" id="overview-category-title">
+              <h2 className="t-panel-t" id="overview-category-title">
                 Sự kiện theo danh mục
-              </h3>
+              </h2>
               <div className="t-panel-x">Tổng hợp từ danh sách sự kiện quản trị.</div>
             </div>
           </div>
           <div className="t-panel-bd">
             {eventsLoading ? (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Đang tải danh mục…</span>
-              </div>
+              <DataState tone="loading" title="Đang tải danh mục…" />
             ) : categories.length ? (
               <ul className="t-overview-list">
                 {categories.map(([name, count]) => (
                   <li key={name} className="t-overview-list-row">
                     <span>{name}</span>
-                    <strong>{count.toLocaleString('vi-VN')}</strong>
+                    <strong>{formatCount(count)}</strong>
                   </li>
                 ))}
               </ul>
             ) : (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>{eventsError ? 'Không có dữ liệu để hiển thị' : 'Chưa có sự kiện'}</span>
-              </div>
+              <DataState
+                tone={eventsError ? 'error' : 'empty'}
+                title={eventsError ? 'Không tải được danh mục' : 'Chưa có sự kiện'}
+                description={eventsError ?? 'Sau khi tạo sự kiện đầu tiên, danh mục sẽ xuất hiện ở đây.'}
+              />
             )}
           </div>
         </section>
@@ -208,33 +251,21 @@ export default function DashboardDefault() {
         <section className="t-panel t-c4" aria-labelledby="overview-status-title">
           <div className="t-panel-hd">
             <div>
-              <h3 className="t-panel-t" id="overview-status-title">
+              <h2 className="t-panel-t" id="overview-status-title">
                 Theo trạng thái
-              </h3>
+              </h2>
               <div className="t-panel-x">Số lượng theo trạng thái hiện tại.</div>
             </div>
           </div>
           <div className="t-panel-bd">
             {eventsLoading ? (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Đang tải trạng thái…</span>
-              </div>
-            ) : eventsError ? (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Không có dữ liệu để hiển thị</span>
-              </div>
+              <DataState tone="loading" title="Đang tải trạng thái…" />
             ) : (
               <ul className="t-overview-list">
-                {[0, 1, 2, 3, 4].map((status) => (
+                {statusRows.map(({ status, label, count }) => (
                   <li key={status} className="t-overview-list-row">
-                    <span>{eventStatusLabel(status as CatalogEventDto['status'])}</span>
-                    <strong>
-                      {events
-                        .filter((event) => event.status === status)
-                        .length.toLocaleString('vi-VN')}
-                    </strong>
+                    <span>{label}</span>
+                    <strong>{formatCount(count)}</strong>
                   </li>
                 ))}
               </ul>
@@ -247,9 +278,9 @@ export default function DashboardDefault() {
         <section className="t-panel t-c7" aria-labelledby="overview-review-title">
           <div className="t-panel-hd">
             <div>
-              <h3 className="t-panel-t" id="overview-review-title">
+              <h2 className="t-panel-t" id="overview-review-title">
                 Sự kiện cần chú ý
-              </h3>
+              </h2>
               <div className="t-panel-x">Các sự kiện đang chờ duyệt.</div>
             </div>
             <AppLink className="btn btn-secondary btn-sm" to="/admin/event-review">
@@ -258,29 +289,29 @@ export default function DashboardDefault() {
           </div>
           <div className="t-panel-bd">
             {eventsLoading ? (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Đang tải sự kiện…</span>
-              </div>
+              <DataState tone="loading" title="Đang tải sự kiện…" />
             ) : pending.length ? (
               <ul className="t-overview-list">
                 {pending.slice(0, 5).map((event) => (
                   <li key={event.id} className="t-overview-list-row">
-                    <span>
+                    {/* Hàng phải bấm được: việc kế tiếp của người dùng là duyệt
+                        chính sự kiện này, không phải đi tìm lại trong bảng. */}
+                    <AppLink className="t-overview-row-link" to="/admin/event-review">
                       <strong>{event.title}</strong>
                       <small>
-                        {event.organizerName || 'Ban tổ chức'} · {eventDate(event.createdAt)}
+                        {event.organizerName || 'Ban tổ chức'} · {formatDateTime(event.createdAt)}
                       </small>
-                    </span>
-                    <span className="badge badge-pending">Chờ duyệt</span>
+                    </AppLink>
+                    <StatusBadge tone="warning">Chờ duyệt</StatusBadge>
                   </li>
                 ))}
               </ul>
             ) : (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>{eventsError ? 'Không thể tải dữ liệu' : 'Không có sự kiện chờ duyệt'}</span>
-              </div>
+              <DataState
+                tone={eventsError ? 'error' : 'empty'}
+                title={eventsError ? 'Không tải được danh sách' : 'Không có sự kiện chờ duyệt'}
+                description={eventsError ?? undefined}
+              />
             )}
           </div>
         </section>
@@ -288,75 +319,54 @@ export default function DashboardDefault() {
         <section className="t-panel t-c5" aria-labelledby="overview-activity-title">
           <div className="t-panel-hd">
             <div>
-              <h3 className="t-panel-t" id="overview-activity-title">
+              <h2 className="t-panel-t" id="overview-activity-title">
                 Hoạt động gần đây
-              </h3>
+              </h2>
               <div className="t-panel-x">Nhật ký kiểm toán mới nhất.</div>
             </div>
-            {canReadAudit && (
+            {canReadAudit ? (
               <AppLink className="btn btn-secondary btn-sm" to="/admin/audit">
                 Mở nhật ký <ArrowRight className="t-ic t-ic-s" aria-hidden="true" />
               </AppLink>
-            )}
+            ) : null}
           </div>
           <div className="t-panel-bd">
             {!canReadAudit ? (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Bạn chưa được cấp quyền xem nhật ký kiểm toán.</span>
-              </div>
+              <DataState
+                tone="empty"
+                title="Không có quyền xem nhật ký"
+                description="Cần quyền identity.audit.read.global để xem hoạt động gần đây."
+              />
             ) : auditLoading ? (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Đang tải nhật ký…</span>
-              </div>
+              <DataState tone="loading" title="Đang tải nhật ký…" />
             ) : auditError ? (
-              <div className="t-overview-empty" role="alert">
-                <CircleDashed aria-hidden="true" />
-                <span>{auditError}</span>
-              </div>
+              <DataState tone="error" title="Không tải được nhật ký" description={auditError} />
             ) : audit.length ? (
               <ul className="t-overview-list">
                 {audit.map((entry) => (
                   <li key={entry.id} className="t-overview-list-row">
-                    <span>
-                      <strong>{entry.action}</strong>
+                    <span title={entry.action}>
+                      <strong>{auditSummary(entry)}</strong>
                       <small>
-                        {entry.targetType || 'Hệ thống'}
-                        {entry.actorUserId ? ` · ${entry.actorUserId}` : ''}
+                        {entry.actorUserId ? (
+                          <span title={entry.actorUserId}>{shortId(entry.actorUserId)}</span>
+                        ) : (
+                          'Hệ thống'
+                        )}
                       </small>
                     </span>
-                    <time dateTime={entry.createdAt}>{eventDate(entry.createdAt)}</time>
+                    <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
+                      {formatRelative(entry.createdAt)}
+                    </time>
                   </li>
                 ))}
               </ul>
             ) : (
-              <div className="t-overview-empty">
-                <CircleDashed aria-hidden="true" />
-                <span>Chưa có hoạt động để hiển thị</span>
-              </div>
+              <DataState tone="empty" title="Chưa có hoạt động để hiển thị" />
             )}
           </div>
         </section>
       </div>
-
-      <section className="t-panel" aria-labelledby="overview-revenue-title">
-        <div className="t-panel-hd">
-          <div>
-            <h3 className="t-panel-t" id="overview-revenue-title">
-              Doanh thu toàn nền tảng
-            </h3>
-            <div className="t-panel-x">Chưa có API tổng hợp doanh thu cấp quản trị.</div>
-          </div>
-        </div>
-        <div className="t-overview-empty">
-          <CircleDashed aria-hidden="true" />
-          <span>
-            Báo cáo doanh thu hiện có được giới hạn theo tổ chức, nên không dùng thay cho số liệu
-            toàn nền tảng.
-          </span>
-        </div>
-      </section>
-    </section>
+    </div>
   );
 }

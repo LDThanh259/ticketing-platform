@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { OrganizationManagementPage } from './OrganizationManagementPage';
 
@@ -24,6 +24,26 @@ describe('OrganizationManagementPage', () => {
     fireEvent.change(screen.getByLabelText('Người sở hữu'), { target: { value: 'user-1' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Tạo tổ chức' })[1]);
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/organizations', expect.objectContaining({ method: 'POST', body: expect.stringContaining('user-1') })));
+  });
+
+  it('opens the create form in a modal instead of an inline panel', async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path.endsWith('owner-candidates')) return Promise.resolve([{ id: 'user-1', displayName: 'Owner', status: 'active' }]);
+      return Promise.resolve([]);
+    });
+    render(<OrganizationManagementPage />);
+    await screen.findByText('Danh sách tổ chức');
+
+    // Không còn panel form nằm cuối trang.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Tên pháp lý')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tổ chức' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Tên pháp lý')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Tên hiển thị')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Người sở hữu')).toBeInTheDocument();
   });
 
   it('renders API errors', async () => {

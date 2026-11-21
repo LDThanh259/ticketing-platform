@@ -4,6 +4,9 @@
 
 html {
   scroll-behavior: smooth;
+  /* App dùng nền tối: control native (menu <select>, date picker, scrollbar)
+     phải theo theme tối, nếu không popup sẽ trắng/chữ đen lệch hẳn giao diện. */
+  color-scheme: dark;
 }
 
 /* ---------- Swiper tweaks ---------- */
@@ -29,11 +32,14 @@ html {
   background: #00e676;
 }
 
-/* hide scrollbars on horizontal scroll rows */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
+/* Hàng cuộn ngang (danh mục trên header): ẩn scrollbar, cuộn bằng nút ‹ ›,
+   Shift + lăn chuột, trackpad/cảm ứng, hoặc phím mũi tên khi hàng được focus.
+   Chỉ cuộn trong hàng, không làm tràn ngang cả trang. */
+.nav-scroll {
+  overscroll-behavior-x: contain;
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+.nav-scroll::-webkit-scrollbar {
+  display: none;
 }

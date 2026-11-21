@@ -9,19 +9,14 @@ import { NotificationsPage } from './admin/notification/NotificationsPage';
 import { NotificationConfigPage } from './admin/notification/NotificationConfigPage';
 import { PreferencesPage } from './admin/notification/PreferencesPage';
 import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
-import ThemeLab from './theme/ThemeLab';
 import DashboardDefault from './views/admin/default';
-import DataTables from './views/admin/dataTables';
-import NFTMarketplace from './views/admin/marketplace';
 import Profile from './views/admin/profile';
-import RTL from './views/admin/rtl';
 import { EventReviewPage } from './admin/catalog/EventReviewPage';
 import { FeePoliciesPage } from './admin/finance/FeePoliciesPage';
 import { PaymentReviewPage } from './admin/finance/PaymentReviewPage';
 import { OrdersPage } from './operations/OrdersPage';
 import { PayoutsPage } from './admin/finance/PayoutsPage';
 import { OutboxPage } from './admin/operations/OutboxPage';
-import { MediaAssetsPage } from './admin/operations/MediaAssetsPage';
 
 // Identity pages follow BE permission policies; admin tools default to the admin role.
 // The notification inbox is session-scoped, matching its backend's [Authorize] policy.
@@ -84,10 +79,6 @@ export const adminRoutes: (AppRoute & {
   {
     name: 'Hàng chờ sự kiện', path: 'outbox', icon: 'audit', group: 'Hệ thống',
     component: OutboxPage, roleName: 'admin',
-  },
-  {
-    name: 'Tài nguyên media', path: 'media-assets', icon: 'file', group: 'Hệ thống',
-    component: MediaAssetsPage, permissionKeys: ['media.assets.read.org', 'media.assets.read.global'],
   },
   {
     name: 'Người dùng',
@@ -179,41 +170,11 @@ export const adminRoutes: (AppRoute & {
     component: DeviceTokensPage,
   },
   {
-    name: 'Bảng dữ liệu',
-    path: 'data-tables',
-    icon: 'table',
-    group: 'Thông báo',
-    component: DataTables,
-  },
-  {
-    name: 'Chợ NFT',
-    path: 'marketplace',
-    icon: 'store',
-    group: 'Khác',
-    component: NFTMarketplace,
-    secondary: true,
-  },
-  {
     name: 'Hồ sơ',
     path: 'profile',
     icon: 'user',
     group: 'Khác',
     component: Profile,
-  },
-  {
-    name: 'Quản trị RTL',
-    path: 'rtl',
-    icon: 'globe',
-    group: 'Khác',
-    component: RTL,
-  },
-  {
-    name: 'Thử giao diện',
-    path: 'theme-lab',
-    icon: 'palette',
-    group: 'Khác',
-    component: ThemeLab,
-    secondary: true,
   },
 ].map((route) =>
   // Route nào không khai báo quyền nào thì mặc định role admin — như `permissionKeys`

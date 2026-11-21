@@ -61,6 +61,15 @@ public sealed class PublicEventQueries
         return events.Select(e => e.ToPublicDto()).ToList();
     }
 
+    /// <summary>Danh mục có sự kiện công khai, sắp theo SortOrder — menu public render từ đây.</summary>
+    public async Task<List<PublicEventCategoryDto>> GetCategoriesAsync(CancellationToken ct = default)
+    {
+        var categories = await _repository.ListCategoriesWithPublicEventsAsync(ct);
+        return categories
+            .Select(category => new PublicEventCategoryDto { Slug = category.Slug, Name = category.Name })
+            .ToList();
+    }
+
     public async Task<PublicEventDto> GetPublicEventAsync(Guid eventId, CancellationToken ct = default)
     {
         var eventAggregate = await _repository.GetEventByIdAsync(eventId, ct)

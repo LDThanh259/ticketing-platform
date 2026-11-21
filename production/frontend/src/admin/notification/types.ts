@@ -6,18 +6,18 @@
  *   NotificationType 0=Order 1=Payment 2=System 3=Promotion 4=Security
  *   NotificationStatus 0=Created 1=Sent 2=Failed 3=Skipped 4=Expired 5=Processing
  *   NotificationPriority 0=Low 1=Normal 2=High
- *   DeviceType 0=Mobile 1=Web
+ *   DeviceType 0=Di động 1=Web
  * - Every endpoint wraps the payload in ApiResponse<T> -> { data, success, message }.
  */
 
 /* ----------------------------- Enums / constants ----------------------------- */
 
 export const NOTIFICATION_TYPES = [
-  { value: 0, key: 'Order', label: 'Đơn hàng', icon: '🧾' },
-  { value: 1, key: 'Payment', label: 'Thanh toán', icon: '💳' },
-  { value: 2, key: 'System', label: 'Hệ thống', icon: '⚙️' },
-  { value: 3, key: 'Promotion', label: 'Khuyến mãi', icon: '🎁' },
-  { value: 4, key: 'Security', label: 'Bảo mật', icon: '🔒' },
+  { value: 0, key: 'Order', label: 'Đơn hàng', icon: 'receipt' },
+  { value: 1, key: 'Payment', label: 'Thanh toán', icon: 'credit-card' },
+  { value: 2, key: 'System', label: 'Hệ thống', icon: 'settings' },
+  { value: 3, key: 'Promotion', label: 'Khuyến mãi', icon: 'gift' },
+  { value: 4, key: 'Security', label: 'Bảo mật', icon: 'lock' },
 ] as const;
 
 export const NOTIFICATION_STATUSES = [
@@ -36,32 +36,38 @@ export const NOTIFICATION_PRIORITIES = [
 ] as const;
 
 export const DEVICE_TYPES = [
-  { value: 0, key: 'Mobile', label: '📱 Mobile' },
-  { value: 1, key: 'Web', label: '🖥️ Web' },
+  { value: 0, key: 'Mobile', label: 'Di động' },
+  { value: 1, key: 'Web', label: 'Web' },
 ] as const;
 
 export function notificationTypeInfo(value: number | string | undefined | null) {
   const num = toNumber(value);
-  return NOTIFICATION_TYPES.find((t) => t.value === num) ?? {
-    value: -1,
-    key: String(value ?? ''),
-    label: String(value ?? 'Unknown'),
-    icon: '🔔',
-  };
+  return (
+    NOTIFICATION_TYPES.find((t) => t.value === num) ?? {
+      value: -1,
+      key: String(value ?? ''),
+      label: String(value ?? 'Không xác định'),
+      icon: 'bell',
+    }
+  );
 }
 
 export function notificationStatusInfo(value: number | string | undefined | null) {
   const num = toNumber(value);
-  return NOTIFICATION_STATUSES.find((s) => s.value === num) ?? {
-    value: -1,
-    key: String(value ?? ''),
-    label: String(value ?? 'Unknown'),
-  };
+  return (
+    NOTIFICATION_STATUSES.find((s) => s.value === num) ?? {
+      value: -1,
+      key: String(value ?? ''),
+      label: String(value ?? 'Không xác định'),
+    }
+  );
 }
 
 export function priorityLabel(value: number | string | undefined | null): string {
   const num = toNumber(value);
-  return NOTIFICATION_PRIORITIES.find((p) => p.value === num)?.label ?? String(value ?? 'Normal');
+  return (
+    NOTIFICATION_PRIORITIES.find((p) => p.value === num)?.label ?? String(value ?? 'Bình thường')
+  );
 }
 
 export function deviceTypeLabel(value: number | string | undefined | null): string {
@@ -345,15 +351,15 @@ export function buildComposeBody(
   typeValue: number,
   priorityValue: number,
   actionCode: string,
-  payloadJson: string,
+  payloadJson: string
 ): ComposeNotificationBody {
   return {
     templateCode,
-    data: parseJsonObject(dataJson, 'Data'),
+    data: parseJsonObject(dataJson, 'dữ liệu'),
     type: typeValue,
     priority: priorityValue,
     actionCode: actionCode || undefined,
-    payload: payloadJson.trim() ? parseJsonObject(payloadJson, 'Payload') : undefined,
+    payload: payloadJson.trim() ? parseJsonObject(payloadJson, 'dữ liệu bổ sung') : undefined,
     attachments: [],
   };
 }
@@ -364,15 +370,15 @@ export function buildScheduleBody(
   typeValue: number,
   scheduledAt: string,
   actionCode: string,
-  payloadJson: string,
+  payloadJson: string
 ): ScheduleNotificationBody {
   return {
     templateCode,
-    data: parseJsonObject(dataJson, 'Data'),
+    data: parseJsonObject(dataJson, 'dữ liệu'),
     type: typeValue,
     scheduledAt: new Date(scheduledAt).toISOString(),
     actionCode: actionCode || undefined,
-    payload: payloadJson.trim() ? parseJsonObject(payloadJson, 'Payload') : undefined,
+    payload: payloadJson.trim() ? parseJsonObject(payloadJson, 'dữ liệu bổ sung') : undefined,
     attachments: [],
   };
 }

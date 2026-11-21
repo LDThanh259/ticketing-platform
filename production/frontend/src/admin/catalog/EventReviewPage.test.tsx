@@ -46,7 +46,8 @@ describe('EventReviewPage', () => {
   it('hides review actions until MFA evidence is present', async () => {
     render(<EventReviewPage />);
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Concert' })).toBeInTheDocument());
+    // Tên sự kiện trong bảng là dữ liệu một ô, không phải heading.
+    await waitFor(() => expect(screen.getByText('Concert')).toBeInTheDocument());
     expect(screen.getByRole('status')).toHaveTextContent('MFA');
     expect(screen.queryByRole('button', { name: 'Phê duyệt' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Từ chối' })).not.toBeInTheDocument();
@@ -56,7 +57,7 @@ describe('EventReviewPage', () => {
     authState.privilegedMfaRequired = false;
     render(<EventReviewPage />);
 
-    await screen.findByRole('heading', { name: 'Concert' });
+    await screen.findByText('Concert');
     expect(screen.getByRole('button', { name: 'Phê duyệt' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Từ chối' })).toBeInTheDocument();
     expect(screen.queryByText('Cần xác thực MFA để phê duyệt')).not.toBeInTheDocument();
@@ -66,7 +67,7 @@ describe('EventReviewPage', () => {
     authState.isMfa = true;
     render(<EventReviewPage />);
 
-    await screen.findByRole('heading', { name: 'Concert' });
+    await screen.findByText('Concert');
     fireEvent.click(screen.getByRole('button', { name: 'Phê duyệt' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Phê duyệt sự kiện');
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phê duyệt' }));
@@ -84,7 +85,7 @@ describe('EventReviewPage', () => {
     authState.isMfa = true;
     render(<EventReviewPage />);
 
-    await screen.findByRole('heading', { name: 'Concert' });
+    await screen.findByText('Concert');
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập lý do từ chối.');
