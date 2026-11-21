@@ -310,6 +310,377 @@ SaveSvg("mapdefinition", Guid.Parse(MediaMap3), FloorplanSvg(), out var mapKey3)
 
 long SvgSize(string key) => new FileInfo(Path.Combine(mediaRoot, key.Replace('/', Path.DirectorySeparatorChar))).Length;
 
+// ---------------------------------------------------------------- bulk demo data
+// 30 sự kiện mẫu phủ 9 danh mục chuẩn: ~70% thuộc Sân Khấu Mộc, còn lại chia cho Sự
+// Kiện Số và Văn Hoá Cửa Nam (mỗi BTC một user tổ chức khác nhau). Vé GA nên không
+// cần sơ đồ/ghế — vẫn đủ cho danh sách, trang chi tiết và luồng đặt vé.
+var bulkOnly = args.Contains("--bulk-only", StringComparer.OrdinalIgnoreCase);
+if (bulkOnly || args.Contains("--bulk", StringComparer.OrdinalIgnoreCase))
+{
+    await BulkSeedAsync();
+}
+
+async Task BulkSeedAsync()
+{
+    const string OrgA = "447f3e8a-80ed-4760-b458-ad5e36904495"; // Sân Khấu Mộc
+    const string OrgB = "5db31a13-8c53-48f6-bb3f-1a41cbaff45e"; // Sự Kiện Số
+    const string OrgC = "0e3dcb73-ce6b-4664-a061-886961b9e272"; // Văn Hoá Cửa Nam
+    const string OwnerA = "3bfc6b5e-c0bd-4d02-9f7e-c3118a37eebc"; // owner-a@example.test
+    const string OwnerB = "88b7cf09-401b-4af6-99ad-a2af0ac207ce"; // owner-b@example.test
+    const string OwnerC = "10b52238-a8ff-47b1-901f-ba850db97ea8"; // owner-c@example.test
+
+    const string VNhaGo = "a1100000-0000-0000-0000-000000000001";
+    const string VKhongGianMo = "a1100000-0000-0000-0000-000000000002";
+    const string VVuon = "a1100000-0000-0000-0000-000000000003";
+    const string VBaiBien = "b4000000-0000-0000-0000-000000000001";
+    const string VQuangTruong = "b4000000-0000-0000-0000-000000000002";
+    const string VSanVanDong = "b4000000-0000-0000-0000-000000000003";
+
+    // (tiêu đề, danh mục, venue, BTC, user tổ chức, ngày so với hôm nay, trạng thái, giá, số suất)
+    var rows = new (string Title, string Slug, string Venue, string Org, string Owner, int Day, string Status, decimal Price, int Shows)[]
+    {
+        // Sân Khấu Mộc — 21 sự kiện (70%)
+        ("Đêm Mộc Mùa Đông", "live-music", VNhaGo, OrgA, OwnerA, 9, "Published", 450000, 2),
+        ("Live Stage: Phiên Đặc Biệt", "live-music", VVuon, OrgA, OwnerA, 21, "Published", 650000, 3),
+        ("Acoustic Rooftop Sài Gòn", "live-music", VKhongGianMo, OrgA, OwnerA, 34, "Published", 380000, 2),
+        ("Đêm Jazz Sông Sài Gòn", "live-music", VNhaGo, OrgA, OwnerA, 48, "Published", 520000, 2),
+        ("Rối Nước Truyền Thống", "stage-art", VNhaGo, OrgA, OwnerA, 12, "Published", 300000, 2),
+        ("Kịch Nói: Mùa Hè Cuối", "stage-art", VNhaGo, OrgA, OwnerA, 26, "Published", 350000, 2),
+        ("Cải Lương Đêm Sông", "stage-art", VNhaGo, OrgA, OwnerA, 55, "Published", 280000, 1),
+        ("Xiếc Mới 2026", "stage-art", VKhongGianMo, OrgA, OwnerA, 63, "Draft", 400000, 2),
+        ("Giải Chạy Bộ Mùa Thu", "sport", VSanVanDong, OrgA, OwnerA, 15, "Published", 250000, 2),
+        ("Bóng Rổ Sinh Viên", "sport", VSanVanDong, OrgA, OwnerA, 30, "Published", 120000, 2),
+        ("Võ Thuật Đường Phố", "sport", VSanVanDong, OrgA, OwnerA, 44, "Published", 180000, 2),
+        ("Hội Chợ Trung Thu", "festival-market", VQuangTruong, OrgA, OwnerA, 18, "Published", 50000, 2),
+        ("Chợ Đêm Sông Hàn", "festival-market", VBaiBien, OrgA, OwnerA, 38, "Published", 50000, 2),
+        ("Lễ Hội Beer Garden", "festival-market", VVuon, OrgA, OwnerA, 52, "Published", 150000, 2),
+        ("Triển Lãm Nhiếp Ảnh Đường Phố", "exhibition", VKhongGianMo, OrgA, OwnerA, 22, "Published", 90000, 2),
+        ("Triển Lãm Xe Cổ", "exhibition", VQuangTruong, OrgA, OwnerA, -3, "Completed", 200000, 1),
+        ("Không Gian Nghệ Thuật Số", "exhibition", VKhongGianMo, OrgA, OwnerA, 60, "Published", 220000, 2),
+        ("Lễ Hội Bia Thủ Công", "food", VVuon, OrgA, OwnerA, 28, "Published", 300000, 1),
+        ("Chợ Nông Sản Sạch", "food", VQuangTruong, OrgA, OwnerA, -6, "Completed", 50000, 1),
+        ("Ngày Hội Thiếu Nhi", "family-kids", VVuon, OrgA, OwnerA, 33, "Published", 150000, 2),
+        ("Tour Đêm Bảo Tàng", "travel-experience", VQuangTruong, OrgA, OwnerA, -12, "Completed", 250000, 1),
+        // Sự Kiện Số — 5 sự kiện
+        ("Hội Thảo Công Nghệ Mở", "workshop", VKhongGianMo, OrgB, OwnerB, 10, "Published", 100000, 2),
+        ("Workshop Trí Tuệ Nhân Tạo", "workshop", VKhongGianMo, OrgB, OwnerB, 24, "Published", 450000, 2),
+        ("Triển Lãm Thiết Bị Số", "exhibition", VQuangTruong, OrgB, OwnerB, 45, "Published", 120000, 1),
+        ("Ngày Hội Game Indie", "festival-market", VVuon, OrgB, OwnerB, 57, "Draft", 200000, 2),
+        ("Workshop Lập Trình Cho Trẻ", "family-kids", VKhongGianMo, OrgB, OwnerB, 70, "Published", 350000, 2),
+        // Văn Hoá Cửa Nam — 4 sự kiện
+        ("Lễ Hội Ẩm Thực Đường Phố", "food", VVuon, OrgC, OwnerC, 16, "Published", 80000, 2),
+        ("Workshop Làm Bánh Truyền Thống", "food", VNhaGo, OrgC, OwnerC, 29, "Published", 250000, 2),
+        ("Hành Trình Về Nguồn", "travel-experience", VBaiBien, OrgC, OwnerC, 40, "Published", 400000, 2),
+        ("Trải Nghiệm Chèo Kayak", "travel-experience", VBaiBien, OrgC, OwnerC, 50, "Draft", 350000, 2),
+    };
+
+    // Màu banner theo danh mục (giữ tông tối/chuyên nghiệp của bộ nhận diện).
+    var palette = new Dictionary<string, (string C1, string C2)>
+    {
+        ["live-music"] = ("#0f766e", "#134e4a"),
+        ["stage-art"] = ("#7c3aed", "#4c1d95"),
+        ["sport"] = ("#15803d", "#14532d"),
+        ["festival-market"] = ("#b45309", "#7c2d12"),
+        ["exhibition"] = ("#0369a1", "#0c4a6e"),
+        ["food"] = ("#be123c", "#881337"),
+        ["family-kids"] = ("#c2410c", "#7c2d12"),
+        ["workshop"] = ("#1d4ed8", "#312e81"),
+        ["travel-experience"] = ("#0e7490", "#164e63"),
+    };
+
+    var orgNames = new Dictionary<string, string>
+    {
+        [OrgA] = "Sân Khấu Mộc",
+        [OrgB] = "Sự Kiện Số",
+        [OrgC] = "Văn Hoá Cửa Nam",
+    };
+
+    // Múi giờ bán vé: +07:00 (Asia/Ho_Chi_Minh) — lưu thảo UTC nhưng giờ trên vé
+    // phải là giờ Việt Nam, không phải giờ server.
+    var vnOffset = TimeSpan.FromHours(7);
+
+    static string Sql(string? value) => value is null ? "NULL" : $"'{value.Replace("'", "''")}'";
+    static string Ts(DateTimeOffset value) => $"'{value:yyyy-MM-dd HH:mm:sszzz}'";
+
+    Console.WriteLine("\n== Bulk demo data (30 sự kiện mẫu) ==");
+    await using var tx = await conn.BeginTransactionAsync();
+
+    async Task BulkExec(string label, string sql)
+    {
+        try
+        {
+            await using var cmd = new NpgsqlCommand(sql, conn, tx);
+            var affected = await cmd.ExecuteNonQueryAsync();
+            Console.WriteLine($"  {label,-46} {affected} row(s)");
+        }
+        catch (Exception ex)
+        {
+            // In kèm SQL: lỗi cú pháp trong block bulk rất khó lần nếu chỉ có vị trí "near (".
+            // Dùng stdout (không phải stderr) để log redirect 2>&1 của PowerShell không cắt dòng.
+            Console.WriteLine($"✗ {label}\n{sql}\n{ex.Message}");
+            throw;
+        }
+    }
+
+    // 9 danh mục chuẩn — seed cũ chỉ tạo 3, bulk cần đủ để menu header hiện hết.
+    await BulkExec("event_categories (9 danh mục)", """
+        INSERT INTO event_categories ("Id","Slug","Name","IsActive","SortOrder","CreatedAt","UpdatedAt") VALUES
+            ('10000000-0000-0000-0000-000000000001','live-music','Nhạc sống',true,0,now(),now()),
+            ('10000000-0000-0000-0000-000000000002','stage-art','Sân khấu & Nghệ thuật',true,1,now(),now()),
+            ('10000000-0000-0000-0000-000000000003','sport','Thể thao',true,2,now(),now()),
+            ('10000000-0000-0000-0000-000000000004','festival-market','Lễ hội & Hội chợ',true,3,now(),now()),
+            ('10000000-0000-0000-0000-000000000005','exhibition','Triển lãm',true,4,now(),now()),
+            ('10000000-0000-0000-0000-000000000006','food','Ẩm thực',true,5,now(),now()),
+            ('10000000-0000-0000-0000-000000000007','family-kids','Gia đình & Thiếu nhi',true,6,now(),now()),
+            ('10000000-0000-0000-0000-000000000008','workshop','Hội thảo & Workshop',true,7,now(),now()),
+            ('10000000-0000-0000-0000-000000000009','travel-experience','Tham quan & Trải nghiệm',true,8,now(),now())
+        ON CONFLICT ("Slug") DO UPDATE
+        SET "Name" = EXCLUDED."Name", "IsActive" = true,
+            "SortOrder" = EXCLUDED."SortOrder", "UpdatedAt" = now();
+        """);
+
+    var categoryNames = new Dictionary<string, string>();
+    await using (var cmd = new NpgsqlCommand("""SELECT "Slug", "Id"::text, "Name" FROM event_categories""", conn, tx))
+    await using (var reader = await cmd.ExecuteReaderAsync())
+    {
+        while (await reader.ReadAsync()) categoryNames[reader.GetString(0)] = reader.GetString(2);
+    }
+
+    // Snapshot địa điểm đọc thẳng từ bảng venues để không lệch với dữ liệu thật.
+    var venueInfo = new Dictionary<string, (string Name, string Province, string District, string Ward, string Address)>();
+    await using (var cmd = new NpgsqlCommand("""SELECT "Id"::text, "Name", "Province", "District", "Ward", "AddressDetail" FROM venues""", conn, tx))
+    await using (var reader = await cmd.ExecuteReaderAsync())
+    {
+        while (await reader.ReadAsync())
+        {
+            venueInfo[reader.GetString(0)] = (
+                reader.GetString(1),
+                reader.IsDBNull(2) ? "" : reader.GetString(2),
+                reader.IsDBNull(3) ? "" : reader.GetString(3),
+                reader.IsDBNull(4) ? "" : reader.GetString(4),
+                reader.IsDBNull(5) ? "" : reader.GetString(5));
+        }
+    }
+
+    // Khu vực theo venue: venue có khu ngồi thì bán vé Mapped (chọn được ghế),
+    // venue chỉ có khu đứng thì bán vé GA theo số lượng.
+    var sectionsByVenue = new Dictionary<string, List<(string Id, string Name, string Type, int GaCapacity, int Seats)>>();
+    await using (var cmd = new NpgsqlCommand("""
+        SELECT s."CatalogVenueId"::text, s."Id"::text, s."Name", s."Type", COALESCE(s."GaCapacity", 0),
+               (SELECT count(*) FROM map_seat_definitions sd JOIN map_rows r ON r."Id" = sd."RowId"
+                 WHERE r."SectionId" = s."Id" AND sd."IsActive")
+        FROM map_sections s
+        ORDER BY s."CatalogVenueId", s."Type" DESC, s."Name"
+        """, conn, tx))
+    await using (var reader = await cmd.ExecuteReaderAsync())
+    {
+        var byVenue = new Dictionary<string, List<(string Id, string Name, string Type, int GaCapacity, int Seats)>>();
+        while (await reader.ReadAsync())
+        {
+            var venueId = reader.GetString(0);
+            if (!byVenue.TryGetValue(venueId, out var list))
+            {
+                list = [];
+                byVenue[venueId] = list;
+            }
+            list.Add((reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt32(4), Convert.ToInt32(reader.GetInt64(5))));
+        }
+        foreach (var (venueId, list) in byVenue) sectionsByVenue[venueId] = list;
+    }
+
+    // Mỗi suất diễn phải trỏ tới một map version bất biến của địa điểm; không có thì
+    // front rơi về "sơ đồ legacy" (bản trực tiếp của venue, không phải snapshot).
+    var mapVersions = new Dictionary<string, string>();
+    await using (var cmd = new NpgsqlCommand("""
+        SELECT DISTINCT ON ("CatalogVenueId") "CatalogVenueId"::text, "Id"::text
+        FROM map_versions
+        ORDER BY "CatalogVenueId", "VersionNumber" DESC
+        """, conn, tx))
+    await using (var reader = await cmd.ExecuteReaderAsync())
+    {
+        while (await reader.ReadAsync()) mapVersions[reader.GetString(0)] = reader.GetString(1);
+    }
+
+    // Idempotent: xoá đúng phạm vi bulk (GUID tiền tố db/dc/dd/de/df) rồi nạp lại.
+    await BulkExec("xoá bulk cũ", """
+        DELETE FROM media_assets WHERE "OwnerEntityId"::text LIKE 'db000000-%';
+        DELETE FROM event_category_assignments WHERE "EventId"::text LIKE 'db000000-%';
+        DELETE FROM tickets WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%');
+        DELETE FROM orders WHERE "HoldId" IN (SELECT "Id" FROM holds WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%'));
+        DELETE FROM holds WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%');
+        DELETE FROM inventory_units WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%');
+        DELETE FROM ticket_type_seat_allocations WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%');
+        DELETE FROM inventory_buckets WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%');
+        DELETE FROM ticket_types WHERE "ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%');
+        DELETE FROM shows WHERE "Id"::text LIKE 'dc000000-%';
+        DELETE FROM events WHERE "Id"::text LIKE 'db000000-%';
+        DELETE FROM media_assets WHERE "StorageKey" LIKE 'demo/catalog/df%';
+        """);
+
+    var today = DateTimeOffset.UtcNow;
+    var ticketSql = new StringBuilder();
+    var categorySql = new StringBuilder();
+    var showCount = 0;
+    var ticketCount = 0;
+
+    for (var index = 0; index < rows.Length; index++)
+    {
+        var row = rows[index];
+        var i = index + 1;
+        var eventId = $"db000000-0000-0000-0000-{i:D12}";
+        var mediaId = $"df000000-0000-0000-0000-{i:D12}";
+        var venue = venueInfo[row.Venue];
+        var categoryName = categoryNames[row.Slug];
+        var (c1, c2) = palette[row.Slug];
+        // Cứ 3 sự kiện thì 1 cái bán USD (~tỷ giá 20.000): chỉ đơn USD mới settle được
+        // qua webhook mô phỏng của PayPal, nên đây là cách duy nhất để có vé thật.
+        var currency = i % 3 == 2 ? "USD" : "VND";
+        var priceScale = currency == "USD" ? 20000m : 1m;
+
+        // Suất diễn: suất đầu 19h, suất sau 10h hôm kế; sự kiện quá khứ = Completed.
+        var showTimes = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+        for (var s = 0; s < row.Shows; s++)
+        {
+            var localStart = today.AddDays(row.Day + s).Date.AddHours(s == 0 ? 19 : 10);
+            var start = new DateTimeOffset(localStart, vnOffset);
+            showTimes.Add((start, start.AddHours(row.Slug == "sport" ? 3 : 4)));
+        }
+
+        var bannerKey = $"demo/catalog/{Guid.Parse(mediaId):N}.svg";
+        SaveSvg("catalog", Guid.Parse(mediaId),
+            BannerSvg(row.Title, $"{categoryName} · {venue.Province}", c1, c2), out bannerKey);
+
+        await BulkExec($"event {i:D2} · {row.Title}", $"""
+            INSERT INTO events ("Id","Title","Description","Category","Mode","VenueId","BannerMediaId","OrganizerId","OrganizationId","Status","StartAt","EndAt","ApprovedAt","CreatedAt","UpdatedAt","Currency","IsFeatured","OrganizerName","VenueName","VenueProvince","VenueDistrict","VenueWard","VenueAddressDetail","DeliveryMode","RefundPolicy","SeoKeywords")
+            VALUES ({Sql(eventId)}, {Sql(row.Title)}, {Sql($"{row.Title} — {categoryName} tại {venue.Name}. Vào cổng bằng vé điện tử, không cần in.")}, {Sql(row.Slug)}, 'Offline', {Sql(row.Venue)}, {Sql(mediaId)}, {Sql(row.Owner)}, {Sql(row.Org)}, {Sql(row.Status)}, {Ts(showTimes[0].Start)}, {Ts(showTimes[^1].End)}, {(row.Status == "Draft" ? "NULL" : "now()")}, now(), now(), {Sql(currency)}, {(i % 6 == 1 ? "true" : "false")}, {Sql(orgNames.GetValueOrDefault(row.Org))}, {Sql(venue.Name)}, {Sql(venue.Province)}, {Sql(venue.District)}, {Sql(venue.Ward)}, {Sql(venue.Address)}, 'Standard', 'Hoàn tiền trước 48 giờ', {Sql(row.Title)})
+            ON CONFLICT ("Id") DO UPDATE SET "Title" = EXCLUDED."Title", "Status" = EXCLUDED."Status", "UpdatedAt" = now();
+            """);
+
+        await BulkExec($"media banner {i:D2}", $"""
+            INSERT INTO media_assets ("Id","OwnerModule","OwnerEntityId","FileName","ContentType","SizeBytes","Kind","StorageProvider","StorageKey","Status","Visibility","CreatedBy","CreatedAt")
+            VALUES ({Sql(mediaId)}, 'catalog', {Sql(eventId)}, {Sql($"bulk-{i:D2}-banner.svg")}, 'image/svg+xml', {SvgSize(bannerKey)}, 'Image', {Sql(storageProvider)}, {Sql(bannerKey)}, 'Ready', 'Public', NULL, now());
+            """);
+
+        categorySql.AppendLine($"({Sql(eventId)}, (SELECT \"Id\" FROM event_categories WHERE \"Slug\" = {Sql(row.Slug)})),");
+
+        for (var s = 0; s < showTimes.Count; s++)
+        {
+            var showId = $"dc000000-0000-0000-0000-{(i * 10 + s):D12}";
+            var showStatus = showTimes[s].Start < today ? "Completed" : "Scheduled";
+            var mapVersionSql = mapVersions.TryGetValue(row.Venue, out var mapVersionId) ? $"'{mapVersionId}'" : "NULL";
+            await BulkExec($"show {i:D2}.{s + 1}", $"""
+                INSERT INTO shows ("Id","EventId","StartAt","EndAt","Status","CreatedAt","UpdatedAt","ConfigRevision","MapVersionId")
+                VALUES ({Sql(showId)}, {Sql(eventId)}, {Ts(showTimes[s].Start)}, {Ts(showTimes[s].End)}, {Sql(showStatus)}, now(), now(), 1, {mapVersionSql})
+                ON CONFLICT ("Id") DO UPDATE SET "StartAt" = EXCLUDED."StartAt", "MapVersionId" = EXCLUDED."MapVersionId", "UpdatedAt" = now();
+                """);
+            showCount++;
+
+            // Vé theo địa điểm: venue có khu ngồi → hạng vé Mapped cho từng khu (chọn được
+            // ghế trên sơ đồ) + 1 hạng GA cho khu đứng nếu có; venue chỉ có khu đứng → GA.
+            // Mỗi suất của cùng sự kiện bán khác nhau: khác hạng vé, khác giá, khác số lượng.
+            // Map giữ nguyên một bản của địa điểm (tương đương map giữa các suất).
+            var venueSections = sectionsByVenue.GetValueOrDefault(row.Venue) ?? [];
+            var seatedSections = venueSections.Where(sec => sec.Type == "Seated").ToList();
+            var gaSections = venueSections.Where(sec => sec.Type == "Ga").ToList();
+            var slot = s % 3;
+            var priceFactor = slot == 0 ? 1m : slot == 1 ? 1.1m : 0.95m;
+            var capFactor = slot == 0 ? 1m : slot == 1 ? 0.6m : 0.8m;
+            var tiers = new List<(string Name, decimal Factor, int Capacity, string? SectionId, string Mode)>();
+            if (seatedSections.Count > 0)
+            {
+                // Suất chính mở cả 2 khu; suất phụ chỉ mở khu đầu → cơ cấu vé khác nhau.
+                var openSections = slot == 0 ? seatedSections : seatedSections.Take(1).ToList();
+                for (var k = 0; k < openSections.Count; k++)
+                {
+                    var sec = openSections[k];
+                    tiers.Add(($"Vé {sec.Name}", (k == 0 ? 1m : 1.6m) * priceFactor, sec.Seats, sec.Id, "Mapped"));
+                }
+                if (gaSections.Count > 0)
+                {
+                    var gaName = slot == 0 ? $"Vé {gaSections[0].Name}" : "Vé Đứng";
+                    tiers.Add((gaName, 0.8m * priceFactor, Math.Max(1, (int)Math.Round(gaSections[0].GaCapacity * capFactor)), null, "GeneralAdmission"));
+                }
+            }
+            else
+            {
+                // 3 bộ hạng vé khác nhau, xoay theo suất để các suất không giống nhau.
+                var pools = row.Slug is "workshop" or "family-kids"
+                    ? new[]
+                    {
+                        new[] { ("Vé Người Lớn", 1m, 150), ("Vé Trẻ Em", 0.6m, 100), ("Vé Gia Đình", 1.5m, 40) },
+                        new[] { ("Vé Phổ Thông", 1m, 180), ("Vé Gia Đình", 1.4m, 45), ("Vé Nhóm", 1.8m, 30) },
+                        new[] { ("Vé Học Sinh", 0.5m, 120), ("Vé Người Lớn", 1m, 160), ("Vé Gia Đình", 1.5m, 36) },
+                    }
+                    : new[]
+                    {
+                        new[] { ("Vé Phổ Thông", 1m, 300), ("Vé VIP", 2m, 60), ("Vé Sinh Viên", 0.7m, 100) },
+                        new[] { ("Vé Tiêu Chuẩn", 1m, 220), ("Vé Cao Cấp", 1.8m, 80), ("Vé Nhóm 5 Người", 2.5m, 25) },
+                        new[] { ("Vé Người Lớn", 1m, 180), ("Vé Trẻ Em", 0.6m, 90), ("Vé Học Sinh", 0.5m, 70) },
+                    };
+                foreach (var (name, factor, cap) in pools[slot])
+                {
+                    tiers.Add((name, factor * priceFactor, Math.Max(1, (int)Math.Round(cap * capFactor)), null, "GeneralAdmission"));
+                }
+            }
+
+            for (var t = 0; t < tiers.Count; t++)
+            {
+                var tier = tiers[t];
+                var tierNo = i * 100 + s * 10 + t;
+                var ticketTypeId = $"dd000000-0000-0000-0000-{tierNo:D12}";
+                var price = Math.Round(row.Price * tier.Factor / priceScale, 2);
+                var sectionSql = tier.SectionId is null ? "NULL" : Sql(tier.SectionId);
+                var description = tier.Mode == "Mapped" ? "Ghế đánh số, chọn chỗ trên sơ đồ." : "Vào cửa tự do (GA), không có ghế đánh số.";
+
+                ticketSql.AppendLine($"({Sql(ticketTypeId)}, {Sql(showId)}, {sectionSql}, {Sql(tier.Name)}, {price:0.00}, {tier.Capacity}, 1, 6, {Ts(today.AddDays(-7))}, {Ts(showTimes[s].Start)}, 'OnSale', now(), now(), {Sql(description)}, 1, {tier.Capacity}, {Sql(tier.Mode)}),");
+                ticketCount++;
+            }
+        }
+    }
+
+    await BulkExec("ticket_types", $"""
+        INSERT INTO ticket_types ("Id","ShowId","SeatMapSectionId","Name","Price","Capacity","MinPerOrder","MaxPerOrder","SaleStartAt","SaleEndAt","Status","CreatedAt","UpdatedAt","Description","Revision","PlannedCapacity","SalesMode")
+        VALUES {ticketSql.ToString().TrimEnd().TrimEnd(',')}
+        ON CONFLICT ("Id") DO UPDATE SET "Name" = EXCLUDED."Name", "Price" = EXCLUDED."Price", "UpdatedAt" = now();
+        """);
+
+    // Hạng vé Mapped: phân bổ ghế của khu → sinh inventory_units; hạng GA dùng bucket.
+    await BulkExec("ticket_type_seat_allocations", """
+        INSERT INTO ticket_type_seat_allocations ("ShowId","SeatDefinitionId","TicketTypeId")
+        SELECT tt."ShowId", sd."Id", tt."Id" FROM ticket_types tt
+        JOIN map_rows r ON r."SectionId" = tt."SeatMapSectionId"
+        JOIN map_seat_definitions sd ON sd."RowId" = r."Id" AND sd."IsActive"
+        WHERE tt."ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%')
+        ON CONFLICT ("ShowId","SeatDefinitionId") DO NOTHING;
+        """);
+
+    await BulkExec("inventory_units", """
+        INSERT INTO inventory_units ("Id","ShowId","TicketTypeId","SeatDefinitionId","RowLabel","SeatNumber","Status","Version")
+        SELECT gen_random_uuid(), a."ShowId", a."TicketTypeId", sd."Id", r."RowLabel", sd."SeatNumber", 'Available', 0
+        FROM ticket_type_seat_allocations a JOIN ticket_types tt ON tt."Id" = a."TicketTypeId" AND tt."ShowId" = a."ShowId"
+        JOIN map_seat_definitions sd ON sd."Id" = a."SeatDefinitionId" JOIN map_rows r ON r."Id" = sd."RowId"
+        WHERE a."ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%')
+        ON CONFLICT ("ShowId", "SeatDefinitionId") DO NOTHING;
+        """);
+
+    await BulkExec("inventory_buckets", """
+        INSERT INTO inventory_buckets ("Id","ShowId","TicketTypeId","SellableCapacity","SoldQuantity","HeldQuantity","Version")
+        SELECT gen_random_uuid(), tt."ShowId", tt."Id", tt."Capacity", 0, 0, 0 FROM ticket_types tt
+        WHERE tt."ShowId" IN (SELECT "Id" FROM shows WHERE "Id"::text LIKE 'dc000000-%')
+          AND NOT EXISTS (SELECT 1 FROM ticket_type_seat_allocations a WHERE a."TicketTypeId" = tt."Id")
+        ON CONFLICT ("TicketTypeId") DO NOTHING;
+        """);
+
+    await BulkExec("event_category_assignments", $"""
+        INSERT INTO event_category_assignments ("EventId","CategoryId") VALUES {categorySql.ToString().TrimEnd().TrimEnd(',')}
+        ON CONFLICT DO NOTHING;
+        """);
+
+    Console.WriteLine($"  → {rows.Length} sự kiện · {showCount} suất diễn · {ticketCount} hạng vé (GA + Mapped)");
+
+    await tx.CommitAsync();
+}
+
 if (storageProvider == "MinIO")
 {
     Console.WriteLine("\n== Upload SVG lên MinIO ==");
@@ -340,6 +711,13 @@ if (storageProvider == "MinIO")
 else
 {
     Console.WriteLine($"\n== Bỏ qua upload MinIO (provider=Local) — {pendingUploads.Count} file trong {mediaRoot} ==");
+}
+
+// --bulk-only: xong phần dữ liệu mẫu là dừng, không đụng seed 3 sự kiện gốc
+// (seed gốc có thể đang có đơn/vé thật trong DB dev — guard phía dưới sẽ chặn).
+if (bulkOnly)
+{
+    return 0;
 }
 
 // ---------------------------------------------------------------- seed SQL
