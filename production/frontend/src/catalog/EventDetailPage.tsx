@@ -549,7 +549,8 @@ function EventDetail({
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-bold">Giá vé</h2>
-                {availability && <span className="text-[11px] text-white/50">Cập nhật {new Date(availability.serverTime).toLocaleTimeString('vi-VN')}</span>}
+                {/* Không hiện "Cập nhật HH:MM:SS": đồng hồ snapshot gây nhiễu và không
+                    mang thông tin cho khách. Số lượng còn lại từng hạng vé vẫn cập nhật. */}
               </div>
 
               {!selectedShow?.ticketTypes.length ? (
