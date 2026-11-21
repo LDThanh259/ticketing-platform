@@ -392,6 +392,11 @@ export interface PublicEventsQueryOptions {
 }
 
 export const catalogApi = {
+  /** Public: danh mục đang bật từ BE, dùng cho menu danh mục (header). */
+  getCategories(signal?: AbortSignal): Promise<PublicEventCategoryDto[]> {
+    return apiFetch<PublicEventCategoryDto[]>(`${BASE}/categories`, { signal });
+  },
+
   getAdminEvents(signal?: AbortSignal): Promise<CatalogEventDto[]> {
     return apiFetch<CatalogEventDto[]>(`${BASE}/events/admin`, { signal });
   },

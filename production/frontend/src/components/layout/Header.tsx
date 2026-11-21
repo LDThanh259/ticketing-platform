@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent, MouseEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   CalendarCheck,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Gem,
   LogOut,
   Menu,
@@ -14,7 +15,8 @@ import {
   UserCircle,
   X,
 } from 'lucide-react'
-import { navItems } from '../../data/mockData'
+import { catalogApi } from '../../shared/catalogApi'
+import { EVENT_CATEGORIES, type EventCategory } from '../../shared/eventCategories'
 import { useAuth } from '../../shared/auth'
 
 export interface HeaderNavItem {
@@ -59,9 +61,58 @@ export default function Header({
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [localSearch, setLocalSearch] = useState('')
+  // Danh mục do BE quản lý (GET /api/catalog/categories). Giữ danh sách mặc định
+  // khi gọi API lỗi để menu không biến mất.
+  const [categories, setCategories] = useState<EventCategory[]>(() => [...EVENT_CATEGORIES])
   const navigate = useNavigate()
   const location = useLocation()
   const { isAuthenticated, logout, session } = useAuth()
+
+  useEffect(() => {
+    const controller = new AbortController()
+    // BE lỗi/rỗng: giữ EVENT_CATEGORIES làm fallback để menu không biến mất.
+    catalogApi
+      .getCategories(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted && items.length > 0) setCategories(items)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  const categoryHref = (slug: string) => `/catalog?category=${encodeURIComponent(slug)}`
+
+  // Hàng danh mục cuộn ngang: hiện nút ‹ › khi (và chỉ khi) nội dung tràn.
+  const categoryRowRef = useRef<HTMLUListElement | null>(null)
+  const [canScrollPrev, setCanScrollPrev] = useState(false)
+  const [canScrollNext, setCanScrollNext] = useState(false)
+
+  const syncCategoryScroll = useCallback(() => {
+    const row = categoryRowRef.current
+    if (!row) return
+    setCanScrollPrev(row.scrollLeft > 1)
+    setCanScrollNext(row.scrollLeft + row.clientWidth < row.scrollWidth - 1)
+  }, [])
+
+  useEffect(() => {
+    const row = categoryRowRef.current
+    if (!row) return
+    syncCategoryScroll()
+    row.addEventListener('scroll', syncCategoryScroll, { passive: true })
+    // Danh sách tải xong hoặc đổi breakpoint → đo lại.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncCategoryScroll)
+    observer?.observe(row)
+    return () => {
+      row.removeEventListener('scroll', syncCategoryScroll)
+      observer?.disconnect()
+    }
+  }, [syncCategoryScroll, categories])
+
+  const scrollCategories = (direction: -1 | 1) => {
+    const row = categoryRowRef.current
+    if (!row) return
+    row.scrollBy({ left: direction * Math.max(row.clientWidth * 0.8, 160), behavior: 'smooth' })
+  }
 
   const currentRoute = location.pathname
   const isCatalog = currentRoute === '/catalog'
@@ -101,6 +152,17 @@ export default function Header({
   const goToAccount = () => {
     setAccountOpen(false)
     navigate('/account/security')
+  }
+
+  /**
+   * Category items are catalog deep links (`/catalog?category=<slug>`), so keep
+   * them client-side and let the catalog own the filter. Non-route hrefs (`#`)
+   * keep their native behavior.
+   */
+  const followNavItem = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (!href.startsWith('/')) return
+    e.preventDefault()
+    navigate(href)
   }
 
   const handleLogout = () => {
@@ -313,21 +375,47 @@ export default function Header({
         {/* -------- category nav (desktop) -------- */}
         <nav className={`hidden border-t border-white/5 lg:block ${isCatalog || isAccountPage ? '!hidden' : ''}`}>
           <div className="flex items-center justify-between gap-2">
-            <ul className="no-scrollbar flex items-center gap-1 overflow-x-auto py-2">
-              {navItems.map((item) => (
-                <li key={item.id}>
-                  <a
-                    href={item.href}
-                    className="flex items-center gap-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium text-white/85 transition hover:bg-white/10 hover:text-white"
-                  >
-                    {item.label}
-                    {item.hasDropdown && (
-                      <ChevronDown className="h-3.5 w-3.5 text-white/50" />
-                    )}
-                  </a>
-                </li>
-              ))}
+            {canScrollPrev && (
+              <button
+                type="button"
+                aria-label="Danh mục trước"
+                onClick={() => scrollCategories(-1)}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
+            <ul
+              ref={categoryRowRef}
+              aria-label="Danh mục sự kiện"
+              tabIndex={0}
+              className="nav-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+            >
+              {categories.map((category) => {
+                const href = categoryHref(category.slug)
+                return (
+                  <li key={category.slug}>
+                    <a
+                      href={href}
+                      onClick={(e) => followNavItem(e, href)}
+                      className="flex items-center gap-1 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium text-white/85 transition hover:bg-white/10 hover:text-white"
+                    >
+                      {category.name}
+                    </a>
+                  </li>
+                )
+              })}
             </ul>
+            {canScrollNext && (
+              <button
+                type="button"
+                aria-label="Danh mục tiếp theo"
+                onClick={() => scrollCategories(1)}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
             {appNavItems.length > 0 && (
               <div className="hidden shrink-0 xl:block">{appNav}</div>
             )}
@@ -354,20 +442,23 @@ export default function Header({
               />
             </form>
             <ul className="grid grid-cols-2 gap-1">
-              {navItems.map((item) => (
-                <li key={item.id}>
-                  <a
-                    href={item.href}
-                    onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium text-white/85 transition hover:bg-white/10"
-                  >
-                    {item.label}
-                    {item.hasDropdown && (
-                      <ChevronDown className="h-3.5 w-3.5 text-white/50" />
-                    )}
-                  </a>
-                </li>
-              ))}
+              {categories.map((category) => {
+                const href = categoryHref(category.slug)
+                return (
+                  <li key={category.slug}>
+                    <a
+                      href={href}
+                      onClick={(e) => {
+                        setMenuOpen(false)
+                        followNavItem(e, href)
+                      }}
+                      className="flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium text-white/85 transition hover:bg-white/10"
+                    >
+                      {category.name}
+                    </a>
+                  </li>
+                )
+              })}
             </ul>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <a
