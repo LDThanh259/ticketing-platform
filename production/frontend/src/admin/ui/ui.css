@@ -239,6 +239,19 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+.t-user-sort {
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.t-tbl th[aria-sort] .t-user-sort {
+  color: var(--t-ink);
+}
 .t-pg {
   display: inline-grid;
   place-items: center;
@@ -318,6 +331,9 @@
 }
 .t-modal[data-size='lg'] {
   width: min(720px, 100%);
+}
+.t-modal[data-size='wide'] {
+  width: min(760px, 100%);
 }
 .t-modal[data-size='xl'] {
   width: min(920px, 100%);

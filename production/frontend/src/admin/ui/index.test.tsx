@@ -39,7 +39,7 @@ describe('Field', () => {
     render(
       <Field label="Tiền tệ" htmlFor="currency" hint="Cách nhau bởi dấu phẩy">
         <input id="currency" aria-describedby={hintId('currency')} />
-      </Field>,
+      </Field>
     );
 
     const input = screen.getByLabelText('Tiền tệ');
@@ -52,7 +52,7 @@ describe('Field', () => {
     render(
       <Field label="Tiền tệ" htmlFor="currency" error="Không đúng định dạng">
         <input id="currency" aria-invalid />
-      </Field>,
+      </Field>
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Không đúng định dạng');
   });
@@ -64,7 +64,7 @@ describe('Modal', () => {
     const { rerender } = render(
       <Modal open onClose={onClose} title="Phê duyệt sự kiện">
         <p>Nội dung</p>
-      </Modal>,
+      </Modal>
     );
 
     const dialog = screen.getByRole('dialog');
@@ -77,9 +77,26 @@ describe('Modal', () => {
     rerender(
       <Modal open={false} onClose={onClose} title="Phê duyệt sự kiện">
         <p>Nội dung</p>
-      </Modal>,
+      </Modal>
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Escape closes only the topmost modal when an email preview is open in a dialog', () => {
+    const closeParent = vi.fn();
+    const closePreview = vi.fn();
+    render(
+      <Modal open onClose={closeParent} title="Mẫu thông báo">
+        <Modal open onClose={closePreview} title="Xem trước email">
+          <p>Nội dung email</p>
+        </Modal>
+      </Modal>
+    );
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(closePreview).toHaveBeenCalledTimes(1);
+    expect(closeParent).not.toHaveBeenCalled();
   });
 
   it('trả focus về nút đã mở hộp thoại', () => {
@@ -114,7 +131,7 @@ describe('Modal', () => {
       <Modal open onClose={() => {}} title="Xác nhận">
         <button type="button">Đồng ý</button>
         <button type="button">Hủy</button>
-      </Modal>,
+      </Modal>
     );
 
     const close = screen.getByRole('button', { name: 'Đóng' });

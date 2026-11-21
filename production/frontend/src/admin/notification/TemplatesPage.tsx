@@ -72,7 +72,7 @@ export function TemplatesPage() {
       const data = await apiFetch<TemplateDto[]>('/api/notification-templates');
       setTemplates(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tải được danh sách template');
+      setError(err instanceof Error ? err.message : 'Không tải được danh sách mẫu thông báo');
     } finally {
       setLoading(false);
     }
@@ -128,9 +128,7 @@ export function TemplatesPage() {
       if (seq === versionsSeqRef.current) setVersions(data);
     } catch (err) {
       if (seq === versionsSeqRef.current) {
-        setFormError(
-          'Không tải được phiên bản: ' + errorMessage(err, 'lỗi không xác định')
-        );
+        setFormError('Không tải được phiên bản: ' + errorMessage(err, 'lỗi không xác định'));
       }
     } finally {
       if (seq === versionsSeqRef.current) setVersionsLoading(false);
@@ -154,7 +152,7 @@ export function TemplatesPage() {
       closeModal();
       loadTemplates();
     } catch (err) {
-      setFormError('Tạo template thất bại: ' + errorMessage(err, 'lỗi không xác định'));
+      setFormError('Tạo mẫu thông báo thất bại: ' + errorMessage(err, 'lỗi không xác định'));
     }
   };
 
@@ -222,9 +220,7 @@ export function TemplatesPage() {
       resetVersionForm();
       openVersions(selected);
     } catch (err) {
-      setFormError(
-        'Thêm version thất bại: ' + errorMessage(err, 'lỗi không xác định')
-      );
+      setFormError('Thêm version thất bại: ' + errorMessage(err, 'lỗi không xác định'));
     } finally {
       setVersionBusy(false);
     }
@@ -251,7 +247,7 @@ export function TemplatesPage() {
   const columns: DataTableColumn<TemplateDto>[] = [
     {
       key: 'code',
-      header: 'Mã template',
+      header: 'Mã mẫu',
       render: (t) => (
         <div>
           <div className="t-cell-main">{t.code}</div>
@@ -311,7 +307,8 @@ export function TemplatesPage() {
             Mẫu hệ thống
           </h2>
           <p className="page-subtitle">
-            Quản lý template và phiên bản cho thông báo tài khoản/nền tảng. Mẫu mặc định và riêng sự kiện nằm ở Cấu hình thông báo sự kiện.
+            Quản lý mẫu và phiên bản cho thông báo tài khoản/nền tảng. Mẫu mặc định và riêng sự kiện
+            nằm ở Cấu hình thông báo sự kiện.
           </p>
         </div>
         <button className="btn btn-accent" onClick={openCreate}>
@@ -353,8 +350,8 @@ export function TemplatesPage() {
       {!activeModal && modalError}
 
       <DataTable
-        title="Danh sách template"
-        subtitle="Tạo mới, cấu hình kênh gửi và quản lý phiên bản nội dung"
+        title="Danh sách mẫu thông báo"
+        subtitle="Tạo mẫu, cấu hình kênh gửi và quản lý phiên bản nội dung"
         actions={
           <button className="btn btn-secondary" onClick={loadTemplates}>
             Làm mới
@@ -364,16 +361,16 @@ export function TemplatesPage() {
         rows={templates}
         rowKey={(t) => t.id}
         loading={loading}
-        loadingText="Đang tải template..."
-        emptyMessage="Chưa có template nào"
+        loadingText="Đang tải mẫu thông báo…"
+        emptyMessage="Chưa có mẫu thông báo nào"
       />
 
       {/* Create template modal */}
       <Modal
         open={activeModal === 'create'}
         onClose={closeModal}
-        title="Tạo template mới"
-        description="Mã template là khoá cố định trong code gửi thông báo."
+        title="Tạo mẫu thông báo"
+        description="Mã mẫu là khóa cố định để gửi thông báo."
         size="form"
         footer={
           <>
@@ -381,7 +378,7 @@ export function TemplatesPage() {
               Hủy
             </button>
             <button type="submit" form="ntf-create-form" className="btn ntf-btn-primary">
-              Tạo template
+              Tạo mẫu
             </button>
           </>
         }
@@ -389,7 +386,7 @@ export function TemplatesPage() {
         <form id="ntf-create-form" onSubmit={handleCreate}>
           {modalError}
           <InputField
-            label="Mã template (Code)"
+            label="Mã mẫu"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
@@ -397,7 +394,7 @@ export function TemplatesPage() {
             hint="Mã duy nhất, nên dùng chữ hoa + gạch dưới"
           />
           <InputField
-            label="Tên template"
+            label="Tên mẫu"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -435,7 +432,7 @@ export function TemplatesPage() {
         open={activeModal === 'edit'}
         onClose={closeModal}
         title={`Cấu hình kênh — ${selected?.code ?? ''}`}
-        description="Bật/tắt kênh gửi cho template này."
+        description="Bật hoặc tắt kênh gửi cho mẫu này."
         size="form"
         footer={
           <>
@@ -466,12 +463,7 @@ export function TemplatesPage() {
           />
         </div>
         <div className="form-group">
-          <SwitchField
-            id="edit-sms"
-            label="Bật kênh SMS"
-            checked={editSms}
-            onChange={setEditSms}
-          />
+          <SwitchField id="edit-sms" label="Bật kênh SMS" checked={editSms} onChange={setEditSms} />
         </div>
       </Modal>
 
@@ -509,11 +501,7 @@ export function TemplatesPage() {
         {modalError}
 
         {addVersionOpen && (
-          <form
-            id="ntf-add-version-form"
-            onSubmit={handleAddVersion}
-            className="ntf-version-form"
-          >
+          <form id="ntf-add-version-form" onSubmit={handleAddVersion} className="ntf-version-form">
             <h4 className="ntf-version-form-t">Nội dung phiên bản mới</h4>
             <div className="ntf-grid-2">
               <InputField
@@ -610,7 +598,7 @@ export function TemplatesPage() {
           <DataState
             tone="empty"
             icon={<FileText size={20} aria-hidden="true" />}
-            title="Template chưa có phiên bản nào"
+            title="Mẫu thông báo chưa có phiên bản nào"
             description="Thêm phiên bản đầu tiên để soạn nội dung gửi."
           />
         ) : (

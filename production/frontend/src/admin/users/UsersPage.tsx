@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ban,
@@ -16,9 +16,11 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
-import { LoadingState } from '../../components/ui/LoadingState';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { Modal, StatusBadge, type Tone } from '../ui';
+import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
+
+const USER_PAGE_SIZE = 20;
+type UserSortKey = 'name' | 'failed' | 'lastLogin' | 'created';
 
 export interface UserDto {
   id: string;
@@ -89,6 +91,16 @@ export function UsersPage() {
   const confirm = useConfirm();
   const [users, setUsers] = useState<UserDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
+  const [matchedCount, setMatchedCount] = useState(0);
+  const [statusCounts, setStatusCounts] = useState({ active: 0, locked: 0, banned: 0 });
+  const [searchDraft, setSearchDraft] = useState('');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortBy, setSortBy] = useState<UserSortKey>('created');
+  const [descending, setDescending] = useState(true);
+  const [page, setPage] = useState(1);
+  const usersRequestSequence = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedUser, setSelectedUser] = useState<UserDto | null>(null);
@@ -115,21 +127,84 @@ export function UsersPage() {
   const [assignPermEffect, setAssignPermEffect] = useState<'allow' | 'deny'>('allow');
 
   const loadUsers = useCallback(async () => {
+    const sequence = ++usersRequestSequence.current;
     setLoading(true);
     setError(null);
     try {
-      const data = await apiFetch<UserDto[]>('/api/v1/identity/users');
-      setUsers(data);
+      const params = new URLSearchParams({
+        query,
+        sort: sortBy,
+        descending: String(descending),
+        page: String(page),
+        pageSize: String(USER_PAGE_SIZE),
+      });
+      if (statusFilter) params.set('status', statusFilter);
+      const data = await apiFetch<{
+        items: UserDto[];
+        matched: number;
+        page: number;
+        total: number;
+        active: number;
+        locked: number;
+        banned: number;
+      }>(`/api/v1/identity/users/search?${params.toString()}`);
+      if (sequence !== usersRequestSequence.current) return;
+      setUsers(data.items);
+      setMatchedCount(data.matched);
+      setPage(data.page);
+      setTotalCount(data.total);
+      setStatusCounts({ active: data.active, locked: data.locked, banned: data.banned });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không tải được danh sách người dùng');
+      if (sequence === usersRequestSequence.current) {
+        setError(err instanceof Error ? err.message : 'Không tải được danh sách người dùng');
+      }
     } finally {
-      setLoading(false);
+      if (sequence === usersRequestSequence.current) setLoading(false);
     }
-  }, []);
+  }, [descending, page, query, sortBy, statusFilter]);
 
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setPage(1);
+      setQuery(searchDraft.trim());
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [searchDraft]);
+
+  const toggleSort = useCallback(
+    (key: UserSortKey) => {
+      setPage(1);
+      if (sortBy === key) {
+        setDescending((current) => !current);
+      } else {
+        setSortBy(key);
+        setDescending(false);
+      }
+    },
+    [sortBy]
+  );
+
+  const sortHeader = (key: UserSortKey, label: string) => (
+    <th
+      key={key}
+      scope="col"
+      aria-sort={sortBy === key ? (descending ? 'descending' : 'ascending') : undefined}
+    >
+      <button
+        type="button"
+        className="t-user-sort"
+        onClick={() => toggleSort(key)}
+        aria-label={`Sắp xếp theo ${label}${sortBy === key ? (descending ? ' giảm dần' : ' tăng dần') : ''}`}
+      >
+        {label}
+        {sortBy === key ? <span aria-hidden="true">{descending ? ' ↓' : ' ↑'}</span> : null}
+      </button>
+    </th>
+  );
 
   /**
    * `reason` và `lockMinutes` dùng chung cho cả ba hộp thoại khóa/cấm/vô hiệu
@@ -233,7 +308,14 @@ export function UsersPage() {
   };
 
   const handleUnlock = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Mở khóa người dùng?', description: `Mở khóa ${user.email}?`, confirmLabel: 'Mở khóa' }))) return;
+    if (
+      !(await confirm({
+        title: 'Mở khóa người dùng?',
+        description: `Mở khóa ${user.email}?`,
+        confirmLabel: 'Mở khóa',
+      }))
+    )
+      return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/unlock`, { method: 'POST' });
       loadUsers();
@@ -257,7 +339,14 @@ export function UsersPage() {
   };
 
   const handleUnban = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Bỏ cấm người dùng?', description: `Bỏ cấm ${user.email}?`, confirmLabel: 'Bỏ cấm' }))) return;
+    if (
+      !(await confirm({
+        title: 'Bỏ cấm người dùng?',
+        description: `Bỏ cấm ${user.email}?`,
+        confirmLabel: 'Bỏ cấm',
+      }))
+    )
+      return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/unban`, { method: 'POST' });
       loadUsers();
@@ -281,7 +370,14 @@ export function UsersPage() {
   };
 
   const handleEnable = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Kích hoạt người dùng?', description: `Kích hoạt ${user.email}?`, confirmLabel: 'Kích hoạt' }))) return;
+    if (
+      !(await confirm({
+        title: 'Kích hoạt người dùng?',
+        description: `Kích hoạt ${user.email}?`,
+        confirmLabel: 'Kích hoạt',
+      }))
+    )
+      return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/enable`, { method: 'POST' });
       loadUsers();
@@ -291,7 +387,15 @@ export function UsersPage() {
   };
 
   const handleRevokeSessions = async (user: UserDto) => {
-    if (!(await confirm({ title: 'Thu hồi các phiên đang hoạt động?', description: `Đăng xuất ${user.email} khỏi tất cả phiên đang hoạt động?`, confirmLabel: 'Thu hồi phiên', tone: 'danger' }))) return;
+    if (
+      !(await confirm({
+        title: 'Thu hồi các phiên đang hoạt động?',
+        description: `Đăng xuất ${user.email} khỏi tất cả phiên đang hoạt động?`,
+        confirmLabel: 'Thu hồi phiên',
+        tone: 'danger',
+      }))
+    )
+      return;
     try {
       await apiFetch(`/api/v1/identity/users/${user.id}/revoke-sessions`, { method: 'POST' });
       setNotice(`Đã thu hồi phiên của ${user.email}`);
@@ -357,10 +461,6 @@ export function UsersPage() {
     if (!meta) return <StatusBadge tone="neutral">{user.status}</StatusBadge>;
     return <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>;
   };
-
-  const activeCount = users.filter((u) => u.status === 'active').length;
-  const lockedCount = users.filter((u) => u.status === 'locked').length;
-  const bannedCount = users.filter((u) => u.status === 'banned').length;
 
   const columns: DataTableColumn<UserDto>[] = [
     {
@@ -449,22 +549,22 @@ export function UsersPage() {
       <div className="t-kpis">
         <div className="t-kpi acc">
           <span className="t-kpi-l">Tổng người dùng</span>
-          <strong className="t-kpi-v">{users.length.toLocaleString()}</strong>
+          <strong className="t-kpi-v">{totalCount.toLocaleString()}</strong>
           <span className="t-kpi-d">Tài khoản hệ thống</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Đang hoạt động</span>
-          <strong className="t-kpi-v">{activeCount.toLocaleString()}</strong>
+          <strong className="t-kpi-v">{statusCounts.active.toLocaleString()}</strong>
           <span className="t-kpi-d">Có thể đăng nhập</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Tạm khóa</span>
-          <strong className="t-kpi-v">{lockedCount.toLocaleString()}</strong>
+          <strong className="t-kpi-v">{statusCounts.locked.toLocaleString()}</strong>
           <span className="t-kpi-d">Có thể mở khóa</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Bị cấm</span>
-          <strong className="t-kpi-v">{bannedCount.toLocaleString()}</strong>
+          <strong className="t-kpi-v">{statusCounts.banned.toLocaleString()}</strong>
           <span className="t-kpi-d">Trạng thái cấm đăng nhập</span>
         </div>
       </div>
@@ -485,28 +585,121 @@ export function UsersPage() {
         <div className="t-panel-hd">
           <div>
             <div className="t-panel-t">Danh sách người dùng</div>
-            <div className="t-panel-x">{users.length.toLocaleString()} tài khoản</div>
+            <div className="t-panel-x">
+              {matchedCount === totalCount ? totalCount : `${matchedCount} / ${totalCount}`} tài
+              khoản
+            </div>
+          </div>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={loadUsers}
+            disabled={loading}
+          >
+            <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
+            {loading ? 'Đang tải…' : 'Làm mới'}
+          </button>
+        </div>
+        <div className="t-filters">
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="users-search">
+              Tìm người dùng
+            </label>
+            <input
+              id="users-search"
+              className="form-input"
+              type="search"
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              placeholder="Nhập email hoặc tên hiển thị…"
+              autoComplete="off"
+            />
+          </div>
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="users-status-filter">
+              Trạng thái
+            </label>
+            <select
+              id="users-status-filter"
+              className="form-select"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Mọi trạng thái</option>
+              {Object.entries(STATUS_META).map(([value, meta]) =>
+                meta ? (
+                  <option key={value} value={value}>
+                    {meta.label}
+                  </option>
+                ) : null
+              )}
+            </select>
+          </div>
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="users-sort-order">
+              Sắp xếp
+            </label>
+            <select
+              id="users-sort-order"
+              className="form-select"
+              value={`${sortBy}:${descending ? 'desc' : 'asc'}`}
+              onChange={(event) => {
+                const [key, direction] = event.target.value.split(':') as [
+                  UserSortKey,
+                  'asc' | 'desc',
+                ];
+                setSortBy(key);
+                setDescending(direction === 'desc');
+                setPage(1);
+              }}
+            >
+              <option value="created:desc">Ngày tạo: mới nhất</option>
+              <option value="created:asc">Ngày tạo: cũ nhất</option>
+              <option value="name:asc">Tên: A → Z</option>
+              <option value="name:desc">Tên: Z → A</option>
+              <option value="failed:desc">Đăng nhập lỗi: nhiều nhất</option>
+              <option value="lastLogin:desc">Đăng nhập gần nhất</option>
+            </select>
+          </div>
+          <div className="t-fcell t-fcell-act">
+            <button
+              className="btn btn-sm"
+              type="button"
+              disabled={!searchDraft && !statusFilter}
+              onClick={() => {
+                setSearchDraft('');
+                setQuery('');
+                setStatusFilter('');
+                setPage(1);
+              }}
+            >
+              Xóa bộ lọc
+            </button>
           </div>
         </div>
-        {/* TODO: bảng chưa có ô tìm kiếm / sắp xếp / phân trang — danh sách
-            render một lần từ /api/v1/identity/users. Tách thành feature riêng. */}
         <div className="t-tbl-wrap">
           <table className="t-tbl t-users-table">
             <caption className="t-sr">Danh sách tài khoản người dùng</caption>
             <thead>
               <tr>
-                {columns.map((column) => (
-                  <th key={column.key} scope="col">
-                    {column.header}
-                  </th>
-                ))}
+                {sortHeader('name', 'Người dùng')}
+                <th scope="col">Trạng thái</th>
+                {sortHeader('failed', 'Đăng nhập lỗi')}
+                {sortHeader('lastLogin', 'Đăng nhập gần nhất')}
+                {sortHeader('created', 'Ngày tạo')}
+                <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan={columns.length}>
-                    <LoadingState label="Đang tải người dùng…" />
+                    <div className="t-loading" role="status">
+                      Đang tải người dùng…
+                    </div>
                   </td>
                 </tr>
               ) : users.length === 0 ? (
@@ -514,8 +707,16 @@ export function UsersPage() {
                   <td colSpan={columns.length}>
                     <div className="t-empty">
                       <UserRound className="t-ic" aria-hidden="true" />
-                      <p className="t-empty-t">Chưa có người dùng</p>
-                      <button className="btn btn-secondary btn-sm" type="button" onClick={loadUsers}>
+                      <p className="t-empty-t">
+                        {query || statusFilter
+                          ? 'Không tìm thấy người dùng phù hợp'
+                          : 'Chưa có người dùng'}
+                      </p>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        onClick={loadUsers}
+                      >
                         <RefreshCw className="t-ic t-ic-s" aria-hidden="true" />
                         Làm mới
                       </button>
@@ -525,15 +726,28 @@ export function UsersPage() {
               ) : (
                 users.map((user) => (
                   <tr key={user.id}>
-                    {columns.map((column) => (
-                      <td key={column.key}>{column.render(user)}</td>
-                    ))}
+                    <td>{columns[0].render(user)}</td>
+                    <td>{columns[1].render(user)}</td>
+                    <td>{columns[2].render(user)}</td>
+                    <td>{columns[3].render(user)}</td>
+                    <td>{columns[4].render(user)}</td>
+                    <td>{columns[5].render(user)}</td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
+        {!loading && !error ? (
+          <div className="t-panel-bd">
+            <Pagination
+              page={page}
+              pageCount={Math.ceil(matchedCount / USER_PAGE_SIZE)}
+              onChange={setPage}
+              summary={`Hiển thị ${matchedCount === 0 ? 0 : (page - 1) * USER_PAGE_SIZE + 1}–${Math.min(page * USER_PAGE_SIZE, matchedCount)} / ${matchedCount} người dùng`}
+            />
+          </div>
+        ) : null}
       </div>
 
       {/* Edit User Modal */}

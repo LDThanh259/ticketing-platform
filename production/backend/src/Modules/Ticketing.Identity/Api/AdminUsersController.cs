@@ -38,6 +38,26 @@ public class AdminUsersController : ControllerBase
         return OkResponse(ApiResponse<IReadOnlyList<UserDto>>.Ok(users));
     }
 
+    [HttpGet("search")]
+    [RequirePermission("identity.users.read.global")]
+    public async Task<IActionResult> Search(
+        [FromQuery] string? query,
+        [FromQuery] string? status,
+        [FromQuery] string sort = "created",
+        [FromQuery] bool descending = true,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        if (query?.Length > 200 || status is not (null or "active" or "locked" or "banned" or "disabled") ||
+            sort is not ("name" or "failed" or "lastLogin" or "created") || page < 1 || pageSize is < 1 or > 100)
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status400BadRequest, BusinessErrorCodes.ValidationError);
+        }
+
+        var result = await _users.SearchAsync(query?.Trim() ?? "", status ?? "", sort, descending, page, pageSize, HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserSearchResult>.Ok(result));
+    }
+
     [HttpGet("{id:guid}")]
     [RequirePermission("identity.users.read.global")]
     public async Task<IActionResult> Get(Guid id)
