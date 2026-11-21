@@ -136,7 +136,9 @@ $orderId = 0
 while ($created -lt $Orders) {
     if ($orderId -ge $Orders * 12) { throw "Too many attempts ($orderId), created=$created failed=$failed"; }
     $orderId++
-    $event = $catalog[$orderId % $catalog.Count]
+    # Chọn sự kiện ngẫu nhiên thay vì vòng tuần tự: mỗi user rơi vào các sự kiện/BTC
+    # khác nhau, đơn không dồn vào một chỗ như cách đánh số thứ tự trước đây.
+    $event = $catalog[(Get-Random -Minimum 0 -Maximum $catalog.Count)]
     $showId = $null
     if ($event.shows) { $showId = @($event.shows)[0].id }
     if (-not $showId) { continue }
@@ -145,7 +147,8 @@ while ($created -lt $Orders) {
     if ($avail.Status -ne 200) { $failed++; continue }
 
     $bucket = @($avail.Body.buckets) | Where-Object { $_.available -ge 1 } | Select-Object -First 1
-    $seat = @($avail.Body.seats) | Where-Object { $_.available -and -not $_.held } | Select-Object -First 1
+    # Ghế chỉ trả `status` (0 = Available) + `activeHoldId`, không có cờ available/held.
+    $seat = @($avail.Body.seats) | Where-Object { $_.status -eq 0 -and -not $_.activeHoldId } | Select-Object -First 1
     $body = $null
     if ($bucket) {
         $body = [ordered]@{ showId = $showId; seats = @(); gaItems = @([ordered]@{ bucketId = $bucket.id; quantity = 1 }) }
