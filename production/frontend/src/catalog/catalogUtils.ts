@@ -129,10 +129,20 @@ export function minPriceFromShows(shows: PublicShowDto[]): number {
   return Math.min(...prices);
 }
 
-/** Location fallback: venue id or "Sự kiện online" (mode: 0=Offline, 1=Online) */
+/**
+ * Địa điểm hiển thị: "Tên địa điểm · Địa chỉ" — lấy từ `venueSnapshot` của BE.
+ * Thiếu venue (sự kiện online hoặc organizer chưa khai báo) mới rơi về placeholder.
+ */
 export function locationFromEvent(event: PublicEventDto): string {
   if (event.mode === 1) return 'Sự kiện online';
-  return 'Địa điểm sẽ cập nhật';
+  const venue = event.venueSnapshot;
+  const name = venue?.name?.trim();
+  const address = [venue?.addressDetail, venue?.ward, venue?.district, venue?.province]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(', ');
+  if (name && address) return `${name} · ${address}`;
+  return name || address || 'Địa điểm sẽ cập nhật';
 }
 
 /** Map a backend EventDto into the display model used by the catalog UI */

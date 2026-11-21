@@ -37,6 +37,8 @@ function toHomeEvent(event: CatalogDisplayEvent, rank?: number): Event {
     date: event.dateLabel,
     badge: event.category,
     location: event.location,
+    // BE trả cả sự kiện Completed; thẻ phải nói rõ để khách không tưởng còn bán vé.
+    ended: event.status === 3 || Date.parse(event.endAt) < Date.now(),
     rank,
   };
 }

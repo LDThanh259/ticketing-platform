@@ -32,7 +32,7 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
                 src={ev.image}
                 alt={ev.title}
                 loading="lazy"
-                className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                className={`absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105 ${ev.ended ? 'opacity-60 grayscale' : ''}`}
               />
               <span
                 aria-hidden
@@ -44,7 +44,11 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
               >
                 {ev.rank}
               </span>
-              {ev.badge && <Badge className="absolute right-2 top-2">{ev.badge}</Badge>}
+              {ev.ended ? (
+                <Badge className="absolute right-2 top-2 !bg-orange-500/90">Đã kết thúc</Badge>
+              ) : (
+                ev.badge && <Badge className="absolute right-2 top-2">{ev.badge}</Badge>
+              )}
             </div>
 
             {/* content */}

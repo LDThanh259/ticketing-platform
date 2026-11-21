@@ -14,6 +14,8 @@ interface EventCardProps {
   badge?: string
   rank?: number
   location?: string
+  /** sự kiện đã kết thúc → ảnh xám + nhãn "Đã kết thúc" */
+  ended?: boolean
 }
 
 const formatPrice = (price: number, currency?: SupportedCurrency) => formatAmount(price, currency)
@@ -33,6 +35,7 @@ export default function EventCard({
   badge,
   rank,
   location,
+  ended = false,
 }: EventCardProps) {
   return (
     <Link
@@ -44,7 +47,7 @@ export default function EventCard({
           src={image}
           alt={title}
           loading="lazy"
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${ended ? 'opacity-60 grayscale' : ''}`}
         />
         {/* ranking number with green outline */}
         {rank !== undefined && (
@@ -59,8 +62,10 @@ export default function EventCard({
             {rank}
           </span>
         )}
-        {badge && (
-          <Badge className="absolute right-2 top-2">{badge}</Badge>
+        {ended ? (
+          <Badge className="absolute right-2 top-2 !bg-orange-500/90">Đã kết thúc</Badge>
+        ) : (
+          badge && <Badge className="absolute right-2 top-2">{badge}</Badge>
         )}
         <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/60 to-transparent" />
       </div>
