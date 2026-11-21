@@ -4,8 +4,7 @@ import { organizationHeaders } from '../../shared/organizationContext';
 import { ApiError } from '../../shared/apiTypes';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { InputField } from '../../components/fields/InputField';
-import { EmailHtmlEditor } from './EmailHtmlEditor';
+import { EmailHtmlEditor, EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   effectiveSourceLabel,
   NOTIFICATION_CONFIG_SCOPES,
@@ -134,6 +133,8 @@ export function NotificationConfigPage() {
   const [eventId, setEventId] = useState<string>('');
   const [selectedKey, setSelectedKey] = useState<string>('');
   const selectedKeyRef = useRef(selectedKey);
+  /** Từ khoá lọc danh sách key bên trái — N key thì N hàng là quá dài để cuộn tay. */
+  const [keyQuery, setKeyQuery] = useState('');
 
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
@@ -372,10 +373,15 @@ export function NotificationConfigPage() {
   // ------------------------------------------------------------------
   // Đổi lựa chọn khi còn bản nháp chưa lưu
   // ------------------------------------------------------------------
+  // Chỉ chặn được các lần đổi key/phạm vi/sự kiện TRONG trang này: điều hướng sang
+  // mục khác do sidebar đảm nhiệm nên không đi qua đây (beforeunload chỉ bắt được
+  // tải lại/đóng tab). Vì vậy banner "có thay đổi chưa lưu" luôn hiện trong lúc
+  // dirty, và copy dưới đây nói đúng những gì thực sự được chặn.
   const confirmLeaveDraft = async (): Promise<boolean> =>
     !dirty || await confirm({
       title: 'Bỏ bản nháp chưa lưu?',
-      description: 'Chuyển sang mục khác sẽ làm mất các thay đổi hiện tại. Bạn có muốn tiếp tục?',
+      description:
+        'Đổi thông báo, phạm vi hoặc sự kiện sẽ làm mất các thay đổi hiện tại. Bạn có muốn tiếp tục?',
       confirmLabel: 'Bỏ thay đổi',
       cancelLabel: 'Tiếp tục chỉnh sửa',
       tone: 'danger',
@@ -458,8 +464,15 @@ export function NotificationConfigPage() {
   // ------------------------------------------------------------------
   // Render
   // ------------------------------------------------------------------
-  const eventKeys = keys.filter((k) => k.group === 1);
-  const systemKeys = keys.filter((k) => k.group === 0);
+  // Lọc theo TÊN hoặc MÃ: người dùng nhớ "booking" chứ không nhớ key đầy đủ.
+  const keyTerm = keyQuery.trim().toLocaleLowerCase('vi-VN');
+  const matchesKey = (k: NotificationKeyDto) =>
+    !keyTerm ||
+    k.displayName.toLocaleLowerCase('vi-VN').includes(keyTerm) ||
+    k.key.toLocaleLowerCase('vi-VN').includes(keyTerm);
+
+  const eventKeys = keys.filter((k) => k.group === 1 && matchesKey(k));
+  const systemKeys = keys.filter((k) => k.group === 0 && matchesKey(k));
 
   // Chuyển sang key thuộc nhóm khác thì phạm vi đang chọn có thể không còn hợp lệ —
   // nhảy về phạm vi hợp lệ đầu tiên thay vì để người dùng bấm Lưu rồi nhận 400.
@@ -519,7 +532,21 @@ export function NotificationConfigPage() {
               <div className="t-panel-x">Chọn một thông báo để cấu hình.</div>
             </div>
           </div>
-          <div className="t-panel-bd t-panel-bd-tight">
+          <div className="ntfc-key-filter">
+            <label className="t-lab" htmlFor="ntfc-key-search">
+              Tìm thông báo
+            </label>
+            <input
+              id="ntfc-key-search"
+              className="form-input"
+              type="search"
+              value={keyQuery}
+              onChange={(event) => setKeyQuery(event.target.value)}
+              placeholder="Nhập tên hoặc mã thông báo…"
+              autoComplete="off"
+            />
+          </div>
+          <div className="t-panel-bd t-panel-bd-tight ntfc-key-scroll">
             <KeyGroup
               title="Thông báo sự kiện"
               items={eventKeys}
@@ -532,6 +559,11 @@ export function NotificationConfigPage() {
               selectedKey={selectedKey}
               onSelect={selectKey}
             />
+            {keyTerm && eventKeys.length === 0 && systemKeys.length === 0 ? (
+              <p className="ntfc-key-empty" role="status">
+                Không có thông báo nào khớp “{keyQuery.trim()}”.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -552,6 +584,16 @@ export function NotificationConfigPage() {
           </div>
 
           <div className="t-panel-bd t-stack">
+            {/* Cảnh báo luôn hiện trong lúc còn bản nháp: điều hướng sang mục khác
+                (sidebar) không đi qua confirmLeaveDraft, nên đây là chỗ duy nhất
+                người dùng thấy được là mình còn thay đổi chưa lưu. */}
+            {dirty && (
+              <div className="ui-warning-banner" role="status">
+                Có thay đổi chưa lưu. Tải lại trang hoặc rời màn hình bây giờ sẽ mất các
+                thay đổi này.
+              </div>
+            )}
+
             {/* Chọn phạm vi */}
             {availableScopes.length === 0 ? (
               // Ví dụ: admin chỉ có quyền hệ thống mà đang mở một key sự kiện.
@@ -588,24 +630,13 @@ export function NotificationConfigPage() {
               </div>
             )}
 
-            {scope === SCOPE_EVENT_SPECIFIC && eventSelected && (
-              <InputField
-                label="Sự kiện"
-                value={events.find((e) => e.eventId === eventId)?.title ?? eventId}
-                onChange={() => undefined}
-                readOnly
-                hint={
-                  events.length === 0
-                    ? 'Tổ chức của bạn chưa có sự kiện nào.'
-                    : 'Chọn sự kiện ở danh sách bên trái trước khi chỉnh cấu hình.'
-                }
-              />
-            )}
-
-            {scope === SCOPE_EVENT_SPECIFIC && events.length > 1 && (
+            {scope === SCOPE_EVENT_SPECIFIC && events.length > 0 && (
+              // Một control duy nhất cho `eventId`. Bản cũ có thêm một input readOnly
+              // nói "chọn sự kiện ở danh sách bên trái" — danh sách bên trái là các
+              // KEY thông báo, không phải sự kiện, nên chỉ dẫn đó sai.
               <div className="form-group">
                 <label className="form-label" htmlFor="ntfc-event-select">
-                  Chọn sự kiện
+                  Sự kiện
                 </label>
                 <select
                   id="ntfc-event-select"
@@ -690,11 +721,30 @@ export function NotificationConfigPage() {
 
                   <div className="t-grid12">
                     <div className="t-c6">
-                      <InputField
-                        label="Ngôn ngữ"
-                        value={draft.language}
-                        onChange={(e) => updateLanguage(e.target.value)}
-                      />
+                      <div className="form-group">
+                        {/* Select chứ không phải ô nhập tự do: gõ sai "vn"/"vi-VN" là
+                            backend không gửi được, mà lỗi chỉ lộ ra lúc gửi thật. */}
+                        <label className="form-label" htmlFor="ntfc-language">
+                          Ngôn ngữ
+                        </label>
+                        <select
+                          id="ntfc-language"
+                          className="form-select"
+                          value={draft.language}
+                          onChange={(e) => updateLanguage(e.target.value)}
+                        >
+                          {/* Giữ nguyên giá trị lạ do backend trả về để không âm thầm
+                              đổi payload khi lưu. */}
+                          {!['vi', 'en'].includes(draft.language) && (
+                            <option value={draft.language}>{draft.language}</option>
+                          )}
+                          <option value="vi">Tiếng Việt</option>
+                          <option value="en">English</option>
+                        </select>
+                        <span className="form-hint">
+                          Ngôn ngữ của nội dung soạn dưới đây.
+                        </span>
+                      </div>
                     </div>
                     <div className="t-c6">
                       <fieldset className="ntfc-channels">
@@ -804,7 +854,15 @@ export function NotificationConfigPage() {
                     {config.preview.pushTitle && <p className="ntfc-preview-title">{config.preview.pushTitle}</p>}
                     {config.preview.pushContent && <p>{config.preview.pushContent}</p>}
                     {config.preview.emailSubject && <p><strong>Email:</strong> {config.preview.emailSubject}</p>}
-                    {config.preview.emailBody && <pre className="ntfc-preview-body">{config.preview.emailBody}</pre>}
+                    {/* HTML không đổ thẳng vào <pre>: bản xem trước chạy trong iframe
+                        sandbox, script trong nội dung không thực thi. */}
+                    {config.preview.emailBody && (
+                      <EmailHtmlPreviewButton
+                        html={config.preview.emailBody}
+                        label="Xem trước email"
+                        title="Email theo cấu hình hiệu lực"
+                      />
+                    )}
                     {config.preview.smsContent && <p><strong>SMS:</strong> {config.preview.smsContent}</p>}
                   </section>
                 )}
@@ -820,33 +878,38 @@ export function NotificationConfigPage() {
                     Đã lưu cấu hình.
                   </div>
                 )}
-
-                <div className="t-panel-actions">
-                  {dirty && (
-                    <span className="ntfc-dirty" role="status">
-                      Có thay đổi chưa lưu
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleDiscard}
-                    disabled={!dirty || saving}
-                  >
-                    Huỷ
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void handleSave()}
-                    disabled={!canManageScope || saving || !dirty || validationIssues.length > 0}
-                  >
-                    {saving ? 'Đang lưu…' : 'Lưu cấu hình'}
-                  </button>
-                </div>
               </>
             )}
           </div>
+
+          {/* Thanh thao tác NẰM NGOÀI lưới .t-stack của phần thân: item sticky trong
+              grid chỉ dịch được trong grid-area của chính nó nên sẽ không dính. Ô
+              flex column của .t-panel cho nó cả chiều cao panel để bám đáy viewport. */}
+          {!configLoading && (
+            <div className="t-panel-actions ntfc-actions">
+              {dirty && (
+                <span className="ntfc-dirty" role="status">
+                  Có thay đổi chưa lưu
+                </span>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleDiscard}
+                disabled={!dirty || saving}
+              >
+                Huỷ
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleSave()}
+                disabled={!canManageScope || saving || !dirty || validationIssues.length > 0}
+              >
+                {saving ? 'Đang lưu…' : 'Lưu cấu hình'}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </section>

@@ -4,8 +4,8 @@ import { Ban, Check, Info, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-rea
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError, useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
-import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { identityScopeLabel } from '../identityLabels';
+import { DataState, Modal, PageHeader, StatusBadge } from '../ui';
 
 export interface RoleDto {
   id: string;
@@ -31,6 +31,17 @@ type RolePermissionState = {
   keys: string[];
   error?: string;
 };
+
+/** Lỗi của thao tác trong modal phải nằm trong thân modal, không phải banner
+ *  của trang: banner nằm dưới `.t-modal-backdrop` (z-index 1000) nên không đọc được. */
+function ModalError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <div className="ui-error-banner" role="alert">
+      {message}
+    </div>
+  );
+}
 
 function PermissionTree({
   permissions,
@@ -102,6 +113,10 @@ function PermissionTree({
  * Dùng đúng hai tập dữ liệu vốn đã có sẵn: catalog quyền
  * (`/api/v1/identity/permissions`) và các key đã gán cho role đang mở
  * (`/api/v1/identity/roles/{id}/permissions`). Không phát sinh request nào.
+ *
+ * Các ô chỉ MÔ TẢ (role="img"), không bấm được: `aria-checked` không hợp lệ
+ * trên role="img" nên trạng thái đủ / một phần chuyển sang `data-full` /
+ * `data-mixed` (xem ui.css §16) và có dòng chú giải ngay trên bảng.
  */
 function PermissionMatrix({
   permissions,
@@ -132,80 +147,98 @@ function PermissionMatrix({
   }
 
   return (
-    <div className="t-tbl-wrap">
-      <table className="t-mx">
-        <caption className="t-sr">Ma trận quyền theo module và scope của role {roleName}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="k">
-              Module
-            </th>
-            {scopes.map((scope) => (
-              <th key={scope} scope="col" className="role">
-                <b>{identityScopeLabel(scope)}</b>
+    <div className="t-stack-sm">
+      <div className="t-legend">
+        <span className="t-lg">
+          <span className="t-cbx t-mx-cbx" data-full="true" aria-hidden="true">
+            <Check className="t-ic t-ic-s" aria-hidden="true" />
+          </span>
+          Đã cấp đủ
+        </span>
+        <span className="t-lg">
+          <span className="t-cbx t-mx-cbx" data-mixed="true" aria-hidden="true">
+            <Check className="t-ic t-ic-s" aria-hidden="true" />
+          </span>
+          Cấp một phần
+        </span>
+        <span className="t-lg">
+          <span className="t-cbx t-mx-cbx" aria-hidden="true" />
+          Chưa cấp
+        </span>
+      </div>
+      <div className="t-tbl-wrap">
+        <table className="t-mx">
+          <caption className="t-sr">Ma trận quyền theo module và scope của role {roleName}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="k">
+                Module
               </th>
-            ))}
-            <th scope="col" className="t-stub" style={{ width: 78 }}>
-              Tổng
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {modules.map((moduleName) => {
-            const grantedInScope = (scope: string) =>
-              permissions.filter(
-                (permission) =>
-                  permission.module === moduleName &&
-                  permission.scope === scope &&
-                  keys.includes(permission.key)
-              ).length;
-            const grantedInModule = scopes.reduce(
-              (total, scope) => total + grantedInScope(scope),
-              0
-            );
-            return (
-              <tr key={moduleName}>
-                <td className="k">{moduleName}</td>
-                {scopes.map((scope) => {
-                  const granted = grantedInScope(scope);
-                  const total = permissions.filter(
-                    (permission) => permission.module === moduleName && permission.scope === scope
-                  ).length;
-                  return (
-                    <td className="c" key={scope}>
-                      <span
-                        className="t-cbx"
-                        role="img"
-                        aria-label={
-                          granted === total && total > 0
-                            ? `${moduleName} · ${scope}: đã cấp đủ ${total} quyền`
-                            : `${moduleName} · ${scope}: ${granted} trên ${total} quyền`
-                        }
-                        aria-checked={
-                          granted > 0 && granted === total
-                            ? 'true'
-                            : granted > 0
-                              ? 'mixed'
-                              : 'false'
-                        }
-                      >
-                        {granted > 0 ? <Check className="t-ic t-ic-s" aria-hidden="true" /> : null}
-                      </span>
-                    </td>
-                  );
-                })}
-                <td className="t-stub t-num t-stub-s">{grantedInModule}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              {scopes.map((scope) => (
+                <th key={scope} scope="col" className="role">
+                  <b>{identityScopeLabel(scope)}</b>
+                </th>
+              ))}
+              <th scope="col" className="t-stub" style={{ width: 78 }}>
+                Tổng
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {modules.map((moduleName) => {
+              const grantedInScope = (scope: string) =>
+                permissions.filter(
+                  (permission) =>
+                    permission.module === moduleName &&
+                    permission.scope === scope &&
+                    keys.includes(permission.key)
+                ).length;
+              const grantedInModule = scopes.reduce(
+                (total, scope) => total + grantedInScope(scope),
+                0
+              );
+              return (
+                <tr key={moduleName}>
+                  <td className="k">{moduleName}</td>
+                  {scopes.map((scope) => {
+                    const granted = grantedInScope(scope);
+                    const total = permissions.filter(
+                      (permission) => permission.module === moduleName && permission.scope === scope
+                    ).length;
+                    const full = total > 0 && granted === total;
+                    const mixed = granted > 0 && !full;
+                    return (
+                      <td className="c" key={scope}>
+                        <span
+                          className="t-cbx t-mx-cbx"
+                          role="img"
+                          data-full={full ? 'true' : undefined}
+                          data-mixed={mixed ? 'true' : undefined}
+                          aria-label={
+                            full
+                              ? `${moduleName} · ${scope}: đã cấp đủ ${total} quyền`
+                              : `${moduleName} · ${scope}: ${granted} trên ${total} quyền`
+                          }
+                        >
+                          {granted > 0 ? (
+                            <Check className="t-ic t-ic-s" aria-hidden="true" />
+                          ) : null}
+                        </span>
+                      </td>
+                    );
+                  })}
+                  <td className="t-stub t-num t-stub-s">{grantedInModule}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
 export function RolesPage() {
-  const confirm = useConfirm();
   const { session } = useAuth();
   const privilegedMfaRequired = session?.privilegedMfaRequired !== false;
   const [roles, setRoles] = useState<RoleDto[]>([]);
@@ -213,6 +246,7 @@ export function RolesPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<RoleDto | null>(null);
   const [activeModal, setActiveModal] = useState<'create' | 'edit' | 'permissions' | null>(null);
+  const closeModal = useCallback(() => setActiveModal(null), []);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -272,6 +306,7 @@ export function RolesPage() {
     setSelectedRole(role);
     setExpandedRoleIds((current) => ({ ...current, [role.id]: true }));
     setAddPermissionId('');
+    setError(null);
     setActiveModal('permissions');
     void loadRolePermissions(role);
   };
@@ -314,7 +349,7 @@ export function RolesPage() {
   };
 
   const handleDelete = async (role: RoleDto) => {
-    if (!(await confirm({ title: 'Delete role?', description: `Delete the role “${role.name}”?`, confirmLabel: 'Delete role', tone: 'danger' }))) return;
+    if (!window.confirm(`Xoá vai trò “${role.name}”?`)) return;
     try {
       await apiFetch(`/api/v1/identity/roles/${role.id}`, { method: 'DELETE' });
       await loadRoles();
@@ -365,31 +400,36 @@ export function RolesPage() {
   const selectedPermissionState = selectedRole ? rolePermissionStates[selectedRole.id] : undefined;
 
   return (
-    <section className="t-stack" aria-labelledby="roles-title">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title" id="roles-title">
-            Cài đặt &amp; phân quyền
-          </h2>
-          <p className="page-subtitle">
+    <section className="t-stack">
+      <PageHeader
+        eyebrow="Identity"
+        title="Cài đặt & phân quyền"
+        description={
+          <>
             Ma trận vai trò × quyền dùng đúng key của hệ thống. Mọi thao tác gán quyền đều ghi vào
             nhật ký kiểm toán.
-          </p>
-        </div>
-        <button
-          className="btn btn-accent"
-          type="button"
-          onClick={() => {
-            setName('');
-            setDescription('');
-            setScope('global');
-            setActiveModal('create');
-          }}
-        >
-          <Plus className="t-ic t-ic-s" aria-hidden="true" />
-          Tạo role
-        </button>
-      </div>
+            <span className="t-hint block">
+              Do seed catalog quản lý · tạo role tùy chỉnh để thay đổi quyền
+            </span>
+          </>
+        }
+        actions={
+          <button
+            className="btn btn-accent"
+            type="button"
+            onClick={() => {
+              setName('');
+              setDescription('');
+              setScope('global');
+              setError(null);
+              setActiveModal('create');
+            }}
+          >
+            <Plus className="t-ic t-ic-s" aria-hidden="true" />
+            Tạo role
+          </button>
+        }
+      />
 
       <div className="t-kpis">
         <div className="t-kpi acc">
@@ -409,7 +449,7 @@ export function RolesPage() {
         </div>
       </div>
 
-      {error && (
+      {error && !activeModal && (
         <div className="ui-error-banner" role="alert">
           {error}
         </div>
@@ -426,13 +466,14 @@ export function RolesPage() {
           </div>
           <div className="t-panel-bd t-panel-bd-tight">
             {loading ? (
-              <div className="admin-tree-empty">Đang tải cây role…</div>
+              <DataState tone="loading" title="Đang tải cây role…" />
             ) : roles.length === 0 ? (
-              <div className="t-empty">
-                <Info className="t-ic" aria-hidden="true" />
-                <h2>Chưa có role nào</h2>
-                <p>Tạo role đầu tiên để bắt đầu phân quyền.</p>
-              </div>
+              <DataState
+                tone="empty"
+                icon={<Info className="t-ic" />}
+                title="Chưa có role nào"
+                description="Tạo role đầu tiên để bắt đầu phân quyền."
+              />
             ) : (
               <div className="admin-tree" role="tree" aria-label="Cây role và permission">
                 {roleGroups.map(([scopeName, scopeRoles]) => (
@@ -464,12 +505,13 @@ export function RolesPage() {
                               >
                                 <summary className="admin-tree-node admin-tree-role-node">
                                   <span className="admin-tree-label">{role.name}</span>
-                                  {role.isSystem && (
-                                    <span className="admin-tree-tag">Hệ thống</span>
+                                  {role.isSystem && <StatusBadge tone="info">Hệ thống</StatusBadge>}
+                                  {/* Chưa tải xong thì ẩn số, đừng vẽ "— quyền" như thể là 0. */}
+                                  {state && !state.loading && !state.error && (
+                                    <span className="admin-tree-count">
+                                      {state.keys.length} quyền
+                                    </span>
                                   )}
-                                  <span className="admin-tree-count">
-                                    {state?.keys.length ?? '—'} quyền
-                                  </span>
                                 </summary>
                                 <div className="admin-tree-children admin-tree-role-children">
                                   {state?.loading && (
@@ -489,8 +531,8 @@ export function RolesPage() {
                                   )}
                                 </div>
                               </details>
-                              <div className="admin-tree-role-actions">
-                                {role.isSystem ? <span className="t-hint">Do seed catalog quản lý · tạo role tùy chỉnh để thay đổi quyền</span> : <>
+                              {!role.isSystem && (
+                                <div className="admin-tree-role-actions">
                                   <button
                                     className="btn btn-secondary btn-sm"
                                     type="button"
@@ -498,6 +540,7 @@ export function RolesPage() {
                                       setSelectedRole(role);
                                       setName(role.name);
                                       setDescription(role.description || '');
+                                      setError(null);
                                       setActiveModal('edit');
                                     }}
                                   >
@@ -510,8 +553,6 @@ export function RolesPage() {
                                   >
                                     Phân quyền
                                   </button>
-                                </>}
-                                {!role.isSystem && (
                                   <button
                                     className="btn btn-danger btn-sm"
                                     type="button"
@@ -520,8 +561,8 @@ export function RolesPage() {
                                     <Trash2 className="t-ic t-ic-s" aria-hidden="true" />
                                     Xóa
                                   </button>
-                                )}
-                              </div>
+                                </div>
+                              )}
                             </div>
                           </div>
                         );
@@ -534,281 +575,274 @@ export function RolesPage() {
           </div>
         </div>
 
-        <div className="t-stack t-c5">
-          <div className="t-panel">
-            <div className="t-panel-hd">
+        <div className="t-panel t-c5">
+          <div className="t-panel-hd">
+            <div>
+              <div className="t-panel-t">Nguyên tắc nghiệp vụ</div>
+              <div className="t-panel-x">Trạng thái policy đang áp dụng trên máy chủ.</div>
+            </div>
+          </div>
+          <div className="t-panel-bd">
+            <div className="t-rule-row">
+              <span className="t-rule-i" aria-hidden="true">
+                <ShieldCheck className="t-ic t-ic-s" />
+              </span>
               <div>
-                <div className="t-panel-t">Nguyên tắc nghiệp vụ</div>
-                <div className="t-panel-x">Trạng thái policy đang áp dụng trên máy chủ.</div>
+                <div className="t-rule-t">
+                  {privilegedMfaRequired
+                    ? 'Duyệt sự kiện bắt buộc có MFA'
+                    : 'Policy MFA khi duyệt đang tắt'}
+                </div>
+                <div className="t-rule-d">
+                  {privilegedMfaRequired ? (
+                    <>
+                      Quyền <code>catalog.events.approve.global</code> chỉ chạy trên phiên đã xác
+                      thực hai lớp.
+                    </>
+                  ) : (
+                    <>
+                      Quyền <code>catalog.events.approve.global</code> không yêu cầu MFA theo cấu
+                      hình máy chủ hiện tại.
+                    </>
+                  )}
+                </div>
               </div>
+              <span
+                className="t-sw t-sw-strong"
+                role="switch"
+                aria-checked={privilegedMfaRequired}
+                aria-disabled="true"
+                aria-label="Bắt buộc MFA"
+                tabIndex={-1}
+              />
             </div>
-            <div className="t-panel-bd">
-              <div className="t-rule-row">
-                <span className="t-rule-i" aria-hidden="true">
-                  <ShieldCheck className="t-ic t-ic-s" />
-                </span>
-                <div>
-                  <div className="t-rule-t">
-                    {privilegedMfaRequired ? 'Duyệt sự kiện bắt buộc có MFA' : 'Policy MFA khi duyệt đang tắt'}
-                  </div>
-                  <div className="t-rule-d">
-                    {privilegedMfaRequired
-                      ? <>Quyền <code>catalog.events.approve.global</code> chỉ chạy trên phiên đã xác thực hai lớp.</>
-                      : <>Quyền <code>catalog.events.approve.global</code> không yêu cầu MFA theo cấu hình máy chủ hiện tại.</>}
-                  </div>
-                </div>
-                <span
-                  className="t-sw t-sw-strong"
-                  role="switch"
-                  aria-checked={privilegedMfaRequired}
-                  aria-disabled="true"
-                  aria-label="Bắt buộc MFA"
-                  tabIndex={-1}
-                />
-              </div>
-              <div className="t-rule-row">
-                <span className="t-rule-i" aria-hidden="true">
-                  <Ban className="t-ic t-ic-s" />
-                </span>
-                <div>
-                  <div className="t-rule-t">Từ chối bắt buộc phải nhập lý do</div>
-                  <div className="t-rule-d">
-                    Lý do được gửi kèm thông báo cho ban tổ chức khi trả sự kiện về nháp.
-                  </div>
-                </div>
-                <span
-                  className="t-sw"
-                  role="switch"
-                  aria-checked="true"
-                  aria-label="Bắt buộc nhập lý do"
-                  tabIndex={-1}
-                />
-              </div>
-              <div className="t-rule-row">
-                <span className="t-rule-i" aria-hidden="true">
-                  <Lock className="t-ic t-ic-s" />
-                </span>
-                <div>
-                  <div className="t-rule-t">Mọi thao tác phân quyền vào audit log</div>
-                  <div className="t-rule-d">
-                    Ghi <code>identity.audit.read.global</code>, không xoá được.
-                  </div>
-                </div>
-                <span
-                  className="t-bd t-bd-plain"
-                  style={{ borderColor: 'var(--t-dim)', color: 'var(--t-dim)' }}
-                >
-                  Cố định
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="t-panel">
-            <div className="t-panel-hd">
+            <div className="t-rule-row">
+              <span className="t-rule-i" aria-hidden="true">
+                <Ban className="t-ic t-ic-s" />
+              </span>
               <div>
-                <div className="t-panel-t">Ma trận quyền của role</div>
-                <div className="t-panel-x">
-                  {selectedRole
-                    ? `${selectedRole.name} · ${allPermissions.length} quyền trong catalog`
-                    : 'Chọn một role để xem ma trận.'}
+                <div className="t-rule-t">Từ chối bắt buộc phải nhập lý do</div>
+                <div className="t-rule-d">
+                  Lý do được gửi kèm thông báo cho ban tổ chức khi trả sự kiện về nháp.
                 </div>
               </div>
+              <span
+                className="t-sw"
+                role="switch"
+                aria-checked="true"
+                aria-label="Bắt buộc nhập lý do"
+                tabIndex={-1}
+              />
             </div>
-            <div className="t-panel-bd t-panel-bd-tight">
-              {selectedPermissionState?.loading && (
-                <div className="admin-tree-empty">Đang tải ma trận…</div>
-              )}
-              {selectedPermissionState?.error && (
-                <div className="admin-tree-error">{selectedPermissionState.error}</div>
-              )}
-              {selectedPermissionState &&
-                !selectedPermissionState.loading &&
-                !selectedPermissionState.error && (
-                  <PermissionMatrix
-                    permissions={allPermissions}
-                    keys={selectedPermissionState.keys}
-                    roleName={selectedRole!.name}
-                  />
-                )}
-              {!selectedPermissionState && (
-                <div className="t-empty">
-                  <Info className="t-ic" aria-hidden="true" />
-                  <h2>Chưa chọn role</h2>
-                  <p>Bấm “Phân quyền” ở một role để dựng ma trận module × scope.</p>
+            <div className="t-rule-row">
+              <span className="t-rule-i" aria-hidden="true">
+                <Lock className="t-ic t-ic-s" />
+              </span>
+              <div>
+                <div className="t-rule-t">Mọi thao tác phân quyền vào audit log</div>
+                <div className="t-rule-d">
+                  Ghi <code>identity.audit.read.global</code>, không xoá được.
                 </div>
-              )}
+              </div>
+              <span
+                className="t-bd t-bd-plain"
+                style={{ borderColor: 'var(--t-dim)', color: 'var(--t-dim)' }}
+              >
+                Cố định
+              </span>
             </div>
           </div>
         </div>
-      </div>
 
-      {activeModal === 'create' && (
-        <div className="modal-backdrop">
-          <div
-            className="modal t-modal-form"
-            style={{ width: '600px', maxWidth: 'calc(100vw - 48px)' }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-role-title"
-          >
-            <h3 id="create-role-title">Tạo role</h3>
-            <form onSubmit={handleCreate}>
-              <InputField
-                label="Tên vai trò"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                placeholder="Ví dụ: organizer_admin"
-              />
-              <InputField
-                label="Mô tả"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Mô tả role"
-              />
-              <div className="form-group">
-                <label className="form-label" htmlFor="role-scope">
-                  Phạm vi
-                </label>
-                <select
-                  id="role-scope"
-                  className="form-select"
-                  value={scope}
-                  onChange={(event) => setScope(event.target.value)}
-                >
-                  <option value="global">Toàn hệ thống</option>
-                  <option value="organization">Tổ chức</option>
-                </select>
+        {/* Ma trận rộng 1000px nên phải chiếm cả hàng (t-c12), không nhét vào
+            cột 470px của t-c5 — nếu không nửa phải chỉ tới được bằng cuộn ngang. */}
+        <div className="t-panel t-c12">
+          <div className="t-panel-hd">
+            <div>
+              <div className="t-panel-t">Ma trận quyền của role</div>
+              <div className="t-panel-x">
+                {selectedRole
+                  ? `${selectedRole.name} · ${allPermissions.length} quyền trong catalog`
+                  : 'Chọn một role để xem ma trận.'}
               </div>
-              <p className="t-hint">Vai trò hệ thống do seed catalog quản lý. Tạo vai trò tùy chỉnh để thiết lập tập quyền riêng.</p>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setActiveModal(null)}
-                >
-                  Hủy
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Tạo role
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
-
-      {activeModal === 'edit' && selectedRole && (
-        <div className="modal-backdrop">
-          <div
-            className="modal t-modal-form"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-role-title"
-          >
-            <h3 id="edit-role-title">Sửa vai trò · {selectedRole.name}</h3>
-            <form onSubmit={handleEdit}>
-              <InputField
-                label="Tên vai trò"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-              />
-              <InputField
-                label="Mô tả"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setActiveModal(null)}
-                >
-                  Hủy
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Lưu thay đổi
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {activeModal === 'permissions' && selectedRole && (
-        <div className="modal-backdrop">
-          <div
-            className="modal admin-permissions-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="role-permissions-title"
-          >
-            <h3 id="role-permissions-title">Quyền của vai trò · {selectedRole.name}</h3>
+          <div className="t-panel-bd t-panel-bd-tight">
             {selectedPermissionState?.loading && (
-              <div className="admin-tree-empty">Đang tải permission…</div>
+              <DataState tone="loading" title="Đang tải ma trận…" />
             )}
             {selectedPermissionState?.error && (
-              <div className="admin-tree-error">{selectedPermissionState.error}</div>
+              <DataState
+                tone="error"
+                title="Không dựng được ma trận"
+                description={selectedPermissionState.error}
+              />
             )}
             {selectedPermissionState &&
               !selectedPermissionState.loading &&
               !selectedPermissionState.error && (
-                <PermissionTree
+                <PermissionMatrix
                   permissions={allPermissions}
                   keys={selectedPermissionState.keys}
-                  emptyText="Role chưa được gán permission."
+                  roleName={selectedRole!.name}
                 />
               )}
-            <div className="admin-tree-add-row">
-              <select
-                className="form-select"
-                value={addPermissionId}
-                onChange={(event) => setAddPermissionId(event.target.value)}
-              >
-                <option value="">Chọn permission để thêm…</option>
-                {allPermissions.map((permission) => (
-                  <option key={permission.id} value={permission.id}>
-                    {permission.key} ({identityScopeLabel(permission.scope)})
-                  </option>
-                ))}
-              </select>
-              <button
-                className="btn btn-primary"
-                type="button"
-                onClick={() => void handleAddPermission()}
-                disabled={!addPermissionId}
-              >
-                Thêm
-              </button>
-            </div>
-            {selectedPermissionState?.keys.map((key) => {
-              const permission = allPermissions.find((item) => item.key === key);
-              return permission ? (
-                <button
-                  className="admin-tree-remove"
-                  type="button"
-                  key={key}
-                  onClick={() => void handleRemovePermission(key)}
-                >
-                  <span>{key}</span>
-                  <X className="t-ic t-ic-s" aria-hidden="true" />
-                </button>
-              ) : null;
-            })}
-            <div className="modal-actions">
-              <button
-                className="btn btn-secondary"
-                type="button"
-                onClick={() => setActiveModal(null)}
-              >
-                Đóng
-              </button>
-            </div>
+            {!selectedPermissionState && (
+              <DataState
+                tone="empty"
+                icon={<Info className="t-ic" />}
+                title="Chưa chọn role"
+                description="Bấm “Phân quyền” ở một role để dựng ma trận module × scope."
+              />
+            )}
           </div>
         </div>
-      )}
+      </div>
+
+      <Modal open={activeModal === 'create'} onClose={closeModal} title="Tạo role" size="form">
+        <form onSubmit={handleCreate}>
+          <ModalError message={error} />
+          <InputField
+            label="Tên vai trò"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            required
+            placeholder="Ví dụ: organizer_admin"
+          />
+          <InputField
+            label="Mô tả"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Mô tả role"
+          />
+          <div className="form-group">
+            <label className="form-label" htmlFor="role-scope">
+              Phạm vi
+            </label>
+            <select
+              id="role-scope"
+              className="form-select"
+              value={scope}
+              onChange={(event) => setScope(event.target.value)}
+            >
+              <option value="global">Toàn hệ thống</option>
+              <option value="organization">Tổ chức</option>
+            </select>
+          </div>
+          <p className="t-hint">
+            Vai trò hệ thống do seed catalog quản lý. Tạo vai trò tùy chỉnh để thiết lập tập quyền
+            riêng.
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Tạo role
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={activeModal === 'edit' && selectedRole !== null}
+        onClose={closeModal}
+        title={`Sửa vai trò · ${selectedRole?.name ?? ''}`}
+        size="form"
+      >
+        <form onSubmit={handleEdit}>
+          <ModalError message={error} />
+          <InputField
+            label="Tên vai trò"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            required
+          />
+          <InputField
+            label="Mô tả"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <div className="modal-actions">
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Lưu thay đổi
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={activeModal === 'permissions' && selectedRole !== null}
+        onClose={closeModal}
+        title={`Quyền của vai trò · ${selectedRole?.name ?? ''}`}
+        description="Thêm hoặc gỡ từng mã quyền. Mọi thay đổi đều ghi vào nhật ký kiểm toán."
+        size="xl"
+        footer={
+          <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            Đóng
+          </button>
+        }
+      >
+        <ModalError message={error} />
+        {selectedPermissionState?.loading && (
+          <DataState tone="loading" title="Đang tải permission…" />
+        )}
+        {selectedPermissionState?.error && (
+          <div className="admin-tree-error">{selectedPermissionState.error}</div>
+        )}
+        {selectedPermissionState &&
+          !selectedPermissionState.loading &&
+          !selectedPermissionState.error && (
+            <>
+              <div className="admin-tree-add-row">
+                <select
+                  className="form-select"
+                  value={addPermissionId}
+                  onChange={(event) => setAddPermissionId(event.target.value)}
+                  aria-label="Chọn permission để thêm"
+                >
+                  <option value="">Chọn permission để thêm…</option>
+                  {allPermissions.map((permission) => (
+                    <option key={permission.id} value={permission.id}>
+                      {permission.key} ({identityScopeLabel(permission.scope)})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => void handleAddPermission()}
+                  disabled={!addPermissionId}
+                >
+                  Thêm
+                </button>
+              </div>
+              {/* Danh sách chip là phần thao tác được; cây đọc trước đây
+                  hiển thị lại đúng những key này nên đã bỏ. */}
+              {selectedPermissionState.keys.length === 0 ? (
+                <div className="admin-tree-empty">Role chưa được gán permission.</div>
+              ) : (
+                selectedPermissionState.keys.map((key) => {
+                  const permission = allPermissions.find((item) => item.key === key);
+                  return permission ? (
+                    <button
+                      className="admin-tree-remove"
+                      type="button"
+                      key={key}
+                      onClick={() => void handleRemovePermission(key)}
+                    >
+                      <span>{key}</span>
+                      <X className="t-ic t-ic-s" aria-hidden="true" />
+                    </button>
+                  ) : null;
+                })
+              )}
+            </>
+          )}
+      </Modal>
     </section>
   );
 }

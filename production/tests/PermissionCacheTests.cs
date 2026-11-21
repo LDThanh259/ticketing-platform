@@ -14,7 +14,9 @@ public class PermissionCacheTests
     public PermissionCacheTests()
     {
         _roles = new InMemoryRoleService(_store);
-        _permissions = new InMemoryPermissionService(_store);
+        _permissions = new InMemoryPermissionService(
+            _store,
+            new Lazy<IPermissionCache>(() => _cache!));
         _userRoles = new InMemoryUserRoleService(_store, new Lazy<IPermissionCache>(() => _cache!));
         _userPermissions = new InMemoryUserPermissionService(_store, new Lazy<IPermissionCache>(() => _cache!));
         _cache = new TwoLayerPermissionCache(_roles, _userRoles, _userPermissions, new TicketingIdentityOptions());
@@ -66,6 +68,31 @@ public class PermissionCacheTests
 
         var after = await _cache.GetUserPermissionSetAsync(user, null);
         Assert.Contains("allow", after.Effects["events.publish"]);
+    }
+
+    [Fact]
+    public async Task UpdatingPermissionKey_InvalidatesDirectAndRoleAssignments()
+    {
+        var directUser = NewUser();
+        var roleUser = NewUser();
+        var permission = await _permissions.CreateAsync(new CreatePermissionRequest("demo.reports.read", "demo", "global"));
+        var role = await _roles.CreateAsync(new CreateRoleRequest("reports-reader", null, "global"));
+        await _roles.AddPermissionAsync(role.Id, permission.Id);
+        await _userRoles.AssignAsync(roleUser, role.Id, null, null);
+        await _userPermissions.AssignAsync(directUser, permission.Id, null, "allow", null);
+
+        Assert.Contains("demo.reports.read", (await _cache.GetUserPermissionSetAsync(directUser, null)).Effects.Keys);
+        Assert.Contains("demo.reports.read", (await _cache.GetUserPermissionSetAsync(roleUser, null)).Effects.Keys);
+
+        await _permissions.UpdateAsync(permission.Id,
+            new UpdatePermissionRequest("demo.reports.view", "reports", "global"));
+
+        var directAfter = await _cache.GetUserPermissionSetAsync(directUser, null);
+        var roleAfter = await _cache.GetUserPermissionSetAsync(roleUser, null);
+        Assert.DoesNotContain("demo.reports.read", directAfter.Effects.Keys);
+        Assert.Contains("allow", directAfter.Effects["demo.reports.view"]);
+        Assert.DoesNotContain("demo.reports.read", roleAfter.Effects.Keys);
+        Assert.Contains("allow", roleAfter.Effects["demo.reports.view"]);
     }
 
     [Fact]

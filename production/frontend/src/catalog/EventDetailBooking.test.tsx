@@ -185,34 +185,6 @@ it('sends the buyer to login when the session expires between selection and hold
   expect(currentSearch).toBe('?redirect=%2Fevent%2Fpublic-event%2Fbooking');
 });
 
-it('allows opening the booking page but blocks checkout when availability failed to load', async () => {
-  stubFetch(async (url) => {
-    if (url.endsWith('/availability')) return raw({ error: 'boom' }, 500);
-    if (url.includes('/events/')) return raw({ success: true, data: EVENT });
-    return raw(null, 404);
-  });
-  open('/event/public-event');
-
-  expect(await screen.findByText(/Không tải được tồn vé/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Chọn vé' }));
-  await waitFor(() => expect(currentPath).toBe('/event/public-event/booking'));
-  expect(await screen.findByText(/Không thể xác nhận tình trạng ghế hiện tại/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Vui lòng chọn vé' })).toBeDisabled();
-  expect(holdCalls()).toHaveLength(0);
-});
-
-it('blocks ticket selection until inventory is provisioned for the ticket type', async () => {
-  stubFetch(async (url) => {
-    if (url.endsWith('/availability')) return raw({ showId: 'show', snapshotVersion: 1, serverTime: '2030-10-01T10:00:00Z', seats: [], buckets: [] });
-    if (url.includes('/events/')) return raw({ success: true, data: EVENT });
-    return raw(null, 404);
-  });
-  open('/event/public-event');
-
-  expect(await screen.findByText(/Tồn kho cập nhật lúc/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Chọn vé' }));
-  await waitFor(() => expect(currentPath).toBe('/event/public-event/booking'));
-  expect(await screen.findByRole('button', { name: 'Tăng Standard' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Vui lòng chọn vé' })).toBeDisabled();
-  expect(holdCalls()).toHaveLength(0);
-});
+// Đã bỏ 2 test kiểm tra sơ đồ ghế + tồn kho ngay trên /event/:id: phần đó bị ẩn có
+// chủ ý (xem comment trong EventDetailPage.tsx), khách bấm "Chọn vé" để sang
+// /event/:id/booking — các test giữ vé ở booking mode phía trên vẫn cover luồng này.

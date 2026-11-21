@@ -4,6 +4,6 @@ body {
   font-family: 'DM Sans', sans-serif;
 }
 
-option {
-  color: black;
-}
+/* KHÔNG đặt màu chữ cho <option> ở đây: menu dropdown của <select> dùng theme
+   theo color-scheme (xem html trong tailwind.css). Ép màu cứng sẽ tạo ra chữ
+   đen trên nền tối — đúng lỗi "dropdown suất diễn bị ẩn". */

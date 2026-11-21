@@ -5,6 +5,28 @@
    =================================================================== */
 
 /* ---------- Danh sách key bên trái ---------- */
+/* Ô tìm + vùng cuộn riêng: N key thì N hàng, nếu để cả trang cuộn thì danh sách
+   dài sẽ đẩy biểu mẫu ra khỏi màn hình. */
+.admin-layout.admin-theme-tbx .ntfc-key-filter {
+  display: grid;
+  gap: 6px;
+  padding: 12px var(--t-pad);
+  border-bottom: 1px solid var(--t-rule);
+}
+
+.admin-layout.admin-theme-tbx .ntfc-key-scroll {
+  max-height: 26rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.admin-layout.admin-theme-tbx .ntfc-key-empty {
+  margin: 0;
+  padding: 12px var(--t-pad);
+  color: var(--t-dim);
+  font-size: var(--t-fs-m2);
+}
+
 .ntfc-group + .ntfc-group {
   border-top: 1px solid var(--t-rule);
 }

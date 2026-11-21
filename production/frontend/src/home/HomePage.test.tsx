@@ -217,6 +217,25 @@ it('labels a trending card with the currency the API returned, not a hardcoded �
   expect(screen.queryByText(/50đ/)).not.toBeInTheDocument();
 });
 
+it('marks a completed event as ended and shows the venue address instead of the placeholder', async () => {
+  // Sự kiện Completed vẫn được BE trả về; thẻ phải nói rõ "Đã kết thúc" và địa điểm
+  // phải là venueSnapshot thật, không phải "Địa điểm sẽ cập nhật" cho mọi thẻ.
+  fetchStub.mockImplementation(async () => respond([event({
+    id: 'done', title: 'API finished', mode: 0, status: 3,
+    venueSnapshot: {
+      id: 'venue', name: 'Nhà hát Lớn', addressDetail: '1 Tràng Tiền',
+      ward: 'Tràng Tiền', district: 'Hoàn Kiếm', province: 'Hà Nội',
+    },
+  })]));
+  mount();
+
+  expect((await screen.findAllByText('Đã kết thúc')).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Địa điểm sẽ cập nhật/)).not.toBeInTheDocument();
+  // Địa chỉ trên card là bản rút gọn: tên địa điểm · quận/huyện (không kèm số nhà/đường).
+  expect(screen.getAllByText(/Nhà hát Lớn · Hoàn Kiếm/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/1 Tràng Tiền/)).not.toBeInTheDocument();
+});
+
 it('falls back to VND on the trending card when a legacy event has no currency', async () => {
   fetchStub.mockResolvedValueOnce(respond([event()])); // không có `currency`
   mount();

@@ -16,6 +16,7 @@ public interface IUserAdminService
 {
     Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken cancellationToken = default);
+    Task<UserSearchResult> SearchAsync(string query, string status, string sort, bool descending, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<UserDto> UpdateAsync(Guid id, UserUpdateRequest request, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<UserDto> LockAsync(Guid id, TimeSpan duration, string? reason, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<UserDto> UnlockAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
@@ -56,6 +57,32 @@ public sealed class InMemoryUserAdminService : IUserAdminService
             .Select(ToDto)
             .ToList();
         return Task.FromResult<IReadOnlyList<UserDto>>(list);
+    }
+
+    public Task<UserSearchResult> SearchAsync(string query, string status, string sort, bool descending, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var users = _store.Users.Values.ToArray();
+        var matches = users.Where(u =>
+            (status.Length == 0 || u.Status == status) &&
+            (query.Length == 0 ||
+             u.DisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+             u.Email?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)).ToArray();
+
+        var ordered = sort switch
+        {
+            "name" => OrderBy(u => u.DisplayName ?? u.Email ?? "", StringComparer.OrdinalIgnoreCase),
+            "failed" => OrderBy(u => u.FailedLoginCount),
+            "lastLogin" => OrderBy(u => u.LastLoginAt ?? DateTime.MinValue),
+            _ => OrderBy(u => u.CreatedAt),
+        };
+        page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(matches.Length / (double)pageSize)));
+        var items = ordered.ThenBy(u => u.Id).Skip((page - 1) * pageSize).Take(pageSize).Select(ToDto).ToArray();
+        return Task.FromResult(new UserSearchResult(items, matches.Length, page, users.Length,
+            users.Count(u => u.Status == "active"), users.Count(u => u.Status == "locked"), users.Count(u => u.Status == "banned")));
+
+        IOrderedEnumerable<InMemoryUserStore.UserRow> OrderBy<T>(
+            Func<InMemoryUserStore.UserRow, T> key, IComparer<T>? comparer = null) =>
+            descending ? matches.OrderByDescending(key, comparer) : matches.OrderBy(key, comparer);
     }
 
     public Task<UserDto> UpdateAsync(Guid id, UserUpdateRequest request, Guid actorUserId, CancellationToken cancellationToken = default)
@@ -246,6 +273,61 @@ public sealed class PostgresUserAdminService(
                created_at, updated_at, row_version
         FROM identity.users
         """;
+
+    private const string SearchFilter = """
+        (@status = '' OR status = @status)
+        AND (@query = '' OR strpos(lower(coalesce(display_name, '')), lower(@query)) > 0
+                         OR strpos(lower(coalesce(email, '')), lower(@query)) > 0)
+        """;
+
+    public async Task<UserSearchResult> SearchAsync(string query, string status, string sort, bool descending, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var column = sort switch
+        {
+            "name" => "lower(coalesce(display_name, email, ''))",
+            "failed" => "access_failed_count",
+            "lastLogin" => "coalesce(last_login_at, '-infinity')",
+            _ => "created_at",
+        };
+        var direction = descending ? "DESC" : "ASC";
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+        await using var counts = new NpgsqlCommand($"""
+            SELECT count(*), count(*) FILTER (WHERE status = 'active'),
+                   count(*) FILTER (WHERE status = 'locked'), count(*) FILTER (WHERE status = 'banned'),
+                   count(*) FILTER (WHERE {SearchFilter})
+            FROM identity.users;
+            """, connection, transaction);
+        counts.Parameters.AddWithValue("query", query);
+        counts.Parameters.AddWithValue("status", status);
+        int total, active, locked, banned, matched;
+        await using (var reader = await counts.ExecuteReaderAsync(cancellationToken))
+        {
+            await reader.ReadAsync(cancellationToken);
+            total = checked((int)reader.GetInt64(0));
+            active = checked((int)reader.GetInt64(1));
+            locked = checked((int)reader.GetInt64(2));
+            banned = checked((int)reader.GetInt64(3));
+            matched = checked((int)reader.GetInt64(4));
+        }
+
+        page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(matched / (double)pageSize)));
+        await using var rows = new NpgsqlCommand(
+            $"{SelectSql} WHERE {SearchFilter} ORDER BY {column} {direction}, id LIMIT @size OFFSET @offset;",
+            connection, transaction);
+        rows.Parameters.AddWithValue("query", query);
+        rows.Parameters.AddWithValue("status", status);
+        rows.Parameters.AddWithValue("size", pageSize);
+        rows.Parameters.AddWithValue("offset", (page - 1) * pageSize);
+        var users = new List<UserDto>();
+        await using (var reader = await rows.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                users.Add(ReadUser(reader));
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return new UserSearchResult(users, matched, page, total, active, locked, banned);
+    }
 
     public async Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {

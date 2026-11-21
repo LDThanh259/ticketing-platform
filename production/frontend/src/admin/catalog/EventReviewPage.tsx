@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Ban,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   Info,
   RefreshCw,
@@ -18,6 +18,7 @@ import { catalogApi, type CatalogEventDto, type EventStatusNumber } from '../../
 import { useAuth } from '../../shared/auth';
 import { ApiError } from '../../shared/apiTypes';
 import { EVENT_STATUS_LABELS, eventModeLabel, formatDateTime } from '../catalogLabels';
+import { PageHeader, Pagination, StatusBadge, TableSkeleton } from '../ui';
 
 type ReviewAction = 'approve' | 'reject';
 type StatusFilter = 'pending' | 'all' | 'published';
@@ -26,6 +27,15 @@ type SortKey = 'title' | 'startAt' | 'status' | 'organizer';
 type SortDir = 'asc' | 'desc';
 
 const STATUS_LABELS: Record<EventStatusNumber, string> = EVENT_STATUS_LABELS;
+
+/** Tông màu badge theo mã trạng thái — chỉ là hình thức, nhãn vẫn lấy từ bảng trên. */
+const STATUS_TONES: Record<EventStatusNumber, 'neutral' | 'warning' | 'success' | 'info'> = {
+  0: 'neutral',
+  1: 'warning',
+  2: 'success',
+  3: 'info',
+  4: 'neutral',
+};
 
 const PAGE_SIZES = [10, 20, 50] as const;
 
@@ -240,33 +250,32 @@ export function EventReviewPage() {
   }
 
   return (
-    <section className="t-stack" aria-labelledby="event-review-title">
-      <div className="page-header">
-        <div>
-          <h2 className="page-title" id="event-review-title">
-            Quản lý sự kiện
-          </h2>
-          <p className="page-subtitle">
-            Kiểm tra nội dung và phát hành sự kiện đã gửi từ ban tổ chức.
-            {mfaRequired ? ' Duyệt sự kiện yêu cầu MFA.' : ' Policy MFA khi duyệt đang tắt.'}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            <RefreshCw className="t-ic t-ic-s" aria-hidden="true" />
-            {loading ? 'Đang tải…' : '↻ Làm mới'}
-          </button>
-          <AppLink className="btn" to="/admin/dashboard">
-            Tổng quan
-            <ArrowRight className="t-ic t-ic-s" aria-hidden="true" />
-          </AppLink>
-        </div>
-      </div>
+    <section className="t-stack">
+      <PageHeader
+        eyebrow="Vận hành"
+        title="Duyệt sự kiện"
+        description="Phê duyệt hoặc từ chối sự kiện trước khi xuất bản."
+        actions={
+          <>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw
+                className={loading ? 't-ic t-ic-s t-spin' : 't-ic t-ic-s'}
+                aria-hidden="true"
+              />
+              {loading ? 'Đang tải…' : 'Làm mới'}
+            </button>
+            <AppLink className="btn" to="/admin/dashboard">
+              Tổng quan
+              <ArrowRight className="t-ic t-ic-s" aria-hidden="true" />
+            </AppLink>
+          </>
+        }
+      />
 
       {mfaBlocked && (
         <div className="event-review-mfa" role="status">
@@ -389,35 +398,52 @@ export function EventReviewPage() {
             <caption className="t-sr">Danh sách sự kiện cần duyệt</caption>
             <thead>
               <tr>
-                <th style={{ width: 96 }}>Mã</th>
-                {SORTABLE.map((column) => (
-                  <th
-                    key={column.key}
-                    className={column.className}
-                    aria-sort={
-                      sortKey === column.key
-                        ? sortDir === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : 'none'
-                    }
-                    scope="col"
-                  >
-                    <button type="button" onClick={() => toggleSort(column.key)}>
-                      {column.label}
-                    </button>
-                  </th>
-                ))}
+                <th style={{ width: 96 }} scope="col">
+                  Mã
+                </th>
+                {SORTABLE.map((column) => {
+                  // aria-sort chỉ đặt trên cột đang sắp xếp: `th[aria-sort]` trong
+                  // tbx-admin.css tô đậm cả nút lẫn icon, nên đặt "none" cho mọi
+                  // cột sẽ làm mọi tiêu đề trông như đang active.
+                  const active = sortKey === column.key;
+                  return (
+                    <th
+                      key={column.key}
+                      className={column.className}
+                      aria-sort={
+                        active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
+                      }
+                      scope="col"
+                    >
+                      <button
+                        className="t-tbl-sort"
+                        type="button"
+                        onClick={() => toggleSort(column.key)}
+                      >
+                        {column.label}
+                        {active ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp size={13} aria-hidden="true" />
+                          ) : (
+                            <ArrowDown size={13} aria-hidden="true" />
+                          )
+                        ) : null}
+                      </button>
+                    </th>
+                  );
+                })}
                 {/* Ô chế độ (Offline/Trực tuyến) là một ô riêng trong thân bảng —
                     phải có tiêu đề tương ứng, nếu không số <th> lệch với số <td>
                     và trình đọc màn hình gán cột sai. */}
-                <th style={{ width: 96 }}>Chế độ</th>
-                <th style={{ width: 120 }} className="num">
+                <th style={{ width: 96 }} scope="col">
+                  Chế độ
+                </th>
+                <th style={{ width: 120 }} className="num" scope="col">
                   Lịch &amp; vé
                 </th>
                 {/* HEAD hiện "Cập nhật" trên mỗi thẻ. Hàng duyệt cần biết
                     sự kiện thay đổi lúc nào, nên giữ lại thành cột riêng. */}
-                <th style={{ width: 132 }} className="num">
+                <th style={{ width: 132 }} className="num" scope="col">
                   Cập nhật
                 </th>
                 <th style={{ width: 250 }} scope="col">
@@ -426,31 +452,11 @@ export function EventReviewPage() {
               </tr>
             </thead>
             <tbody>
-              {loading
-                ? Array.from({ length: 6 }, (_, index) => (
-                    <tr className="t-skel" key={`skeleton-${index}`}>
-                      <td>
-                        <span className="t-sk" />
-                      </td>
-                      <td>
-                        <span className="t-sk" />
-                      </td>
-                      <td>
-                        <span className="t-sk" />
-                      </td>
-                      <td>
-                        <span className="t-sk" />
-                      </td>
-                      <td>
-                        <span className="t-sk" />
-                      </td>
-                      <td>
-                        <span className="t-sk" />
-                      </td>
-                      <td />
-                    </tr>
-                  ))
-                : pageEvents.map((event) => {
+              {loading ? (
+                // 9 cột: Mã + 4 cột sắp xếp + Chế độ + Lịch & vé + Cập nhật + Thao tác.
+                <TableSkeleton cols={9} />
+              ) : (
+                pageEvents.map((event) => {
                     const showCount = event.shows?.length ?? 0;
                     const ticketCount =
                       event.shows?.reduce(
@@ -465,9 +471,15 @@ export function EventReviewPage() {
                           {event.id.length > 12 ? `${event.id.slice(0, 12)}…` : event.id}
                         </td>
                         <td>
-                          <h2 className="t-ev-t" style={{ margin: 0, fontSize: 'var(--t-fs-0)' }}>
+                          {/* Tên sự kiện là dữ liệu trong một ô bảng, không phải
+                              mục trong dàn ý tài liệu: tối đa 50 <h2>/trang sẽ
+                              xoá sạch outline của trang. */}
+                          <span
+                            className="t-ev-t"
+                            style={{ display: 'block', fontSize: 'var(--t-fs-0)' }}
+                          >
                             {event.title}
-                          </h2>
+                          </span>
                           <div className="t-ev-s">
                             {event.organizerName || 'Ban tổ chức chưa cung cấp tên'}
                             {event.categoryName ? ` · ${event.categoryName}` : ''}
@@ -496,9 +508,9 @@ export function EventReviewPage() {
                           {event.endAt ? ` – ${formatDateTime(event.endAt)}` : ''}
                         </td>
                         <td>
-                          <span className="t-bd" data-st={event.status}>
+                          <StatusBadge tone={STATUS_TONES[event.status]}>
                             {statusLabel(event.status)}
-                          </span>
+                          </StatusBadge>
                         </td>
                         <td>
                           <span className="t-bd bd-plain" data-kind="mode" data-st={event.mode}>
@@ -551,7 +563,8 @@ export function EventReviewPage() {
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+              )}
             </tbody>
           </table>
 
@@ -570,41 +583,12 @@ export function EventReviewPage() {
 
         {sortedEvents.length > 0 && (
           <div className="t-pager">
-            <div className="t-hint t-num">
-              Trang {currentPage} / {totalPages} · hiển thị {pageEvents.length} trong{' '}
-              {sortedEvents.length} sự kiện
-            </div>
-            <div className="t-pg-n">
-              <button
-                className="t-pg"
-                type="button"
-                aria-label="Trang trước"
-                disabled={currentPage <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-              >
-                <ChevronLeft className="t-ic t-ic-s" aria-hidden="true" />
-              </button>
-              {Array.from({ length: totalPages }, (_, index) => index + 1).map((number) => (
-                <button
-                  key={number}
-                  className="t-pg"
-                  type="button"
-                  aria-current={number === currentPage ? 'page' : undefined}
-                  onClick={() => setPage(number)}
-                >
-                  {number}
-                </button>
-              ))}
-              <button
-                className="t-pg"
-                type="button"
-                aria-label="Trang sau"
-                disabled={currentPage >= totalPages}
-                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-              >
-                <ChevronRight className="t-ic t-ic-s" aria-hidden="true" />
-              </button>
-            </div>
+            <Pagination
+              page={page}
+              pageCount={totalPages}
+              onChange={setPage}
+              summary={`${sortedEvents.length} sự kiện · Trang ${currentPage}/${totalPages}`}
+            />
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="t-lab">Mỗi trang</span>
               <select

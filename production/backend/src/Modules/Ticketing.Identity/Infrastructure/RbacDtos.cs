@@ -8,7 +8,7 @@ public sealed record RoleDto(
 
 public sealed record PermissionDto(
     Guid Id, string Key, string Module, string Scope, string? Description,
-    DateTime CreatedAt, DateTime UpdatedAt);
+    DateTime CreatedAt, DateTime UpdatedAt, bool IsBuiltIn = false);
 
 public sealed record RolePermissionSnapshot(Guid RoleId, int PermissionVersion, IReadOnlyList<string> PermissionKeys);
 
@@ -32,6 +32,9 @@ public sealed record UserDto(
     int FailedLoginCount, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt, int RowVersion);
 
 public sealed record UserUpdateRequest(string? DisplayName, string? Email, int ExpectedRowVersion);
+public sealed record UserSearchResult(
+    IReadOnlyList<UserDto> Items, int Matched, int Page, int Total, int Active, int Locked, int Banned);
+public sealed record UpdatePermissionRequest(string Key, string Module, string Scope = "both", string? Description = null);
 
 public sealed record UserLockRequest(int DurationMinutes = 15, string? Reason = null);
 

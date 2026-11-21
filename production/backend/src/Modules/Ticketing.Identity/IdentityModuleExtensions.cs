@@ -234,7 +234,9 @@ public static class IdentityModuleExtensions
             services.AddSingleton<IOrganizationMembershipService, InMemoryOrganizationMembershipService>();
             services.AddSingleton<IOrganizationLifecycleService, InMemoryOrganizationLifecycleService>();
             services.AddSingleton<IRoleService, InMemoryRoleService>();
-            services.AddSingleton<IPermissionService, InMemoryPermissionService>();
+            services.AddSingleton<IPermissionService>(sp => new InMemoryPermissionService(
+                sp.GetRequiredService<InMemoryRbacStore>(),
+                new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>())));
             services.AddSingleton<IUserRoleService>(sp => new InMemoryUserRoleService(
                 sp.GetRequiredService<InMemoryRbacStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
@@ -285,7 +287,9 @@ public static class IdentityModuleExtensions
             services.AddSingleton<IOrganizationMembershipService, PostgresOrganizationMembershipService>();
             services.AddSingleton<IOrganizationLifecycleService, PostgresOrganizationLifecycleService>();
             services.AddSingleton<IRoleService, PostgresRoleService>();
-            services.AddSingleton<IPermissionService, PostgresPermissionService>();
+            services.AddSingleton<IPermissionService>(sp => new PostgresPermissionService(
+                configuration,
+                new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>())));
             services.AddSingleton<IUserRoleService>(sp => new PostgresUserRoleService(
                 configuration,
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),

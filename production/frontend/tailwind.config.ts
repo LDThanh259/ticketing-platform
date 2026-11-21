@@ -7,11 +7,8 @@ export default {
     extend: {
       colors: {
         // Dark theme surfaces
-        base: {
-          DEFAULT: 'rgb(var(--tbx-bg-rgb) / <alpha-value>)',
-          light: 'rgb(var(--tbx-bg-light-rgb) / <alpha-value>)',
-          card: 'rgb(var(--tbx-surface-rgb) / <alpha-value>)',
-          cardhover: 'rgb(var(--tbx-surface-elevated-rgb) / <alpha-value>)',
+        light: {
+          DEFAULT: 'rgb(var(--tbx-bg-light-rgb) / <alpha-value>)',
         },
         // Brand green
         brand: {
@@ -39,6 +36,17 @@ export default {
         ink: 'rgb(var(--tbx-ink-rgb) / <alpha-value>)',
         dim: 'rgb(var(--tbx-dim-rgb) / <alpha-value>)',
         border: 'var(--tbx-border)',
+      },
+      // Nền tối Lookback: đặt ở `backgroundColor` chứ KHÔNG phải `colors`.
+      // Một màu tên `base` trong `colors` khiến Tailwind sinh `.text-base{color:...}`
+      // đè lên font-size `text-base` → mọi `<span className="text-base">` hoá chữ đen.
+      backgroundColor: {
+        base: {
+          DEFAULT: 'rgb(var(--tbx-bg-rgb) / <alpha-value>)',
+          light: 'rgb(var(--tbx-bg-light-rgb) / <alpha-value>)',
+          card: 'rgb(var(--tbx-surface-rgb) / <alpha-value>)',
+          cardhover: 'rgb(var(--tbx-surface-elevated-rgb) / <alpha-value>)',
+        },
       },
       fontFamily: {
         sans: [

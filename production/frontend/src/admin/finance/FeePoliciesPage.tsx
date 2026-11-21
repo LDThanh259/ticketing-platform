@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../shared/apiTypes';
 import { apiFetch } from '../../shared/apiClient.v2';
+import { formatCount } from '../catalogLabels';
+import { DataState, PageHeader, StatusBadge } from '../ui';
 
 const API = '/api/admin/fee-policies';
 const REFUND_REASONS = ['OrganizerCancelled', 'SystemError', 'BuyerRequested'] as const;
+const CURRENCY_HINT = 'Danh sách này phải khớp với tiền tệ của chính sách; không có chính sách phù hợp thì thanh toán sẽ bị chặn.';
+const DISCARD_CONFIRM = 'Bản nháp chưa lưu sẽ mất. Tiếp tục?';
+
+/** Nhãn tiếng Việt cho các khoá trong bảng so sánh phiên bản. */
+const DIFF_LABELS: Record<string, string> = {
+  fixedPerOrderMinor: 'Phí cố định/đơn',
+  minimumFeeMinor: 'Phí tối thiểu',
+  maximumFeeMinor: 'Phí tối đa',
+  percentBasisPoints: 'Phần trăm (điểm cơ bản)',
+  percentageRate: 'Tỷ lệ (%)',
+  currency: 'Tiền tệ',
+  currencies: 'Tiền tệ áp dụng',
+  rounding: 'Cách làm tròn',
+  feeBearer: 'Bên chịu phí',
+};
+
+/** Khoá mang số tiền (minor units) — hiển thị bằng formatCount. */
+const MONEY_KEYS = new Set(['fixedPerOrderMinor', 'minimumFeeMinor', 'maximumFeeMinor']);
 
 type RefundReason = (typeof REFUND_REASONS)[number];
 type FeePolicyStatus = 0 | 1 | 2;
@@ -83,6 +103,9 @@ export function FeePoliciesPage() {
 
   const selected = useMemo(() => policies.find((policy) => policy.id === selectedId) ?? null, [policies, selectedId]);
 
+  const invalid = validation !== null && !validation.valid;
+  const currencyError = currencyFormatError(draft.supportedCurrencies);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -91,7 +114,7 @@ export function FeePoliciesPage() {
       setPolicies(rows);
       setSelectedId((current) => current && rows.some((row) => row.id === current) ? current : rows[0]?.id ?? null);
     } catch (cause) {
-      setError(messageOf(cause, 'Không tải được lịch sử FeePolicy.'));
+      setError(messageOf(cause, 'Không tải được lịch sử chính sách phí.'));
     } finally {
       setLoading(false);
     }
@@ -108,10 +131,29 @@ export function FeePoliciesPage() {
     setComparison(null);
   }, [selected]);
 
+  // Chặn rời trang khi còn thay đổi chưa lưu — cùng một lớp bảo vệ với
+  // hộp thoại xác nhận ở danh sách phiên bản.
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
+
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setDirty(true);
     setValidation(null);
+  };
+
+  /** Đổi phiên bản đang xem. Có thay đổi chưa lưu thì phải xác nhận trước. */
+  const pickVersion = (id: string) => {
+    if (id === selectedId) return;
+    if (dirty && !window.confirm(DISCARD_CONFIRM)) return;
+    setSelectedId(id);
   };
 
   const startNew = () => {
@@ -162,7 +204,7 @@ export function FeePoliciesPage() {
 
   const validate = async () => {
     if (dirty) {
-      setError('Hãy lưu thay đổi trước khi kiểm tra policy.');
+      setError('Hãy lưu thay đổi trước khi kiểm tra chính sách.');
       return;
     }
     if (!selectedId) {
@@ -174,7 +216,7 @@ export function FeePoliciesPage() {
       const result = await apiFetch<ValidationResult>(`${API}/${selectedId}/validate`, { method: 'POST' });
       setValidation(result);
     } catch (cause) {
-      setError(messageOf(cause, 'Không kiểm tra được FeePolicy.'));
+      setError(messageOf(cause, 'Không kiểm tra được chính sách phí.'));
     }
   };
 
@@ -187,7 +229,7 @@ export function FeePoliciesPage() {
       setEditing(false);
       await load();
     } catch (cause) {
-      setError(messageOf(cause, 'Không publish được FeePolicy.'));
+      setError(messageOf(cause, 'Không xuất bản được chính sách phí.'));
     } finally {
       setSaving(false);
     }
@@ -205,34 +247,32 @@ export function FeePoliciesPage() {
   };
 
   return (
-    <section className="space-y-5" aria-labelledby="fee-policies-heading">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Tài chính · toàn hệ thống</p>
-          <h1 id="fee-policies-heading" className="mt-1 text-2xl font-bold text-ink">Chính sách phí</h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted">Phiên bản đã publish không thể sửa. Chỉ policy đang hỗ trợ currency mới được dùng cho checkout.</p>
-        </div>
-        <button type="button" className="btn btn-primary min-h-11" onClick={startNew}>Tạo bản nháp</button>
-      </header>
+    <section className="space-y-5">
+      <PageHeader
+        eyebrow="Tài chính · toàn hệ thống"
+        title="Chính sách phí"
+        description="Phiên bản đã xuất bản không thể sửa. Chỉ chính sách còn hiệu lực và hỗ trợ tiền tệ của đơn mới được dùng khi thanh toán."
+        actions={<button type="button" className="btn btn-primary min-h-11" onClick={startNew}>Tạo bản nháp</button>}
+      />
 
       {error && <div className="ui-error-banner" role="alert">{error}</div>}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)]">
         <section className="rounded-xl border border-border bg-surface p-4" aria-labelledby="fee-history-heading">
-          <h2 id="fee-history-heading" className="text-sm font-bold text-ink">Lịch sử phiên bản</h2>
-          {loading ? <p role="status" className="mt-4 text-sm text-muted">Đang tải FeePolicy…</p> : policies.length === 0 ? (
-            <div className="mt-4 rounded-lg border border-dashed border-border p-4 text-sm text-muted">Chưa có phiên bản FeePolicy.</div>
+          <h2 id="fee-history-heading" className="t-panel-t">Lịch sử phiên bản</h2>
+          {loading ? <DataState tone="loading" title="Đang tải chính sách phí…" /> : policies.length === 0 ? (
+            <DataState tone="empty" title="Chưa có phiên bản chính sách phí" description="Tạo bản nháp đầu tiên để bắt đầu cấu hình." />
           ) : (
             <ul className="mt-3 space-y-2">
               {policies.map((policy) => (
                 <li key={policy.id}>
-                  <button type="button" onClick={() => setSelectedId(policy.id)} aria-pressed={selectedId === policy.id}
+                  <button type="button" onClick={() => pickVersion(policy.id)} aria-pressed={selectedId === policy.id}
                     className={`w-full rounded-lg border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${selectedId === policy.id ? 'border-accent bg-accent/10' : 'border-border bg-base hover:border-accent/60'}`}>
                     <span className="flex items-center justify-between gap-2">
-                      <strong className="text-sm text-ink">v{policy.version}{policy.version === 0 ? ' · legacy-zero' : ''}</strong>
-                      <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted">{statusLabel(policy.status)}</span>
+                      <strong className="text-sm text-ink">v{policy.version}{policy.version === 0 ? ' · bản gốc' : ''}</strong>
+                      <StatusBadge tone={statusTone(policy.status)}>{statusLabel(policy.status)}</StatusBadge>
                     </span>
-                    <span className="mt-1 block text-xs text-muted">Hiệu lực {formatDate(policy.effectiveFrom)} · {policy.supportedCurrencies.join(', ') || 'chưa chọn currency'}</span>
+                    <span className="mt-1 block text-xs text-muted">Hiệu lực {formatDate(policy.effectiveFrom)} · {policy.supportedCurrencies.join(', ') || 'chưa chọn tiền tệ'}</span>
                     {policy.changeNote && <span className="mt-1 block truncate text-xs text-muted">{policy.changeNote}</span>}
                   </button>
                 </li>
@@ -244,8 +284,8 @@ export function FeePoliciesPage() {
         <section className="rounded-xl border border-border bg-surface p-4" aria-labelledby="fee-editor-heading">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 id="fee-editor-heading" className="text-sm font-bold text-ink">{selected ? `FeePolicy v${selected.version}` : 'Bản nháp mới'}</h2>
-              <p className="mt-1 text-xs text-muted">Phạm vi: toàn hệ thống · FeeBearer hiện chỉ hỗ trợ Organizer.</p>
+              <h2 id="fee-editor-heading" className="t-panel-t">{selected ? `Chính sách phí v${selected.version}` : 'Bản nháp mới'}</h2>
+              <p className="mt-1 text-xs text-muted">Phạm vi: toàn hệ thống · Bên chịu phí hiện chỉ hỗ trợ Ban tổ chức.</p>
             </div>
             {selected && policies.length > 1 && <div className="flex items-center gap-2">
               <label htmlFor="fee-compare" className="sr-only">So sánh với phiên bản</label>
@@ -264,14 +304,26 @@ export function FeePoliciesPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className={labelClass}>Hiệu lực từ (UTC)<input className={fieldClass} type="datetime-local" value={draft.effectiveFrom} onChange={(event) => update('effectiveFrom', event.target.value)} required /></label>
                   <label className={labelClass}>Loại phí<select className={fieldClass} value={draft.feeType} onChange={(event) => update('feeType', event.target.value)}><option value="">Chọn loại phí</option><option value="Percentage">Tỷ lệ phần trăm</option><option value="FixedPerOrder">Cố định theo đơn</option><option value="Combined">Kết hợp</option></select></label>
-                  {(draft.feeType === 'Percentage' || draft.feeType === 'Combined') && <label className={labelClass}>Tỷ lệ (%)<input className={fieldClass} type="number" min="0" max="100" step="any" value={draft.percentageRate} onChange={(event) => update('percentageRate', event.target.value)} /></label>}
-                  {(draft.feeType === 'FixedPerOrder' || draft.feeType === 'Combined') && <label className={labelClass}>Phí cố định (minor units)<input className={fieldClass} type="number" min="0" step="1" value={draft.fixedPerOrderMinor} onChange={(event) => update('fixedPerOrderMinor', event.target.value)} /></label>}
-                  <label className={labelClass}>Phí tối thiểu (minor units)<input className={fieldClass} type="number" min="0" step="1" value={draft.minimumFeeMinor} onChange={(event) => update('minimumFeeMinor', event.target.value)} /></label>
-                  <label className={labelClass}>Phí tối đa (minor units)<input className={fieldClass} type="number" min="0" step="1" value={draft.maximumFeeMinor} onChange={(event) => update('maximumFeeMinor', event.target.value)} /></label>
-                  <label className={labelClass}>Currency áp dụng<input className={fieldClass} value={draft.supportedCurrencies} onChange={(event) => update('supportedCurrencies', event.target.value)} placeholder="Nhập mã currency, phân tách bằng dấu phẩy" aria-describedby="fee-currency-hint" /></label>
-                  <label className={labelClass}>Làm tròn<select className={fieldClass} value={draft.roundingMode} onChange={(event) => update('roundingMode', event.target.value as Draft['roundingMode'])}><option value="HalfUp">Half-up</option><option value="ToEven">Half-even</option></select></label>
+                  {(draft.feeType === 'Percentage' || draft.feeType === 'Combined') && <label className={labelClass}>Tỷ lệ (%)<input className={fieldClass} type="number" min="0" max="100" step="any" value={draft.percentageRate} onChange={(event) => update('percentageRate', event.target.value)} aria-invalid={invalid || undefined} /></label>}
+                  {(draft.feeType === 'FixedPerOrder' || draft.feeType === 'Combined') && <label className={labelClass}>Phí cố định (đơn vị nhỏ)<input className={fieldClass} type="number" min="0" step="1" value={draft.fixedPerOrderMinor} onChange={(event) => update('fixedPerOrderMinor', event.target.value)} aria-invalid={invalid || undefined} /></label>}
+                  <label className={labelClass}>Phí tối thiểu (đơn vị nhỏ)<input className={fieldClass} type="number" min="0" step="1" value={draft.minimumFeeMinor} onChange={(event) => update('minimumFeeMinor', event.target.value)} aria-invalid={invalid || undefined} /></label>
+                  <label className={labelClass}>Phí tối đa (đơn vị nhỏ)<input className={fieldClass} type="number" min="0" step="1" value={draft.maximumFeeMinor} onChange={(event) => update('maximumFeeMinor', event.target.value)} aria-invalid={invalid || undefined} /></label>
+                  <div>
+                    <label className={labelClass} htmlFor="fee-currencies">Tiền tệ áp dụng</label>
+                    <input
+                      id="fee-currencies"
+                      className={fieldClass}
+                      value={draft.supportedCurrencies}
+                      onChange={(event) => update('supportedCurrencies', event.target.value)}
+                      placeholder="Nhập mã tiền tệ, phân tách bằng dấu phẩy"
+                      aria-invalid={currencyError ? true : invalid || undefined}
+                      aria-describedby={currencyError ? 'fee-currency-hint fee-currency-error' : 'fee-currency-hint'}
+                    />
+                    {currencyError && <p id="fee-currency-error" className="mt-1 text-xs font-semibold text-[color:var(--t-cancel)]" role="alert">{currencyError}</p>}
+                  </div>
+                  <label className={labelClass}>Làm tròn<select className={fieldClass} value={draft.roundingMode} onChange={(event) => update('roundingMode', event.target.value as Draft['roundingMode'])}><option value="HalfUp">Làm tròn lên (0.5 → 1)</option><option value="ToEven">Làm tròn chẵn</option></select></label>
                 </div>
-                <p id="fee-currency-hint" className="-mt-2 text-xs text-muted">Danh sách này phải khớp với currency của policy; không có policy phù hợp thì checkout sẽ bị chặn.</p>
+                <p id="fee-currency-hint" className="-mt-2 text-xs text-muted">{CURRENCY_HINT}</p>
 
                 <fieldset className="rounded-lg border border-border p-3">
                   <legend className="px-1 text-sm font-semibold text-ink">VAT trên phí</legend>
@@ -291,26 +343,26 @@ export function FeePoliciesPage() {
                       <label className="flex min-h-11 items-center gap-2 text-muted"><input type="radio" name={`refund-${reason}`} checked={draft.refundFeeRules[reason] === false} onChange={() => update('refundFeeRules', { ...draft.refundFeeRules, [reason]: false })} />Giữ phí</label>
                     </fieldset>)}
                   </div>
-                  <p className="mt-1 text-xs text-muted">Chọn rõ từng lý do; policy chưa đủ quy tắc sẽ không được publish.</p>
+                  <p className="mt-1 text-xs text-muted">Chọn rõ từng lý do; chính sách chưa đủ quy tắc sẽ không được xuất bản.</p>
                 </fieldset>
                 <label className={labelClass}>Ghi chú thay đổi<textarea className={`${fieldClass} min-h-20`} maxLength={1000} value={draft.changeNote} onChange={(event) => update('changeNote', event.target.value)} /></label>
               </fieldset>
 
               {validation && <div className={validation.valid ? 'rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200' : 'ui-error-banner'} role={validation.valid ? 'status' : 'alert'}>
-                {validation.valid ? 'Policy hợp lệ để publish.' : <ul className="list-disc space-y-1 pl-5">{validation.errors.map((item) => <li key={item}>{item}</li>)}</ul>}
+                {validation.valid ? 'Chính sách hợp lệ để xuất bản.' : <ul className="list-disc space-y-1 pl-5">{validation.errors.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>}
               </div>}
               <div className="flex flex-wrap gap-2">
                 <button type="submit" className="btn btn-primary min-h-11" disabled={!editing || saving}>{saving ? 'Đang lưu…' : 'Lưu bản nháp'}</button>
-                <button type="button" className="btn btn-secondary min-h-11" disabled={!selectedId || dirty || saving || !editing} onClick={() => void validate()}>Kiểm tra policy</button>
-                <button type="button" className="btn btn-secondary min-h-11" disabled={!validation?.valid || dirty || saving || !selectedId || !editing} onClick={() => void publish()}>Publish policy</button>
+                <button type="button" className="btn btn-secondary min-h-11" disabled={!selectedId || dirty || saving || !editing} onClick={() => void validate()}>Kiểm tra chính sách</button>
+                <button type="button" className="btn btn-secondary min-h-11" disabled={!validation?.valid || dirty || saving || !selectedId || !editing} onClick={() => void publish()}>Xuất bản</button>
               </div>
             </form>
           )}
 
           {comparison && <div className="mt-4 rounded-lg border border-border bg-base p-3">
-            <h3 className="text-sm font-bold text-ink">Các trường khác nhau</h3>
+            <h3 className="t-panel-t">Các trường khác nhau</h3>
             {Object.keys(comparison).length === 0 ? <p className="mt-2 text-sm text-muted">Hai phiên bản giống nhau.</p> : <ul className="mt-2 space-y-2 text-xs">
-              {Object.entries(comparison).map(([key, value]) => <li key={key} className="grid gap-1 sm:grid-cols-[12rem_1fr]"><strong className="text-ink">{key}</strong><span className="break-all text-muted">{JSON.stringify(value.before)} → {JSON.stringify(value.after)}</span></li>)}
+              {Object.entries(comparison).map(([key, value]) => <li key={key} className="grid gap-1 sm:grid-cols-[12rem_1fr]"><strong className="text-ink">{diffLabel(key)}</strong><span className="break-all text-muted">{diffValue(key, value.before)} → {diffValue(key, value.after)}</span></li>)}
             </ul>}
           </div>}
         </section>
@@ -323,16 +375,16 @@ function PolicyDetails({ policy }: { policy: FeePolicy }) {
   return <dl className="mt-4 grid gap-3 rounded-lg border border-border bg-base p-4 text-sm sm:grid-cols-2">
     <Detail label="Trạng thái" value={statusLabel(policy.status)} />
     <Detail label="Hiệu lực từ (UTC)" value={formatDate(policy.effectiveFrom)} />
-    <Detail label="Loại phí" value={policy.feeType ?? 'Chưa cấu hình'} />
-    <Detail label="Currency" value={policy.supportedCurrencies.join(', ') || 'Chưa cấu hình'} />
+    <Detail label="Loại phí" value={policy.feeType === null ? 'Chưa cấu hình' : feeTypeLabel(policy.feeType)} />
+    <Detail label="Tiền tệ" value={policy.supportedCurrencies.join(', ') || 'Chưa cấu hình'} />
     <Detail label="Tỷ lệ" value={policy.percentageRate === null ? 'Chưa cấu hình' : `${policy.percentageRate}%`} />
-    <Detail label="Phí cố định" value={policy.fixedPerOrderMinor === null ? 'Chưa cấu hình' : String(policy.fixedPerOrderMinor)} />
-    <Detail label="Min / max" value={`${policy.minimumFeeMinor ?? '—'} / ${policy.maximumFeeMinor ?? '—'}`} />
+    <Detail label="Phí cố định" value={policy.fixedPerOrderMinor === null ? 'Chưa cấu hình' : formatCount(policy.fixedPerOrderMinor)} />
+    <Detail label="Tối thiểu / tối đa" value={`${policy.minimumFeeMinor === null ? '—' : formatCount(policy.minimumFeeMinor)} / ${policy.maximumFeeMinor === null ? '—' : formatCount(policy.maximumFeeMinor)}`} />
     <Detail label="VAT" value={policy.vatEnabled === null ? 'Chưa cấu hình' : policy.vatEnabled ? `${policy.vatRate ?? 'Chưa có tỷ lệ'}%` : 'Tắt'} />
-    <Detail label="FeeBearer" value={policy.feeBearer ?? 'Chưa cấu hình'} />
-    <Detail label="Hoàn platform fee" value={REFUND_REASONS.some((reason) => typeof policy.refundFeeRules[reason] !== 'boolean') ? 'Chưa cấu hình đầy đủ' : REFUND_REASONS.filter((reason) => policy.refundFeeRules[reason]).map(refundReasonLabel).join(', ') || 'Không hoàn'} />
+    <Detail label="Bên chịu phí" value={policy.feeBearer ?? 'Chưa cấu hình'} />
+    <Detail label="Hoàn phí nền tảng" value={REFUND_REASONS.some((reason) => typeof policy.refundFeeRules[reason] !== 'boolean') ? 'Chưa cấu hình đầy đủ' : REFUND_REASONS.filter((reason) => policy.refundFeeRules[reason]).map(refundReasonLabel).join(', ') || 'Không hoàn'} />
     <Detail label="Người tạo" value={policy.createdBy ?? 'Không có dữ liệu'} />
-    <Detail label="Người publish" value={policy.publishedBy ?? 'Chưa publish'} />
+    <Detail label="Người xuất bản" value={policy.publishedBy ?? 'Chưa xuất bản'} />
     <Detail label="Ghi chú" value={policy.changeNote ?? '—'} />
   </dl>;
 }
@@ -341,8 +393,51 @@ function Detail({ label, value }: { label: string; value: string }) {
   return <div><dt className="text-xs text-muted">{label}</dt><dd className="mt-1 break-words font-medium text-ink">{value}</dd></div>;
 }
 
+/** Nhãn trạng thái 0..2 → tiếng Việt. */
+const FEE_STATUS_LABELS = ['Nháp', 'Đang áp dụng', 'Đã ngừng'];
+
 function statusLabel(status: FeePolicyStatus): string {
-  return ['Draft', 'Active', 'Retired'][status] ?? 'Không xác định';
+  return FEE_STATUS_LABELS[status] ?? 'Không xác định';
+}
+
+const FEE_TYPE_LABELS: Record<NonNullable<FeePolicy['feeType']>, string> = {
+  Percentage: 'Tỷ lệ phần trăm',
+  FixedPerOrder: 'Cố định theo đơn',
+  Combined: 'Kết hợp',
+};
+
+function feeTypeLabel(type: NonNullable<FeePolicy['feeType']>): string {
+  return FEE_TYPE_LABELS[type] ?? type;
+}
+
+/** Tông màu badge theo mã trạng thái — chỉ là hình thức. */
+function statusTone(status: FeePolicyStatus): 'neutral' | 'success' {
+  return status === 1 ? 'success' : 'neutral';
+}
+
+/**
+ * Kiểm tra nhẹ định dạng "mã tiền tệ ngăn bằng dấu phẩy" ngay trên client.
+ * Chỉ hiện lỗi dưới field — không chặn request, server vẫn là nguồn đúng.
+ */
+function currencyFormatError(value: string): string {
+  const codes = value.split(',').map((code) => code.trim()).filter(Boolean);
+  if (codes.length === 0) return '';
+  const invalid = codes.filter((code) => !/^[A-Za-z]{3}$/.test(code));
+  if (invalid.length > 0) {
+    return `Mã tiền tệ không hợp lệ: ${invalid.join(', ')}. Mỗi mã gồm 3 chữ cái, phân tách bằng dấu phẩy.`;
+  }
+  return '';
+}
+
+function diffLabel(key: string): string {
+  return DIFF_LABELS[key] ?? key;
+}
+
+/** Giá trị trong bảng so sánh: số tiền theo *Minor dùng formatCount. */
+function diffValue(key: string, value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'number' && MONEY_KEYS.has(key)) return formatCount(value);
+  return JSON.stringify(value);
 }
 
 function toDraft(policy: FeePolicy): Draft {

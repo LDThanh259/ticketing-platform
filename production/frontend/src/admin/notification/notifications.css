@@ -409,7 +409,42 @@ textarea.form-input {
   font-size: 1.25rem;
 }
 
+/* Nút thao tác trong hàng bảng: .btn-sm của theme (32px) thay cho padding/font
+   nhúng trong JSX. */
+.ntf-row-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+/* Form "thêm phiên bản" nằm trong modal. Viền đứt dùng token --t-rule: bản cũ
+   hardcode rgba(255,122,24,.5) nên trên theme xanh vẫn ra viền cam. */
+.ntf-version-form {
+  border: 1px dashed var(--t-rule);
+  border-radius: var(--t-r);
+  padding: 1rem;
+  margin: 0 0 1.25rem;
+}
+
+.ntf-version-form-t {
+  margin: 0 0 0.75rem;
+  font-size: var(--t-fs-0);
+  color: var(--t-ink);
+}
+
+.ntf-version-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}
+
 /* Version rows in template detail */
+.ntf-version-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .ntf-version-row {
   border: 1px solid var(--glass-border);
   border-radius: 10px;
@@ -430,7 +465,15 @@ textarea.form-input {
   font-size: 0.85rem;
 }
 
+.ntf-version-head strong .t-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
 .ntf-version-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.72rem;
   color: var(--text-dim);
 }
@@ -443,6 +486,26 @@ textarea.form-input {
 }
 
 .ntf-version-content div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Mỗi dòng nội dung là icon + chữ: icon không co giãn, chữ cắt bằng ellipsis. */
+.ntf-version-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ntf-version-line > svg {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.ntf-version-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
