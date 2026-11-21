@@ -155,47 +155,9 @@ it('ignores a deferred legacy response after the event changes', async () => {
   expect(screen.queryByText(/bản trực tiếp/)).not.toBeInTheDocument();
 });
 
-it('loads availability for the selected show, clamps GA quantity after stock changes and enforces order limits', async () => {
-  const fetch = vi.fn(async (url: string) => {
-    if (url.endsWith('/availability')) return response({ showId: 'show', snapshotVersion: 8, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: 'bucket-id', ticketTypeId: 'ticket', version: 1, available: 2 }] });
-    if (url.includes('/events/')) return response({ ...event, shows: [{ ...event.shows[0], ticketTypes: [{ ...event.shows[0].ticketTypes[0], status: 1, maxPerOrder: 4 }] }] });
-    return response(null, 404);
-  });
-  vi.stubGlobal('fetch', fetch);
-  open();
-  expect(await screen.findByText(/phiên bản 8/)).toBeInTheDocument();
-  expect(screen.getByText('Còn 2 vé')).toBeInTheDocument();
-  const add = screen.getByRole('button', { name: 'Tăng Standard' });
-  expect(add).toBeEnabled();
-  fireEvent.click(add);
-  fireEvent.click(add);
-  expect(screen.getByText('2', { selector: 'span' })).toBeInTheDocument();
-  act(() => realtime.options[realtime.options.length - 1]?.onChange({ targetType: 'Bucket', targetId: 'bucket-id', newStatus: 'Available', availableCount: 1, version: 2 }));
-  expect(screen.getByText('1', { selector: 'span' })).toBeInTheDocument();
-  expect(add).toBeDisabled();
-  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/inventory/shows/show/availability'))).toBe(true);
-});
-
-it('discards old-show availability selections when selectedShow changes', async () => {
-  const secondShow = { ...event.shows[0], id: 'show-2', ticketTypes: [{ ...event.shows[0].ticketTypes[0], status: 1, maxPerOrder: 4 }] };
-  const fetch = vi.fn(async (url: string) => {
-    if (url.endsWith('/availability')) {
-      const showId = url.includes('/show-2/') ? 'show-2' : 'show';
-      return response({ showId, snapshotVersion: 1, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [{ id: `bucket-${showId}`, ticketTypeId: 'ticket', version: 1, available: 4 }] });
-    }
-    if (url.includes('/events/')) return response({ ...event, shows: [...event.shows, secondShow].map((show) => ({ ...show, ticketTypes: [{ ...show.ticketTypes[0], status: 1, maxPerOrder: 4 }] })) });
-    return response(null, 404);
-  });
-  vi.stubGlobal('fetch', fetch);
-  open();
-  const add = await screen.findByRole('button', { name: 'Tăng Standard' });
-  fireEvent.click(add);
-  expect(screen.getByText('1', { selector: 'span' })).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Suất diễn' }), { target: { value: 'show-2' } });
-  expect(await screen.findByText(/phiên bản 1/)).toBeInTheDocument();
-  expect(screen.getByText('0', { selector: 'span' })).toBeInTheDocument();
-  expect(fetch.mock.calls.some(([url]) => url.endsWith('/shows/show-2/availability'))).toBe(true);
-});
+// Đã bỏ 2 test về sơ đồ ghế + tồn kho trên /event/:id (clamp số lượng GA, bỏ lựa
+// chọn khi đổi suất diễn): section đó bị ẩn có chủ ý, xem comment trong
+// EventDetailPage.tsx. Luồng tương tự hiện chạy ở /event/:id/booking.
 
 it('shows media placeholders when anonymous media delivery fails or is absent', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, bannerMediaId: 'banner' })));
