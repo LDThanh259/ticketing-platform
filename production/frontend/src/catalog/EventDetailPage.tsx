@@ -638,7 +638,7 @@ function EventDetail({
       <main className="mx-auto w-full max-w-page px-4 py-6 sm:py-8">
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
-            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8">
+            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8 md:flex-[0_0_37%]">
               <span className="mb-3 w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
                 {event.categories?.[0]?.name ?? event.categoryName
                   ?? (event.categorySlugs?.[0] ? getCategoryName(event.categorySlugs[0]) : 'Sự kiện')}
@@ -693,7 +693,7 @@ function EventDetail({
               )}
             </div>
 
-            <div className="relative md:w-[320px]">
+            <div className="relative md:flex-[0_0_63%]">
               <div aria-hidden className="absolute left-0 top-0 z-20 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-base" />
               <div aria-hidden className="absolute right-0 top-0 z-20 h-6 w-6 translate-x-1/2 -translate-y-1/2 rounded-full bg-base md:bottom-0 md:left-0 md:right-auto md:top-auto md:-translate-x-1/2 md:translate-y-1/2" />
               <div aria-hidden className="absolute left-0 top-0 z-10 h-px w-full bg-border/80 md:hidden" />
