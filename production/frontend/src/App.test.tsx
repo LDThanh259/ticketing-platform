@@ -194,6 +194,21 @@ describe('real application route matching', () => {
     }
   );
 
+  // Chọn vé là bước giữ chỗ của phiên mua hàng: khách phải đăng nhập trước khi vào.
+  it('guards the booking screen behind login', () => {
+    open('/event/event-1/booking');
+    expect(screen.getByTestId('url')).toHaveTextContent(
+      `/auth?redirect=${encodeURIComponent('/event/event-1/booking')}`
+    );
+    expect(screen.queryByText('Event booking')).not.toBeInTheDocument();
+  });
+
+  it('opens the booking screen for a signed-in buyer', () => {
+    signIn();
+    open('/event/event-1/booking');
+    expect(screen.getByRole('heading', { name: 'Event booking' })).toBeInTheDocument();
+  });
+
   it.each([
     ['/payment/return', 'Payment return'],
     ['/payment/paypal/cancel', 'PayPal return'],
