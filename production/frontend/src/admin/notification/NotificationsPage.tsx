@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eye, RefreshCw, Search, Send, SlidersHorizontal } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
+import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
@@ -32,6 +33,7 @@ export function NotificationsPage() {
   // Soạn thông báo dùng template phạm vi HỆ THỐNG, mà backend chỉ cho admin đọc — nên
   // ẩn nút cho người thiếu quyền. Hộp thư của chính người dùng vẫn mở cho mọi phiên.
   const { hasPermission } = useAuth();
+  const confirm = useConfirm();
   const canCompose = hasPermission('notification.templates.system.manage');
 
   const [items, setItems] = useState<NotificationQueryItem[]>([]);
@@ -79,16 +81,31 @@ export function NotificationsPage() {
   // `dirty` / `sending` giữ trong ref vì Modal (../ui) chạy lại effect bẫy focus
   // mỗi khi `onClose` đổi phiên bản; nếu để state ở đây thì ký tự đầu tiên trong
   // ô nhập sẽ đẩy focus về đầu hộp thoại. Hàm đóng phải luôn ổn định.
-  const guards = useRef({ dirty: false, sending: false });
+  const guards = useRef({ dirty: false, sending: false, confirmingClose: false });
   const markDirty = () => {
     guards.current.dirty = true;
   };
 
-  const closeCompose = useCallback(() => {
-    if (guards.current.sending) return;
-    if (guards.current.dirty && !window.confirm('Nội dung chưa gửi sẽ mất. Tiếp tục?')) return;
-    setComposeOpen(false);
-  }, []);
+  const closeCompose = useCallback(async () => {
+    if (guards.current.sending || guards.current.confirmingClose) return;
+    guards.current.confirmingClose = true;
+    try {
+      if (
+        guards.current.dirty &&
+        !(await confirm({
+          title: 'Bỏ nội dung đang soạn?',
+          description: 'Nội dung chưa gửi sẽ bị mất.',
+          confirmLabel: 'Bỏ nội dung',
+          cancelLabel: 'Tiếp tục chỉnh sửa',
+          tone: 'danger',
+        }))
+      )
+        return;
+      setComposeOpen(false);
+    } finally {
+      guards.current.confirmingClose = false;
+    }
+  }, [confirm]);
 
   const loadStats = useCallback(async () => {
     setStatsLoading(true);
@@ -182,7 +199,7 @@ export function NotificationsPage() {
       }
     } catch (err) {
       setComposeError(
-        'Không tải được danh sách template: ' +
+        'Không tải được danh sách mẫu thông báo: ' +
           (err instanceof Error ? err.message : 'lỗi không xác định')
       );
     }
@@ -214,7 +231,7 @@ export function NotificationsPage() {
   const handlePreview = async () => {
     setComposeError(null);
     if (!templateCode) {
-      setComposeError('Vui lòng chọn template');
+      setComposeError('Vui lòng chọn mẫu thông báo');
       return;
     }
     try {
@@ -227,7 +244,7 @@ export function NotificationsPage() {
       setComposeError(
         'Xem trước thất bại: ' +
           (err instanceof Error ? err.message : 'lỗi không xác định') +
-          ' — kiểm tra lại cú pháp JSON của Data.'
+          ' — kiểm tra lại cú pháp JSON của phần dữ liệu.'
       );
     }
   };
@@ -574,7 +591,7 @@ export function NotificationsPage() {
         open={composeOpen}
         onClose={closeCompose}
         title="Soạn và gửi thông báo"
-        description="Gửi ngay hoặc lên lịch. Nội dung được render từ template theo các biến trong Data."
+        description="Gửi ngay hoặc lên lịch. Nội dung mẫu được điền bằng các giá trị dữ liệu ở trên."
         size="lg"
         footer={
           <>
@@ -614,12 +631,12 @@ export function NotificationsPage() {
         <div className="grid gap-4">
           <div className="ntf-grid-2">
             <Field
-              label="Template"
+              label="Mẫu thông báo"
               htmlFor="ntf-template"
               required
               hint={
                 <>
-                  Template code: <code>{templateCode || '—'}</code>
+                  Mã mẫu: <code>{templateCode || '—'}</code>
                 </>
               }
             >
@@ -629,7 +646,7 @@ export function NotificationsPage() {
                 onChange={(e) => handleTemplateChange(e.target.value)}
                 aria-describedby={hintId('ntf-template')}
               >
-                {templates.length === 0 && <option value="">Chưa có template...</option>}
+                {templates.length === 0 && <option value="">Chưa có mẫu thông báo…</option>}
                 {templates.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.code} — {t.name} (v{t.currentVersion})
@@ -674,10 +691,10 @@ export function NotificationsPage() {
           </div>
 
           <Field
-            label="Data (JSON)"
+            label="Dữ liệu (JSON)"
             htmlFor="ntf-data-json"
             required
-            hint="Các biến của template ({{}} trong nội dung) sẽ được thay bằng giá trị ở đây."
+            hint="Các biến trong mẫu thông báo sẽ được thay bằng giá trị ở đây."
           >
             <textarea
               id="ntf-data-json"
@@ -694,7 +711,7 @@ export function NotificationsPage() {
           </Field>
 
           <div className="ntf-grid-2">
-            <Field label="Action Code (tùy chọn)" htmlFor="ntf-action-code">
+            <Field label="Mã thao tác (không bắt buộc)" htmlFor="ntf-action-code">
               <input
                 id="ntf-action-code"
                 value={actionCode}
@@ -705,7 +722,7 @@ export function NotificationsPage() {
                 }}
               />
             </Field>
-            <Field label="Payload (JSON, tùy chọn)" htmlFor="ntf-payload-json">
+            <Field label="Dữ liệu bổ sung (JSON, không bắt buộc)" htmlFor="ntf-payload-json">
               <input
                 id="ntf-payload-json"
                 value={payloadJson}

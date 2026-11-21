@@ -3,8 +3,10 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { SwitchField } from '../../components/fields/SwitchField';
 import { NOTIFICATION_TYPES, type NotificationPreference } from './types';
 import { PageHeader, DataState } from '../ui';
+import { CreditCard, Gift, LockKeyhole, Receipt, Settings } from 'lucide-react';
 import './notifications.css';
 
+const TYPE_ICONS = [Receipt, CreditCard, Settings, Gift, LockKeyhole];
 const CHANNEL_DESCRIPTIONS: Record<string, string> = {
   Order: 'Cập nhật trạng thái đơn hàng, vé đã mua',
   Payment: 'Xác nhận / thất bại thanh toán',
@@ -144,12 +146,21 @@ export function PreferencesPage() {
               return (
                 <div className="ntf-pref-card" key={pref.notificationType}>
                   <div className="ntf-pref-info">
-                    <div className="ntf-pref-icon">{typeInfo.icon}</div>
+                    <div className="ntf-pref-icon" aria-hidden="true">
+                      {(() => {
+                        const TypeIcon = TYPE_ICONS[typeInfo.value] ?? Settings;
+                        return <TypeIcon size={18} aria-hidden="true" />;
+                      })()}
+                    </div>
                     <div>
                       <div className="ntf-pref-name">
                         {typeInfo.label}{' '}
                         <span
-                          style={{ color: 'var(--t-dim)', fontWeight: 500, fontSize: 'var(--t-fs-m1)' }}
+                          style={{
+                            color: 'var(--t-dim)',
+                            fontWeight: 500,
+                            fontSize: 'var(--t-fs-m1)',
+                          }}
                         >
                           ({typeInfo.key})
                         </span>

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Info, Plus, RefreshCw } from 'lucide-react';
+import { Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { identityScopeLabel } from '../identityLabels';
-import { DataState, Field, Modal, PageHeader, hintId } from '../ui';
+import { DataState, Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
 
 export interface PermissionDto {
   id: string;
@@ -12,6 +12,7 @@ export interface PermissionDto {
   scope: string;
   description?: string;
   createdAt: string;
+  isBuiltIn?: boolean;
 }
 
 export function PermissionsPage() {
@@ -19,6 +20,11 @@ export function PermissionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [selectedPermission, setSelectedPermission] = useState<PermissionDto | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [query, setQuery] = useState('');
   const [scopeFilter, setScopeFilter] = useState('all');
 
@@ -111,8 +117,6 @@ export function PermissionsPage() {
   );
   const filterActive = query.trim() !== '' || scopeFilter !== 'all';
 
-  // TODO: catalog quyền hiện chỉ mở rộng được — API chỉ có POST, không có
-  // sửa/vô hiệu/xoá. Muốn thu hẹp phải đổi hợp đồng backend trước.
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     try {
@@ -129,6 +133,75 @@ export function PermissionsPage() {
       await loadPermissions();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create permission');
+    }
+  };
+
+  const closeEdit = useCallback(() => {
+    if (savingRef.current) return;
+    setShowEditModal(false);
+    setSelectedPermission(null);
+    setError(null);
+  }, []);
+
+  const closeCreate = useCallback(() => {
+    setShowCreateModal(false);
+    setError(null);
+  }, []);
+
+  const closeDelete = useCallback(() => {
+    if (savingRef.current) return;
+    setShowDeleteModal(false);
+    setSelectedPermission(null);
+    setError(null);
+  }, []);
+
+  const openEdit = (permission: PermissionDto) => {
+    setSelectedPermission(permission);
+    setKey(permission.key);
+    setModule(permission.module);
+    setScope(permission.scope);
+    setDescription(permission.description ?? '');
+    setError(null);
+    setShowEditModal(true);
+  };
+
+  const handleUpdate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedPermission) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/identity/permissions/${selectedPermission.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ key, module, scope, description }),
+      });
+      setShowEditModal(false);
+      setSelectedPermission(null);
+      await loadPermissions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không cập nhật được quyền');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedPermission || saving) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/identity/permissions/${selectedPermission.id}`, { method: 'DELETE' });
+      setShowDeleteModal(false);
+      setSelectedPermission(null);
+      await loadPermissions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không xóa được quyền');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -188,7 +261,7 @@ export function PermissionsPage() {
         </div>
       </div>
 
-      {error && !showCreateModal && (
+      {error && !showCreateModal && !showEditModal && !showDeleteModal && (
         <div className="ui-error-banner" role="alert">
           {error}
         </div>
@@ -291,9 +364,39 @@ export function PermissionsPage() {
                                   <code className="admin-tree-key">{permission.key}</code>
                                   {permission.description && <span>{permission.description}</span>}
                                 </div>
-                                <span className="admin-tree-scope-badge">
-                                  {identityScopeLabel(permission.scope)}
-                                </span>
+                                <div className="admin-tree-leaf-actions">
+                                  <span className="admin-tree-scope-badge">
+                                    {identityScopeLabel(permission.scope)}
+                                  </span>
+                                  {permission.isBuiltIn ? (
+                                    <StatusBadge tone="neutral">Quyền chuẩn</StatusBadge>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => openEdit(permission)}
+                                        aria-label={`Sửa quyền ${permission.key}`}
+                                      >
+                                        <Pencil className="t-ic t-ic-s" aria-hidden="true" />
+                                        Sửa
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-danger btn-sm"
+                                        onClick={() => {
+                                          setSelectedPermission(permission);
+                                          setError(null);
+                                          setShowDeleteModal(true);
+                                        }}
+                                        aria-label={`Xóa quyền ${permission.key}`}
+                                      >
+                                        <Trash2 className="t-ic t-ic-s" aria-hidden="true" />
+                                        Xóa
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               </li>
                             ))}
                           </ul>
@@ -308,12 +411,7 @@ export function PermissionsPage() {
         </div>
       </div>
 
-      <Modal
-        open={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
-        title="Tạo quyền"
-        size="form"
-      >
+      <Modal open={showCreateModal} onClose={closeCreate} title="Tạo quyền" size="form">
         <form onSubmit={handleCreate}>
           {error && (
             <div className="ui-error-banner" role="alert">
@@ -371,11 +469,7 @@ export function PermissionsPage() {
             />
           </Field>
           <div className="modal-actions">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setShowCreateModal(false)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={closeCreate}>
               Hủy
             </button>
             <button type="submit" className="btn btn-primary">
@@ -383,6 +477,109 @@ export function PermissionsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+      <Modal
+        open={showEditModal}
+        onClose={closeEdit}
+        title="Sửa quyền tùy chỉnh"
+        description={selectedPermission?.key}
+        size="form"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={closeEdit}
+              disabled={saving}
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="permission-edit-form"
+              className="btn btn-primary"
+              disabled={saving}
+            >
+              {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
+            </button>
+          </>
+        }
+      >
+        <form id="permission-edit-form" onSubmit={handleUpdate}>
+          {error && (
+            <div className="ui-error-banner" role="alert">
+              {error}
+            </div>
+          )}
+          <Field label="Mã quyền" htmlFor="permission-edit-key" required>
+            <input
+              id="permission-edit-key"
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Mô-đun" htmlFor="permission-edit-module" required>
+            <input
+              id="permission-edit-module"
+              value={module}
+              onChange={(event) => setModule(event.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Phạm vi" htmlFor="permission-edit-scope">
+            <select
+              id="permission-edit-scope"
+              value={scope}
+              onChange={(event) => setScope(event.target.value)}
+            >
+              <option value="global">Toàn hệ thống</option>
+              <option value="organization">Tổ chức</option>
+              <option value="both">Toàn hệ thống và tổ chức</option>
+            </select>
+          </Field>
+          <Field label="Mô tả" htmlFor="permission-edit-description">
+            <input
+              id="permission-edit-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </Field>
+        </form>
+      </Modal>
+      <Modal
+        open={showDeleteModal}
+        onClose={closeDelete}
+        title="Xóa quyền tùy chỉnh?"
+        description={selectedPermission?.key}
+        size="form"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={closeDelete}
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => void handleDelete()}
+              disabled={saving}
+            >
+              {saving ? 'Đang xóa…' : 'Xóa quyền'}
+            </button>
+          </>
+        }
+      >
+        {error && (
+          <div className="ui-error-banner" role="alert">
+            {error}
+          </div>
+        )}
+        <p>Chỉ xóa được quyền tùy chỉnh chưa gán cho role hoặc tài khoản.</p>
       </Modal>
     </section>
   );

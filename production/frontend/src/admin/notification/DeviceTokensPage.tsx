@@ -12,7 +12,7 @@ import './notifications.css';
 
 /** Nhãn loại thiết bị: chữ thuần, icon là SVG bên cạnh. */
 function deviceName(value: number | string | undefined | null): string {
-  return Number(value) === 1 ? 'Web' : 'Mobile';
+  return Number(value) === 1 ? 'Web' : 'Di động';
 }
 
 export function DeviceTokensPage() {
@@ -310,7 +310,7 @@ export function DeviceTokensPage() {
             >
               {DEVICE_TYPES.map((d) => (
                 <option key={d.value} value={d.value}>
-                  {d.key}
+                  {d.label}
                 </option>
               ))}
             </select>
@@ -320,18 +320,18 @@ export function DeviceTokensPage() {
             value={token}
             onChange={(e) => setToken(e.target.value)}
             required
-            placeholder="dGVzdC10b2tlbi0xMjM0NTY..."
+            placeholder="Nhập mã token thiết bị..."
           />
           <div className="ntf-grid-2">
             <InputField
-              label="Platform"
+              label="Nền tảng"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               required
               placeholder="android / ios / web"
             />
             <InputField
-              label="App Version"
+              label="Phiên bản ứng dụng"
               value={appVersion}
               onChange={(e) => setAppVersion(e.target.value)}
               required

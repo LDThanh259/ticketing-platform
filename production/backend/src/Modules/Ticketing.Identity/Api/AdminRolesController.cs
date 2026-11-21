@@ -89,6 +89,22 @@ public class AdminRolesController : ControllerBase
         return OkResponse(ApiResponse<PermissionDto>.Ok(permission));
     }
 
+    [HttpPut("permissions/{id:guid}")]
+    [RequirePermission("identity.permissions.manage.global")]
+    public async Task<IActionResult> UpdatePermission(Guid id, [FromBody] UpdatePermissionRequest request)
+    {
+        var permission = await _permissions.UpdateAsync(id, request, HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<PermissionDto>.Ok(permission));
+    }
+
+    [HttpDelete("permissions/{id:guid}")]
+    [RequirePermission("identity.permissions.manage.global")]
+    public async Task<IActionResult> DeletePermission(Guid id)
+    {
+        await _permissions.DeleteAsync(id, HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<object>.Ok(new { deleted = true }));
+    }
+
     [HttpGet("roles/{roleId:guid}/permissions")]
     [RequirePermission("identity.roles.manage.global")]
     public async Task<IActionResult> GetRolePermissions(Guid roleId)

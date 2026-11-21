@@ -26,6 +26,8 @@ public interface IPermissionCache
     /// organization_members.status đổi, user bị lock/ban/disable.
     /// </summary>
     void InvalidateUserAsync(Guid userId);
+
+    void InvalidatePermissionAsync(string permissionKey);
 }
 
 /// <summary>
@@ -123,6 +125,11 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         _cacheStore.RemoveByTagAsync(TagForUser(userId)).GetAwaiter().GetResult();
     }
 
+    public void InvalidatePermissionAsync(string permissionKey)
+    {
+        _cacheStore.RemoveByTagAsync(TagForPermission(permissionKey)).GetAwaiter().GetResult();
+    }
+
     private async Task<bool> VersionsMatchAsync(UserSetEntry entry, Guid userId, Guid? orgId, CancellationToken cancellationToken)
     {
         var stored = entry.RoleVersions;
@@ -207,7 +214,11 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
         return await _cacheStore.GetOrCreateAsync(roleKey, async ct =>
         {
             var snapshot = await _roles.GetPermissionSnapshotAsync(roleId, ct);
-            return (snapshot.PermissionKeys, new CacheEntryOptions { AbsoluteExpirationRelativeToNow = _ttl });
+            return (snapshot.PermissionKeys, new CacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = _ttl,
+                Tags = snapshot.PermissionKeys.Select(TagForPermission).ToArray()
+            });
         }, cancellationToken);
     }
 
@@ -217,6 +228,7 @@ public sealed class TwoLayerPermissionCache : IPermissionCache
             : $"permission-set:{userId:N}:org:{orgId:N}";
 
     private static string TagForUser(Guid userId) => $"user-permission-set:{userId:N}";
+    private static string TagForPermission(string key) => $"permission-snapshot:{key}";
 
     private static void AddEffect(Dictionary<string, HashSet<string>> effects, string key, string effect)
     {

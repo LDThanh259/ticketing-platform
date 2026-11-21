@@ -61,9 +61,18 @@ export function DataState({
   action?: ReactNode;
 }) {
   const fallbackTitle =
-    tone === 'loading' ? 'Đang tải…' : tone === 'error' ? 'Không tải được dữ liệu' : 'Chưa có dữ liệu';
+    tone === 'loading'
+      ? 'Đang tải…'
+      : tone === 'error'
+        ? 'Không tải được dữ liệu'
+        : 'Chưa có dữ liệu';
   return (
-    <div className="t-ds" data-tone={tone} role={tone === 'error' ? 'alert' : 'status'} aria-live="polite">
+    <div
+      className="t-ds"
+      data-tone={tone}
+      role={tone === 'error' ? 'alert' : 'status'}
+      aria-live="polite"
+    >
       {icon ? (
         <span className="t-ds-icon" aria-hidden="true">
           {icon}
@@ -97,7 +106,11 @@ export function TableSkeleton({
           {Array.from({ length: rows }, (_, r) => (
             <span className="t-sk-line" key={r}>
               {Array.from({ length: cols }, (__, c) => (
-                <span className="t-sk" key={c} style={{ width: `${58 + ((r * 7 + c * 13) % 42)}%` }} />
+                <span
+                  className="t-sk"
+                  key={c}
+                  style={{ width: `${58 + ((r * 7 + c * 13) % 42)}%` }}
+                />
               ))}
             </span>
           ))}
@@ -192,7 +205,7 @@ export function Pagination({
             >
               {p}
             </button>
-          ),
+          )
         )}
         <button
           type="button"
@@ -227,8 +240,8 @@ export function Modal({
   description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  /** sm = 420px, md = 520px, form = 600px, lg = 720px, xl = 920px */
-  size?: 'sm' | 'md' | 'form' | 'lg' | 'xl';
+  /** sm = 420px, md = 520px, form = 600px, lg = 720px, wide = 760px, xl = 920px */
+  size?: 'sm' | 'md' | 'form' | 'lg' | 'wide' | 'xl';
 }) {
   const titleId = useId();
   const descId = useId();
@@ -237,16 +250,17 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
-    restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    restoreRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     const focusables = () =>
       panel
         ? Array.from(
             panel.querySelectorAll<HTMLElement>(
-              'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])',
-            ),
+              'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+            )
           ).filter(
-            (node) => !node.hasAttribute('hidden') && node.getAttribute('aria-hidden') !== 'true',
+            (node) => !node.hasAttribute('hidden') && node.getAttribute('aria-hidden') !== 'true'
           )
         : [];
     // Focus vào phần tử đầu tiên, không phải vào cả hộp.
@@ -254,6 +268,9 @@ export function Modal({
     (first ?? panel)?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      const backdrops = document.querySelectorAll<HTMLElement>('.t-modal-backdrop');
+      const topBackdrop = backdrops[backdrops.length - 1];
+      if (panel?.closest('.t-modal-backdrop') !== topBackdrop) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
@@ -363,7 +380,7 @@ export function KpiCard({
 
 /** id của phần hint — truyền vào `aria-describedby` của control. */
 export function hintId(id: string): string | undefined {
-    return id ? `${id}-hint` : undefined;
+  return id ? `${id}-hint` : undefined;
 }
 
 export function Field({

@@ -699,6 +699,13 @@
 .admin-layout.admin-theme-tbx .admin-tree-leaf {
   border-bottom: 1px solid color-mix(in oklch, var(--t-ink) 4%, transparent);
 }
+.admin-layout.admin-theme-tbx .admin-tree-leaf-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .admin-layout.admin-theme-tbx .admin-tree-leaf:last-child {
   border-bottom: 0;
 }
