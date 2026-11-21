@@ -56,6 +56,17 @@ public class EventsController : ControllerBase
         => Ok(ApiResponse<EventDto>.Ok(await queries.GetAdminEventAsync(id, ct)));
 
     /// <summary>
+    /// GET /api/catalog/categories — Public: danh mục đang bật (IsActive), sắp theo
+    /// SortOrder. Menu public (header) render từ đây thay vì hard-code.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpGet("categories")]
+    public async Task<ActionResult<ApiResponse<List<PublicEventCategoryDto>>>> GetCategories(
+        [FromServices] PublicEventQueries queries,
+        CancellationToken ct)
+        => Ok(ApiResponse<List<PublicEventCategoryDto>>.Ok(await queries.GetCategoriesAsync(ct)));
+
+    /// <summary>
     /// GET /api/catalog/events — Public: chỉ trả Published/Completed.
     /// Hỗ trợ q/category/categories/from/to/featured/uncategorized/sort/page/pageSize
     /// tại server (page≤100, page≥1). Khi uncategorized=true, category/categories

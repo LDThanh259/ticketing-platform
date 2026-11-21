@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Dtos;
+using Ticketing.Catalog.Domain;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Models.Paging;
@@ -354,6 +355,38 @@ public sealed class CatalogRepository : ICatalogRepository
             .Where(category => requested.Contains(category.Slug) && category.IsActive)
             .OrderBy(category => category.SortOrder)
             .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Danh mục cho menu public: đang bật (IsActive), có ít nhất một sự kiện công
+    /// khai (Published/Completed) và sắp theo SortOrder. Danh mục chỉ có nháp sẽ
+    /// dẫn tới trang catalog rỗng nên không đưa vào menu.
+    /// </summary>
+    public async Task<List<EventCategory>> ListCategoriesWithPublicEventsAsync(CancellationToken ct = default)
+    {
+        var categories = await _db.EventCategories.AsNoTracking()
+            .Where(category => category.IsActive)
+            .OrderBy(category => category.SortOrder)
+            .ThenBy(category => category.Slug)
+            .ToListAsync(ct);
+
+        // Bảng rỗng (chưa seed, hoặc DB InMemory của dev/test): rơi về
+        // CategoryCatalog — nguồn canonical của backend — để menu không mất mục.
+        if (categories.Count == 0)
+        {
+            return CategoryCatalog.All
+                .Select((category, index) => EventCategory.Create(category.Slug, category.Name, index))
+                .ToList();
+        }
+
+        var categoryIdsWithPublicEvents = await (
+            from assignment in _db.EventCategoryAssignments.AsNoTracking()
+            join eventAggregate in _db.Events.AsNoTracking() on assignment.EventId equals eventAggregate.Id
+            where eventAggregate.Status == EventStatus.Published
+                || eventAggregate.Status == EventStatus.Completed
+            select assignment.CategoryId).Distinct().ToListAsync(ct);
+
+        return categories.Where(category => categoryIdsWithPublicEvents.Contains(category.Id)).ToList();
     }
 
     public async Task SaveChangesAsync(CancellationToken ct = default)

@@ -66,10 +66,3 @@ export interface PromoBannerData {
   image: string
   imageAlt?: string
 }
-
-export interface NavItem {
-  id: string
-  label: string
-  href: string
-  hasDropdown?: boolean
-}

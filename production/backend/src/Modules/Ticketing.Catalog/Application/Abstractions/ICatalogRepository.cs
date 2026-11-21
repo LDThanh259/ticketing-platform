@@ -39,6 +39,8 @@ public interface ICatalogRepository
     Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
     Task<List<EventCategory>> GetCategoriesBySlugsAsync(IEnumerable<string> slugs, CancellationToken ct = default);
+    /// <summary>Danh mục cho menu public: đang bật và có sự kiện công khai, theo SortOrder.</summary>
+    Task<List<EventCategory>> ListCategoriesWithPublicEventsAsync(CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
     Task CommitEventAsync(
         Guid eventId,

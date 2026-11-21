@@ -2,7 +2,6 @@ import type {
   Destination,
   Event,
   HeroBanner,
-  NavItem,
   PromoBannerData,
   SpecialEvent,
   Star,
@@ -401,16 +400,4 @@ export const promoBanners: PromoBannerData[] = [
     image: img('vib-card', 460, 320),
     imageAlt: 'VIB',
   },
-]
-
-/* ---------------- Nav ---------------- */
-export const navItems: NavItem[] = [
-  { id: 'nav-1', label: 'Nhạc sống', href: '#music', hasDropdown: true },
-  { id: 'nav-2', label: 'Sân khấu & Nghệ thuật', href: '#art', hasDropdown: true },
-  { id: 'nav-3', label: 'Thể Thao', href: '#sport', hasDropdown: true },
-  { id: 'nav-4', label: 'Hội thảo & Workshop', href: '#workshop', hasDropdown: true },
-  { id: 'nav-5', label: 'Tham quan & Trải nghiệm', href: '#travel', hasDropdown: true },
-  { id: 'nav-6', label: 'Khác', href: '#', hasDropdown: true },
-  { id: 'nav-7', label: 'Vé bán lại', href: '#resale' },
-  { id: 'nav-8', label: 'Blog', href: '#' },
 ]

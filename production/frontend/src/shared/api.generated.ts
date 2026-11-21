@@ -69,6 +69,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Public: danh mục đang bật (IsActive) và có ít nhất một sự kiện công khai (Published/Completed), sắp theo SortOrder. Dùng cho menu danh mục; slug là giá trị truyền cho bộ lọc `category` của GET /catalog/events. */
+        get: operations["listCatalogCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/events/{eventId}": {
         parameters: {
             query?: never;
@@ -1778,6 +1795,14 @@ export interface components {
              */
             name: string;
         };
+        EventCategoryListResponse: {
+            success: boolean;
+            data: components["schemas"]["EventCategory"][];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
         CreateEventRequest: {
             /** @description Event-specific venue name and address, associated with the selected venueId. */
             venueSnapshot?: components["schemas"]["EventVenueSnapshot"] | null;
@@ -3172,6 +3197,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventDto"];
+                };
+            };
+        };
+    };
+    listCatalogCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active categories that have public events, ordered by SortOrder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventCategoryListResponse"];
                 };
             };
         };
