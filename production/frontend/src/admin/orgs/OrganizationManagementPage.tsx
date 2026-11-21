@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Ban, Building2, CircleAlert, CirclePlus, Loader2, Pencil, Users } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataState, StatusBadge } from '../ui';
+import OrganizationFormModal from './OrganizationFormModal';
 
 type Org = {
   id: string;
@@ -15,23 +15,6 @@ type Org = {
   slug?: string | null;
 };
 type Candidate = { id: string; email?: string; displayName?: string; status: string };
-type OrganizationForm = {
-  legalName: string;
-  displayName: string;
-  slug: string;
-  ownerUserId: string;
-};
-
-const emptyForm: OrganizationForm = { legalName: '', displayName: '', slug: '', ownerUserId: '' };
-
-/** Người dùng yêu cầu giảm chuyển động thì cuộn tức thì, không cuộn mượt. */
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
 
 /**
  * Trạng thái tổ chức quy về một dạng duy nhất. API có thể trả `Active` viết
@@ -62,14 +45,11 @@ export function OrganizationManagementPage() {
   const canManage = hasPermission('identity.organizations.manage.global');
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [owners, setOwners] = useState<Candidate[]>([]);
-  const [selected, setSelected] = useState<Org | null>(null);
-  const [form, setForm] = useState<OrganizationForm>(emptyForm);
+  /** `undefined` = đóng modal, `null` = tạo mới, còn lại = đang sửa tổ chức đó. */
+  const [formTarget, setFormTarget] = useState<Org | null | undefined>(undefined);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
   /** Chỉ bật ở lần tải đầu: các lần tải lại sau khi lưu giữ nguyên bảng. */
   const [loading, setLoading] = useState(true);
-  const formPanelRef = useRef<HTMLDivElement>(null);
-  const legalNameRef = useRef<HTMLInputElement>(null);
 
   const fail = useCallback((e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại'), []);
   const load = useCallback(async () => {
@@ -88,62 +68,6 @@ export function OrganizationManagementPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  const edit = (org: Org | null) => {
-    setSelected(org);
-    setForm(
-      org
-        ? {
-            legalName: org.legalName,
-            displayName: org.displayName,
-            slug: org.slug ?? '',
-            ownerUserId: '',
-          }
-        : emptyForm
-    );
-    setError('');
-    if (!org) return;
-    // Form nằm dưới danh sách: cuộn tới và chuyển focus vào ô đầu tiên, thay vì
-    // để nút "Sửa" giữ focus trên một hàng đã ra khỏi khung nhìn.
-    window.requestAnimationFrame(() => {
-      formPanelRef.current?.scrollIntoView?.({
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-        block: 'start',
-      });
-      legalNameRef.current?.focus({ preventScroll: true });
-    });
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canManage) return;
-    setSaving(true);
-    try {
-      const body = {
-        legalName: form.legalName,
-        displayName: form.displayName,
-        slug: form.slug || null,
-        ...(selected
-          ? { expectedVersion: selected.version }
-          : { ownerUserId: form.ownerUserId }),
-      };
-      await apiFetch<Org>(
-        selected
-          ? `/api/v1/identity/organizations/${selected.id}`
-          : '/api/v1/identity/organizations',
-        {
-          method: selected ? 'PATCH' : 'POST',
-          body: JSON.stringify(body),
-        }
-      );
-      edit(null);
-      await load();
-    } catch (e) {
-      fail(e);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const disable = async (org: Org) => {
     if (!canManage || !(await confirm({
@@ -181,7 +105,7 @@ export function OrganizationManagementPage() {
           </p>
         </div>
         {canManage && (
-          <button className="btn btn-primary" type="button" onClick={() => edit(null)}>
+          <button className="btn btn-primary" type="button" onClick={() => setFormTarget(null)}>
             <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức
           </button>
         )}
@@ -253,7 +177,7 @@ export function OrganizationManagementPage() {
             icon={<Users className="t-ic" aria-hidden="true" />}
             action={
               canManage ? (
-                <button className="btn btn-secondary btn-sm" type="button" onClick={() => edit(null)}>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={() => setFormTarget(null)}>
                   <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức đầu tiên
                 </button>
               ) : undefined
@@ -287,7 +211,7 @@ export function OrganizationManagementPage() {
                       {canManage && (
                         <td>
                           <div className="t-panel-actions">
-                            <button className="btn btn-secondary btn-sm" onClick={() => edit(org)}>
+                            <button className="btn btn-secondary btn-sm" onClick={() => setFormTarget(org)}>
                               <Pencil className="t-ic t-ic-s" aria-hidden="true" /> Sửa
                             </button>
                             {org.status === 'active' && (
@@ -307,93 +231,16 @@ export function OrganizationManagementPage() {
         )}
       </div>
 
-      {canManage && (
-        <div className="t-panel" ref={formPanelRef}>
-          <div className="t-panel-hd">
-            <div>
-              <div className="t-panel-t">
-                {selected ? `Chỉnh sửa · ${selected.displayName}` : 'Tạo tổ chức'}
-              </div>
-              <div className="t-panel-x">
-                Tên hiển thị xuất hiện trong hệ thống; slug có thể để trống.
-              </div>
-            </div>
-            {selected && (
-              <button className="btn btn-ghost btn-sm" type="button" onClick={() => edit(null)}>
-                Hủy chỉnh sửa
-              </button>
-            )}
-          </div>
-          <div className="t-panel-bd">
-            <form onSubmit={submit} className="t-org-form">
-              <div className="form-group">
-                <label className="form-label" htmlFor="org-legal-name">
-                  Tên pháp lý
-                </label>
-                <input
-                  id="org-legal-name"
-                  className="form-input"
-                  ref={legalNameRef}
-                  required
-                  value={form.legalName}
-                  onChange={(event) => setForm({ ...form, legalName: event.target.value })}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="org-display-name">
-                  Tên hiển thị
-                </label>
-                <input
-                  id="org-display-name"
-                  className="form-input"
-                  required
-                  value={form.displayName}
-                  onChange={(event) => setForm({ ...form, displayName: event.target.value })}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="org-slug">
-                  Slug <span className="t-hint">(không bắt buộc)</span>
-                </label>
-                <input
-                  id="org-slug"
-                  className="form-input"
-                  value={form.slug}
-                  onChange={(event) => setForm({ ...form, slug: event.target.value })}
-                  placeholder="ten-to-chuc"
-                />
-              </div>
-              {!selected && (
-                <div className="form-group">
-                  <label className="form-label" htmlFor="org-owner">
-                    Người sở hữu
-                  </label>
-                  <select
-                    id="org-owner"
-                    className="form-select"
-                    required
-                    value={form.ownerUserId}
-                    onChange={(event) => setForm({ ...form, ownerUserId: event.target.value })}
-                  >
-                    <option value="">Chọn owner đầu tiên</option>
-                    {owners.map((owner) => (
-                      <option key={owner.id} value={owner.id}>
-                        {owner.displayName || owner.email || owner.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="t-org-form-actions">
-                {/* Nút phụ: form nằm ngay dưới danh sách, nên chỉ header mới là
-                    hành động chính của trang. */}
-                <button className="btn btn-secondary" disabled={saving}>
-                  {saving ? 'Đang lưu...' : selected ? 'Lưu thay đổi' : 'Tạo tổ chức'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {canManage && formTarget !== undefined && (
+        <OrganizationFormModal
+          org={formTarget}
+          owners={owners}
+          onClose={() => setFormTarget(undefined)}
+          onSaved={async () => {
+            setFormTarget(undefined);
+            await load();
+          }}
+        />
       )}
     </section>
   );
