@@ -93,7 +93,11 @@ export function formatEventTimeRange(startIso: string, endIso: string): string {
 
   const time = `${pad(start.getHours())}:${pad(start.getMinutes())} - ${pad(end.getHours())}:${pad(end.getMinutes())}`;
   const day = `${pad(start.getDate())}/${pad(start.getMonth() + 1)}/${start.getFullYear()}`;
-  return sameDay ? `${time}, ${day}` : `${time}, ${day}`;
+  // Sự kiện nhiều ngày (mỗi suất một ngày) phải hiện cả ngày kết thúc, không thì
+  // "19:00 - 14:00" đọc như cùng một ngày.
+  if (sameDay) return `${time}, ${day}`;
+  const endDay = `${pad(end.getDate())}/${pad(end.getMonth() + 1)}/${end.getFullYear()}`;
+  return `${time}, ${day} - ${endDay}`;
 }
 
 /** "28/08/2026" */
