@@ -130,19 +130,17 @@ export function minPriceFromShows(shows: PublicShowDto[]): number {
 }
 
 /**
- * Địa điểm hiển thị: "Tên địa điểm · Địa chỉ" — lấy từ `venueSnapshot` của BE.
- * Thiếu venue (sự kiện online hoặc organizer chưa khai báo) mới rơi về placeholder.
+ * Địa điểm hiển thị trên card: "Tên địa điểm · Quận/Huyện" — lấy từ `venueSnapshot`.
+ * Card chỉ có ~1 dòng nên KHÔNG ghép cả số nhà/đường/phường/xã (dài, bị cắt giữa dòng);
+ * trang chi tiết vẫn hiện địa chỉ đầy đủ. Thiếu venue mới rơi về placeholder.
  */
 export function locationFromEvent(event: PublicEventDto): string {
   if (event.mode === 1) return 'Sự kiện online';
   const venue = event.venueSnapshot;
   const name = venue?.name?.trim();
-  const address = [venue?.addressDetail, venue?.ward, venue?.district, venue?.province]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(', ');
-  if (name && address) return `${name} · ${address}`;
-  return name || address || 'Địa điểm sẽ cập nhật';
+  const area = venue?.district?.trim() || venue?.ward?.trim() || venue?.province?.trim();
+  if (name && area) return `${name} · ${area}`;
+  return name || area || 'Địa điểm sẽ cập nhật';
 }
 
 /** Map a backend EventDto into the display model used by the catalog UI */

@@ -231,7 +231,9 @@ it('marks a completed event as ended and shows the venue address instead of the 
 
   expect((await screen.findAllByText('Đã kết thúc')).length).toBeGreaterThan(0);
   expect(screen.queryByText(/Địa điểm sẽ cập nhật/)).not.toBeInTheDocument();
-  expect(screen.getAllByText(/Nhà hát Lớn · 1 Tràng Tiền/).length).toBeGreaterThan(0);
+  // Địa chỉ trên card là bản rút gọn: tên địa điểm · quận/huyện (không kèm số nhà/đường).
+  expect(screen.getAllByText(/Nhà hát Lớn · Hoàn Kiếm/).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/1 Tràng Tiền/)).not.toBeInTheDocument();
 });
 
 it('falls back to VND on the trending card when a legacy event has no currency', async () => {
