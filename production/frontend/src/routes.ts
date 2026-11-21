@@ -17,7 +17,6 @@ import { PaymentReviewPage } from './admin/finance/PaymentReviewPage';
 import { OrdersPage } from './operations/OrdersPage';
 import { PayoutsPage } from './admin/finance/PayoutsPage';
 import { OutboxPage } from './admin/operations/OutboxPage';
-import { MediaAssetsPage } from './admin/operations/MediaAssetsPage';
 
 // Identity pages follow BE permission policies; admin tools default to the admin role.
 // The notification inbox is session-scoped, matching its backend's [Authorize] policy.
@@ -80,10 +79,6 @@ export const adminRoutes: (AppRoute & {
   {
     name: 'Hàng chờ sự kiện', path: 'outbox', icon: 'audit', group: 'Hệ thống',
     component: OutboxPage, roleName: 'admin',
-  },
-  {
-    name: 'Tài nguyên media', path: 'media-assets', icon: 'file', group: 'Hệ thống',
-    component: MediaAssetsPage, permissionKeys: ['media.assets.read.org', 'media.assets.read.global'],
   },
   {
     name: 'Người dùng',
