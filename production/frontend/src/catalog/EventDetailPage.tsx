@@ -68,7 +68,6 @@ function EventDetail({
   const [event, setEvent] = useState<PublicEventDto | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [map, setMap] = useState<VenueMapDto | null>(null);
-  const [usingLegacyMap, setUsingLegacyMap] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<'not-found' | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -271,12 +270,10 @@ function EventDetail({
     const selectedShowId = selectedShow?.id;
     if (!selectedShowId || event?.mode === 1) {
       setMap(null);
-      setUsingLegacyMap(false);
       return;
     }
     const abort = new AbortController();
     setMap(null);
-    setUsingLegacyMap(false);
     catalogApi.getPublicShowMap(selectedShowId, abort.signal)
       .then(async (snapshot) => {
         if (abort.signal.aborted) return;
@@ -284,17 +281,12 @@ function EventDetail({
           setMap(snapshot);
           return;
         }
+        // Suất diễn chưa gắn map (legacy): dùng bản trực tiếp của địa điểm.
         const legacyMap = await catalogApi.getPublicLegacyShowMap(selectedShowId, abort.signal);
-        if (!abort.signal.aborted) {
-          setMap(legacyMap);
-          setUsingLegacyMap(legacyMap !== null);
-        }
+        if (!abort.signal.aborted) setMap(legacyMap);
       })
       .catch(() => {
-        if (!abort.signal.aborted) {
-          setMap(null);
-          setUsingLegacyMap(false);
-        }
+        if (!abort.signal.aborted) setMap(null);
       });
     return () => abort.abort();
   }, [event?.mode, selectedShow?.id]);
@@ -452,12 +444,6 @@ function EventDetail({
               <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-full bg-emerald-500" /> Đang chọn</span>
               <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-3 w-3 rounded-full bg-rose-500" /> Không chọn được</span>
             </div>
-
-            {usingLegacyMap && (
-              <p role="status" className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-                Sơ đồ tương thích legacy/chưa gán (không giới hạn theo tuổi sự kiện): đây là bản trực tiếp của địa điểm, không phải ảnh chụp bất biến của suất diễn.
-              </p>
-            )}
 
             <div className="min-h-[28rem] flex-1 overflow-hidden rounded-xl bg-black">
               {map && availability ? (

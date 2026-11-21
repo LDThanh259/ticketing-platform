@@ -62,7 +62,10 @@ it('loads the real unqueried API, pages via URL, and restores back/reload state'
   fireEvent.click(screen.getByRole('button', { name: 'History back' }));
   expect(await screen.findByText('Event 1')).toBeInTheDocument();
   expect(url().searchParams.has('page')).toBe(false);
-  expect(fetchStub).toHaveBeenCalledTimes(3);
+  // Quay lại trang đã tải: giữ nguyên danh sách đã có, không gọi API lần nữa
+  // (fetch lại sẽ thay cả danh sách bằng đúng trang 1 — đúng lỗi người dùng gặp).
+  expect(screen.getByText('Event 3')).toBeInTheDocument();
+  expect(fetchStub).toHaveBeenCalledTimes(2);
   expect(fetchStub.mock.calls[0][0]).toMatch(/\/api\/catalog\/events\?/);
   view.unmount();
   mount(savedUrl);
