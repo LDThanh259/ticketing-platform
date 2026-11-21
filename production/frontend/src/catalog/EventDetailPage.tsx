@@ -416,9 +416,12 @@ function EventDetail({
   );
   if (error || !event) return <main className="page"><ErrorState onRetry={() => setAttempt((n) => n + 1)} /></main>;
 
-  const location = event.mode === 1 ? 'Sự kiện online' : venue
-    ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ')
-    : 'Địa điểm đang cập nhật';
+  const location = event.mode === 1
+    ? 'Sự kiện online'
+    : [venue?.addressDetail, venue?.ward, venue?.district, venue?.province]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        .join(', ') || 'Địa điểm đang cập nhật';
   const venueName = venue?.name ?? (event.mode === 1 ? 'Sự kiện online' : 'Địa điểm đang cập nhật');
 
   if (bookingMode) {
@@ -653,10 +656,17 @@ function EventDetail({
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
             <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8 md:flex-[0_0_37%]">
-              <span className="mb-3 w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
-                {event.categories?.[0]?.name ?? event.categoryName
-                  ?? (event.categorySlugs?.[0] ? getCategoryName(event.categorySlugs[0]) : 'Sự kiện')}
-              </span>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
+                  {event.categories?.[0]?.name ?? event.categoryName
+                    ?? (event.categorySlugs?.[0] ? getCategoryName(event.categorySlugs[0]) : 'Sự kiện')}
+                </span>
+                {event.status === 3 && (
+                  <span className="w-fit rounded-full bg-orange-500/15 px-3 py-1 text-[11px] font-black uppercase tracking-wide text-orange-300">
+                    Đã kết thúc
+                  </span>
+                )}
+              </div>
 
               <h1 className="text-2xl font-black leading-tight text-ink sm:text-3xl">
                 {event.title}
@@ -685,7 +695,6 @@ function EventDetail({
                 </span>
               </div>
 
-              {event.status === 3 && <p className="mt-2 text-sm font-semibold text-muted">Sự kiện đã kết thúc</p>}
               {event.status === 2 && event.shows.some((show) => show.ticketTypes.length > 0) ? (
                 <>
                   <button
@@ -702,7 +711,7 @@ function EventDetail({
                 </>
               ) : (
                 <p role="status" className="mt-4 text-sm text-muted">
-                  {event.status === 3 ? 'Sự kiện đã kết thúc.' : 'Sự kiện chưa có hạng vé mở bán.'}
+                  {event.status === 3 ? 'Không thể đặt vé cho sự kiện này.' : 'Sự kiện chưa có hạng vé mở bán.'}
                 </p>
               )}
             </div>

@@ -17,6 +17,8 @@ export interface Event {
   /** small tag shown on the image corner */
   badge?: string
   location?: string
+  /** true = sự kiện đã kết thúc (Completed hoặc đã qua thời gian) → thẻ gắn nhãn "Đã kết thúc" */
+  ended?: boolean
 }
 
 /** Large hero banner slide */
