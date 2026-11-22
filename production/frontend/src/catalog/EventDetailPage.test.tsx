@@ -82,7 +82,7 @@ it('renders the assigned immutable map for the selected show', async () => {
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(false);
 });
 
-it('falls back to the explicit legacy/unassigned map after snapshot 404 and labels its mutable semantics', async () => {
+it('falls back to the explicit legacy/unassigned map after snapshot 404', async () => {
   const fetch = vi.fn(async (url: string) => {
     if (url.endsWith('/availability')) return response({ showId: 'show', snapshotVersion: 1, serverTime: '2026-10-01T10:00:00Z', seats: [], buckets: [] });
     if (url.endsWith('/api/catalog/shows/show/legacy-map')) return response({
@@ -97,8 +97,9 @@ it('falls back to the explicit legacy/unassigned map after snapshot 404 and labe
   await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/legacy-map'))).toBe(true));
   await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 50)); });
   expect(await screen.findByText('Public map geometry')).toBeInTheDocument();
-  expect(screen.getByText(/bản trực tiếp.*không phải ảnh chụp bất biến/i)).toBeInTheDocument();
-  expect(screen.getByText(/legacy\/chưa gán.*không giới hạn theo tuổi sự kiện/i)).toBeInTheDocument();
+  // Không còn dải cảnh báo "legacy/chưa gán": bản đồ dự phòng vẫn dùng nhưng không
+  // dán nhãn kỹ thuật lên màn hình khách.
+  expect(screen.queryByText(/tương thích legacy/i)).not.toBeInTheDocument();
   const urls = fetch.mock.calls.map(([url]) => url);
   const snapshotIndex = urls.findIndex((url) => url.endsWith('/api/catalog/shows/show/map'));
   const legacyIndex = urls.findIndex((url) => url.endsWith('/api/catalog/shows/show/legacy-map'));

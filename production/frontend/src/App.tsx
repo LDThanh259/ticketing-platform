@@ -116,7 +116,11 @@ export function App() {
           <Route element={<PublicLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/catalog" element={<CatalogPage />} />
-            <Route path="/event/:id/booking" element={<EventBookingPage />} />
+            {/* Chọn vé/hold là phiên mua hàng: phải đăng nhập trước khi vào màn này.
+                ProtectedRoute đưa qua /auth?redirect=... rồi quay lại đúng URL. */}
+            <Route element={<ProtectedRoute />}>
+              <Route path="/event/:id/booking" element={<EventBookingPage />} />
+            </Route>
             <Route path="/event/:id" element={<EventDetailPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/auth" element={<AuthPageWithRedirect />} />
