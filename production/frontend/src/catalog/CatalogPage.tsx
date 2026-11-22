@@ -66,6 +66,13 @@ export default function CatalogPage() {
       setSearchParams(next, { replace: true });
       return () => controller.abort();
     }
+    // Trang đã có dữ liệu (Back/Forward, hoặc effect chạy lại): giữ nguyên danh sách
+    // đang tải dở. Fetch lại ở đây sẽ thay cả danh sách bằng đúng một trang.
+    if (!isNewQuery && !isInitialLoad && requestedPage <= loadedPageRef.current) {
+      setLoading(false);
+      setLoadingMore(false);
+      return () => controller.abort();
+    }
     const append = !isNewQuery && requestedPage > 1 && requestedPage > loadedPageRef.current;
     if (append) setLoadingMore(true);
     else setLoading(true);

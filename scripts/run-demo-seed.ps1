@@ -1,5 +1,7 @@
 param(
     [switch]$Check,
+    # Chỉ nạp 30 sự kiện mẫu (9 danh mục, 3 BTC) — không đụng seed 3 sự kiện gốc.
+    [switch]$BulkOnly,
     # Local/MinIO: phải trùng Media__StorageProvider của API trong Compose, nếu không
     # media_assets sẽ ghi provider khác với provider API đang dùng để đọc object.
     [ValidateSet('MinIO', 'Local')]
@@ -75,6 +77,7 @@ try {
         '--media-root=/media'
     )
     if ($Check) { $dockerArgs += '--check' }
+    if ($BulkOnly) { $dockerArgs += '--bulk-only' }
 
     & docker @dockerArgs
     if ($LASTEXITCODE -ne 0) {

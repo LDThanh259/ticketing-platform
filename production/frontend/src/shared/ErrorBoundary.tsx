@@ -21,8 +21,11 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, { fa
   }
 }
 
-/** Changing history entries clears a failed page without exposing its exception. */
+/** Changing pages clears a failed page without exposing its exception. */
 export function RouteErrorBoundary({ children }: React.PropsWithChildren) {
   const location = useLocation();
-  return <ErrorBoundary key={location.key}>{children}</ErrorBoundary>;
+  // Chỉ đổi *trang* mới xoá lỗi. Key theo `location.key` khiến mỗi lần đổi query
+  // (phân trang, bộ lọc, sort) tạo history entry mới → remount cả cây route, làm
+  // trang catalog mất danh sách đã tải và chỉ còn đúng 1 trang.
+  return <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>;
 }
