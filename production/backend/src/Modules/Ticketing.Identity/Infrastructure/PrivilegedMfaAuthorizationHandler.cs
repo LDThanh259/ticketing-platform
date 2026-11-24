@@ -8,9 +8,11 @@ namespace Ticketing.Identity.Infrastructure;
 /// <summary>
 /// Handler cho policy "PrivilegedMfa" (IDENTITY-042):
 ///
+///   - Chưa xác thực → không Succeed (authorization upstream quyết 401/403). Kiểm tra
+///     này LUÔN chạy trước, kể cả khi MfaOptions.Enabled = false: fail-open chỉ bỏ
+///     qua bằng chứng MFA, không bao giờ bỏ qua xác thực.
 ///   - MfaOptions.Enabled = false → Succeed (fail-open: rollback/môi trường chưa
 ///     có MFA ở IdP — phải log rõ lúc startup, xem IdentityModuleExtensions).
-///   - Chưa xác thực → không Succeed (authorization upstream quyết 401/403).
 ///   - Phiên đã xác thực nhưng KHÔNG có bằng chứng MFA (acr/amr) → Fail (403)
 ///     fail-closed, KHÔNG phân biệt role: endpoint đã khai [Authorize] policy này
 ///     là endpoint đặc quyền, ai tới đây cũng phải có phiên mạnh.
@@ -32,17 +34,19 @@ public sealed class PrivilegedMfaAuthorizationHandler(
 
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PrivilegedMfaRequirement requirement)
     {
-        if (!options.Enabled)
-        {
-            // Feature off (dev/rollback) — policy không chặn.
-            context.Succeed(requirement);
-            return Task.CompletedTask;
-        }
-
         var user = context.User;
         if (user.Identity?.IsAuthenticated != true)
         {
             // Chưa xác thực: để authorization upstream trả 401/403 theo chuẩn hiện có.
+            // Đặt TRƯỚC nhánh fail-open bên dưới — nếu không, Mfa:Enabled=false sẽ mở
+            // cửa cho cả request anonymous vì policy này không có RequireAuthenticatedUser.
+            return Task.CompletedTask;
+        }
+
+        if (!options.Enabled)
+        {
+            // Feature off (dev/rollback) — chỉ bỏ qua bằng chứng MFA, không bỏ xác thực.
+            context.Succeed(requirement);
             return Task.CompletedTask;
         }
 
