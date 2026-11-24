@@ -32,10 +32,11 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage runtime — Nginx serve static + reverse proxy
 # ---------------------------------------------------------------------------
-FROM nginx:1.29-alpine AS final
+FROM nginx:1.30-alpine AS final
 # Base Alpine của nginx nhúng sẵn openssl/brotli/c-ares bản cũ: 1.27-alpine mang 70
-# CVE (67 HIGH, 3 CRITICAL) và 1.29-alpine vẫn còn 58 — trivy gate ở CI fail.
-# `apk upgrade` kéo bản vá mới nhất trong repo Alpine 3.23, đã kiểm về 0 finding.
+# CVE (67 HIGH, 3 CRITICAL), 1.29-alpine còn 58 — trivy gate ở CI fail. 1.30 là
+# mainline mới nhất (Alpine 3.24); `apk upgrade` kéo bản vá mới nhất trong repo,
+# đã kiểm về 0 finding.
 RUN apk upgrade --no-cache
 # Cùng hợp đồng với image .NET: label + env GIT_SHA để CI/deploy xác minh đúng
 # commit đang chạy (docker inspect ... .Config.Labels / .Config.Env).
