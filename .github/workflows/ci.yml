@@ -487,14 +487,15 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       # Mỗi image là MỘT package riêng (GHCR coi tên repository là package, không
-      # phải tag). Worker/frontend dùng đường dẫn lồng: <repo>/ticket-issuance-worker,
-      # <repo>/frontend — nếu push chung tên, tag của chúng sẽ lẫn vào package API.
+      # phải tag) và tên package = tên service trong compose: backend,
+      # ticket-issuance-worker, frontend. Nếu push chung một tên, tag của chúng sẽ
+      # lẫn vào cùng một package.
       - name: Publish API image to GHCR
         id: publish-api
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/backend"
           docker tag "ticketing-api:$GITHUB_SHA" "$image:$GITHUB_SHA"
           docker push "$image:$GITHUB_SHA"
           digest="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .RepoDigests 0}}')"
