@@ -358,7 +358,9 @@ jobs:
       POSTGRES_HOST_PORT: 5432
       BACKEND_HOST_PORT: 8080
       FRONTEND_HOST_PORT: 8081
-      MEDIA_STORAGE_PROVIDER: MinIO
+      # MinIO images were deleted from Docker Hub (minio/minio, minio/mc), so the
+      # integration stack uses the built-in local-disk storage provider instead.
+      MEDIA_STORAGE_PROVIDER: Local
     steps:
       - uses: actions/checkout@v5
 
@@ -375,18 +377,21 @@ jobs:
           printf 'REDIS_PASSWORD=%s\n' "$redis_password" >> "$GITHUB_ENV"
 
       - name: Build and start integrated environment
-        run: docker compose -f production/docker-compose.yml up -d --build
+        run: |
+          docker compose version
+          docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml config -q
+          docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml up -d --build
 
       - name: Run real smoke checks
         run: node scripts/smoke.mjs
 
       - name: Show integration logs on failure
         if: failure()
-        run: docker compose -f production/docker-compose.yml logs --no-color
+        run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml logs --no-color
 
       - name: Tear down integrated environment
         if: always()
-        run: docker compose -f production/docker-compose.yml down -v
+        run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml down -v
 
   publish-api-image:
     name: Build, scan, and publish API image

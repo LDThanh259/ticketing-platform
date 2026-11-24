@@ -1,0 +1,44 @@
+# CI override for the `verify-integration` job.
+#
+# MinIO deleted its public images: `docker pull minio/minio` and `docker pull minio/mc`
+# both fail with "pull access denied ... repository does not exist or may require
+# 'docker login'" (Quay and Bitnami copies were pulled too, so there is no drop-in
+# mirror). The CI smoke test never uploads media — it only asserts that
+# /api/admin/media rejects guests — and the media module already ships a
+# `LocalStorageProvider` selected by `Media:StorageProvider`.
+#
+# Therefore CI runs the same stack on local disk storage and keeps MinIO out of the
+# pull set entirely. Apply with:
+#   docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml up -d --build
+#
+# Requires Docker Compose >= 2.24 (for the `!override` tag below).
+
+services:
+  # Keep MinIO and its bucket bootstrap out of `docker compose up` (and out of the
+  # pull set) unless someone opts in with `--profile minio`.
+  minio:
+    profiles: ["minio"]
+
+  minio-init:
+    profiles: ["minio"]
+
+  backend:
+    # `!override` replaces the base `depends_on` block instead of merging with it, so
+    # the minio / minio-init conditions are dropped rather than waiting on a service
+    # that is disabled by profile.
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        # Cache availability must not gate authoritative database reads.
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      data-protection-keys-init:
+        condition: service_completed_successfully
+      auth-certificate-store-init:
+        condition: service_completed_successfully
+      qr-key-init:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
