@@ -68,14 +68,19 @@ RUN for app in api ticket-issuance; do \
 # ---------------------------------------------------------------------------
 # Stage runtime — image ASP.NET nhỏ nhất phù hợp (net10.0), chạy non-root
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS api-runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS api-runtime
 WORKDIR /app
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA
 ENV GIT_SHA=$GIT_SHA
 
-# curl cho HEALTHCHECK (image aspnet không kèm sẵn curl)
+# curl cho HEALTHCHECK (image aspnet không kèm sẵn curl).
+# --only-upgrade apt/libapt-pkg6.0t64: bản 2.8.3 của base noble mang
+# CVE-2026-109518 (HIGH) và trivy gate ở CI fail khi còn. Chỉ nâng đúng hai gói
+# này, không `upgrade` toàn bộ, để ffmpeg (pin 7:6.1.1-3ubuntu5) không bị kéo
+# sang phiên bản khác.
 RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0t64 \
     && apt-get install -y --no-install-recommends curl ffmpeg=7:6.1.1-3ubuntu5 \
     && ffmpeg -version | head -n 1 \
     && rm -rf /var/lib/apt/lists/*
@@ -104,13 +109,15 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 ENTRYPOINT ["dotnet", "Ticketing.Api.dll"]
 
 # The worker image is an explicit target; keep it before the API's default target.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS ticket-issuance-worker
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS ticket-issuance-worker
 WORKDIR /app
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA
 ENV GIT_SHA=$GIT_SHA
 
+# Cùng lý do vá apt như stage api-runtime (CVE-2026-109518).
 RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0t64 \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
