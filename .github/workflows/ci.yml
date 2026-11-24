@@ -361,10 +361,6 @@ jobs:
       # MinIO images were deleted from Docker Hub (minio/minio, minio/mc), so the
       # integration stack uses the built-in local-disk storage provider instead.
       MEDIA_STORAGE_PROVIDER: Local
-      # The smoke test asserts guests get 401 on POST /api/v1/outbox/events. The
-      # compose default (IDENTITY_MFA_ENABLED=false) makes the PrivilegedMfa policy
-      # fail open for anonymous callers, which answers 202 instead.
-      IDENTITY_MFA_ENABLED: "true"
     steps:
       - uses: actions/checkout@v5
 

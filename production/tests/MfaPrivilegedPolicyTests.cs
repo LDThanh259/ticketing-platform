@@ -157,6 +157,23 @@ public class MfaPrivilegedPolicyTests : IClassFixture<WebApplicationFactory<Prog
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
     }
 
+    /// <summary>Fail-open chỉ bỏ bằng chứng MFA, KHÔNG bỏ xác thực: Mfa:Enabled=false mà
+    /// request anonymous vẫn phải bị 401. Policy này chỉ khai requirement, không có
+    /// RequireAuthenticatedUser, nên handler phải tự chặn ở nhánh chưa xác thực.</summary>
+    [Fact]
+    public async Task MfaDisabled_Anonymous_IsRejected_401()
+    {
+        var factory = IsolatedFactory();
+        factory = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Identity:Mfa:Enabled", "false"));
+
+        var client = factory.CreateClient();
+
+        var res = await client.GetAsync("/api/v1/identity/users");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
     /// <summary>Bằng chứng âm tính: bearer JWT TỰ KÝ khai admin + acr/amr phải bị 401
     /// (server validate chữ ký trước khi claim có nghĩa — client không tự gán được MFA).</summary>
     [Fact]
