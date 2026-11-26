@@ -82,6 +82,11 @@ const accountMessages = {
       emptyDescription: 'Hiện chưa có API để liệt kê hoặc đăng xuất phiên đăng nhập. Chúng tôi sẽ hiển thị thông tin khi tính năng sẵn sàng.',
     },
     tickets: {
+      filters: 'Bộ lọc', applyFilters: 'Áp dụng', selectEvent: 'Chọn sự kiện', selectTicket: 'Chọn vé',
+      electronicTicket: 'VÉ ĐIỆN TỬ', presentTicket: 'Mở mã QR vào cổng', previousTicket: 'Vé trước', nextTicket: 'Vé tiếp theo',
+      ticketPosition: (current: number, total: number) => `Vé ${current} / ${total}`,
+      selectedEvent: 'Sự kiện đã chọn', issuedTickets: 'Vé đã cấp', missingTickets: 'Chưa thấy vé của bạn?',
+      missingTicketsHint: 'Vé sẽ xuất hiện sau khi thanh toán được xác nhận.',
       eyebrow: 'VÍ VÉ', title: 'Vé của tôi', description: 'Xem vé đã cấp và mở mã QR khi đến sự kiện.',
       tabsLabel: 'Lọc vé', tabs: { all: 'Tất cả', upcoming: 'Sắp tới', past: 'Đã bắt đầu', cancelled: 'Đã thu hồi' },
       fromDate: 'Suất diễn từ ngày', toDate: 'Đến ngày', clearDates: 'Xóa ngày lọc',
@@ -186,6 +191,11 @@ const accountMessages = {
       emptyDescription: 'There is no API yet to list or sign out login sessions. Device details will appear when this feature is ready.',
     },
     tickets: {
+      filters: 'Filters', applyFilters: 'Apply', selectEvent: 'Select event', selectTicket: 'Select ticket',
+      electronicTicket: 'E-TICKET', presentTicket: 'Open entry QR code', previousTicket: 'Previous ticket', nextTicket: 'Next ticket',
+      ticketPosition: (current: number, total: number) => `Ticket ${current} / ${total}`,
+      selectedEvent: 'Selected event', issuedTickets: 'Issued tickets', missingTickets: 'Cannot find your tickets?',
+      missingTicketsHint: 'Tickets appear after your payment is confirmed.',
       eyebrow: 'TICKET WALLET', title: 'My tickets', description: 'View issued tickets and open the QR code at the event.',
       tabsLabel: 'Filter tickets', tabs: { all: 'All', upcoming: 'Upcoming', past: 'Started', cancelled: 'Revoked' },
       fromDate: 'Show date from', toDate: 'Through date', clearDates: 'Clear dates',

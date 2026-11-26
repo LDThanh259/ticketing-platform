@@ -147,10 +147,10 @@ export default function Footer() {
             <li>
               <a
                 href="mailto:support@ticketbox.vn"
-                className="flex items-center gap-2 text-sm font-semibold text-white transition hover:text-brand"
+                className="flex min-w-0 items-start gap-2 text-sm font-semibold text-white transition hover:text-brand"
               >
-                <Mail className="h-4 w-4 text-brand" />
-                support@ticketbox.vn
+                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">support@ticketbox.vn</span>
               </a>
             </li>
           </Column>

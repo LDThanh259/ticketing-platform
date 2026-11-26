@@ -610,6 +610,29 @@ it('cancels the hold through DELETE and forgets the stored pointer', async () =>
 });
 
 describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
+  it('shows success for a paid order even after the hold deadline and never offers payment again', async () => {
+    fetchMock.mockImplementation(withOrderLookup(
+      { ...HOLD, expiresAt: '2020-01-01T00:00:00Z', effectiveStatus: 'Converted' },
+      { ...ORDER, status: 'Paid' },
+    ));
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+    expect(await screen.findByRole('heading', { name: 'Đặt vé thành công!' })).toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đơn hàng không còn hiệu lực/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(orderCalls()).toHaveLength(0);
+  });
+
+  it.each(['Cancelled', 'LateSuccessRefundPending'])('shows the server terminal status %s without offering another payment', async (status) => {
+    fetchMock.mockImplementation(withOrderLookup(HOLD, { ...ORDER, status }));
+    checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+    open();
+    await screen.findByRole('link', { name: 'Về trang sự kiện' });
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    expect(orderCalls()).toHaveLength(0);
+  });
   it('shows the existing order and payment choices instead of the buyer form', async () => {
     fetchMock.mockImplementation(withOrderLookup());
     checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
