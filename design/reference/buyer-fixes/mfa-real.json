@@ -1,0 +1,75 @@
+{
+  "requests": [
+    {
+      "path": "/api/v1/account/register",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/confirm-email",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/setup",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/confirm",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/status",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/login/mfa",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/login/mfa",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/recovery-codes/regenerate",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/disable",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/status",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "checks": [
+    "MFA confirm generates real recovery codes",
+    "MFA is enabled",
+    "Strong session can disable MFA",
+    "Real MFA tokens persist in identity.user_tokens"
+  ]
+}

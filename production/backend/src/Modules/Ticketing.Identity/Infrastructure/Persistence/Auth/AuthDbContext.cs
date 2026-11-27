@@ -27,8 +27,8 @@ public sealed class AuthDbContext : IdentityUserContext<ApplicationUser, Guid>
         base.OnModelCreating(builder);
 
         // AuthDbContext chỉ sở hữu 4 bảng OpenIddict trong schema `auth`.
-        // Các bảng ASP.NET Identity (users/roles/user_roles/...) thuộc IdentityDbContext
-        // (schema identity) -> ExcludeFromMigrations để không context nào tạo hai lần.
+        // ASP.NET Identity luôn dùng schema identity. Các user stores được sửa bởi
+        // RepairIdentityUserStores sau các migration Auth cũ; không tạo lại qua model này.
         builder.HasDefaultSchema("auth");
         builder.UseOpenIddict<Guid>();
 
