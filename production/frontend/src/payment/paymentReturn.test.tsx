@@ -69,7 +69,8 @@ describe('VNPay browser return', () => {
     renderAt('/payment/return?vnp_ResponseCode=00', <PaymentReturnPage />);
 
     expect(await screen.findByText('Chờ thanh toán')).toBeInTheDocument();
-    expect(screen.getByText(/Đang xác minh thanh toán/)).toBeInTheDocument();
+    expect(screen.getByText(/Đang chờ xác nhận thanh toán/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Mở ví vé của tôi' })).toHaveAttribute('href', '/account/tickets');
     expect(screen.getByRole('button', { name: 'Tải lại trạng thái' })).toBeInTheDocument();
     // Không tuyên bố Paid dù provider báo mã 00.
     expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();

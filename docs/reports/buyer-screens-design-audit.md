@@ -2,6 +2,8 @@
 
 Ngày kiểm tra: **27/11/2026**, múi giờ **Asia/Ho_Chi_Minh**. Nguồn giao diện: Docker tại `http://localhost:3000`.
 
+**Cập nhật sau audit:** MFA đã sửa và kiểm tra thật; hold/quote/order, reset mật khẩu và footer đã được xử lý trong [báo cáo sửa luồng người mua](buyer-flow-fixes.md). Nội dung và ảnh bên dưới giữ nguyên như bằng chứng audit ban đầu; các frame `.pen` chưa đồng bộ đợt sửa mới vì MCP Pencil đang chặn quyền thực thi.
+
 ## Kết quả bàn giao
 
 - Chụp giao diện hiện tại trước khi dựng từng màn; lưu cả ảnh viewport và ảnh toàn trang ở **1440 × 1000** và **390 × 844**.

@@ -22,3 +22,18 @@
 - Chưa xác minh giao dịch online thành công end-to-end: sự kiện demo dùng VND không được PayPal hỗ trợ; VNPay đang tắt trong cấu hình local. Không bật provider hoặc thay đổi currency để giả lập giao dịch thật. Các kiểm thử settlement PostgreSQL kiểm tra logic backend, không chứng minh cổng thanh toán nhận tiền.
 
 Bằng chứng route/status: `design/reference/buyer-fixes/api-full.json`.
+
+## 3. Tinh gọn UI người mua
+
+- Chụp Docker trước khi sửa ở 1440px và 390px; ảnh trong `design/reference/buyer-fixes/before/`.
+- Footer còn thương hiệu, liên kết sự kiện/ví vé/điều khoản, điện thoại, email và dòng doanh nghiệp. Bỏ link `#`, social/app store giả, các cột dài và nút đổi ngôn ngữ không hoạt động. Tiếp tục mặc định tiếng Việt.
+- Chiều cao footer: desktop 662,5 → 178px; mobile 1.255 → 278px. Không tràn ngang tại hai kích thước chụp.
+- Đăng nhập/đăng ký dùng nội dung dành cho người mua; đăng ký có tiêu đề riêng. Điều khoản mô tả đúng lúc bắt đầu giữ vé và dùng deadline đang hiển thị, không hứa cứng 15 phút.
+- Trang VNPay return dùng màu tối chung, thông báo dễ hiểu, có liên kết ví vé. Trạng thái vẫn đọc từ API; query URL không được dùng để đánh dấu Paid. Nút kiểm tra lại có trạng thái disabled khi tải. Ảnh kiểm tra phát hiện nền trắng cũ làm chữ/nút quá nhạt, đã sửa cùng bộ token.
+- Kiểm thử frontend: 64 test auth/checkout/wallet và 13 test payment return pass; typecheck, lint, Docker production build pass. Backend bổ sung hai API test thiếu policy/đổi version đều pass.
+- Ảnh checkout và VNPay return đã đăng nhập dùng đơn/hold thật và sessionStorage chứa resource ID do script khôi phục; không giả lập API. Đây là kiểm tra màn khôi phục đơn, không phải bằng chứng toàn bộ thao tác mua bằng UI hoặc thanh toán thành công. Ảnh `before/checkout-without-browser-pointer-1440.png` là lần mở trực tiếp không có con trỏ browser, chỉ là trạng thái fallback; không tính là checkout thành công.
+- Các ảnh payment-return không đăng nhập trong manifest public thực tế là màn login redirect. Xem `after/payment-return-auth-*.png` cho màn kết quả thật đã đăng nhập. Các ảnh sau sửa còn lại trong `after/`.
+
+### Phần design bị chặn
+
+MCP Pencil vẫn đọc được trạng thái ứng dụng và hướng dẫn, nhưng `pencil.execute` (cả lệnh đọc cấu trúc canvas) bị trả `MCP tool call requires approval, but approval policy is never`. Vì vậy chưa thể cập nhật `design/ticketing.pen`, chưa đồng bộ hai component `Site / Footer / Desktop` và `Site / Footer / Mobile`. Không chỉnh file `.pen` bằng filesystem để vượt quyền của MCP. Cần cấp lại quyền thực thi Pencil rồi đồng bộ theo ảnh Docker sau sửa.

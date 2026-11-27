@@ -81,7 +81,7 @@
       "status": 201
     },
     {
-      "path": "/api/booking/holds/3ac39140-5484-45dc-a61c-33d8354bbd21/quote",
+      "path": "/api/booking/holds/8d9574e0-9a9d-4eea-a3d0-1469e32d9c0a/quote",
       "method": "GET",
       "status": 200
     },
@@ -96,7 +96,7 @@
       "status": 409
     },
     {
-      "path": "/api/booking/orders/b9544b19-0036-488c-9b1e-a73bab1384e2/cancel",
+      "path": "/api/booking/orders/6c0f913a-d1f9-4f76-a3fa-898645894ce4/cancel",
       "method": "POST",
       "status": 200
     },
@@ -135,6 +135,8 @@
     "Real API creates hold",
     "Active VND fee policy is applied to quote",
     "Real API creates pending order from hold and quote",
+    "Restored checkout 1440 reads real order",
+    "Restored checkout 390 reads real order",
     "PayPal rejects unsupported VND explicitly; no fake payment success",
     "Password reset permits new password, rejects old password and token reuse"
   ]
