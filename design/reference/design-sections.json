@@ -1,0 +1,771 @@
+{
+  "document": "design/ticketing.pen",
+  "sectionCount": 15,
+  "preservedFrames": 146,
+  "sections": [
+    {
+      "id": "YG0JQ",
+      "name": "00 · Hệ thống thiết kế & hướng dẫn",
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 8488,
+        "height": 2608
+      },
+      "frames": [
+        {
+          "id": "kzKnY",
+          "name": "Ticketing UI Kit"
+        },
+        {
+          "id": "dbD85",
+          "name": "Website / Layout chung / Docker 2026-11-27"
+        },
+        {
+          "id": "mKqft",
+          "name": "Người mua / Hướng dẫn đọc design và phạm vi kiểm tra"
+        },
+        {
+          "id": "jueCc",
+          "name": "Người mua / UI Kit / Biểu mẫu và trạng thái"
+        }
+      ]
+    },
+    {
+      "id": "LfaaJ",
+      "name": "01 · Trang chủ",
+      "bounds": {
+        "x": 9000,
+        "y": 0,
+        "width": 5628,
+        "height": 7630.5
+      },
+      "frames": [
+        {
+          "id": "q1s7W0",
+          "name": "Trang chủ / Desktop"
+        },
+        {
+          "id": "HnQY5",
+          "name": "Trang chủ / Mobile"
+        },
+        {
+          "id": "UAvmH",
+          "name": "Trang chủ · Docker Desktop · Dữ liệu thật"
+        },
+        {
+          "id": "NdIT5",
+          "name": "Trang chủ · Docker Mobile · Dữ liệu thật"
+        },
+        {
+          "id": "a00DoP",
+          "name": "div"
+        }
+      ]
+    },
+    {
+      "id": "shec7",
+      "name": "02 · Khám phá & tìm kiếm sự kiện",
+      "bounds": {
+        "x": 0,
+        "y": 7870.5,
+        "width": 8120,
+        "height": 7776
+      },
+      "frames": [
+        {
+          "id": "BssfD",
+          "name": "Người mua / Tìm kiếm sự kiện / Desktop / Docker"
+        },
+        {
+          "id": "pKjbT",
+          "name": "Người mua / Tìm kiếm sự kiện / Mobile / Docker"
+        },
+        {
+          "id": "L9JCw",
+          "name": "Người mua / Tìm kiếm / Không có kết quả / Desktop / Docker"
+        },
+        {
+          "id": "qyJIZ",
+          "name": "Người mua / Tìm kiếm / Không có kết quả / Mobile / Docker"
+        },
+        {
+          "id": "f9y4Fh",
+          "name": "Người mua / Tìm kiếm / Bộ lọc mở / Desktop / Docker"
+        },
+        {
+          "id": "lGBQ4",
+          "name": "Người mua / Tìm kiếm / Bộ lọc mở / Mobile / Docker"
+        },
+        {
+          "id": "vbkwx",
+          "name": "Người mua / Tìm kiếm / Lọc theo ngày mở / Desktop / Docker"
+        },
+        {
+          "id": "Q4U5g",
+          "name": "Người mua / Tìm kiếm / Lọc theo ngày mở / Mobile / Docker"
+        },
+        {
+          "id": "Sa9e8",
+          "name": "Người mua / Tìm kiếm / Lỗi tải sự kiện / Desktop / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "VJqij",
+          "name": "Người mua / Tìm kiếm / Lỗi tải sự kiện / Mobile / UI demo · Trạng thái kiểm soát"
+        }
+      ]
+    },
+    {
+      "id": "Qvp82",
+      "name": "03 · Chi tiết sự kiện",
+      "bounds": {
+        "x": 9000,
+        "y": 7870.5,
+        "width": 8120,
+        "height": 5987.5
+      },
+      "frames": [
+        {
+          "id": "EYGdr",
+          "name": "Chi tiết sự kiện / UI Kit / Docker"
+        },
+        {
+          "id": "WekQx",
+          "name": "Chi tiết sự kiện / Desktop / Mặc định"
+        },
+        {
+          "id": "XihaF",
+          "name": "Chi tiết sự kiện / Mobile / Mặc định"
+        },
+        {
+          "id": "BV6Xu",
+          "name": "Chi tiết sự kiện / Desktop / Mở thông tin vé"
+        },
+        {
+          "id": "B9MPf7",
+          "name": "Chi tiết sự kiện / Mobile / Mở thông tin vé"
+        },
+        {
+          "id": "AyheJ",
+          "name": "Chi tiết sự kiện · Docker Desktop · Dữ liệu thật"
+        },
+        {
+          "id": "VW1en",
+          "name": "Chi tiết sự kiện · Docker Mobile · Dữ liệu thật"
+        },
+        {
+          "id": "euKeb",
+          "name": "Người mua / Sự kiện / Đã kết thúc / Desktop / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "rXYeT",
+          "name": "Người mua / Sự kiện / Đã kết thúc / Mobile / UI demo · Trạng thái kiểm soát"
+        }
+      ]
+    },
+    {
+      "id": "v0KiW",
+      "name": "04 · Chọn vé & sơ đồ chỗ ngồi",
+      "bounds": {
+        "x": 0,
+        "y": 15886.5,
+        "width": 4060,
+        "height": 2009
+      },
+      "frames": [
+        {
+          "id": "MmnwE",
+          "name": "Người mua / Chọn vé / Sơ đồ chỗ ngồi / Desktop / Docker"
+        },
+        {
+          "id": "VtiK8",
+          "name": "Người mua / Chọn vé / Sơ đồ chỗ ngồi / Mobile / Docker"
+        },
+        {
+          "id": "q3gd8k",
+          "name": "Người mua / Chọn vé / Đã chọn vé đứng / Desktop / Docker"
+        },
+        {
+          "id": "fcNvG",
+          "name": "Người mua / Chọn vé / Đã chọn vé đứng / Mobile / Docker"
+        }
+      ]
+    },
+    {
+      "id": "E6PF8",
+      "name": "05 · Checkout & kết quả thanh toán",
+      "bounds": {
+        "x": 9000,
+        "y": 15886.5,
+        "width": 8120,
+        "height": 8068
+      },
+      "frames": [
+        {
+          "id": "B88j8",
+          "name": "Checkout / UI Kit"
+        },
+        {
+          "id": "i6v6F3",
+          "name": "Checkout 01 / Thông tin / Desktop"
+        },
+        {
+          "id": "NHwSd",
+          "name": "Checkout 02 / Thanh toán / Desktop"
+        },
+        {
+          "id": "jY4Rk",
+          "name": "Checkout 03 / Chờ xác nhận / Desktop"
+        },
+        {
+          "id": "I47o2y",
+          "name": "Checkout 04 / Thành công / Desktop"
+        },
+        {
+          "id": "F0tk1L",
+          "name": "Checkout 01 / Thông tin / Mobile"
+        },
+        {
+          "id": "E0jjDb",
+          "name": "Checkout 02 / Thanh toán / Mobile"
+        },
+        {
+          "id": "m2fib",
+          "name": "Checkout 03 / Chờ xác nhận / Mobile"
+        },
+        {
+          "id": "QL6TS",
+          "name": "Checkout 04 / Thành công / Mobile"
+        },
+        {
+          "id": "s63RX",
+          "name": "Checkout · Code Desktop · Dữ liệu giả lập"
+        },
+        {
+          "id": "qXoNt",
+          "name": "Checkout · Code Mobile · Dữ liệu giả lập"
+        },
+        {
+          "id": "EcWsb",
+          "name": "Người mua / Kết quả quay về VNPay / Thiếu đơn hàng / Desktop / Docker"
+        },
+        {
+          "id": "Q5xaO",
+          "name": "Người mua / Kết quả quay về VNPay / Thiếu đơn hàng / Mobile / Docker"
+        },
+        {
+          "id": "YfjYX",
+          "name": "Người mua / PayPal / Hủy thanh toán / Desktop / Docker"
+        },
+        {
+          "id": "g5rUz",
+          "name": "Người mua / PayPal / Hủy thanh toán / Mobile / Docker"
+        },
+        {
+          "id": "D8YhA",
+          "name": "Người mua / Checkout / Phiên không khả dụng / Desktop / Docker"
+        },
+        {
+          "id": "ou133",
+          "name": "Người mua / Checkout / Phiên không khả dụng / Mobile / Docker"
+        },
+        {
+          "id": "m1L10",
+          "name": "Người mua / Checkout / Đơn hết hạn / Desktop / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "g1oYNZ",
+          "name": "Người mua / Checkout / Đơn hết hạn / Mobile / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "l7lLLq",
+          "name": "Người mua / Checkout / Hết hạn giữ vé / Desktop / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "m2wUK",
+          "name": "Người mua / Checkout / Hết hạn giữ vé / Mobile / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "z8VbFV",
+          "name": "Người mua / VNPay / Đơn đã hủy / Desktop / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "odahD",
+          "name": "Người mua / VNPay / Đơn đã hủy / Mobile / UI demo · Trạng thái kiểm soát"
+        }
+      ]
+    },
+    {
+      "id": "IbOG7",
+      "name": "06 · Ví vé · Bản tích hợp hiện tại",
+      "bounds": {
+        "x": 0,
+        "y": 24194.5,
+        "width": 4060,
+        "height": 2930
+      },
+      "frames": [
+        {
+          "id": "TgIYS",
+          "name": "Ví vé / Đơn hàng và vé tích hợp / Components"
+        },
+        {
+          "id": "I6PlW",
+          "name": "Ví vé V2 / Desktop / Mở rộng nhiều đơn"
+        },
+        {
+          "id": "he0ud",
+          "name": "Ví vé V2 / Mobile / Mở rộng nhiều đơn"
+        }
+      ]
+    },
+    {
+      "id": "Xofzw",
+      "name": "07 · Đăng nhập & đăng ký",
+      "bounds": {
+        "x": 9000,
+        "y": 24194.5,
+        "width": 8120,
+        "height": 2404
+      },
+      "frames": [
+        {
+          "id": "Y5E6E0",
+          "name": "Người mua / Đăng nhập / Desktop / Docker"
+        },
+        {
+          "id": "byaR6",
+          "name": "Người mua / Đăng nhập / Mobile / Docker"
+        },
+        {
+          "id": "Pc2ni",
+          "name": "Người mua / Đăng ký / Desktop / Docker"
+        },
+        {
+          "id": "T4chs",
+          "name": "Người mua / Đăng ký / Mobile / Docker"
+        },
+        {
+          "id": "O5Dl1K",
+          "name": "Người mua / Đăng nhập / Lỗi nhập liệu / Desktop / Docker"
+        },
+        {
+          "id": "dGDH8",
+          "name": "Người mua / Đăng nhập / Lỗi nhập liệu / Mobile / Docker"
+        },
+        {
+          "id": "EfzU7",
+          "name": "Người mua / Đăng nhập / Desktop / Đề xuất lời chào"
+        },
+        {
+          "id": "jfKIZ",
+          "name": "Người mua / Đăng nhập / Mobile / Đề xuất lời chào"
+        },
+        {
+          "id": "Sk1jT",
+          "name": "Người mua / Đăng ký / Desktop / Đề xuất lời chào"
+        },
+        {
+          "id": "d06jOY",
+          "name": "Người mua / Đăng ký / Mobile / Đề xuất lời chào"
+        }
+      ]
+    },
+    {
+      "id": "Icp03",
+      "name": "08 · Email & khôi phục mật khẩu",
+      "bounds": {
+        "x": 0,
+        "y": 27364.5,
+        "width": 8120,
+        "height": 2404
+      },
+      "frames": [
+        {
+          "id": "ZWOyD",
+          "name": "Người mua / Quên mật khẩu / Desktop / Docker"
+        },
+        {
+          "id": "EO8MW",
+          "name": "Người mua / Quên mật khẩu / Mobile / Docker"
+        },
+        {
+          "id": "M2y62",
+          "name": "Người mua / Đặt lại mật khẩu / Biểu mẫu / Desktop / Docker"
+        },
+        {
+          "id": "e4h95p",
+          "name": "Người mua / Đặt lại mật khẩu / Biểu mẫu / Mobile / Docker"
+        },
+        {
+          "id": "o5Kb5Z",
+          "name": "Người mua / Xác nhận email / Liên kết không hợp lệ / Desktop / Docker"
+        },
+        {
+          "id": "gHOBZ",
+          "name": "Người mua / Xác nhận email / Liên kết không hợp lệ / Mobile / Docker"
+        },
+        {
+          "id": "ZZxnM",
+          "name": "Người mua / Xác nhận email / Thành công / Desktop / Docker"
+        },
+        {
+          "id": "CvxMK",
+          "name": "Người mua / Xác nhận email / Thành công / Mobile / Docker"
+        },
+        {
+          "id": "DRc8S",
+          "name": "Người mua / Gửi lại email xác nhận / Desktop / Docker"
+        },
+        {
+          "id": "QvBUS",
+          "name": "Người mua / Gửi lại email xác nhận / Mobile / Docker"
+        },
+        {
+          "id": "F20Nf",
+          "name": "Người mua / Xác nhận email / Đã gửi lại / Desktop / Docker"
+        },
+        {
+          "id": "kGhvh",
+          "name": "Người mua / Xác nhận email / Đã gửi lại / Mobile / Docker"
+        },
+        {
+          "id": "VlKxk",
+          "name": "Người mua / Quên mật khẩu / Đã gửi hướng dẫn / Desktop / Docker"
+        },
+        {
+          "id": "FyLXq",
+          "name": "Người mua / Quên mật khẩu / Đã gửi hướng dẫn / Mobile / Docker"
+        },
+        {
+          "id": "AWxKq",
+          "name": "Người mua / Đặt lại mật khẩu / Liên kết không hợp lệ / Desktop / Docker"
+        },
+        {
+          "id": "MjaDR",
+          "name": "Người mua / Đặt lại mật khẩu / Liên kết không hợp lệ / Mobile / Docker"
+        }
+      ]
+    },
+    {
+      "id": "VBqOQ",
+      "name": "09 · Hồ sơ cá nhân",
+      "bounds": {
+        "x": 9000,
+        "y": 27364.5,
+        "width": 2030,
+        "height": 2370
+      },
+      "frames": [
+        {
+          "id": "yLVvP",
+          "name": "Người mua / Hồ sơ cá nhân / Desktop / Docker"
+        },
+        {
+          "id": "a02Kkl",
+          "name": "Người mua / Hồ sơ cá nhân / Mobile / Docker"
+        }
+      ]
+    },
+    {
+      "id": "NovED",
+      "name": "10 · Bảo mật & xác thực hai lớp",
+      "bounds": {
+        "x": 0,
+        "y": 30008.5,
+        "width": 8120,
+        "height": 5847
+      },
+      "frames": [
+        {
+          "id": "P3Aot",
+          "name": "Người mua / Bảo mật tài khoản / Desktop / Docker"
+        },
+        {
+          "id": "WKB1p",
+          "name": "Người mua / Bảo mật tài khoản / Mobile / Docker"
+        },
+        {
+          "id": "HObvI",
+          "name": "Người mua / Đổi mật khẩu / Desktop / Docker"
+        },
+        {
+          "id": "wXWB5",
+          "name": "Người mua / Đổi mật khẩu / Mobile / Docker"
+        },
+        {
+          "id": "S3tte",
+          "name": "Người mua / Thiết lập xác thực hai lớp / Bắt đầu / Desktop / Docker"
+        },
+        {
+          "id": "x22Cgs",
+          "name": "Người mua / Thiết lập xác thực hai lớp / Bắt đầu / Mobile / Docker"
+        },
+        {
+          "id": "gjm10",
+          "name": "Người mua / Thiết lập xác thực hai lớp / API lỗi / Desktop / Docker"
+        },
+        {
+          "id": "H2thaO",
+          "name": "Người mua / Thiết lập xác thực hai lớp / API lỗi / Mobile / Docker"
+        },
+        {
+          "id": "ZvGOa",
+          "name": "Người mua / Thiết lập xác thực hai lớp / Quét QR / Desktop / UI demo · API setup lỗi"
+        },
+        {
+          "id": "MHD7o",
+          "name": "Người mua / Thiết lập xác thực hai lớp / Quét QR / Mobile / UI demo · API setup lỗi"
+        },
+        {
+          "id": "qyDW6",
+          "name": "Người mua / Thiết lập xác thực hai lớp / Mã khôi phục / Desktop / UI demo · API setup lỗi"
+        },
+        {
+          "id": "SebWi",
+          "name": "Người mua / Thiết lập xác thực hai lớp / Mã khôi phục / Mobile / UI demo · API setup lỗi"
+        },
+        {
+          "id": "Ho6L7",
+          "name": "Người mua / Bảo mật / Đã bật xác thực hai lớp / Desktop / UI demo · API setup lỗi"
+        },
+        {
+          "id": "Bj9L1",
+          "name": "Người mua / Bảo mật / Đã bật xác thực hai lớp / Mobile / UI demo · API setup lỗi"
+        },
+        {
+          "id": "ZxaSo",
+          "name": "Người mua / Quản lý xác thực hai lớp / Desktop / UI demo · API setup lỗi"
+        },
+        {
+          "id": "EmzTH",
+          "name": "Người mua / Quản lý xác thực hai lớp / Mobile / UI demo · API setup lỗi"
+        },
+        {
+          "id": "CT895",
+          "name": "Người mua / Đăng nhập / Xác thực hai bước / Desktop / UI demo · API setup lỗi"
+        },
+        {
+          "id": "B9djl0",
+          "name": "Người mua / Đăng nhập / Xác thực hai bước / Mobile / UI demo · API setup lỗi"
+        }
+      ]
+    },
+    {
+      "id": "vvb7y",
+      "name": "11 · Thiết bị đăng nhập",
+      "bounds": {
+        "x": 9000,
+        "y": 30008.5,
+        "width": 8120,
+        "height": 4342.720000000001
+      },
+      "frames": [
+        {
+          "id": "ZoPSi",
+          "name": "Người mua / Thiết bị đăng nhập / Desktop / Docker"
+        },
+        {
+          "id": "wlcOf",
+          "name": "Người mua / Thiết bị đăng nhập / Mobile / Docker"
+        },
+        {
+          "id": "p3wYs3",
+          "name": "Người mua / Thiết bị / Danh sách / Desktop / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "qeP0L",
+          "name": "Người mua / Thiết bị / Danh sách / Mobile / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "QkHlV",
+          "name": "Người mua / Thiết bị / Xác nhận đăng xuất / Desktop / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "CxzMM",
+          "name": "Người mua / Thiết bị / Xác nhận đăng xuất / Mobile / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "ttJ99",
+          "name": "Người mua / Thiết bị / Trống / Desktop / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "dGf0g",
+          "name": "Người mua / Thiết bị / Trống / Mobile / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "aofMF",
+          "name": "Người mua / Thiết bị / Lỗi tải / Desktop / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "t4BfGB",
+          "name": "Người mua / Thiết bị / Lỗi tải / Mobile / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "k9Zs7",
+          "name": "Người mua / Thiết bị / Chưa khả dụng / Desktop / Đề xuất · Chưa có API"
+        },
+        {
+          "id": "JrrJm",
+          "name": "Người mua / Thiết bị / Chưa khả dụng / Mobile / Đề xuất · Chưa có API"
+        }
+      ]
+    },
+    {
+      "id": "rCaZv",
+      "name": "12 · Điều khoản & trạng thái truy cập",
+      "bounds": {
+        "x": 0,
+        "y": 36095.5,
+        "width": 8120,
+        "height": 4534
+      },
+      "frames": [
+        {
+          "id": "euBrB",
+          "name": "Người mua / Điều khoản mua vé / Desktop / Docker"
+        },
+        {
+          "id": "Ei1pj",
+          "name": "Người mua / Điều khoản mua vé / Mobile / Docker"
+        },
+        {
+          "id": "D4QYdN",
+          "name": "Người mua / Không tìm thấy trang / Desktop / Docker"
+        },
+        {
+          "id": "WkhHT",
+          "name": "Người mua / Không tìm thấy trang / Mobile / Docker"
+        },
+        {
+          "id": "zIX34",
+          "name": "Người mua / Không tìm thấy sự kiện / Desktop / Docker"
+        },
+        {
+          "id": "e6Fcp",
+          "name": "Người mua / Không tìm thấy sự kiện / Mobile / Docker"
+        },
+        {
+          "id": "VDlZ8",
+          "name": "Người mua / Tài khoản / Yêu cầu đăng nhập / Desktop / Docker"
+        },
+        {
+          "id": "TeTen",
+          "name": "Người mua / Tài khoản / Yêu cầu đăng nhập / Mobile / Docker"
+        },
+        {
+          "id": "Yvgfy",
+          "name": "Người mua / Tài khoản / Lỗi kiểm tra phiên / Desktop / UI demo · Trạng thái kiểm soát"
+        },
+        {
+          "id": "qaEZW",
+          "name": "Người mua / Tài khoản / Lỗi kiểm tra phiên / Mobile / UI demo · Trạng thái kiểm soát"
+        }
+      ]
+    },
+    {
+      "id": "s6j6n7",
+      "name": "13 · Ví vé V2 · Bản tham chiếu trước",
+      "bounds": {
+        "x": 9000,
+        "y": 36095.5,
+        "width": 8120,
+        "height": 5579
+      },
+      "frames": [
+        {
+          "id": "hPkJ2",
+          "name": "Ví vé V2 / Design System"
+        },
+        {
+          "id": "q0XId",
+          "name": "Ví vé V2 / Desktop / Danh sách đơn hàng"
+        },
+        {
+          "id": "z8Pn1F",
+          "name": "Ví vé V2 / Desktop / Chi tiết & mã QR"
+        },
+        {
+          "id": "B8w86f",
+          "name": "Ví vé V2 / Mobile / Danh sách đơn hàng"
+        },
+        {
+          "id": "qLTX4",
+          "name": "Ví vé V2 / Mobile / Chi tiết & mã QR"
+        },
+        {
+          "id": "Bbqr5",
+          "name": "Ví vé V2 / Mobile / Thu gọn tất cả"
+        },
+        {
+          "id": "qQnsQ",
+          "name": "Ví vé V2 / Mobile / Bộ lọc"
+        },
+        {
+          "id": "t8YyCO",
+          "name": "Ví vé V2 / Desktop / Thu gọn tất cả"
+        },
+        {
+          "id": "r4LS2",
+          "name": "Ví vé V2 / Desktop / Bộ lọc"
+        },
+        {
+          "id": "k3JTEg",
+          "name": "Ví vé V2 · Code Desktop · Dữ liệu giả lập"
+        },
+        {
+          "id": "quB8a",
+          "name": "Ví vé V2 · Code Mobile · Dữ liệu giả lập"
+        }
+      ]
+    },
+    {
+      "id": "I0pFa3",
+      "name": "14 · Ví vé V1 · Bản tham chiếu cũ",
+      "bounds": {
+        "x": 0,
+        "y": 41914.5,
+        "width": 8120,
+        "height": 3896
+      },
+      "frames": [
+        {
+          "id": "Vg8sQ",
+          "name": "Ví vé / UI Kit"
+        },
+        {
+          "id": "RDYiR",
+          "name": "Ví vé 01 / Thu gọn / Desktop"
+        },
+        {
+          "id": "NwYU2",
+          "name": "Ví vé 02 / Mở rộng / Desktop"
+        },
+        {
+          "id": "dc5q2",
+          "name": "Ví vé 03 / Chi tiết / Desktop"
+        },
+        {
+          "id": "HN4ds",
+          "name": "Ví vé 04 / QR / Desktop"
+        },
+        {
+          "id": "zEVr6",
+          "name": "Ví vé 01 / Thu gọn / Mobile"
+        },
+        {
+          "id": "Fcmlc",
+          "name": "Ví vé 02 / Mở rộng / Mobile"
+        },
+        {
+          "id": "iWjDy",
+          "name": "Ví vé 03 / Chi tiết / Mobile"
+        },
+        {
+          "id": "npFPW",
+          "name": "Ví vé 04 / QR / Mobile"
+        }
+      ]
+    }
+  ]
+}

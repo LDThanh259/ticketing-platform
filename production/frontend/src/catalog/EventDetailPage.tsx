@@ -642,7 +642,15 @@ function EventDetail({
       <main className="mx-auto w-full max-w-page px-4 py-6 sm:py-8">
         <section className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
           <div className="flex flex-col md:flex-row">
-            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8 md:flex-[0_0_37%]">
+            <div className="relative md:order-2 md:flex-[0_0_63%]">
+              <div aria-hidden className="absolute bottom-0 left-0 z-20 h-6 w-6 -translate-x-1/2 translate-y-1/2 rounded-full bg-base md:bottom-auto md:top-0 md:-translate-y-1/2" />
+              <div aria-hidden className="absolute bottom-0 right-0 z-20 h-6 w-6 translate-x-1/2 translate-y-1/2 rounded-full bg-base md:left-0 md:right-auto md:-translate-x-1/2" />
+              <div aria-hidden className="absolute bottom-0 left-0 z-10 h-px w-full bg-border/80 md:hidden" />
+              <div aria-hidden className="absolute left-0 top-0 z-10 hidden h-full w-px bg-border/80 md:block" />
+              <SafeImage src={mediaUrl(event.bannerMediaId)} alt={event.title} className="h-full min-h-[220px] w-full rounded-t-2xl object-cover md:rounded-tl-none md:rounded-r-2xl" />
+            </div>
+
+            <div className="flex flex-1 flex-col bg-[#38383d] p-6 sm:p-8 md:order-1 md:flex-[0_0_37%]">
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="w-fit rounded-full bg-accent-soft px-3 py-1 text-[11px] font-black uppercase tracking-wide text-accent">
                   {event.categories?.[0]?.name ?? event.categoryName
@@ -703,13 +711,6 @@ function EventDetail({
               )}
             </div>
 
-            <div className="relative md:flex-[0_0_63%]">
-              <div aria-hidden className="absolute left-0 top-0 z-20 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-base" />
-              <div aria-hidden className="absolute right-0 top-0 z-20 h-6 w-6 translate-x-1/2 -translate-y-1/2 rounded-full bg-base md:bottom-0 md:left-0 md:right-auto md:top-auto md:-translate-x-1/2 md:translate-y-1/2" />
-              <div aria-hidden className="absolute left-0 top-0 z-10 h-px w-full bg-border/80 md:hidden" />
-              <div aria-hidden className="absolute left-0 top-0 z-10 hidden h-full w-px bg-border/80 md:block" />
-              <SafeImage src={mediaUrl(event.bannerMediaId)} alt={event.title} className="h-full min-h-[220px] w-full rounded-b-2xl object-cover md:rounded-bl-none md:rounded-r-2xl" />
-            </div>
           </div>
         </section>
 

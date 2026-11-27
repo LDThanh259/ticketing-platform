@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 // Isolated browser fixtures: no live booking, provider or admission request is sent.
 export async function installTicketingFixture(
   page: Page,
-  options: { paid?: boolean; restoreOrder?: boolean } = {}
+  options: { paid?: boolean; restoreOrder?: boolean; accountLocale?: 'vi' | 'en'; multipleOrders?: boolean } = {}
 ) {
   const requests: { path: string; method: string; body: Record<string, unknown> | null }[] = [];
   const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
@@ -48,9 +48,13 @@ export async function installTicketingFixture(
     venueName: order.venueName,
     createdAt: order.createdAt,
   }));
+  if (options.multipleOrders) tickets.push(
+    { ...tickets[0], ticketId: 'second-order-ticket', orderId: 'order-second', ordinal: 1, seatLabel: 'Khu B · B05' },
+    ...[1, 2].map((ordinal) => ({ ...tickets[0], ticketId: `workshop-ticket-${ordinal}`, orderId: 'order-workshop', ordinal, showId: 'show-workshop', eventName: 'Workshop: Nghệ thuật kể chuyện', showStartAt: '2030-12-20T07:00:00Z', venueName: 'Không gian sáng tạo', seatLabel: `Bàn ${ordinal}` }))
+  );
   await page.addInitScript(
-    ({ restoreOrder }) => {
-      localStorage.setItem('ticketbox.account.locale', 'vi');
+    ({ restoreOrder, accountLocale }) => {
+      localStorage.setItem('ticketbox.account.locale', accountLocale);
       sessionStorage.setItem(
         'ticketing.checkout.hold',
         JSON.stringify({ holdId: 'hold-preview', showId: 'show-preview', eventId: 'event-preview' })
@@ -62,7 +66,7 @@ export async function installTicketingFixture(
         );
       document.cookie = 'XSRF-TOKEN=local-browser-test; path=/';
     },
-    { restoreOrder: options.restoreOrder ?? false }
+    { restoreOrder: options.restoreOrder ?? false, accountLocale: options.accountLocale ?? 'vi' }
   );
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -88,7 +92,7 @@ export async function installTicketingFixture(
       const ticketId = decodeURIComponent(path.split('/').at(-2)!);
       json = {
         ticketId,
-        showId: 'show-preview',
+        showId: tickets.find((ticket) => ticket.ticketId === ticketId)?.showId ?? 'show-preview',
         token: `DEMO-NOT-FOR-ADMISSION-${ticketId}`,
         kid: 'demo',
         expiresAt,

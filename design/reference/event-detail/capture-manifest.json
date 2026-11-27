@@ -1,0 +1,1008 @@
+{
+  "source": "http://localhost:3000/event/c1100000-0000-0000-0000-000000000001",
+  "mockApi": false,
+  "capturedAt": "2026-11-27T03:30:38.646Z",
+  "event": {
+    "href": "/event/c1100000-0000-0000-0000-000000000001",
+    "text": "1Nhạc sốngĐêm Mộc: Giai Điệu Thành PhốTừ 450.000 ₫Thứ 7, 02:00 · 12/12Nhà Gỗ Âm Nhạc · Quận 3",
+    "id": "c1100000-0000-0000-0000-000000000001",
+    "title": "Đêm Mộc: Giai Điệu Thành Phố",
+    "status": 2,
+    "description": "<p>Đêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu.</p>",
+    "organizerName": "Mộc Live Collective",
+    "organizerInfo": "Nhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh.",
+    "bannerMediaId": "f1100000-0000-0000-0000-000000000001",
+    "venue": {
+      "id": "a1100000-0000-0000-0000-000000000001",
+      "name": "Nhà Gỗ Âm Nhạc",
+      "province": "TP. Hồ Chí Minh",
+      "district": "Quận 3",
+      "ward": "Phường Võ Thị Sáu",
+      "addressDetail": "12 Đường Giai Điệu"
+    },
+    "startAt": "2026-12-11T19:00:00Z",
+    "endAt": "2026-12-11T22:00:00Z",
+    "categories": [
+      {
+        "slug": "live-music",
+        "name": "Nhạc sống"
+      }
+    ],
+    "shows": [
+      {
+        "id": "d1100000-0000-0000-0000-000000000001",
+        "startAt": "2026-12-11T19:00:00Z",
+        "endAt": "2026-12-11T22:00:00Z",
+        "status": 0,
+        "ticketTypes": [
+          {
+            "id": "e1100000-0000-0000-0000-000000000001",
+            "seatMapSectionId": "b1100000-0000-0000-0000-000000000001",
+            "salesMode": 2,
+            "name": "VIP - Khán đài A",
+            "price": 1200000,
+            "currency": "VND",
+            "capacity": 50,
+            "minPerOrder": 1,
+            "maxPerOrder": 4,
+            "description": "Ghế đánh số, vị trí gần sân khấu.",
+            "imageMediaId": null,
+            "saleStartAt": "2026-11-26T00:58:55.780954Z",
+            "saleEndAt": "2026-12-11T18:00:00Z",
+            "status": 1
+          },
+          {
+            "id": "e1100000-0000-0000-0000-000000000002",
+            "seatMapSectionId": "b1100000-0000-0000-0000-000000000002",
+            "salesMode": 2,
+            "name": "Phổ thông - Khán đài B",
+            "price": 700000,
+            "currency": "VND",
+            "capacity": 32,
+            "minPerOrder": 1,
+            "maxPerOrder": 6,
+            "description": "Ghế đánh số, tầm nhìn rộng.",
+            "imageMediaId": null,
+            "saleStartAt": "2026-11-26T00:58:55.780954Z",
+            "saleEndAt": "2026-12-11T18:00:00Z",
+            "status": 1
+          },
+          {
+            "id": "e1100000-0000-0000-0000-000000000003",
+            "seatMapSectionId": "b1100000-0000-0000-0000-000000000003",
+            "salesMode": 2,
+            "name": "Fanpit đứng",
+            "price": 450000,
+            "currency": "VND",
+            "capacity": 400,
+            "minPerOrder": 1,
+            "maxPerOrder": 4,
+            "description": "Khu vực đứng cạnh sân khấu, sức chứa giới hạn.",
+            "imageMediaId": null,
+            "saleStartAt": "2026-11-26T00:58:55.780954Z",
+            "saleEndAt": "2026-12-11T18:00:00Z",
+            "status": 1
+          }
+        ]
+      }
+    ]
+  },
+  "captures": [
+    {
+      "width": 1440,
+      "state": "collapsed",
+      "prefix": "event-detail-1440-collapsed",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflow": false,
+      "main": {
+        "x": 120,
+        "y": 113,
+        "width": 1200,
+        "height": 1256.25,
+        "padding": "32px 16px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "header": {
+        "x": 0,
+        "y": 113,
+        "width": 1440,
+        "height": 113,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "footer": {
+        "x": 0,
+        "y": 1369.25,
+        "width": 1440,
+        "height": 662.5,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgb(17, 19, 21)",
+        "radius": "0px"
+      },
+      "sections": [
+        {
+          "index": 0,
+          "x": 136,
+          "y": 145,
+          "width": 1168,
+          "height": 455.5,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA.",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 137,
+              "y": 146,
+              "width": 1166,
+              "height": 453.5,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA."
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "x": 136,
+          "y": 624.5,
+          "width": 1168,
+          "height": 142,
+          "padding": "24px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NGƯỜI TỔ CHỨC SỰ KIỆN\nM\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 161,
+              "y": 649.5,
+              "width": 1118,
+              "height": 20,
+              "padding": "0px",
+              "gap": "8px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NGƯỜI TỔ CHỨC SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 685.5,
+              "width": 1118,
+              "height": 56,
+              "padding": "0px",
+              "gap": "16px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "M\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh."
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "x": 136,
+          "y": 790.5,
+          "width": 1168,
+          "height": 104.75,
+          "padding": "24px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "THÔNG TIN SỰ KIỆN\n\nĐêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 161,
+              "y": 815.5,
+              "width": 1118,
+              "height": 20,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "THÔNG TIN SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 847.5,
+              "width": 1118,
+              "height": 22.75,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Đêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu."
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "x": 136,
+          "y": 927.25,
+          "width": 1168,
+          "height": 410,
+          "padding": "24px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "02:00 - 05:00, 12/12/2026\nChọn vé\nThông tin vé\nVIP - Khán đài A\n\n1.200.000 ₫\n\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 952.25,
+              "width": 1118,
+              "height": 44,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "02:00 - 05:00, 12/12/2026\nChọn vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 1020.25,
+              "width": 1118,
+              "height": 24,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Thông tin vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 1060.25,
+              "width": 1118,
+              "height": 252,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "VIP - Khán đài A\n\n1.200.000 ₫\n\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫"
+            }
+          ]
+        }
+      ],
+      "images": [
+        {
+          "alt": "Đêm Mộc: Giai Điệu Thành Phố",
+          "src": "http://localhost:3000/api/media/f1100000-0000-0000-0000-000000000001/download",
+          "naturalWidth": 1200,
+          "naturalHeight": 630,
+          "x": 568.40625,
+          "y": 146,
+          "width": 734.578125,
+          "height": 453.5,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgba(0, 0, 0, 0)",
+          "radius": "0px 16px 16px 0px"
+        }
+      ],
+      "select": [
+        {
+          "selected": "02:00 - 05:00, 12/12/2026",
+          "options": [
+            {
+              "value": "d1100000-0000-0000-0000-000000000001",
+              "label": "02:00 - 05:00, 12/12/2026"
+            }
+          ],
+          "x": 161,
+          "y": 953.25,
+          "width": 237,
+          "height": 42,
+          "padding": "10px 40px 10px 16px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "8px"
+        }
+      ]
+    },
+    {
+      "width": 1440,
+      "state": "expanded",
+      "prefix": "event-detail-1440-expanded",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "overflow": false,
+      "main": {
+        "x": 120,
+        "y": 113,
+        "width": 1200,
+        "height": 1332,
+        "padding": "32px 16px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "header": {
+        "x": 0,
+        "y": 113,
+        "width": 1440,
+        "height": 113,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "footer": {
+        "x": 0,
+        "y": 1445,
+        "width": 1440,
+        "height": 662.5,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgb(17, 19, 21)",
+        "radius": "0px"
+      },
+      "sections": [
+        {
+          "index": 0,
+          "x": 136,
+          "y": 145,
+          "width": 1168,
+          "height": 455.5,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA.",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 137,
+              "y": 146,
+              "width": 1166,
+              "height": 453.5,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA."
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "x": 136,
+          "y": 624.5,
+          "width": 1168,
+          "height": 142,
+          "padding": "24px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NGƯỜI TỔ CHỨC SỰ KIỆN\nM\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 161,
+              "y": 649.5,
+              "width": 1118,
+              "height": 20,
+              "padding": "0px",
+              "gap": "8px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NGƯỜI TỔ CHỨC SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 685.5,
+              "width": 1118,
+              "height": 56,
+              "padding": "0px",
+              "gap": "16px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "M\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh."
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "x": 136,
+          "y": 790.5,
+          "width": 1168,
+          "height": 104.75,
+          "padding": "24px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "THÔNG TIN SỰ KIỆN\n\nĐêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 161,
+              "y": 815.5,
+              "width": 1118,
+              "height": 20,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "THÔNG TIN SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 847.5,
+              "width": 1118,
+              "height": 22.75,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Đêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu."
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "x": 136,
+          "y": 927.25,
+          "width": 1168,
+          "height": 485.75,
+          "padding": "24px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "02:00 - 05:00, 12/12/2026\nChọn vé\nThông tin vé\nVIP - Khán đài A\n\n1.200.000 ₫\n\nTheo lịch mở bán · Mỗi đơn: 1–4 vé\n\nGhế đánh số, vị trí gần sân khấu.\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 952.25,
+              "width": 1118,
+              "height": 44,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "02:00 - 05:00, 12/12/2026\nChọn vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 1020.25,
+              "width": 1118,
+              "height": 24,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Thông tin vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 161,
+              "y": 1060.25,
+              "width": 1118,
+              "height": 327.75,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "VIP - Khán đài A\n\n1.200.000 ₫\n\nTheo lịch mở bán · Mỗi đơn: 1–4 vé\n\nGhế đánh số, vị trí gần sân khấu.\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫"
+            }
+          ]
+        }
+      ],
+      "images": [
+        {
+          "alt": "Đêm Mộc: Giai Điệu Thành Phố",
+          "src": "http://localhost:3000/api/media/f1100000-0000-0000-0000-000000000001/download",
+          "naturalWidth": 1200,
+          "naturalHeight": 630,
+          "x": 568.40625,
+          "y": 146,
+          "width": 734.578125,
+          "height": 453.5,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgba(0, 0, 0, 0)",
+          "radius": "0px 16px 16px 0px"
+        }
+      ],
+      "select": [
+        {
+          "selected": "02:00 - 05:00, 12/12/2026",
+          "options": [
+            {
+              "value": "d1100000-0000-0000-0000-000000000001",
+              "label": "02:00 - 05:00, 12/12/2026"
+            }
+          ],
+          "x": 161,
+          "y": 953.25,
+          "width": 237,
+          "height": 42,
+          "padding": "10px 40px 10px 16px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "8px"
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "state": "collapsed",
+      "prefix": "event-detail-390-collapsed",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "overflow": false,
+      "main": {
+        "x": 0,
+        "y": 64,
+        "width": 390,
+        "height": 1521.25,
+        "padding": "24px 16px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "header": {
+        "x": 0,
+        "y": 64,
+        "width": 390,
+        "height": 64,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "footer": {
+        "x": 0,
+        "y": 1585.25,
+        "width": 390,
+        "height": 1255,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgb(17, 19, 21)",
+        "radius": "0px"
+      },
+      "sections": [
+        {
+          "index": 0,
+          "x": 16,
+          "y": 88,
+          "width": 358,
+          "height": 647.5,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA.",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 17,
+              "y": 89,
+              "width": 356,
+              "height": 645.5,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA."
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "x": 16,
+          "y": 759.5,
+          "width": 358,
+          "height": 147.5,
+          "padding": "20px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NGƯỜI TỔ CHỨC SỰ KIỆN\nM\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 37,
+              "y": 780.5,
+              "width": 316,
+              "height": 20,
+              "padding": "0px",
+              "gap": "8px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NGƯỜI TỔ CHỨC SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 816.5,
+              "width": 316,
+              "height": 69.5,
+              "padding": "0px",
+              "gap": "16px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "M\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh."
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "x": 16,
+          "y": 931,
+          "width": 358,
+          "height": 142.25,
+          "padding": "20px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "THÔNG TIN SỰ KIỆN\n\nĐêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 37,
+              "y": 952,
+              "width": 316,
+              "height": 20,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "THÔNG TIN SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 984,
+              "width": 316,
+              "height": 68.25,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Đêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu."
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "x": 16,
+          "y": 1105.25,
+          "width": 358,
+          "height": 456,
+          "padding": "20px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "02:00 - 05:00, 12/12/2026\nChọn vé\nThông tin vé\nVIP - Khán đài A\n\n1.200.000 ₫\n\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 1126.25,
+              "width": 316,
+              "height": 98,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "02:00 - 05:00, 12/12/2026\nChọn vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 1248.25,
+              "width": 316,
+              "height": 24,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Thông tin vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 1288.25,
+              "width": 316,
+              "height": 252,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "VIP - Khán đài A\n\n1.200.000 ₫\n\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫"
+            }
+          ]
+        }
+      ],
+      "images": [
+        {
+          "alt": "Đêm Mộc: Giai Điệu Thành Phố",
+          "src": "http://localhost:3000/api/media/f1100000-0000-0000-0000-000000000001/download",
+          "naturalWidth": 1200,
+          "naturalHeight": 630,
+          "x": 17,
+          "y": 89,
+          "width": 356,
+          "height": 220,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgba(0, 0, 0, 0)",
+          "radius": "16px 16px 0px 0px"
+        }
+      ],
+      "select": [
+        {
+          "selected": "02:00 - 05:00, 12/12/2026",
+          "options": [
+            {
+              "value": "d1100000-0000-0000-0000-000000000001",
+              "label": "02:00 - 05:00, 12/12/2026"
+            }
+          ],
+          "x": 37,
+          "y": 1126.25,
+          "width": 237,
+          "height": 42,
+          "padding": "10px 40px 10px 16px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "8px"
+        }
+      ]
+    },
+    {
+      "width": 390,
+      "state": "expanded",
+      "prefix": "event-detail-390-expanded",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "overflow": false,
+      "main": {
+        "x": 0,
+        "y": 64,
+        "width": 390,
+        "height": 1597,
+        "padding": "24px 16px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "header": {
+        "x": 0,
+        "y": 64,
+        "width": 390,
+        "height": 64,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgba(0, 0, 0, 0)",
+        "radius": "0px"
+      },
+      "footer": {
+        "x": 0,
+        "y": 1661,
+        "width": 390,
+        "height": 1255,
+        "padding": "0px",
+        "gap": "normal",
+        "background": "rgb(17, 19, 21)",
+        "radius": "0px"
+      },
+      "sections": [
+        {
+          "index": 0,
+          "x": 16,
+          "y": 88,
+          "width": 358,
+          "height": 647.5,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA.",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 17,
+              "y": 89,
+              "width": 356,
+              "height": 645.5,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NHẠC SỐNG\nĐêm Mộc: Giai Điệu Thành Phố\n\n02:00 - 05:00, 12/12/2026\n\nNhà Gỗ Âm Nhạc\n12 Đường Giai Điệu, Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh\n\nGiá từ\n450.000 ₫\nChọn vé\n\nChuyển tới sơ đồ để chọn khu vực, ghế ngồi hoặc số lượng vé GA."
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "x": 16,
+          "y": 759.5,
+          "width": 358,
+          "height": 147.5,
+          "padding": "20px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "NGƯỜI TỔ CHỨC SỰ KIỆN\nM\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 37,
+              "y": 780.5,
+              "width": 316,
+              "height": 20,
+              "padding": "0px",
+              "gap": "8px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "NGƯỜI TỔ CHỨC SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 816.5,
+              "width": 316,
+              "height": 69.5,
+              "padding": "0px",
+              "gap": "16px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "M\n\nMộc Live Collective\n\nNhóm tổ chức chương trình âm nhạc độc lập tại TP. Hồ Chí Minh."
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "x": 16,
+          "y": 931,
+          "width": 358,
+          "height": 142.25,
+          "padding": "20px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "THÔNG TIN SỰ KIỆN\n\nĐêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu.",
+          "children": [
+            {
+              "tag": "H2",
+              "x": 37,
+              "y": 952,
+              "width": 316,
+              "height": 20,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "THÔNG TIN SỰ KIỆN"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 984,
+              "width": 316,
+              "height": 68.25,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Đêm nhạc acoustic ấm cúng với nghệ sĩ độc lập và khách mời. Khán đài A/B có ghế đánh số; Fanpit dành cho khán giả đứng gần sân khấu."
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "x": 16,
+          "y": 1105.25,
+          "width": 358,
+          "height": 531.75,
+          "padding": "20px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "16px",
+          "text": "02:00 - 05:00, 12/12/2026\nChọn vé\nThông tin vé\nVIP - Khán đài A\n\n1.200.000 ₫\n\nTheo lịch mở bán · Mỗi đơn: 1–4 vé\n\nGhế đánh số, vị trí gần sân khấu.\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫",
+          "children": [
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 1126.25,
+              "width": 316,
+              "height": 98,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "02:00 - 05:00, 12/12/2026\nChọn vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 1248.25,
+              "width": 316,
+              "height": 24,
+              "padding": "0px",
+              "gap": "12px",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "Thông tin vé"
+            },
+            {
+              "tag": "DIV",
+              "x": 37,
+              "y": 1288.25,
+              "width": 316,
+              "height": 327.75,
+              "padding": "0px",
+              "gap": "normal",
+              "background": "rgba(0, 0, 0, 0)",
+              "radius": "0px",
+              "text": "VIP - Khán đài A\n\n1.200.000 ₫\n\nTheo lịch mở bán · Mỗi đơn: 1–4 vé\n\nGhế đánh số, vị trí gần sân khấu.\nPhổ thông - Khán đài B\n\n700.000 ₫\n\nFanpit đứng\n\n450.000 ₫"
+            }
+          ]
+        }
+      ],
+      "images": [
+        {
+          "alt": "Đêm Mộc: Giai Điệu Thành Phố",
+          "src": "http://localhost:3000/api/media/f1100000-0000-0000-0000-000000000001/download",
+          "naturalWidth": 1200,
+          "naturalHeight": 630,
+          "x": 17,
+          "y": 89,
+          "width": 356,
+          "height": 220,
+          "padding": "0px",
+          "gap": "normal",
+          "background": "rgba(0, 0, 0, 0)",
+          "radius": "16px 16px 0px 0px"
+        }
+      ],
+      "select": [
+        {
+          "selected": "02:00 - 05:00, 12/12/2026",
+          "options": [
+            {
+              "value": "d1100000-0000-0000-0000-000000000001",
+              "label": "02:00 - 05:00, 12/12/2026"
+            }
+          ],
+          "x": 37,
+          "y": 1126.25,
+          "width": 237,
+          "height": 42,
+          "padding": "10px 40px 10px 16px",
+          "gap": "normal",
+          "background": "rgb(26, 28, 30)",
+          "radius": "8px"
+        }
+      ]
+    }
+  ]
+}

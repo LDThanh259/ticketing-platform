@@ -30,7 +30,7 @@ beforeEach(() => {
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('/api/v1/me/tickets') && url.endsWith('/qr')) {
-      return raw({ ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, kid: 'k1', expiresAt: '2026-10-01T09:00:00Z', seatLabel: 'B-3' });
+      return raw({ ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, kid: 'k1', expiresAt: '2031-01-01T00:00:00Z', seatLabel: 'B-3' });
     }
     if (url.includes('/api/v1/me/tickets')) return raw({ items: [TICKET], nextCursor: null, hasMore: false });
     if (url.includes('/api/booking/orders')) return raw({ items: [], totalCount: 0, page: 1, pageSize: 100 });
@@ -53,9 +53,8 @@ function renderWallet(initial = '/account/tickets?tab=all') {
           <Route path="/my-tickets" element={<Navigate to="/account/tickets" replace />} />
           <Route path="/account/tickets" element={<TicketWalletPage />}>
             <Route index element={<TicketWalletListPage />} />
-            <Route path=":ticketId" element={<TicketDetailPage />}>
-              <Route path="qr" element={<TicketQrPage />} />
-            </Route>
+            <Route path=":ticketId" element={<TicketDetailPage />} />
+            <Route path=":ticketId/qr" element={<TicketQrPage />} />
           </Route>
         </Routes>
       </AccountLanguageProvider>
@@ -64,30 +63,43 @@ function renderWallet(initial = '/account/tickets?tab=all') {
 }
 
 describe('TicketWalletPage', () => {
-  it('selects a ticket directly without expanding an order or prefetching QR', async () => {
-    const other = { ...TICKET, ticketId: 'ticket-2', ordinal: 2, seatLabel: 'C-8', orderId: 'order-2' };
+  it('lists separate purchases of the same event and collapses orders without prefetching QR', async () => {
+    const other = { ...TICKET, ticketId: 'ticket-2', ordinal: 1, seatLabel: 'C-8', orderId: 'order-2' };
     fetchMock.mockImplementation((input: RequestInfo | URL) => String(input).includes('/api/v1/me/tickets')
       ? raw({ items: [TICKET, other], hasMore: false })
       : raw({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
     renderWallet();
-    fireEvent.click(await screen.findByRole('button', { name: 'Vé số 2' }));
-    expect(screen.getByText('C-8')).toBeInTheDocument();
-    expect(screen.queryByText('B-3')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Mở mã QR vào cổng' })).toHaveAttribute('href', '/account/tickets/ticket-2/qr?tab=all');
-    expect(document.querySelector('details')).toBeNull();
+    const first = await screen.findByRole('article', { name: 'Đơn hàng order-1' });
+    const second = screen.getByRole('article', { name: 'Đơn hàng order-2' });
+    expect(within(first).getByRole('button', { name: 'Thu gọn đơn hàng order-1' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(second).queryByRole('link', { name: /Chi tiết & mã QR/ })).not.toBeInTheDocument();
+    fireEvent.click(within(second).getByRole('button', { name: 'Mở rộng đơn hàng order-2' }));
+    expect(within(second).getByRole('link', { name: /Chi tiết & mã QR/ })).toHaveAttribute('href', '/account/tickets/ticket-2?tab=all');
+    expect(within(second).getByText('C-8')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Thu gọn tất cả' }));
+    expect(screen.queryByRole('link', { name: /Chi tiết & mã QR/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở rộng tất cả' }));
+    expect(screen.getAllByRole('link', { name: /Chi tiết & mã QR/ })).toHaveLength(2);
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/qr'))).toBe(false);
   });
 
-  it('switches events and resets the ticket selection to a ticket in that event', async () => {
-    fetchMock.mockImplementation((input: RequestInfo | URL) => String(input).includes('/api/v1/me/tickets')
-      ? raw({ items: [TICKET, { ...TICKET, ticketId: 'other-show-ticket', showId: 'show-2', eventName: 'Second show', seatLabel: 'D-4' }], hasMore: false })
-      : raw({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
+  it('opens the combined details and QR page for a ticket in another order', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/qr')) return raw({ ticketId: 'other-show-ticket', showId: 'show-2', token: QR_TOKEN, expiresAt: '2031-01-01T00:00:00Z' });
+      if (url.includes('/api/v1/me/tickets')) return raw({ items: [TICKET, { ...TICKET, orderId: 'order-2', ticketId: 'other-show-ticket', showId: 'show-2', eventName: 'Second show', seatLabel: 'D-4' }], hasMore: false });
+      return raw({ items: [], totalCount: 0, page: 1, pageSize: 20 });
+    });
     renderWallet();
-    fireEvent.click(await screen.findByRole('button', { name: /Second show/ }));
-    expect(screen.getByRole('heading', { name: 'Second show' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Mở mã QR vào cổng' })).toHaveAttribute('href', '/account/tickets/other-show-ticket/qr?tab=all');
+    fireEvent.click(await screen.findByRole('button', { name: 'Mở rộng đơn hàng order-2' }));
+    fireEvent.click(within(screen.getByRole('article', { name: 'Đơn hàng order-2' })).getByRole('link', { name: /Chi tiết & mã QR/ }));
+    expect(await screen.findByTestId('qr-value')).toHaveTextContent(QR_TOKEN);
+    const detail = screen.getByRole('region', { name: 'Chi tiết & mã QR' });
+    expect(within(detail).getByRole('heading', { name: 'Second show' })).toBeVisible();
+    expect(within(detail).getByText('D-4')).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('');
   });
-
   it('opens and dismisses the filter sheet and restores body scrolling', async () => {
     renderWallet();
     await screen.findByRole('heading', { name: 'Concert night' });
@@ -114,11 +126,11 @@ describe('TicketWalletPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Không tải thêm được vé');
     expect(screen.getByRole('heading', { name: 'Concert night' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tải thêm vé' }));
-    await screen.findByRole('button', { name: 'Vé số 2' });
-    expect(within(screen.getByRole('navigation', { name: 'Chọn vé' })).getAllByRole('button')).toHaveLength(2);
+    await screen.findByRole('link', { name: /Chi tiết & mã QR: Vé số 2/ });
+    expect(screen.getAllByRole('link', { name: /Chi tiết & mã QR/ })).toHaveLength(2);
   });
 
-  it('moves between tickets in the QR presentation and fetches only the selected token', async () => {
+  it('moves between tickets in the same order and fetches only the selected token', async () => {
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/qr')) {
@@ -133,7 +145,7 @@ describe('TicketWalletPage', () => {
     expect(screen.getByRole('button', { name: 'Vé trước' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Vé tiếp theo' }));
     await waitFor(() => expect(screen.getByTestId('qr-value')).toHaveTextContent('secret-ticket-2'));
-    expect(screen.getByTestId('location')).toHaveTextContent('/ticket-2/qr?tab=all');
+    expect(screen.getByTestId('location')).toHaveTextContent('/ticket-2?tab=all');
     expect(screen.getByRole('button', { name: 'Vé tiếp theo' })).toBeDisabled();
   });
 
@@ -182,12 +194,12 @@ describe('TicketWalletPage', () => {
     renderWallet(`/account/tickets?tab=all&from=${dateValue}&to=${dateValue}`);
 
     expect(await screen.findByRole('heading', { name: 'Concert night' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: 'Chi tiết: Vé số 1' }));
-    await screen.findByRole('dialog', { name: 'CHI TIẾT VÉ' });
+    fireEvent.click(screen.getByRole('link', { name: /Chi tiết & mã QR: Vé số 1/ }));
+    await screen.findByRole('region', { name: 'Chi tiết & mã QR' });
     expect(screen.getByTestId('location').textContent).toContain(`from=${dateValue}`);
-    fireEvent.click(screen.getByRole('link', { name: 'Mở mã QR' }));
+
     await screen.findByTestId('qr-value');
-    expect(screen.getByTestId('location').textContent).toContain(`/ticket-1/qr?tab=all&from=${dateValue}&to=${dateValue}`);
+    expect(screen.getByTestId('location').textContent).toContain(`/ticket-1?tab=all&from=${dateValue}&to=${dateValue}`);
   });
 
   it('filters the wallet by show date and can clear the range', async () => {
@@ -278,6 +290,7 @@ describe('TicketWalletPage', () => {
     const older = { ...TICKET, ticketId: 'ticket-older', ordinal: 2 };
     let requests = 0;
     fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (String(input).endsWith('/qr')) return raw({ ticketId: older.ticketId, showId: older.showId, token: QR_TOKEN, expiresAt: '2031-01-01T00:00:00Z' });
       if (String(input).includes('/api/v1/me/tickets')) {
         requests += 1;
         return requests === 1
@@ -287,7 +300,7 @@ describe('TicketWalletPage', () => {
       return raw({ items: [], totalCount: 0, page: 1, pageSize: 100 });
     });
     renderWallet('/account/tickets/ticket-older');
-    const detail = await screen.findByRole('dialog', { name: 'CHI TIẾT VÉ' });
+    const detail = await screen.findByRole('region', { name: 'Chi tiết & mã QR' });
     expect(within(detail).getByText('ticket-older')).toBeTruthy();
     expect(within(detail).getByText('City Hall')).toBeTruthy();
     expect(requests).toBe(2);
@@ -299,10 +312,10 @@ describe('TicketWalletPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/account/tickets');
   });
 
-  it('opens a route-based QR modal with no-store and keeps its token out of URLs and storage', async () => {
+  it('opens a combined detail page with no-store and keeps its token out of URLs and storage', async () => {
     renderWallet('/account/tickets/ticket-1/qr');
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Mã QR vào cổng' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Mã QR vào cổng' })).toBeTruthy();
     const qrRequest = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/v1/me/tickets/ticket-1/qr'));
     expect(qrRequest?.[1]?.cache).toBe('no-store');
     const storedValues = [sessionStorage, localStorage]
@@ -321,7 +334,7 @@ describe('TicketWalletPage', () => {
         qrRequests += 1;
         return qrRequests === 1
           ? raw({ errorCode: 'QR_NOT_CONFIGURED' }, 503)
-          : raw({ ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, kid: 'k1', expiresAt: '2026-10-01T09:00:00Z' });
+          : raw({ ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, kid: 'k1', expiresAt: '2031-01-01T00:00:00Z' });
       }
       if (url.includes('/api/v1/me/tickets')) return raw({ items: [TICKET], hasMore: false });
       if (url.includes('/api/booking/orders')) return raw({ items: [], totalCount: 0, page: 1, pageSize: 100 });
@@ -357,16 +370,39 @@ describe('TicketWalletPage', () => {
     expect(screen.queryByRole('link', { name: 'Mở mã QR' })).toBeNull();
   });
 
+  it('keeps revoked ticket details available without requesting a QR', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => String(input).includes('/api/v1/me/tickets')
+      ? raw({ items: [{ ...TICKET, status: 'Revoked' }], hasMore: false })
+      : raw({ items: [], totalCount: 0, page: 1, pageSize: 20 }));
+    renderWallet('/account/tickets/ticket-1');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Vé đã bị thu hồi');
+    expect(screen.getByText('ticket-1')).toBeVisible();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/qr'))).toBe(false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not display an expired QR and offers a fresh code on the same detail page', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      if (String(input).endsWith('/qr')) return raw({ ticketId: TICKET.ticketId, showId: TICKET.showId, token: QR_TOKEN, expiresAt: '2000-01-01T00:00:00Z' });
+      if (String(input).includes('/api/v1/me/tickets')) return raw({ items: [TICKET], hasMore: false });
+      return raw({ items: [], totalCount: 0, page: 1, pageSize: 20 });
+    });
+    renderWallet('/account/tickets/ticket-1');
+    expect(await screen.findByText('Mã QR đã hết hạn. Tải mã mới để vào cổng.')).toBeVisible();
+    expect(screen.queryByTestId('qr-value')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tải mã QR mới' })).toBeVisible();
+  });
+
   it('never labels tickets as used because admission status is absent', async () => {
     renderWallet();
     await screen.findByRole('heading', { name: 'Concert night' });
     expect(screen.queryByText(/đã dùng|đã soát/i)).toBeNull();
   });
 
-  it('returns from the QR modal to the ticket detail route when closed', async () => {
+  it('returns from the combined detail page to the order list', async () => {
     renderWallet('/account/tickets/ticket-1/qr');
     await screen.findByTestId('qr-value');
-    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/account/tickets/ticket-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại vé của tôi' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/account/tickets'));
   });
 });

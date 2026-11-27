@@ -759,7 +759,7 @@ export function CheckoutPage() {
   const activeStep = paid ? 5 : awaiting ? 4 : order && !showInformationStep ? 3 : 2;
   return (
     <CheckoutShell>
-      <div className="mx-auto max-w-[1120px]">
+      <div className="min-w-0">
         <header className="flex min-h-8 items-center justify-between gap-4">
           {isPaypalVerification ? (
             <span className="inline-flex min-h-11 items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-accent">
@@ -1295,7 +1295,7 @@ function CheckoutEventSummary({
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <aside aria-label="Tóm tắt đơn vé" className="order-first min-w-0 rounded-xl border border-border bg-surface p-5 lg:sticky lg:top-6 lg:order-last">
+    <aside aria-label="Tóm tắt đơn vé" className="order-first min-w-0 rounded-xl border border-border bg-surface p-5 lg:sticky lg:top-[88px] lg:order-last">
       <button type="button" aria-expanded={expanded} aria-controls="checkout-order-preview" onClick={() => setExpanded((value) => !value)} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:hidden"><span>Xem tóm tắt đơn hàng<span className="mt-1 block text-xs font-normal text-muted">{eventTitle}</span></span><span className="inline-flex shrink-0 items-center gap-2 tabular-nums">{formatMinor(totalMinor, currency)}<ChevronDown className="h-4 w-4" aria-hidden="true" /></span></button>
       <div id="checkout-order-preview" className={`${expanded ? 'block' : 'hidden'} lg:block`}>
       <h2 className="mb-5 mt-4 text-sm font-bold text-ink lg:mt-0">Đơn hàng của bạn</h2>

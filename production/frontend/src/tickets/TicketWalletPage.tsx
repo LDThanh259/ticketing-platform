@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Armchair, CalendarDays, Copy, MapPin, QrCode, SlidersHorizontal, Ticket as TicketIcon } from 'lucide-react';
+import { Armchair, CalendarDays, ChevronDown, Copy, MapPin, QrCode, SlidersHorizontal, Ticket as TicketIcon } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAccountLanguage } from '../auth/AccountSettingsContext';
@@ -10,8 +10,7 @@ import { ApiError } from '../shared/apiTypes';
 import { bookingApi, type OrderView } from '../shared/bookingApi';
 import { ticketApi, ticketQrErrorCode, type TicketQr, type TicketView } from '../shared/ticketApi';
 import { ErrorState } from '../shared/ErrorState';
-import { TicketPass, TicketStatus, WalletBack, WalletDialog, walletButton, walletPrimary } from './WalletSurfaces';
-import './ticketWallet.css';
+import { TicketStatus, WalletBack, WalletDialog, walletButton, walletPrimary } from './WalletSurfaces';
 
 type LoadPhase = 'loading' | 'ready' | 'error';
 type QrPhase = 'loading' | 'ready' | 'error' | 'hidden';
@@ -203,23 +202,23 @@ export function TicketWalletPage() {
   };
 
   return (
-    <main id="ticket-wallet" className="min-w-0 py-5 text-ink">
-      <header className="mb-6">
-        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.15em] text-accent">{messages.tickets.eyebrow}</p>
-        <h1 className="text-[28px] font-extrabold tracking-tight sm:text-[32px]">{messages.tickets.title}</h1>
-        <p className="mt-2 text-sm text-muted">{messages.tickets.description}</p>
+    <main id="ticket-wallet" className="account-settings-page" aria-labelledby="account-tickets-title">
+      <header className="account-page-heading">
+        <span className="account-eyebrow">{messages.tickets.eyebrow}</span>
+        <h1 id="account-tickets-title">{messages.tickets.title}</h1>
+        <p>{messages.tickets.description}</p>
       </header>
       <Outlet context={context} />
     </main>
   );
 }
 
-export function TicketWalletListPage({ selectedTicketId }: { selectedTicketId?: string } = {}) {
+export function TicketWalletListPage() {
   const wallet = useTicketWallet();
   const { locale, messages } = useAccountLanguage();
   const t = messages.tickets;
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selection, setSelection] = useState<string | null>(null);
+  const [expandedOrders, setExpandedOrders] = useState<string[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const tabParam = searchParams.get('tab');
   const tab: TicketTab = isTicketTab(tabParam) ? tabParam : 'all';
@@ -242,14 +241,12 @@ export function TicketWalletListPage({ selectedTicketId }: { selectedTicketId?: 
   }), [dateFilteredTickets, wallet.now]);
   const visibleTickets = dateFilteredTickets.filter((ticket) => tab === 'all' || ticketTabFor(ticket, wallet.now) === tab);
   const groups = groupTickets(visibleTickets);
-  const selected = visibleTickets.find((ticket) => ticket.ticketId === (selection || selectedTicketId))
-    ?? visibleTickets.find((ticket) => ticket.status === 'Issued') ?? visibleTickets[0];
-  const group = groups.find((item) => item.showId === selected?.showId);
+  const openOrders = expandedOrders ?? groups.slice(0, 1).map((group) => group.orderId);
+  const query = searchParams.toString();
   const selectTab = (value: TicketTab) => {
     const next = new URLSearchParams(searchParams);
     next.set('tab', value);
     setSearchParams(next);
-    setSelection(null);
   };
   const clearDates = () => {
     const next = new URLSearchParams(searchParams);
@@ -264,8 +261,7 @@ export function TicketWalletListPage({ selectedTicketId }: { selectedTicketId?: 
     const pending = wallet.orders.some((order) => order.status === 'Paid');
     return <section className="rounded-xl border border-border bg-surface p-6 text-center">
       <EmptyState title={pending ? t.issuanceTitle : t.emptyTitle} hint={overdueOrders.length ? t.issuanceOverdue : pending ? t.issuanceHint : t.emptyHint} />
-      {pending ? <button className={walletButton + ' mt-4'} type="button" onClick={wallet.reload}>{t.refresh}</button>
-        : <Link className={walletPrimary + ' mt-4'} to="/catalog">{t.explore}</Link>}
+      {!pending && <Link className={walletPrimary + ' mt-4'} to="/catalog">{t.explore}</Link>}
     </section>;
   }
 
@@ -287,27 +283,41 @@ export function TicketWalletListPage({ selectedTicketId }: { selectedTicketId?: 
       </div>
       {(from || to) && <div className="mb-5 flex flex-wrap items-center gap-3 text-xs text-muted"><span>{from || '…'} — {to || '…'}</span><button type="button" onClick={clearDates} className={walletButton}>{t.clearDates}</button></div>}
       {groups.length === 0 ? <section className="rounded-xl border border-border p-8 text-center text-sm text-muted"><p>{t.emptyTab[tab]}</p>{tab === 'all' && <Link className={walletPrimary + ' mt-4'} to="/catalog">{t.explore}</Link>}</section> : (
-        <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(240px,0.85fr)_minmax(0,1.8fr)]">
-          <div className={groups.length === 1 ? 'hidden min-w-0 xl:block' : 'min-w-0'}>
-            <nav aria-label={t.selectEvent} className="grid max-h-60 gap-3 overflow-y-auto xl:max-h-[60vh]">
-              {groups.map((item) => {
-                const active = item.showId === selected?.showId;
-                const date = item.showStartAt ? new Date(item.showStartAt) : null;
-                return <button key={item.showId} type="button" aria-pressed={active} onClick={() => setSelection((item.tickets.find((ticket) => ticket.status === 'Issued') ?? item.tickets[0]).ticketId)} className={`min-h-11 w-full rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${active ? 'border-accent/50 bg-accent/10' : 'border-border bg-surface hover:bg-surface-elevated'}`}>
-                  <span className="flex items-start gap-3">
-                    <span aria-hidden="true" className="flex w-11 shrink-0 flex-col items-center rounded-lg bg-accent/10 py-2 text-accent"><strong className="text-xl leading-none">{date && Number.isFinite(date.getTime()) ? date.getDate() : '—'}</strong><span className="mt-1 text-[9px] uppercase">{date && Number.isFinite(date.getTime()) ? date.toLocaleDateString(locale, { month: 'short' }) : '—'}</span></span>
-                    <span className="min-w-0"><strong className="block break-words text-sm leading-6">{item.eventName || t.unknownEvent}</strong><span className="mt-2 block text-xs leading-5 text-muted">{item.showStartAt ? formatDateTime(item.showStartAt, locale) : t.dateUnavailable}</span><span className="mt-1 block text-xs text-muted">{t.ticketCount(item.tickets.length)}</span></span>
-                  </span>
-                  <span className="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-accent"><TicketIcon className="h-3.5 w-3.5" aria-hidden="true" />{item.tickets.some((ticket) => ticket.status === 'Issued') ? t.issuedTickets : t.revoked}</span>
-                </button>;
-              })}
-            </nav>
-            <div className="mt-5 hidden text-xs leading-5 text-muted xl:block"><p className="font-semibold text-ink">{t.missingTickets}</p><p className="mt-1">{t.missingTicketsHint}</p><button type="button" onClick={wallet.reload} className="mt-1 min-h-11 font-semibold text-accent underline underline-offset-4">{t.refresh}</button></div>
+        <section aria-label={t.ordersTitle} className="grid min-w-0 gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold">{t.ordersTitle} <span className="text-sm font-normal text-muted">({groups.length})</span></h2>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={walletButton} onClick={() => setExpandedOrders(groups.map((group) => group.orderId))}>{t.expandAll}</button>
+              <button type="button" className={walletButton} onClick={() => setExpandedOrders([])}>{t.collapseAll}</button>
+            </div>
           </div>
-          {selected && group && <TicketPass ticket={selected} tickets={group.tickets} onSelect={setSelection} search={searchParams.toString()} />}
-        </div>
+          {groups.map((group) => {
+            const expanded = openOrders.includes(group.orderId);
+            const bodyId = `wallet-order-${encodeURIComponent(group.orderId)}`;
+            return <article key={group.orderId} aria-label={`${t.orderLabel} ${group.orderId}`} className="account-surface min-w-0 overflow-hidden">
+              <header className="flex items-start justify-between gap-3 p-4 sm:p-5">
+                <div className="min-w-0">
+                  <p className="break-all text-xs text-muted">{t.orderLabel} · {group.orderId}</p>
+                  <h3 className="mt-2 break-words text-base font-bold">{group.eventName || t.unknownEvent}</h3>
+                  <p className="mt-2 text-xs leading-5 text-muted">{group.showStartAt ? formatDateTime(group.showStartAt, locale) : t.dateUnavailable} · {t.ticketCount(group.tickets.length)}</p>
+                  <p className="mt-1 break-words text-xs leading-5 text-muted">{group.venueName || t.venueUnavailable}</p>
+                </div>
+                <button type="button" aria-label={`${expanded ? t.collapseOrder : t.expandOrder} ${group.orderId}`} aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpandedOrders(expanded ? openOrders.filter((id) => id !== group.orderId) : [...openOrders, group.orderId])} className={walletButton + ' shrink-0 px-3'}>
+                  <span className="hidden sm:inline">{expanded ? t.collapse : t.expand}</span><ChevronDown className={`h-4 w-4 transition-transform${expanded ? ' rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+              </header>
+              <div id={bodyId} hidden={!expanded} className="border-t border-border">
+                <ul className="divide-y divide-border">
+                  {group.tickets.map((ticket) => <li key={ticket.ticketId} className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+                    <div className="min-w-0"><p className="text-sm font-semibold">{t.ticketNumber(ticket.ordinal)}</p><p className="mt-1 break-words text-xs text-muted">{ticket.seatLabel || t.seatUnavailable}</p><div className="mt-2"><TicketStatus ticket={ticket} /></div></div>
+                    <Link to={`/account/tickets/${encodeURIComponent(ticket.ticketId)}${query ? `?${query}` : ''}`} aria-label={`${t.detailsAndQr}: ${t.ticketNumber(ticket.ordinal)} · ${t.orderLabel} ${group.orderId}`} className={walletButton}><QrCode className="h-4 w-4" aria-hidden="true" />{t.detailsAndQr}</Link>
+                  </li>)}
+                </ul>
+              </div>
+            </article>;
+          })}
+        </section>
       )}
-      {groups.length > 0 && <button type="button" className={walletButton + ' mt-5 xl:hidden'} onClick={wallet.reload}>{t.refresh}</button>}
       {wallet.loadMoreError && <p className="mt-5 text-sm text-red-300" role="alert">{wallet.loadMoreError}</p>}
       {wallet.hasMore && <button className={walletButton + ' mt-5 w-full'} type="button" onClick={() => void wallet.loadMore()} disabled={wallet.loadingMore} aria-busy={wallet.loadingMore}>{wallet.loadingMore ? t.loadingMore : t.loadMore}</button>}
       {filtersOpen && <WalletDialog title={t.filters} onClose={() => setFiltersOpen(false)}>
@@ -325,133 +335,135 @@ export function TicketWalletListPage({ selectedTicketId }: { selectedTicketId?: 
 export function TicketDetailPage() {
   const wallet = useTicketWallet();
   const { messages, locale } = useAccountLanguage();
+  const t = messages.tickets;
   const { ticketId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
   const { phase, hasMore, loadingMore, loadMoreError, loadMore } = wallet;
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
-  const { pathname } = useLocation();
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const query = searchParams.toString();
+  const back = '/account/tickets' + (query ? '?' + query : '');
 
   useEffect(() => {
-    if (!ticket && phase === 'ready' && hasMore && !loadingMore && !loadMoreError) {
-      void loadMore();
-    }
+    if (!ticket && phase === 'ready' && hasMore && !loadingMore && !loadMoreError) void loadMore();
   }, [ticket, phase, hasMore, loadingMore, loadMoreError, loadMore]);
+  useEffect(() => {
+    setCopied(false);
+    return () => { if (copyTimer.current) clearTimeout(copyTimer.current); };
+  }, [ticketId]);
 
   const copyTicketId = async () => {
     try {
       await navigator.clipboard.writeText(ticketId);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 1800);
+    } catch { setCopied(false); }
   };
 
-  if (wallet.phase === 'loading' || (!ticket && wallet.hasMore && !wallet.loadMoreError)) {
-    return <LoadingState label={messages.common.loading} />;
-  }
-  if (wallet.phase === 'error') return <ErrorState message={wallet.error || messages.tickets.listError} onRetry={wallet.reload} />;
+  if (wallet.phase === 'loading' || (!ticket && wallet.hasMore && !wallet.loadMoreError)) return <LoadingState label={messages.common.loading} />;
+  if (wallet.phase === 'error') return <ErrorState message={wallet.error || t.listError} onRetry={wallet.reload} />;
   if (!ticket) {
     if (wallet.loadMoreError) return <ErrorState message={wallet.loadMoreError} onRetry={() => void wallet.loadMore()} />;
-    return <EmptyState title={messages.tickets.notFoundTitle} hint={messages.tickets.notFoundHint} />;
+    return <><WalletBack onClick={() => navigate(back)} /><EmptyState title={t.notFoundTitle} hint={t.notFoundHint} /></>;
   }
-
-  const issued = ticket.status === 'Issued';
-  const ticketLabel = messages.tickets.ticketNumber(ticket.ordinal);
-  const backParams = new URLSearchParams(searchParams);
-  const back = `/account/tickets?${backParams.toString()}`;
-  const ticketPath = `/account/tickets/${encodeURIComponent(ticket.ticketId)}`;
-  const query = searchParams.toString();
-  const qrUrl = `${ticketPath}/qr${query ? `?${query}` : ''}`;
+  const siblings = wallet.tickets.filter((item) => item.orderId === ticket.orderId);
+  const index = siblings.findIndex((item) => item.ticketId === ticketId);
+  const selectTicket = (id: string) => navigate('/account/tickets/' + encodeURIComponent(id) + (query ? '?' + query : ''), { replace: true });
 
   return (
-    <>
-      <TicketWalletListPage selectedTicketId={ticketId} />
-      {!pathname.endsWith('/qr') && <WalletDialog title={messages.tickets.detailEyebrow} onClose={() => navigate(back)}>
-        <WalletBack onClick={() => navigate(back)} />
-        <header className="mb-6"><h3 className="mb-4 text-xl font-bold">{ticket.eventName || messages.tickets.unknownEvent}</h3><TicketStatus ticket={ticket} /><p className="mt-3 text-sm text-muted">{ticketLabel}</p></header>
-        <dl className="grid gap-6">
-          <DetailValue label={messages.tickets.showDate} value={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : messages.tickets.dateUnavailable} icon={<CalendarDays aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.venue} value={ticket.venueName || messages.tickets.venueUnavailable} icon={<MapPin aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.seat} value={ticket.seatLabel || messages.tickets.seatUnavailable} icon={<Armchair aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.createdAt} value={formatDateTime(ticket.createdAt, locale)} icon={<TicketIcon aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.orderLabel} value={ticket.orderId} icon={<TicketIcon aria-hidden="true" />} />
-        </dl>
-        <div className="my-6 border-y border-border py-5"><span className="text-xs text-muted">{messages.tickets.ticketId}</span><code className="my-2 block break-all text-sm">{ticket.ticketId}</code><button type="button" className={walletButton} onClick={() => void copyTicketId()} aria-label={copied ? messages.tickets.copied : messages.tickets.copyTicketId}><Copy className="h-4 w-4" aria-hidden="true" />{copied ? messages.tickets.copied : messages.tickets.copyTicketId}</button></div>
-        {issued ? <Link className={walletPrimary + ' w-full'} to={qrUrl}><QrCode className="h-4 w-4" aria-hidden="true" />{messages.tickets.openQr}</Link> : <p className="text-sm text-red-300">{messages.tickets.revokedNote}</p>}
-      </WalletDialog>}
-      <Outlet context={wallet} />
-    </>
+    <section aria-label={t.detailsAndQr}>
+      <WalletBack onClick={() => navigate(back)} />
+      <article className="account-surface min-w-0 overflow-hidden p-5 sm:p-6">
+        <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0"><p className="account-eyebrow">{t.detailEyebrow}</p><h2 className="mt-2 break-words text-xl font-bold sm:text-2xl">{ticket.eventName || t.unknownEvent}</h2><p className="mt-2 break-all text-xs text-muted">{t.orderLabel} · {ticket.orderId}</p></div>
+          <TicketStatus ticket={ticket} />
+        </header>
+        <nav aria-label={t.orderTickets} className="mb-6 flex flex-wrap items-center gap-2 border-y border-border py-4">
+          <button type="button" className={walletButton} aria-label={t.previousTicket} disabled={index <= 0} onClick={() => selectTicket(siblings[index - 1].ticketId)}>{t.previousTicket}</button>
+          <span className="px-1 text-sm font-semibold" aria-live="polite">{t.ticketPosition(index + 1, siblings.length)}</span>
+          <button type="button" className={walletButton} aria-label={t.nextTicket} disabled={index >= siblings.length - 1} onClick={() => selectTicket(siblings[index + 1].ticketId)}>{t.nextTicket}</button>
+        </nav>
+        {wallet.hasMore && <div className="mb-6"><p className="mb-2 text-xs text-muted">{t.loadedNote(wallet.tickets.length)}</p><button type="button" className={walletButton} disabled={wallet.loadingMore} onClick={() => void wallet.loadMore()}>{wallet.loadingMore ? t.loadingMore : t.loadMore}</button>{wallet.loadMoreError && <p role="alert" className="mt-2 text-sm text-red-300">{wallet.loadMoreError}</p>}</div>}
+        <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.9fr)]">
+          <TicketQrPanel key={ticket.ticketId} ticket={ticket} />
+          <div className="min-w-0">
+            <h3 className="mb-5 text-base font-bold">{t.detailsAndQr}</h3>
+            <dl className="grid min-w-0 gap-5 sm:grid-cols-2 xl:grid-cols-1">
+              <DetailValue label={t.showDate} value={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : t.dateUnavailable} icon={<CalendarDays aria-hidden="true" />} />
+              <DetailValue label={t.venue} value={ticket.venueName || t.venueUnavailable} icon={<MapPin aria-hidden="true" />} />
+              <DetailValue label={t.seat} value={ticket.seatLabel || t.seatUnavailable} icon={<Armchair aria-hidden="true" />} />
+              <DetailValue label={t.createdAt} value={formatDateTime(ticket.createdAt, locale)} icon={<TicketIcon aria-hidden="true" />} />
+              <DetailValue label={t.orderLabel} value={ticket.orderId} icon={<TicketIcon aria-hidden="true" />} />
+              <DetailValue label={t.ticketId} value={ticket.ticketId} icon={<TicketIcon aria-hidden="true" />} />
+            </dl>
+            <button type="button" className={walletButton + ' mt-5'} onClick={() => void copyTicketId()} aria-label={copied ? t.copied : t.copyTicketId}><Copy className="h-4 w-4" aria-hidden="true" />{copied ? t.copied : t.copyTicketId}</button>
+          </div>
+        </div>
+      </article>
+    </section>
   );
 }
 
 function DetailValue({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
-  return <div><dt className="mb-2 flex items-center gap-2 text-xs text-muted"><span className="[&>svg]:h-4 [&>svg]:w-4">{icon}</span>{label}</dt><dd className="break-words text-sm font-semibold text-ink">{value}</dd></div>;
+  return <div className="min-w-0"><dt className="mb-2 flex items-center gap-2 text-xs text-muted"><span className="[&>svg]:h-4 [&>svg]:w-4">{icon}</span>{label}</dt><dd className="break-words text-sm font-semibold text-ink [overflow-wrap:anywhere]">{value}</dd></div>;
 }
 
+/** Keep previously shared QR URLs working after merging QR and details. */
 export function TicketQrPage() {
-  const wallet = useTicketWallet();
-  const { messages } = useAccountLanguage();
   const { ticketId = '' } = useParams();
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
+  const query = searchParams.toString();
+  return <Navigate replace to={'/account/tickets/' + encodeURIComponent(ticketId) + (query ? '?' + query : '')} />;
+}
+
+function TicketQrPanel({ ticket }: { ticket: TicketView }) {
+  const { messages, locale } = useAccountLanguage();
+  const t = messages.tickets;
   const request = useRef<AbortController | null>(null);
   const [qr, setQr] = useState<TicketQr | null>(null);
   const [phase, setPhase] = useState<QrPhase>('loading');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
-  const close = useCallback(() => {
-    const query = searchParams.toString();
-    navigate(`/account/tickets/${encodeURIComponent(ticketId)}${query ? `?${query}` : ''}`, { replace: true });
-  }, [navigate, searchParams, ticketId]);
-
   useEffect(() => {
-    if (!ticket || ticket.status !== 'Issued') {
-      setQr(null);
-      setPhase('error');
-      setError(messages.tickets.revokedNote);
+    if (ticket.status !== 'Issued') {
+      setQr(null); setPhase('error'); setError(t.qrRevoked);
       return;
     }
     const controller = new AbortController();
-    request.current?.abort();
     request.current = controller;
-    setPhase('loading');
-    setError('');
-    setQr(null);
-    ticketApi.qr(ticket.ticketId, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        if (result.ticketId !== ticket.ticketId || result.showId !== ticket.showId) {
-          setError(messages.tickets.qrError);
-          setPhase('error');
-          return;
-        }
-        setQr(result);
-        setPhase('ready');
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(qrErrorMessage(cause, messages));
-        setPhase('error');
-      });
+    setPhase('loading'); setError(''); setQr(null);
+    ticketApi.qr(ticket.ticketId, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.ticketId !== ticket.ticketId || result.showId !== ticket.showId) { setError(t.qrError); setPhase('error'); return; }
+      if (!Number.isFinite(Date.parse(result.expiresAt)) || Date.parse(result.expiresAt) <= Date.now()) { setError(t.qrExpired); setPhase('hidden'); return; }
+      setQr(result); setPhase('ready');
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) { setError(qrErrorMessage(cause, messages)); setPhase('error'); }
+    });
     return () => controller.abort();
-  }, [ticket, attempt, messages]);
+  }, [ticket.ticketId, ticket.showId, ticket.status, attempt, messages, t]);
 
   useEffect(() => {
     const hideQr = () => {
       if (!document.hidden) return;
-      request.current?.abort();
-      request.current = null;
-      setQr(null);
-      setPhase('hidden');
+      request.current?.abort(); setQr(null); setError(''); setPhase('hidden');
     };
     document.addEventListener('visibilitychange', hideQr);
     return () => document.removeEventListener('visibilitychange', hideQr);
   }, []);
+
+  useEffect(() => {
+    if (!qr) return;
+    const remaining = Date.parse(qr.expiresAt) - Date.now();
+    const hide = () => { setQr(null); setError(t.qrExpired); setPhase('hidden'); };
+    if (!Number.isFinite(remaining) || remaining <= 0) { hide(); return; }
+    const timer = window.setTimeout(hide, Math.min(remaining, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [qr, t.qrExpired]);
 
   useEffect(() => {
     type WakeLockHandle = { release: () => Promise<void> };
@@ -459,41 +471,22 @@ export function TicketQrPage() {
     let lock: WakeLockHandle | null = null;
     let active = true;
     const wakeLock = (navigator as WakeLockNavigator).wakeLock;
-    if (ticket?.status === 'Issued' && wakeLock) void wakeLock.request('screen').then((value) => {
-      if (active) lock = value;
-      else void value.release();
-    }).catch(() => { /* Wake lock is optional; the QR remains available. */ });
-    return () => {
-      active = false;
-      if (lock) void lock.release();
-    };
-  }, [ticket?.status]);
+    if (phase === 'ready' && wakeLock) void wakeLock.request('screen').then((value) => {
+      if (active) lock = value; else void value.release();
+    }).catch(() => { /* Screen wake lock is optional. */ });
+    return () => { active = false; if (lock) void lock.release(); };
+  }, [phase]);
 
-  useEffect(() => () => {
-    request.current?.abort();
-    request.current = null;
-  }, []);
-
-  if (wallet.phase === 'loading' || !ticket) return null;
-  const title = ticket.eventName || messages.tickets.unknownEvent;
-  const seat = ticket.seatLabel || messages.tickets.seatUnavailable;
-  const siblings = wallet.tickets.filter((item) => item.showId === ticket.showId);
-  const selectTicket = (id: string) => {
-    setQr(null);
-    const query = searchParams.toString();
-    navigate(`/account/tickets/${encodeURIComponent(id)}/qr${query ? `?${query}` : ''}`, { replace: true });
-  };
-  return (
-    <WalletDialog title={messages.tickets.qrTitle} onClose={close} presentation>
-      <TicketPass ticket={ticket} tickets={siblings} onSelect={selectTicket} search={searchParams.toString()} presentation>
-        {phase === 'loading' && <div className="flex min-h-64 items-center justify-center" role="status"><LoadingState label={messages.tickets.qrLoading} /></div>}
-        {phase === 'error' && <div className="flex min-h-64 items-center justify-center text-center text-sm text-red-800" role="alert"><p>{error}</p></div>}
-        {phase === 'hidden' && <div className="flex min-h-64 items-center justify-center text-center text-sm" role="status"><p>{messages.tickets.qrHidden}</p></div>}
-        {phase === 'ready' && qr && <div className="mx-auto flex justify-center py-2 [&_canvas]:h-auto [&_canvas]:max-w-full" role="img" aria-label={messages.tickets.qrAlt(title, seat)}><QRCodeCanvas value={qr.token} size={240} marginSize={1} /></div>}
-        {(phase === 'error' || phase === 'hidden') && ticket.status === 'Issued' && <button className={walletPrimary + ' w-full'} type="button" onClick={() => setAttempt((value) => value + 1)}>{messages.tickets.qrRetry}</button>}
-      </TicketPass>
-    </WalletDialog>
-  );
+  return <section aria-label={t.qrTitle} className="min-w-0 rounded-xl bg-[var(--tbx-paper)] p-5 text-center text-[var(--tbx-paper-ink)] sm:p-6">
+    <h3 className="text-base font-bold">{t.qrTitle}</h3><p className="mt-2 text-sm">{t.ticketNumber(ticket.ordinal)}</p>
+    {phase === 'loading' && <div className="flex min-h-64 items-center justify-center" role="status"><LoadingState label={t.qrLoading} /></div>}
+    {phase === 'error' && <p className="my-6 text-sm text-red-800" role="alert">{error}</p>}
+    {phase === 'hidden' && <p className="my-6 text-sm" role="status">{error || t.qrHidden}</p>}
+    {phase === 'ready' && qr && <div className="mx-auto my-5 flex max-w-full justify-center [&_canvas]:h-auto [&_canvas]:max-w-full" role="img" aria-label={t.qrAlt(ticket.eventName || t.unknownEvent, ticket.seatLabel || t.seatUnavailable)}><QRCodeCanvas value={qr.token} size={240} marginSize={1} /></div>}
+    {qr && phase === 'ready' && <p className="mb-4 text-xs text-[var(--tbx-paper-muted)]">{t.qrExpiresAt} {formatDateTime(qr.expiresAt, locale)}</p>}
+    {(phase === 'error' || phase === 'hidden') && ticket.status === 'Issued' && <button type="button" className={walletPrimary + ' my-4 w-full'} onClick={() => setAttempt((value) => value + 1)}>{t.qrRetry}</button>}
+    <p className="mt-4 text-xs leading-5 text-[var(--tbx-paper-muted)]">{t.qrInstruction}</p>
+  </section>;
 }
 
 function useTicketWallet() {
@@ -536,38 +529,14 @@ function ticketTabFor(ticket: TicketView, now: number): Exclude<TicketTab, 'all'
 }
 
 function groupTickets(tickets: TicketView[]) {
-  const groups = new Map<string, {
-    showId: string;
-    eventName: string | null;
-    showStartAt: string | null;
-    venueName: string | null;
-    tickets: TicketView[];
-    orders: { orderId: string; tickets: TicketView[] }[];
-    orderById: Map<string, { orderId: string; tickets: TicketView[] }>;
-  }>();
+  const groups = new Map<string, { orderId: string; eventName: string | null; showStartAt: string | null; venueName: string | null; tickets: TicketView[] }>();
   for (const ticket of tickets) {
-    const group = groups.get(ticket.showId) ?? {
-      showId: ticket.showId,
-      eventName: ticket.eventName ?? null,
-      showStartAt: ticket.showStartAt ?? null,
-      venueName: ticket.venueName ?? null,
-      tickets: [],
-      orders: [],
-      orderById: new Map<string, { orderId: string; tickets: TicketView[] }>(),
-    };
-    let order = group.orderById.get(ticket.orderId);
-    if (!order) {
-      order = { orderId: ticket.orderId, tickets: [] };
-      group.orderById.set(ticket.orderId, order);
-      group.orders.push(order);
-    }
+    const group = groups.get(ticket.orderId) ?? { orderId: ticket.orderId, eventName: ticket.eventName ?? null, showStartAt: ticket.showStartAt ?? null, venueName: ticket.venueName ?? null, tickets: [] };
     group.tickets.push(ticket);
-    order.tickets.push(ticket);
-    groups.set(ticket.showId, group);
+    groups.set(ticket.orderId, group);
   }
   return Array.from(groups.values());
 }
-
 function isTicketTab(value: string | null): value is TicketTab {
   return value === 'all' || value === 'upcoming' || value === 'past' || value === 'cancelled';
 }

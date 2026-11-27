@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 
 const accountMessages = {
@@ -85,8 +85,7 @@ const accountMessages = {
       filters: 'Bộ lọc', applyFilters: 'Áp dụng', selectEvent: 'Chọn sự kiện', selectTicket: 'Chọn vé',
       electronicTicket: 'VÉ ĐIỆN TỬ', presentTicket: 'Mở mã QR vào cổng', previousTicket: 'Vé trước', nextTicket: 'Vé tiếp theo',
       ticketPosition: (current: number, total: number) => `Vé ${current} / ${total}`,
-      selectedEvent: 'Sự kiện đã chọn', issuedTickets: 'Vé đã cấp', missingTickets: 'Chưa thấy vé của bạn?',
-      missingTicketsHint: 'Vé sẽ xuất hiện sau khi thanh toán được xác nhận.',
+      selectedEvent: 'Sự kiện đã chọn', issuedTickets: 'Vé đã cấp',
       eyebrow: 'VÍ VÉ', title: 'Vé của tôi', description: 'Xem vé đã cấp và mở mã QR khi đến sự kiện.',
       tabsLabel: 'Lọc vé', tabs: { all: 'Tất cả', upcoming: 'Sắp tới', past: 'Đã bắt đầu', cancelled: 'Đã thu hồi' },
       fromDate: 'Suất diễn từ ngày', toDate: 'Đến ngày', clearDates: 'Xóa ngày lọc',
@@ -94,11 +93,14 @@ const accountMessages = {
       ticketCount: (count: number) => `${count} vé`, orderLabel: 'Đơn hàng', ticketNumber: (ordinal: number) => `Vé số ${ordinal}`,
       issued: 'Đã cấp', revoked: 'Đã thu hồi', revokedNote: 'Vé đã bị thu hồi nên không thể dùng để vào cổng.',
       details: 'Chi tiết', openQr: 'Mở mã QR', backToTickets: 'Quay lại vé của tôi',
+      detailsAndQr: 'Chi tiết & mã QR', ordersTitle: 'Danh sách đơn hàng', expandAll: 'Mở rộng tất cả', collapseAll: 'Thu gọn tất cả',
+      expandOrder: 'Mở rộng đơn hàng', collapseOrder: 'Thu gọn đơn hàng', expand: 'Mở rộng', collapse: 'Thu gọn',
+      orderTickets: 'Vé trong đơn hàng', qrExpiresAt: 'Mã QR hết hạn lúc',
       detailEyebrow: 'CHI TIẾT VÉ', showDate: 'Thời gian bắt đầu', venue: 'Địa điểm', seat: 'Ghế', createdAt: 'Ngày cấp vé',
       ticketId: 'Mã vé', copyTicketId: 'Sao chép mã', copied: 'Đã sao chép',
       emptyTitle: 'Bạn chưa có vé nào', emptyHint: 'Vé sẽ xuất hiện ở đây sau khi đơn hàng được thanh toán và vé đã được cấp.',
       emptyTab: { all: 'Không có vé nào.', upcoming: 'Không có vé sắp tới.', past: 'Chưa có suất nào đến giờ bắt đầu.', cancelled: 'Không có vé đã thu hồi.' },
-      explore: 'Khám phá sự kiện', refresh: 'Kiểm tra lại', issuanceTitle: 'Đang cấp vé',
+      explore: 'Khám phá sự kiện', issuanceTitle: 'Đang cấp vé',
       issuanceHint: 'Đơn đã thanh toán. Ví sẽ tự làm mới khi vé được cấp.', issuanceOverdue: 'Vé chưa được cấp sau 10 phút. Vui lòng liên hệ bộ phận hỗ trợ về đơn hàng này.',
       loadedNote: (count: number) => `Đang hiển thị ${count} vé đã tải. Có thể còn vé ở trang sau.`,
       listError: 'Không tải được danh sách vé. Vui lòng thử lại.', loadMoreError: 'Không tải thêm được vé. Vui lòng thử lại.', loadMore: 'Tải thêm vé', loadingMore: 'Đang tải vé…',
@@ -106,6 +108,7 @@ const accountMessages = {
       qrEyebrow: 'VÉ ĐIỆN TỬ', qrTitle: 'Mã QR vào cổng', qrLoading: 'Đang tạo mã QR…', qrInstruction: 'Mở màn hình này tại cổng để nhân viên quét mã. Không chia sẻ ảnh mã QR.',
       qrAlt: (event: string, seat: string) => `Mã QR vào cổng · ${event} · ${seat}`,
       qrHidden: 'Mã QR đã được ẩn khi bạn rời màn hình. Tải mã mới trước khi vào cổng.', qrRetry: 'Tải mã QR mới',
+      qrExpired: 'Mã QR đã hết hạn. Tải mã mới để vào cổng.',
       qrRevoked: 'Vé đã bị thu hồi nên không có mã QR.', qrShowCancelled: 'Suất diễn đã bị hủy. Vui lòng liên hệ bộ phận hỗ trợ về đơn hàng.',
       qrShowUnavailable: 'Suất diễn hiện không khả dụng. Vui lòng liên hệ quầy vé.', qrUnavailable: 'Dịch vụ mã QR chưa sẵn sàng. Vui lòng thử lại sau.',
       qrError: 'Không lấy được mã QR. Vui lòng thử lại.', sessionExpired: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
@@ -194,8 +197,7 @@ const accountMessages = {
       filters: 'Filters', applyFilters: 'Apply', selectEvent: 'Select event', selectTicket: 'Select ticket',
       electronicTicket: 'E-TICKET', presentTicket: 'Open entry QR code', previousTicket: 'Previous ticket', nextTicket: 'Next ticket',
       ticketPosition: (current: number, total: number) => `Ticket ${current} / ${total}`,
-      selectedEvent: 'Selected event', issuedTickets: 'Issued tickets', missingTickets: 'Cannot find your tickets?',
-      missingTicketsHint: 'Tickets appear after your payment is confirmed.',
+      selectedEvent: 'Selected event', issuedTickets: 'Issued tickets',
       eyebrow: 'TICKET WALLET', title: 'My tickets', description: 'View issued tickets and open the QR code at the event.',
       tabsLabel: 'Filter tickets', tabs: { all: 'All', upcoming: 'Upcoming', past: 'Started', cancelled: 'Revoked' },
       fromDate: 'Show date from', toDate: 'Through date', clearDates: 'Clear dates',
@@ -203,11 +205,14 @@ const accountMessages = {
       ticketCount: (count: number) => `${count} tickets`, orderLabel: 'Order', ticketNumber: (ordinal: number) => `Ticket ${ordinal}`,
       issued: 'Issued', revoked: 'Revoked', revokedNote: 'This ticket was revoked and cannot be used for entry.',
       details: 'Details', openQr: 'Open QR code', backToTickets: 'Back to my tickets',
+      detailsAndQr: 'Details & QR code', ordersTitle: 'Orders', expandAll: 'Expand all', collapseAll: 'Collapse all',
+      expandOrder: 'Expand order', collapseOrder: 'Collapse order', expand: 'Expand', collapse: 'Collapse',
+      orderTickets: 'Tickets in this order', qrExpiresAt: 'QR code expires at',
       detailEyebrow: 'TICKET DETAILS', showDate: 'Start time', venue: 'Venue', seat: 'Seat', createdAt: 'Issued on',
       ticketId: 'Ticket ID', copyTicketId: 'Copy ID', copied: 'Copied',
       emptyTitle: 'No tickets yet', emptyHint: 'Tickets will appear here after an order is paid and the tickets have been issued.',
       emptyTab: { all: 'No tickets found.', upcoming: 'No upcoming tickets.', past: 'No shows have started yet.', cancelled: 'No revoked tickets.' },
-      explore: 'Explore events', refresh: 'Check again', issuanceTitle: 'Issuing your tickets',
+      explore: 'Explore events', issuanceTitle: 'Issuing your tickets',
       issuanceHint: 'Your order is paid. This wallet will refresh when the tickets are issued.', issuanceOverdue: 'Tickets have not arrived after 10 minutes. Please contact support about this order.',
       loadedNote: (count: number) => `Showing ${count} loaded tickets. More may be available on the next page.`,
       listError: 'Could not load your tickets. Please try again.', loadMoreError: 'Could not load more tickets. Please try again.', loadMore: 'Load more tickets', loadingMore: 'Loading tickets…',
@@ -215,6 +220,7 @@ const accountMessages = {
       qrEyebrow: 'E-TICKET', qrTitle: 'Entry QR code', qrLoading: 'Preparing QR code…', qrInstruction: 'Open this screen at the entrance for staff to scan. Do not share the QR image.',
       qrAlt: (event: string, seat: string) => `Entry QR code · ${event} · ${seat}`,
       qrHidden: 'The QR code was hidden when you left this screen. Load a fresh code before entry.', qrRetry: 'Load a new QR code',
+      qrExpired: 'The QR code has expired. Load a new code before entry.',
       qrRevoked: 'This ticket was revoked, so it has no QR code.', qrShowCancelled: 'The show was cancelled. Contact support about your order.',
       qrShowUnavailable: 'This show is currently unavailable. Please contact the ticket desk.', qrUnavailable: 'QR service is not ready yet. Please try again later.',
       qrError: 'Could not load the QR code. Please try again.', sessionExpired: 'Your session expired. Please sign in again.',
@@ -227,35 +233,16 @@ export type AccountMessages = typeof accountMessages.vi | typeof accountMessages
 
 interface AccountLanguageValue {
   locale: AccountLocale;
-  setLocale: (locale: AccountLocale) => void;
   messages: AccountMessages;
 }
 
 const AccountLanguageContext = createContext<AccountLanguageValue | null>(null);
-const LANGUAGE_KEY = 'ticketbox.account.locale';
-
-function initialLocale(): AccountLocale {
-  try {
-    const saved = window.localStorage.getItem(LANGUAGE_KEY);
-    if (saved === 'vi' || saved === 'en') return saved;
-  } catch {
-    // Storage may be unavailable in a private browsing context.
-  }
-  return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'vi';
-}
+// Account settings use Vietnamese regardless of browser or saved locale preferences.
+const accountLanguage: AccountLanguageValue = { locale: 'vi', messages: accountMessages.vi };
 
 export function AccountLanguageProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocale] = useState<AccountLocale>(initialLocale);
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(LANGUAGE_KEY, locale);
-    } catch {
-      // The selection still applies for this page session.
-    }
-  }, [locale]);
-
   return (
-    <AccountLanguageContext.Provider value={{ locale, setLocale, messages: accountMessages[locale] }}>
+    <AccountLanguageContext.Provider value={accountLanguage}>
       {children}
     </AccountLanguageContext.Provider>
   );
