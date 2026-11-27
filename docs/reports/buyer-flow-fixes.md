@@ -34,6 +34,10 @@ Bằng chứng route/status: `design/reference/buyer-fixes/api-full.json`.
 - Ảnh checkout và VNPay return đã đăng nhập dùng đơn/hold thật và sessionStorage chứa resource ID do script khôi phục; không giả lập API. Đây là kiểm tra màn khôi phục đơn, không phải bằng chứng toàn bộ thao tác mua bằng UI hoặc thanh toán thành công. Ảnh `before/checkout-without-browser-pointer-1440.png` là lần mở trực tiếp không có con trỏ browser, chỉ là trạng thái fallback; không tính là checkout thành công.
 - Các ảnh payment-return không đăng nhập trong manifest public thực tế là màn login redirect. Xem `after/payment-return-auth-*.png` cho màn kết quả thật đã đăng nhập. Các ảnh sau sửa còn lại trong `after/`.
 
-### Phần design bị chặn
+### Đồng bộ footer trong design
 
-MCP Pencil vẫn đọc được trạng thái ứng dụng và hướng dẫn, nhưng `pencil.execute` (cả lệnh đọc cấu trúc canvas) bị trả `MCP tool call requires approval, but approval policy is never`. Vì vậy chưa thể cập nhật `design/ticketing.pen`, chưa đồng bộ hai component `Site / Footer / Desktop` và `Site / Footer / Mobile`. Không chỉnh file `.pen` bằng filesystem để vượt quyền của MCP. Cần cấp lại quyền thực thi Pencil rồi đồng bộ theo ảnh Docker sau sửa.
+Lần đầu, `pencil.execute` bị chặn với lỗi `MCP tool call requires approval, but approval policy is never`. Sau khi quyền được mở lại, đã kiểm tra thành công đọc, chỉnh sửa và lưu qua MCP Pencil.
+
+Đã đồng bộ `Site / Footer / Desktop` và `Site / Footer / Mobile` trong `design/ticketing.pen`; 31 instance dùng chung nhận bản footer mới. Desktop cao 178px. Bản mobile hiện kiểm tra ở 390px có liên kết điều khoản xuống hàng riêng và dòng doanh nghiệp xuống hai dòng, cao 342px; lần đọc Docker mới với font hiện tại cũng trả 342px (ảnh chụp ban đầu đo 278px trước khi font/layout xuống dòng). Đã chụp kiểm tra hai component và footer trên frame trang chủ, bỏ placeholder và lưu tài liệu thành công. Ảnh export trong `footer-design-desktop/` và `footer-design-mobile/`.
+
+Các frame audit Docker dạng layer phẳng vẫn giữ nguyên làm bằng chứng lịch sử; cập nhật component không thay đổi những snapshot này. Đợt kiểm tra lại MCP chỉ đồng bộ footer, không thay đổi mã nguồn hoặc tạo thêm commit.

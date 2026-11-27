@@ -1,0 +1,1844 @@
+{
+  "source": "http://localhost:3000",
+  "mockApi": false,
+  "screens": [
+    {
+      "label": "dashboard",
+      "title": "Admin / Tổng quan",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/dashboard",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 147,
+      "screenshot": "dashboard-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:53.492Z"
+    },
+    {
+      "label": "dashboard",
+      "title": "Admin / Tổng quan",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/dashboard",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 143,
+      "screenshot": "dashboard-390-full.png",
+      "capturedAt": "2026-11-27T10:27:53.648Z"
+    },
+    {
+      "label": "event-review",
+      "title": "Admin / Duyệt sự kiện",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/event-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 141,
+      "screenshot": "event-review-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:54.506Z"
+    },
+    {
+      "label": "event-review",
+      "title": "Admin / Duyệt sự kiện",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/event-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 138,
+      "screenshot": "event-review-390-full.png",
+      "capturedAt": "2026-11-27T10:27:54.656Z"
+    },
+    {
+      "label": "payment-review",
+      "title": "Admin / Rà soát thanh toán",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/payment-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 107,
+      "screenshot": "payment-review-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:55.566Z"
+    },
+    {
+      "label": "payment-review",
+      "title": "Admin / Rà soát thanh toán",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/payment-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 102,
+      "screenshot": "payment-review-390-full.png",
+      "capturedAt": "2026-11-27T10:27:55.680Z"
+    },
+    {
+      "label": "fee-policies",
+      "title": "Admin / Chính sách phí",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/fee-policies",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 142,
+      "screenshot": "fee-policies-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:56.528Z"
+    },
+    {
+      "label": "fee-policies",
+      "title": "Admin / Chính sách phí",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/fee-policies",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 137,
+      "screenshot": "fee-policies-390-full.png",
+      "capturedAt": "2026-11-27T10:27:56.672Z"
+    },
+    {
+      "label": "orders",
+      "title": "Admin / Đơn hàng và phát hành vé",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/orders",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 191,
+      "screenshot": "orders-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:57.568Z"
+    },
+    {
+      "label": "orders",
+      "title": "Admin / Đơn hàng và phát hành vé",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/orders",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 185,
+      "screenshot": "orders-390-full.png",
+      "capturedAt": "2026-11-27T10:27:57.795Z"
+    },
+    {
+      "label": "payouts",
+      "title": "Admin / Chi trả ban tổ chức",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/payouts",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 160,
+      "screenshot": "payouts-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:58.704Z"
+    },
+    {
+      "label": "payouts",
+      "title": "Admin / Chi trả ban tổ chức",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/payouts",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 155,
+      "screenshot": "payouts-390-full.png",
+      "capturedAt": "2026-11-27T10:27:58.852Z"
+    },
+    {
+      "label": "outbox",
+      "title": "Admin / Hàng chờ sự kiện",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/outbox",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 521,
+      "screenshot": "outbox-1440-full.png",
+      "capturedAt": "2026-11-27T10:27:59.790Z"
+    },
+    {
+      "label": "outbox",
+      "title": "Admin / Hàng chờ sự kiện",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/outbox",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 566,
+      "screenshot": "outbox-390-full.png",
+      "capturedAt": "2026-11-27T10:28:00.006Z"
+    },
+    {
+      "label": "users",
+      "title": "Admin / Người dùng",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/users",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 319,
+      "screenshot": "users-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:00.901Z"
+    },
+    {
+      "label": "users",
+      "title": "Admin / Người dùng",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/users",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 317,
+      "screenshot": "users-390-full.png",
+      "capturedAt": "2026-11-27T10:28:01.073Z"
+    },
+    {
+      "label": "roles",
+      "title": "Admin / Vai trò",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/roles",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 159,
+      "screenshot": "roles-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:01.951Z"
+    },
+    {
+      "label": "roles",
+      "title": "Admin / Vai trò",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/roles",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 157,
+      "screenshot": "roles-390-full.png",
+      "capturedAt": "2026-11-27T10:28:02.110Z"
+    },
+    {
+      "label": "permissions",
+      "title": "Admin / Quyền",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/permissions",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 444,
+      "screenshot": "permissions-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:03.002Z"
+    },
+    {
+      "label": "permissions",
+      "title": "Admin / Quyền",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/permissions",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 1288,
+      "screenshot": "permissions-390-full.png",
+      "capturedAt": "2026-11-27T10:28:03.313Z"
+    },
+    {
+      "label": "organizations",
+      "title": "Admin / Tổ chức",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/organizations",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 141,
+      "screenshot": "organizations-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:04.174Z"
+    },
+    {
+      "label": "organizations",
+      "title": "Admin / Tổ chức",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/organizations",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 137,
+      "screenshot": "organizations-390-full.png",
+      "capturedAt": "2026-11-27T10:28:04.319Z"
+    },
+    {
+      "label": "orgs",
+      "title": "Admin / Thành viên tổ chức",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/orgs",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 96,
+      "screenshot": "orgs-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:05.153Z"
+    },
+    {
+      "label": "orgs",
+      "title": "Admin / Thành viên tổ chức",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/orgs",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 92,
+      "screenshot": "orgs-390-full.png",
+      "capturedAt": "2026-11-27T10:28:05.277Z"
+    },
+    {
+      "label": "audit",
+      "title": "Admin / Nhật ký kiểm toán",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/audit",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 266,
+      "screenshot": "audit-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:06.181Z"
+    },
+    {
+      "label": "audit",
+      "title": "Admin / Nhật ký kiểm toán",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/audit",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 291,
+      "screenshot": "audit-390-full.png",
+      "capturedAt": "2026-11-27T10:28:06.353Z"
+    },
+    {
+      "label": "notifications",
+      "title": "Admin / Thông báo",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/notifications",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 131,
+      "screenshot": "notifications-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:07.207Z"
+    },
+    {
+      "label": "notifications",
+      "title": "Admin / Thông báo",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/notifications",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 128,
+      "screenshot": "notifications-390-full.png",
+      "capturedAt": "2026-11-27T10:28:07.355Z"
+    },
+    {
+      "label": "notification-config",
+      "title": "Admin / Cấu hình thông báo",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/notification-config",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 195,
+      "screenshot": "notification-config-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:08.254Z"
+    },
+    {
+      "label": "notification-config",
+      "title": "Admin / Cấu hình thông báo",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/notification-config",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 197,
+      "screenshot": "notification-config-390-full.png",
+      "capturedAt": "2026-11-27T10:28:08.424Z"
+    },
+    {
+      "label": "notification-preferences",
+      "title": "Admin / Tùy chọn thông báo",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/notification-preferences",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 166,
+      "screenshot": "notification-preferences-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:09.320Z"
+    },
+    {
+      "label": "notification-preferences",
+      "title": "Admin / Tùy chọn thông báo",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/notification-preferences",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 173,
+      "screenshot": "notification-preferences-390-full.png",
+      "capturedAt": "2026-11-27T10:28:09.492Z"
+    },
+    {
+      "label": "device-tokens",
+      "title": "Admin / Thiết bị nhận thông báo",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/device-tokens",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 101,
+      "screenshot": "device-tokens-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:10.341Z"
+    },
+    {
+      "label": "device-tokens",
+      "title": "Admin / Thiết bị nhận thông báo",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/device-tokens",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 97,
+      "screenshot": "device-tokens-390-full.png",
+      "capturedAt": "2026-11-27T10:28:10.476Z"
+    },
+    {
+      "label": "profile",
+      "title": "Admin / Hồ sơ quản trị",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/profile",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 201,
+      "screenshot": "profile-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:11.447Z"
+    },
+    {
+      "label": "profile",
+      "title": "Admin / Hồ sơ quản trị",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/profile",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 195,
+      "screenshot": "profile-390-full.png",
+      "capturedAt": "2026-11-27T10:28:11.653Z"
+    },
+    {
+      "label": "organization-create",
+      "title": "Admin / Tạo tổ chức",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/organizations",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 160,
+      "screenshot": "organization-create-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:13.955Z"
+    },
+    {
+      "label": "organization-create",
+      "title": "Admin / Tạo tổ chức",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/organizations",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 157,
+      "screenshot": "organization-create-390-full.png",
+      "capturedAt": "2026-11-27T10:28:14.108Z"
+    },
+    {
+      "label": "notification-compose",
+      "title": "Admin / Soạn thông báo",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/notifications",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 173,
+      "screenshot": "notification-compose-1440-full.png",
+      "capturedAt": "2026-11-27T10:28:15.003Z"
+    },
+    {
+      "label": "notification-compose",
+      "title": "Admin / Soạn thông báo",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/notifications",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 172,
+      "screenshot": "notification-compose-390-full.png",
+      "capturedAt": "2026-11-27T10:28:15.151Z"
+    },
+    {
+      "label": "role-create",
+      "title": "Admin / Tạo role",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/roles",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 178,
+      "screenshot": "role-create-1440-full.png",
+      "capturedAt": "2026-11-27T10:29:10.403Z"
+    },
+    {
+      "label": "role-create",
+      "title": "Admin / Tạo role",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/roles",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 177,
+      "screenshot": "role-create-390-full.png",
+      "capturedAt": "2026-11-27T10:29:10.581Z"
+    },
+    {
+      "label": "user-menu",
+      "title": "Admin / Thao tác",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/users",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 338,
+      "screenshot": "user-menu-1440-full.png",
+      "capturedAt": "2026-11-27T10:29:12.190Z"
+    },
+    {
+      "label": "user-menu",
+      "title": "Admin / Thao tác",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/users",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 336,
+      "screenshot": "user-menu-390-full.png",
+      "capturedAt": "2026-11-27T10:29:12.392Z"
+    },
+    {
+      "label": "user-edit",
+      "title": "Admin / Sửa hồ sơ",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/users",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 336,
+      "screenshot": "user-edit-1440-full.png",
+      "capturedAt": "2026-11-27T10:29:12.731Z"
+    },
+    {
+      "label": "user-edit",
+      "title": "Admin / Sửa hồ sơ",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/users",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 334,
+      "screenshot": "user-edit-390-full.png",
+      "capturedAt": "2026-11-27T10:29:12.911Z"
+    },
+    {
+      "label": "org-members-selected",
+      "title": "Admin / Thành viên tổ chức được chọn",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/orgs",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 115,
+      "screenshot": "org-members-selected-1440-full.png",
+      "capturedAt": "2026-11-27T10:29:13.845Z"
+    },
+    {
+      "label": "org-members-selected",
+      "title": "Admin / Thành viên tổ chức được chọn",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/orgs",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 111,
+      "screenshot": "org-members-selected-390-full.png",
+      "capturedAt": "2026-11-27T10:29:13.995Z"
+    },
+    {
+      "label": "fee-draft",
+      "title": "Admin / Tạo bản nháp",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/fee-policies",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 151,
+      "screenshot": "fee-draft-1440-full.png",
+      "capturedAt": "2026-11-27T10:29:14.920Z"
+    },
+    {
+      "label": "fee-draft",
+      "title": "Admin / Tạo bản nháp",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/fee-policies",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 148,
+      "screenshot": "fee-draft-390-full.png",
+      "capturedAt": "2026-11-27T10:29:15.076Z"
+    },
+    {
+      "label": "events-all",
+      "title": "Admin / Tất cả sự kiện",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/event-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 436,
+      "screenshot": "events-all-1440-full.png",
+      "capturedAt": "2026-11-27T10:33:01.066Z"
+    },
+    {
+      "label": "events-all",
+      "title": "Admin / Tất cả sự kiện",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/event-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 433,
+      "screenshot": "events-all-390-full.png",
+      "capturedAt": "2026-11-27T10:33:01.377Z"
+    },
+    {
+      "label": "event-detail",
+      "title": "Admin / Chi tiết",
+      "width": 1440,
+      "height": 1000,
+      "route": "/admin/event-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 221,
+      "screenshot": "event-detail-1440-full.png",
+      "capturedAt": "2026-11-27T10:33:01.725Z"
+    },
+    {
+      "label": "event-detail",
+      "title": "Admin / Chi tiết",
+      "width": 390,
+      "height": 844,
+      "route": "/admin/event-review",
+      "mode": "real-docker",
+      "overflow": false,
+      "nodeCount": 231,
+      "screenshot": "event-detail-390-full.png",
+      "capturedAt": "2026-11-27T10:33:01.936Z"
+    }
+  ],
+  "requests": [
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/auth"
+    },
+    {
+      "path": "/api/v1/account/forgot-password",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/reset-password",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 403,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/mfa/setup",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/confirm",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/auth"
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/login/mfa",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payment-review"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payment-review"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payment-review"
+    },
+    {
+      "path": "/api/admin/payment-exceptions",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payment-review"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/admin/fee-policies",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orders"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orders"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orders"
+    },
+    {
+      "path": "/api/admin/orders",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orders"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/admin/financial/events",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/outbox"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/outbox"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/outbox"
+    },
+    {
+      "path": "/api/v1/outbox/backlog",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/outbox"
+    },
+    {
+      "path": "/api/v1/outbox/quarantine",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/outbox"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/identity/users/search",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/roles",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/permissions"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/permissions"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/permissions"
+    },
+    {
+      "path": "/api/v1/identity/permissions",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/permissions"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/identity/organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/identity/organizations/owner-candidates",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/identity/organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/audit"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/audit"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/audit"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/audit"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/notifications/query",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/notifications/stats",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-config"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-config"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-config"
+    },
+    {
+      "path": "/api/notification-config/keys",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-config"
+    },
+    {
+      "path": "/api/notification-config/config",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-config"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-preferences"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-preferences"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-preferences"
+    },
+    {
+      "path": "/api/preferences",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notification-preferences"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/device-tokens"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/device-tokens"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/device-tokens"
+    },
+    {
+      "path": "/api/device-tokens",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/device-tokens"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/profile"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/profile"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/profile"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/roles",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/identity/organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/identity/organizations/owner-candidates",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/organizations"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/notifications/query",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/notifications/stats",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/notification-templates",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/notification-templates/15acb850-a158-42c8-afbf-5e8afc354fc6",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/notifications"
+    },
+    {
+      "path": "/api/v1/account/mfa/disable",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/auth"
+    },
+    {
+      "path": "/api/v1/account/forgot-password",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/reset-password",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 403,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/mfa/setup",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/confirm",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/auth"
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/login/mfa",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/roles",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/roles",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/identity/users/search",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/users"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/identity/organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/orgs/9783577b-95ea-47af-ba11-c73ef6d65091/members",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/orgs"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/admin/fee-policies",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/fee-policies"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/admin/financial/events",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/payouts"
+    },
+    {
+      "path": "/api/v1/account/mfa/disable",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/auth"
+    },
+    {
+      "path": "/api/v1/account/forgot-password",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/reset-password",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 403,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/mfa/setup",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/account/mfa/confirm",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/auth"
+    },
+    {
+      "path": "/api/v1/account/login",
+      "method": "POST",
+      "status": 202
+    },
+    {
+      "path": "/api/v1/account/login/mfa",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/identity/audit",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/dashboard"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/catalog/events/admin",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/event-review"
+    },
+    {
+      "path": "/api/v1/session",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/my-organizations",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/account/profile",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/roles",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/permissions",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/identity/roles/444673e2-1138-43f9-afcc-f19273e53346/permissions",
+      "method": "GET",
+      "status": 200,
+      "page": "/admin/roles"
+    },
+    {
+      "path": "/api/v1/account/mfa/disable",
+      "method": "POST",
+      "status": 200
+    }
+  ],
+  "errors": [],
+  "notes": [
+    "Không mở được thao tác chỉ đọc: event-review / Chi tiết",
+    "Không mở được thao tác chỉ đọc: roles / Tạo vai trò",
+    "Tài khoản demo admin1@example.com được reset qua API local theo xác nhận của người dùng. Mật khẩu mới chỉ tồn tại trong bộ nhớ; không ghi mật khẩu/cookie/token vào bằng chứng. Không sửa mã nguồn, không submit thao tác quản trị trong quá trình chụp.",
+    "Không mở được thao tác chỉ đọc: event-review / Xem chi tiết",
+    "Không mở được thao tác chỉ đọc: roles / Phân quyền",
+    "Không mở được thao tác chỉ đọc: orgs / Vai trò và quyền",
+    "Không mở được thao tác chỉ đọc: payouts / Hội Chợ Sách Mùa Hè",
+    "Tài khoản demo admin1@example.com được reset qua API local theo xác nhận của người dùng. Mật khẩu mới chỉ tồn tại trong bộ nhớ; không ghi mật khẩu/cookie/token vào bằng chứng. Không sửa mã nguồn, không submit thao tác quản trị trong quá trình chụp.",
+    "Không mở được thao tác chỉ đọc: roles / Phân quyền",
+    "Tài khoản demo admin1@example.com được reset qua API local theo xác nhận của người dùng. Mật khẩu mới chỉ tồn tại trong bộ nhớ; không ghi mật khẩu/cookie/token vào bằng chứng. Không sửa mã nguồn, không submit thao tác quản trị trong quá trình chụp."
+  ],
+  "session": {
+    "authenticated": true,
+    "roles": [
+      "admin"
+    ],
+    "permissionCount": 20,
+    "authStrength": "oidc"
+  },
+  "mfaCleanup": {
+    "disabled": true
+  }
+}

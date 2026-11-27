@@ -2,7 +2,7 @@
 
 Ngày kiểm tra: **27/11/2026**, múi giờ **Asia/Ho_Chi_Minh**. Nguồn giao diện: Docker tại `http://localhost:3000`.
 
-**Cập nhật sau audit:** MFA đã sửa và kiểm tra thật; hold/quote/order, reset mật khẩu và footer đã được xử lý trong [báo cáo sửa luồng người mua](buyer-flow-fixes.md). Nội dung và ảnh bên dưới giữ nguyên như bằng chứng audit ban đầu; các frame `.pen` chưa đồng bộ đợt sửa mới vì MCP Pencil đang chặn quyền thực thi.
+**Cập nhật sau audit:** MFA đã sửa và kiểm tra thật; hold/quote/order, reset mật khẩu và footer đã được xử lý trong [báo cáo sửa luồng người mua](buyer-flow-fixes.md). Sau khi quyền MCP Pencil được mở lại, hai component footer và 31 instance đã được đồng bộ và lưu trong `.pen`. Nội dung, ảnh và các frame audit dạng layer phẳng bên dưới vẫn giữ nguyên như bằng chứng audit ban đầu.
 
 ## Kết quả bàn giao
 
