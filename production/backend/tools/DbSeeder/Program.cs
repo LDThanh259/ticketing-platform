@@ -8,6 +8,8 @@
 // Dùng:
 //   dotnet run --project production/backend/tools/DbSeeder                 # seed
 //   dotnet run --project production/backend/tools/DbSeeder -- --check      # chỉ khảo sát
+//   dotnet run --project production/backend/tools/DbSeeder -- --demo-fee-policy
+//     Chỉ tạo policy VND phí 0 cho demo local; không seed lại sự kiện/tồn kho.
 //   TICKETING_SEED_CONN="Host=...;Database=..." dotnet run ...             # override conn
 //
 // Idempotent: toàn bộ dùng GUID cố định; trước khi nạp, tool xóa đúng phạm vi
@@ -144,6 +146,60 @@ Console.WriteLine();
 
 await using var conn = new NpgsqlConnection(connString);
 await conn.OpenAsync();
+
+// Explicit, local-only demo configuration; never a runtime pricing fallback.
+if (args.Contains("--demo-fee-policy", StringComparer.OrdinalIgnoreCase))
+{
+    if (execSql is not null)
+    {
+        Console.Error.WriteLine("✗ Không kết hợp --demo-fee-policy với --exec.");
+        return 2;
+    }
+    await using var transaction = await conn.BeginTransactionAsync();
+    await using (var tableLock = new NpgsqlCommand("LOCK TABLE public.fee_policies IN SHARE ROW EXCLUSIVE MODE", conn, transaction))
+        await tableLock.ExecuteNonQueryAsync();
+    await using var existing = new NpgsqlCommand("""
+        SELECT "Version", "CurrencyCodesJson"::text, "EffectiveFrom" <= now()
+            AND ("EffectiveTo" IS NULL OR "EffectiveTo" > now())
+        FROM public.fee_policies WHERE "Status" = 'Active'
+        """, conn, transaction);
+    await using (var reader = await existing.ExecuteReaderAsync())
+    {
+        if (await reader.ReadAsync())
+        {
+            var supportsVnd = (JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [])
+                .Contains("VND", StringComparer.OrdinalIgnoreCase);
+            if (!supportsVnd || !reader.GetBoolean(2))
+            {
+                Console.Error.WriteLine("✗ Policy Active không hiệu lực cho VND. Giữ nguyên policy; hãy kiểm tra và publish qua trang quản trị phí.");
+                return 3;
+            }
+            Console.WriteLine($"✓ Policy v{reader.GetInt32(0)} đã hiệu lực cho VND; giữ nguyên toàn bộ cấu hình.");
+            return 0;
+        }
+    }
+    if (args.Contains("--check", StringComparer.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine("✗ Chưa có policy Active. Dùng --demo-fee-policy (không --check) để tạo policy phí 0 cho demo local.");
+        return 3;
+    }
+    await using var insert = new NpgsqlCommand("""
+        INSERT INTO public.fee_policies
+            ("Id", "Version", "Status", "EffectiveFrom", "FeeType", "FixedPerOrderMinor",
+             "VatEnabled", "RoundingMode", "CurrencyCodesJson", "FeeBearer", "RefundFeeRulesJson",
+             "CreatedAt", "PublishedAt", "ChangeNote")
+        SELECT gen_random_uuid(), COALESCE(MAX("Version"), 0) + 1, 'Active', now(), 'FixedPerOrder', 0,
+            false, 'HalfUp', '["VND"]'::jsonb, 'Organizer',
+            '{"OrganizerCancelled":true,"SystemError":true,"BuyerRequested":false}'::jsonb,
+            now(), now(), 'LOCAL DEMO ONLY: explicit zero fee; not production pricing'
+        FROM public.fee_policies
+        RETURNING "Version"
+        """, conn, transaction);
+    var version = await insert.ExecuteScalarAsync();
+    await transaction.CommitAsync();
+    Console.WriteLine($"✓ Tạo policy demo v{version}: VND, phí 0, không VAT. Không thay đổi sự kiện, tồn kho hoặc đơn hàng.");
+    return 0;
+}
 
 // ------------------------------------------------------------ preflight: schema
 var expectedColumns = new Dictionary<string, string[]>
