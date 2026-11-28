@@ -1,13 +1,14 @@
 # Rà soát và thiết kế lại admin
 
-Ngày 27/11/2026 · Nhánh `feat/checkout-wallet-v2` · Chỉ sửa thiết kế và tài liệu.
+Ngày 28/11/2026 · Nhánh `feat/checkout-wallet-v2` · Chỉ sửa thiết kế và tài liệu.
 
 ## Kết quả
 
 - Đã thiết kế lại đủ **18 route admin**, mỗi route có desktop 1440 px và mobile 390 px.
-- Tổng **42 cặp / 84 frame** gồm 36 frame màn chính và 48 frame chi tiết, form, điều hướng, trạng thái.
+- Tổng **48 cặp / 96 frame** gồm 36 frame của 18 route và 60 frame chi tiết, form, popup, điều hướng, trạng thái.
 - Các lớp text, frame, icon và component có thể chỉnh sửa; không dùng ảnh toàn màn làm thiết kế.
-- 7 khung nhóm mới từ **15–21** ở cột bên phải (x = 17720), giữ các nhóm người mua trước đó.
+- 8 khung nhóm admin từ **15–22** ở cột bên phải (x = 17720), giữ các nhóm người mua trước đó.
+- Đối chiếu popup theo `UsersPage`, `RolesPage`, `PermissionsPage`, `OrganizationFormModal`, `EventReviewPage`, `NotificationsPage`, `DeviceTokensPage` và `EmailHtmlEditor`; các trạng thái thành công/lỗi do toast không được dựng thành banner trong thiết kế.
 - Chụp Docker trước khi thiết kế: **54 bản chụp theo màn/kích thước** (27 trạng thái × 2), mỗi bản có ảnh viewport, ảnh đầy đủ và JSON lớp. Giữ thêm 36 bản chụp trước MFA để đối chiếu.
 - Không sửa `production/`, không gửi thông báo, không phê duyệt sự kiện, không thay đổi quyền hoặc giao dịch.
 
@@ -131,14 +132,15 @@ Hai trang trên được báo cáo riêng, không tính vào 18 route đã chụ
 - Phân biệt rõ trạng thái đơn, thanh toán, vé, chi trả; không cộng tiền khác loại tiền tệ.
 - Phí: tạo nháp → VAT/quy tắc hoàn phí → kiểm tra/xuất bản. Chưa kiểm tra hợp lệ thì nút xuất bản bị khóa.
 - Tách trạng thái loading/error/empty/MFA/hết phiên/thiếu quyền. Khi lưu lỗi giữ nội dung đã nhập.
+- Bổ sung popup tạo/sửa/xem/xác nhận ở các luồng người dùng, vai trò, quyền, tổ chức, duyệt sự kiện và thông báo; phân biệt rõ popup nguồn code với trang GET.
 - Tiếng Việt mặc định; hồ sơ không có switch Việt/Anh. Nội dung mẫu thông báo được trình bày bằng tiếng Việt.
 - Kịch bản không có bản ghi thật (ngoại lệ thanh toán, khoản chi trả, từ chối, role tùy chỉnh) được ghi nhãn ở khung nhóm/cặp frame và bản xem trước.
 
 ## Kiểm tra thiết kế
 
-84 frame được kiểm tra cấu trúc: 0 phần tử vượt khung theo bounds, 0 node thiếu tên, 0 root còn placeholder. Kiểm tra trực quan các nhóm desktop/mobile bằng Pencil screenshot và PNG xuất ra; đã sửa giá trị tiền bị xuống dòng trong KPI mobile, khoảng cách thẻ, nút không phù hợp ở trạng thái rỗng và nút xuất bản chưa hợp lệ.
+96 frame được xuất cho gallery. Các popup mới được kiểm tra bounds và hiển thị desktop/mobile; 0 frame vượt khung trong nhóm popup mới. Kiểm tra trực quan các nhóm bằng Pencil screenshot và PNG xuất ra; đã sửa giá trị tiền bị xuống dòng trong KPI mobile, khoảng cách thẻ, nút không phù hợp ở trạng thái rỗng và nút xuất bản chưa hợp lệ.
 
-Đã xuất đủ 84 PNG đúng kích thước, đối chiếu được 27 màn/luồng với ảnh Docker. Trang so sánh đã render thử trên desktop/mobile, kiểm tra chuyển nhóm/chọn màn và không có lỗi JavaScript. Kết quả lưu tại [verification.json](../../design/reference/admin-redesign/verification.json).
+Đã xuất đủ 96 PNG đúng kích thước, đối chiếu được 27 màn/luồng với ảnh Docker. Trang so sánh render được desktop/mobile; đã kiểm tra chọn popup mới và phân biệt trạng thái không có ảnh Docker riêng. Kết quả lưu tại [verification.json](../../design/reference/admin-redesign/verification.json).
 
 Ảnh Docker có document overflow=false ở các bản chụp; điều này không phủ nhận việc bảng người dùng hiện tại còn cuộn ngang/cột thao tác khuất trong vùng bảng. Thiết kế mới bỏ cách ép bảng rộng trên mobile.
 
