@@ -3,10 +3,8 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { SwitchField } from '../../components/fields/SwitchField';
 import { NOTIFICATION_TYPES, type NotificationPreference } from './types';
 import { PageHeader, DataState } from '../ui';
-import { CreditCard, Gift, LockKeyhole, Receipt, Settings } from 'lucide-react';
 import './notifications.css';
 
-const TYPE_ICONS = [Receipt, CreditCard, Settings, Gift, LockKeyhole];
 const CHANNEL_DESCRIPTIONS: Record<string, string> = {
   Order: 'Cập nhật trạng thái đơn hàng, vé đã mua',
   Payment: 'Xác nhận / thất bại thanh toán',
@@ -86,39 +84,13 @@ export function PreferencesPage() {
     }
   };
 
-  const enabledCount = prefs.filter((p) => p.enableApp || p.enableWeb || p.enableEmail).length;
-  const emailCount = prefs.filter((p) => p.enableEmail).length;
-
   return (
     <section className="t-stack ntf-page">
       <PageHeader
         eyebrow="Thông báo"
-        title="Tùy chọn thông báo"
-        description="Bật / tắt kênh App, Web và Email theo từng loại thông báo."
-        actions={
-          <span className="t-badge" data-tone="info">
-            Thay đổi được lưu ngay
-          </span>
-        }
+        title="Tùy chọn nhận tin"
+        description="Bật hoặc tắt kênh nhận theo loại thông báo."
       />
-
-      <div className="t-kpis" aria-label="Thống kê tùy chọn thông báo">
-        <div className="t-kpi">
-          <span className="t-kpi-l">Loại thông báo</span>
-          <strong className="t-kpi-v">{prefs.length.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Có cấu hình</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Đang bật (ít nhất 1 kênh)</span>
-          <strong className="t-kpi-v">{enabledCount.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Đang nhận thông báo</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Bật Email</span>
-          <strong className="t-kpi-v">{emailCount.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Đang nhận qua Email</span>
-        </div>
-      </div>
 
       {error ? (
         <div className="ui-error-banner" role="alert">
@@ -127,81 +99,72 @@ export function PreferencesPage() {
       ) : null}
 
       <div className="t-panel">
-        <div className="t-panel-hd">
-          <div>
-            <h2 className="t-panel-t">Cấu hình theo loại thông báo</h2>
-            <div className="t-panel-x">Bật hoặc tắt từng kênh nhận.</div>
-          </div>
-        </div>
-        <div className="t-panel-bd">
+        <div className="t-panel-bd ntf-pref-table">
           {loading ? (
             <DataState tone="loading" title="Đang tải tùy chọn…" />
           ) : prefs.length === 0 ? (
             <DataState tone="empty" title="Chưa có cấu hình nào" />
           ) : (
-            prefs.map((pref) => {
-              const typeInfo =
-                NOTIFICATION_TYPES.find((t) => t.value === Number(pref.notificationType)) ??
-                NOTIFICATION_TYPES[2];
-              return (
-                <div className="ntf-pref-card" key={pref.notificationType}>
-                  <div className="ntf-pref-info">
-                    <div className="ntf-pref-icon" aria-hidden="true">
-                      {(() => {
-                        const TypeIcon = TYPE_ICONS[typeInfo.value] ?? Settings;
-                        return <TypeIcon size={18} aria-hidden="true" />;
-                      })()}
-                    </div>
-                    <div>
-                      <div className="ntf-pref-name">
-                        {typeInfo.label}{' '}
-                        <span
-                          style={{
-                            color: 'var(--t-dim)',
-                            fontWeight: 500,
-                            fontSize: 'var(--t-fs-m1)',
-                          }}
-                        >
-                          ({typeInfo.key})
+            <>
+              <div className="ntf-pref-head" aria-hidden="true">
+                <span>Kênh nhận theo loại thông báo</span>
+                <span>Ứng dụng</span>
+                <span>Trình duyệt</span>
+                <span>Email</span>
+              </div>
+              <div className="ntf-pref-rows">
+                {prefs.map((pref) => {
+                  const typeInfo =
+                    NOTIFICATION_TYPES.find((t) => t.value === Number(pref.notificationType)) ??
+                    NOTIFICATION_TYPES[2];
+                  return (
+                    <div className="ntf-pref-row" key={pref.notificationType}>
+                      <div className="ntf-pref-info">
+                        <strong className="ntf-pref-name">{typeInfo.label}</strong>
+                        <span className="ntf-pref-desc">
+                          {CHANNEL_DESCRIPTIONS[typeInfo.key] ?? ''}
                         </span>
                       </div>
-                      <div className="ntf-pref-desc">
-                        {CHANNEL_DESCRIPTIONS[typeInfo.key] ?? ''}
+                      <div className="ntf-pref-options">
+                        <div className="ntf-pref-option" data-channel="Ứng dụng">
+                          <SwitchField
+                            id={`app-${typeInfo.key}`}
+                            label="Ứng dụng"
+                            checked={pref.enableApp}
+                            onChange={(value) =>
+                              updatePreference(pref.notificationType, 'enableApp', value)
+                            }
+                            disabled={saving.has(savingKey(pref.notificationType, 'enableApp'))}
+                          />
+                        </div>
+                        <div className="ntf-pref-option" data-channel="Trình duyệt">
+                          <SwitchField
+                            id={`web-${typeInfo.key}`}
+                            label="Trình duyệt"
+                            checked={pref.enableWeb}
+                            onChange={(value) =>
+                              updatePreference(pref.notificationType, 'enableWeb', value)
+                            }
+                            disabled={saving.has(savingKey(pref.notificationType, 'enableWeb'))}
+                          />
+                        </div>
+                        <div className="ntf-pref-option" data-channel="Email">
+                          <SwitchField
+                            id={`email-${typeInfo.key}`}
+                            label="Email"
+                            checked={pref.enableEmail}
+                            onChange={(value) =>
+                              updatePreference(pref.notificationType, 'enableEmail', value)
+                            }
+                            disabled={saving.has(savingKey(pref.notificationType, 'enableEmail'))}
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="ntf-pref-switches">
-                    <div className="ntf-pref-switch">
-                      <SwitchField
-                        id={`app-${typeInfo.key}`}
-                        label="App"
-                        checked={pref.enableApp}
-                        onChange={(v) => updatePreference(pref.notificationType, 'enableApp', v)}
-                        disabled={saving.has(savingKey(pref.notificationType, 'enableApp'))}
-                      />
-                    </div>
-                    <div className="ntf-pref-switch">
-                      <SwitchField
-                        id={`web-${typeInfo.key}`}
-                        label="Web"
-                        checked={pref.enableWeb}
-                        onChange={(v) => updatePreference(pref.notificationType, 'enableWeb', v)}
-                        disabled={saving.has(savingKey(pref.notificationType, 'enableWeb'))}
-                      />
-                    </div>
-                    <div className="ntf-pref-switch">
-                      <SwitchField
-                        id={`email-${typeInfo.key}`}
-                        label="Email"
-                        checked={pref.enableEmail}
-                        onChange={(v) => updatePreference(pref.notificationType, 'enableEmail', v)}
-                        disabled={saving.has(savingKey(pref.notificationType, 'enableEmail'))}
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </div>

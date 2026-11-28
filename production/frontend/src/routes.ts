@@ -21,14 +21,20 @@ import { OutboxPage } from './admin/operations/OutboxPage';
 // Identity pages follow BE permission policies; admin tools default to the admin role.
 // The notification inbox is session-scoped, matching its backend's [Authorize] policy.
 
-/** Nhóm hiển thị trên rail. Thứ tự nhóm là thứ tự xuất hiện lần đầu. */
-export const ADMIN_NAV_GROUPS = ['Vận hành', 'Hệ thống', 'Thông báo', 'Khác'] as const;
+/** Các nhóm hiển thị trên rail; thứ tự trực quan được giữ theo mẫu admin. */
+export const ADMIN_NAV_GROUPS = [
+  'Tổng quan',
+  'Tài chính',
+  'Danh tính',
+  'Thông báo',
+  'Hệ thống',
+] as const;
 
 export type AdminNavGroup = (typeof ADMIN_NAV_GROUPS)[number];
 
 // `icon` là KHÓA TÊN ICON (không phải ký tự) — xem components/sidebar/routeIcons.tsx.
 // Trước đây ở đây là emoji (🗂️ 🏠 👥 …); thiết kế mới cấm emoji làm icon.
-// `group` chỉ dùng để chia rail thành các khối, không ảnh hưởng quyền hay thứ tự.
+// `group` chỉ dùng để chia rail thành các khối, không ảnh hưởng quyền.
 // THỨ TỰ MẢNG GIỮ NGUYÊN: AdminIndex (/admin) điều hướng tới route đầu tiên
 // mà phiên đó được phép — đổi thứ tự sẽ đổi hành vi đó.
 export const adminRoutes: (AppRoute & {
@@ -40,7 +46,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Tổng quan',
     path: 'dashboard',
     icon: 'grid',
-    group: 'Vận hành',
+    group: 'Tổng quan',
     component: DashboardDefault,
     permissionKey: 'catalog.events.read.admin',
   },
@@ -48,7 +54,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Duyệt sự kiện',
     path: 'event-review',
     icon: 'table',
-    group: 'Vận hành',
+    group: 'Tổng quan',
     component: EventReviewPage,
     permissionKey: 'catalog.events.read.admin',
   },
@@ -56,7 +62,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Rà soát thanh toán',
     path: 'payment-review',
     icon: 'wallet',
-    group: 'Vận hành',
+    group: 'Tài chính',
     component: PaymentReviewPage,
     permissionKey: 'financial.payments.review.global',
   },
@@ -64,27 +70,39 @@ export const adminRoutes: (AppRoute & {
     name: 'Chính sách phí',
     path: 'fee-policies',
     icon: 'settings',
-    group: 'Hệ thống',
+    group: 'Tài chính',
     component: FeePoliciesPage,
     permissionKey: 'financial.fee-policies.manage.global',
   },
   {
-    name: 'Đơn hàng & phát hành vé', path: 'orders', icon: 'table', group: 'Vận hành',
-    component: OrdersPage, permissionKey: 'financial.payments.review.global',
+    name: 'Đơn hàng và vé',
+    path: 'orders',
+    icon: 'table',
+    group: 'Tài chính',
+    component: OrdersPage,
+    permissionKey: 'financial.payments.review.global',
   },
   {
-    name: 'Chi trả ban tổ chức', path: 'payouts', icon: 'wallet', group: 'Vận hành',
-    component: PayoutsPage, permissionKey: 'financial.payouts.manage.global',
+    name: 'Chi trả ban tổ chức',
+    path: 'payouts',
+    icon: 'wallet',
+    group: 'Tài chính',
+    component: PayoutsPage,
+    permissionKey: 'financial.payouts.manage.global',
   },
   {
-    name: 'Hàng chờ sự kiện', path: 'outbox', icon: 'audit', group: 'Hệ thống',
-    component: OutboxPage, roleName: 'admin',
+    name: 'Hàng chờ sự kiện',
+    path: 'outbox',
+    icon: 'audit',
+    group: 'Hệ thống',
+    component: OutboxPage,
+    roleName: 'admin',
   },
   {
     name: 'Người dùng',
     path: 'users',
     icon: 'users',
-    group: 'Vận hành',
+    group: 'Danh tính',
     component: UsersPage,
     permissionKey: 'identity.users.read.global',
   },
@@ -92,7 +110,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Vai trò',
     path: 'roles',
     icon: 'shield',
-    group: 'Hệ thống',
+    group: 'Danh tính',
     component: RolesPage,
     permissionKey: 'identity.roles.manage.global',
   },
@@ -100,7 +118,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Quyền',
     path: 'permissions',
     icon: 'key',
-    group: 'Hệ thống',
+    group: 'Danh tính',
     component: PermissionsPage,
     permissionKey: 'identity.permissions.manage.global',
   },
@@ -108,7 +126,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Tổ chức',
     path: 'organizations',
     icon: 'building',
-    group: 'Hệ thống',
+    group: 'Danh tính',
     component: OrganizationManagementPage,
     permissionKey: 'identity.organizations.read.global',
   },
@@ -116,7 +134,7 @@ export const adminRoutes: (AppRoute & {
     name: 'Thành viên tổ chức',
     path: 'orgs',
     icon: 'userCog',
-    group: 'Hệ thống',
+    group: 'Danh tính',
     component: OrgMembersPage,
     permissionKeys: [
       'identity.users.read.org',
@@ -143,7 +161,7 @@ export const adminRoutes: (AppRoute & {
     authenticatedOnly: true,
   },
   {
-    name: 'Cấu hình thông báo dùng chung',
+    name: 'Cấu hình nội dung',
     path: 'notification-config',
     icon: 'file',
     group: 'Thông báo',
@@ -156,24 +174,24 @@ export const adminRoutes: (AppRoute & {
     ],
   },
   {
-    name: 'Tùy chọn thông báo',
+    name: 'Tùy chọn nhận tin',
     path: 'notification-preferences',
     icon: 'settings',
     group: 'Thông báo',
     component: PreferencesPage,
   },
   {
-    name: 'Thiết bị nhận thông báo',
+    name: 'Thiết bị nhận tin',
     path: 'device-tokens',
     icon: 'device',
     group: 'Thông báo',
     component: DeviceTokensPage,
   },
   {
-    name: 'Hồ sơ',
+    name: 'Hồ sơ quản trị',
     path: 'profile',
     icon: 'user',
-    group: 'Khác',
+    group: 'Hệ thống',
     component: Profile,
   },
 ].map((route) =>
