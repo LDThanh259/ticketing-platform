@@ -5,7 +5,7 @@ import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
-import { Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
+import { DataState, Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
 import { EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   NOTIFICATION_TYPES,
@@ -548,6 +548,7 @@ export function NotificationsPage() {
       </form>
 
       <DataTable
+        responsive
         title="Danh sách thông báo"
         subtitle={`${totalCount.toLocaleString('vi-VN')} thông báo`}
         columns={columns}
@@ -557,9 +558,16 @@ export function NotificationsPage() {
         loading={loading}
         loadingText="Đang tải thông báo…"
         emptyMessage={
-          hasActiveFilters
-            ? 'Không có thông báo phù hợp. Hãy điều chỉnh bộ lọc.'
-            : 'Chưa có thông báo nào.'
+          <DataState
+            tone="empty"
+            title={hasActiveFilters ? 'Không có thông báo phù hợp' : 'Chưa có thông báo'}
+            description={
+              hasActiveFilters
+                ? 'Thử điều chỉnh hoặc xóa bộ lọc.'
+                : 'Thông báo gửi tới tài khoản này sẽ xuất hiện tại đây.'
+            }
+            icon={<Send />}
+          />
         }
       />
 

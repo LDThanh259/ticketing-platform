@@ -55,12 +55,18 @@ export function eventStatusLabel(status: EventStatusNumber): string {
  */
 export function eventStatusNumber(label: string): EventStatusNumber {
   switch (label) {
-    case 'Draft': return 0;
-    case 'PendingReview': return 1;
-    case 'Published': return 2;
-    case 'Completed': return 3;
-    case 'Cancelled': return 4;
-    default: return 2;
+    case 'Draft':
+      return 0;
+    case 'PendingReview':
+      return 1;
+    case 'Published':
+      return 2;
+    case 'Completed':
+      return 3;
+    case 'Cancelled':
+      return 4;
+    default:
+      return 2;
   }
 }
 
@@ -81,8 +87,11 @@ export function ticketStatusLabel(status: TicketTypeStatusNumber): string {
    ============================================================ */
 
 const dateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
 });
 
 const dayFormatter = new Intl.DateTimeFormat('vi-VN', {

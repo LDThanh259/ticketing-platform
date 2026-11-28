@@ -30,13 +30,13 @@ describe('PermissionsPage', () => {
     ]);
   });
 
-  it('renders permissions as module and scope tree nodes', async () => {
+  it('renders permissions in a searchable list with scope', async () => {
     render(<PermissionsPage />);
 
     expect(await screen.findByText('identity.users.read.global')).toBeInTheDocument();
     expect(screen.getAllByText('catalog.events.approve.global').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Toàn hệ thống').length).toBeGreaterThan(0);
-    expect(screen.getByRole('tree')).toHaveAttribute('aria-label', 'Cây quyền');
+    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 
   it('filters the tree by permission key', async () => {
@@ -58,9 +58,8 @@ describe('PermissionsPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Sửa quyền identity.users.read.global' })
     ).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Sửa quyền catalog.events.approve.global' })
-    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }));
 
     const key = screen.getByRole('textbox', { name: 'Mã quyền' });
     fireEvent.change(key, { target: { value: 'catalog.events.review.global' } });
@@ -86,9 +85,8 @@ describe('PermissionsPage', () => {
     render(<PermissionsPage />);
 
     await screen.findByText('catalog.events.approve.global');
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Xóa quyền catalog.events.approve.global' })
-    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
     expect(screen.getByRole('dialog', { name: 'Xóa quyền tùy chỉnh?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Xóa quyền' }));
 
@@ -103,9 +101,8 @@ describe('PermissionsPage', () => {
     render(<PermissionsPage />);
 
     await screen.findByText('catalog.events.approve.global');
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Xóa quyền catalog.events.approve.global' })
-    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Chi tiết/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
     apiFetch.mockRejectedValueOnce(new Error('Permission is still assigned.'));
     fireEvent.click(screen.getByRole('button', { name: 'Xóa quyền' }));
 

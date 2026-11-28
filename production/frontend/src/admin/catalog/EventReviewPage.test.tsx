@@ -58,6 +58,7 @@ describe('EventReviewPage', () => {
     render(<EventReviewPage />);
 
     await screen.findByText('Concert');
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
     expect(screen.getByRole('button', { name: 'Phê duyệt' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Từ chối' })).toBeInTheDocument();
     expect(screen.queryByText('Cần xác thực MFA để phê duyệt')).not.toBeInTheDocument();
@@ -68,16 +69,14 @@ describe('EventReviewPage', () => {
     render(<EventReviewPage />);
 
     await screen.findByText('Concert');
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
     fireEvent.click(screen.getByRole('button', { name: 'Phê duyệt' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Phê duyệt sự kiện');
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phê duyệt' }));
 
-    await waitFor(() => expect(reviewEvent).toHaveBeenCalledWith(
-      'event-1',
-      true,
-      undefined,
-      '2026-09-23T09:30:00Z',
-    ));
+    await waitFor(() =>
+      expect(reviewEvent).toHaveBeenCalledWith('event-1', true, undefined, '2026-09-23T09:30:00Z')
+    );
     expect(await screen.findByRole('status')).toHaveTextContent('Đã phê duyệt');
   });
 
@@ -86,18 +85,23 @@ describe('EventReviewPage', () => {
     render(<EventReviewPage />);
 
     await screen.findByText('Concert');
+    fireEvent.click(screen.getByRole('button', { name: 'Chi tiết' }));
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Vui lòng nhập lý do từ chối.');
 
-    fireEvent.change(screen.getByRole('textbox', { name: /Lý do từ chối/ }), { target: { value: 'Thiếu thông tin pháp lý' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Lý do từ chối/ }), {
+      target: { value: 'Thiếu thông tin pháp lý' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
 
-    await waitFor(() => expect(reviewEvent).toHaveBeenCalledWith(
-      'event-1',
-      false,
-      'Thiếu thông tin pháp lý',
-      '2026-09-23T09:30:00Z',
-    ));
+    await waitFor(() =>
+      expect(reviewEvent).toHaveBeenCalledWith(
+        'event-1',
+        false,
+        'Thiếu thông tin pháp lý',
+        '2026-09-23T09:30:00Z'
+      )
+    );
   });
 });

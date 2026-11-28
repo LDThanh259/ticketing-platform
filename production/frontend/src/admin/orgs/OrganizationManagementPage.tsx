@@ -176,7 +176,7 @@ export function OrganizationManagementPage() {
           <span className="t-kpi-d">Có thể vận hành</span>
         </div>
         <div className="t-kpi">
-          <span className="t-kpi-l">Khác</span>
+          <span className="t-kpi-l">Không hoạt động</span>
           <strong className="t-kpi-v">{inactiveCount.toLocaleString('vi-VN')}</strong>
           <span className="t-kpi-d">Đã ngừng hoặc chờ kích hoạt</span>
         </div>
@@ -298,7 +298,7 @@ export function OrganizationManagementPage() {
         ) : (
           <>
             <div className="t-tbl-wrap">
-              <table className="t-tbl org-table">
+              <table className="t-tbl org-table pen-responsive-table">
                 <thead>
                   <tr>
                     <th scope="col">Tổ chức · tên pháp lý</th>

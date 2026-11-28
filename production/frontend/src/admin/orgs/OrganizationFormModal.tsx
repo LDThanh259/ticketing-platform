@@ -28,11 +28,21 @@ const emptyForm = { legalName: '', displayName: '', slug: '', ownerUserId: '' };
  * Modal tạo/sửa tổ chức. Tách khỏi trang để danh sách không còn một panel form
  * dài ở cuối — form chỉ xuất hiện khi người dùng bấm "Tạo tổ chức" hoặc "Sửa".
  */
-export default function OrganizationFormModal({ org, owners, onClose, onSaved }: OrganizationFormModalProps) {
+export default function OrganizationFormModal({
+  org,
+  owners,
+  onClose,
+  onSaved,
+}: OrganizationFormModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState(() =>
     org
-      ? { legalName: org.legalName, displayName: org.displayName, slug: org.slug ?? '', ownerUserId: '' }
+      ? {
+          legalName: org.legalName,
+          displayName: org.displayName,
+          slug: org.slug ?? '',
+          ownerUserId: '',
+        }
       : emptyForm
   );
   const [saving, setSaving] = useState(false);
@@ -84,7 +94,7 @@ export default function OrganizationFormModal({ org, owners, onClose, onSaved }:
       onClick={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
-      className="m-auto max-h-[90dvh] w-11/12 max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+      className="pen-org-dialog m-auto max-h-[90dvh] w-11/12 max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
     >
       <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
         <div>

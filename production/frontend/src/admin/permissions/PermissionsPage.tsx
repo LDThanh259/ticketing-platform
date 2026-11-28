@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { identityScopeLabel } from '../identityLabels';
-import { DataState, Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
+import { DataState, Field, Modal, PageHeader, Pagination, StatusBadge, hintId } from '../ui';
 
 export interface PermissionDto {
   id: string;
@@ -27,6 +27,8 @@ export function PermissionsPage() {
   const savingRef = useRef(false);
   const [query, setQuery] = useState('');
   const [scopeFilter, setScopeFilter] = useState('all');
+  const [moduleFilter, setModuleFilter] = useState('');
+  const [page, setPage] = useState(1);
 
   const [key, setKey] = useState('');
   const [module, setModule] = useState('identity');
@@ -65,6 +67,7 @@ export function PermissionsPage() {
 
     for (const permission of permissions) {
       if (scopeFilter !== 'all' && permission.scope !== scopeFilter) continue;
+      if (moduleFilter && permission.module !== moduleFilter) continue;
       if (
         term &&
         ![
@@ -102,7 +105,7 @@ export function PermissionsPage() {
               ),
           ] as const
       );
-  }, [permissions, query, scopeFilter]);
+  }, [permissions, query, scopeFilter, moduleFilter]);
 
   /** Số quyền đang thấy sau khi lọc — `permissions.length` là tổng catalog,
    *  hiện cạnh một danh sách đã lọc thì hai con số chọi nhau. */
@@ -115,7 +118,10 @@ export function PermissionsPage() {
       ),
     [permissionGroups]
   );
-  const filterActive = query.trim() !== '' || scopeFilter !== 'all';
+  const filterActive = query.trim() !== '' || scopeFilter !== 'all' || moduleFilter !== '';
+  const visible = permissionGroups.flatMap(([, groups]) => groups.flatMap(([, items]) => items));
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / 10)));
+  const [detail, setDetail] = useState<PermissionDto | null>(null);
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -205,15 +211,12 @@ export function PermissionsPage() {
     }
   };
 
-  const modules = new Set(permissions.map((permission) => permission.module)).size;
-  const scopes = new Set(permissions.map((permission) => permission.scope)).size;
-
   return (
     <section className="t-stack">
       <PageHeader
-        eyebrow="Identity"
+        eyebrow="Danh tính"
         title="Danh mục quyền"
-        description="Xem quyền theo module và scope dưới dạng cây trực quan. Key là hợp đồng với backend — không hiển thị mã enum thô."
+        description="Tra cứu đúng mã quyền và phạm vi áp dụng."
         actions={
           <>
             <button
@@ -243,24 +246,6 @@ export function PermissionsPage() {
         }
       />
 
-      <div className="t-kpis">
-        <div className="t-kpi acc">
-          <span className="t-kpi-l">Tổng quyền</span>
-          <strong className="t-kpi-v">{permissions.length.toLocaleString()}</strong>
-          <span className="t-kpi-d">Trong catalog</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Modules</span>
-          <strong className="t-kpi-v">{modules.toLocaleString()}</strong>
-          <span className="t-kpi-d">Nhóm chức năng</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Phạm vi</span>
-          <strong className="t-kpi-v">{scopes.toLocaleString()}</strong>
-          <span className="t-kpi-d">Phạm vi áp dụng</span>
-        </div>
-      </div>
-
       {error && !showCreateModal && !showEditModal && !showDeleteModal && (
         <div className="ui-error-banner" role="alert">
           {error}
@@ -277,7 +262,10 @@ export function PermissionsPage() {
             className="form-input"
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(1);
+            }}
             placeholder="Nhập key, module, scope hoặc mô tả…"
             autoComplete="off"
           />
@@ -290,7 +278,10 @@ export function PermissionsPage() {
             id="permission-scope-filter"
             className="form-select"
             value={scopeFilter}
-            onChange={(event) => setScopeFilter(event.target.value)}
+            onChange={(event) => {
+              setScopeFilter(event.target.value);
+              setPage(1);
+            }}
           >
             <option value="all">Mọi phạm vi</option>
             <option value="global">Toàn hệ thống</option>
@@ -298,13 +289,22 @@ export function PermissionsPage() {
             <option value="both">Toàn hệ thống và tổ chức</option>
           </select>
         </div>
-        <div className="t-fcell">
-          <span className="t-lab">Kết quả</span>
-          <p className="t-hint t-num" style={{ margin: 0, lineHeight: '26px' }}>
-            {filteredCount}
-            {filterActive ? ` / ${permissions.length}` : ''} quyền
-          </p>
-        </div>
+        <label className="t-fcell">
+          Mô-đun
+          <select
+            className="form-select"
+            value={moduleFilter}
+            onChange={(e) => {
+              setModuleFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">Mọi mô-đun</option>
+            {knownModules.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
         <div className="t-fcell t-fcell-act">
           <button
             className="btn btn-sm"
@@ -313,6 +313,8 @@ export function PermissionsPage() {
             onClick={() => {
               setQuery('');
               setScopeFilter('all');
+              setModuleFilter('');
+              setPage(1);
             }}
           >
             Xoá lọc
@@ -320,96 +322,109 @@ export function PermissionsPage() {
         </div>
       </div>
 
-      <div className="t-panel">
+      <section className="t-panel">
         <div className="t-panel-hd">
           <div>
-            <div className="t-panel-t">Cây quyền</div>
-            <div className="t-panel-x">Module → Phạm vi → Mã quyền.</div>
+            <h2 className="t-panel-t">Danh mục quyền</h2>
+            <p className="t-panel-x">{filteredCount} quyền · Tìm theo mô-đun, phạm vi hoặc mã</p>
           </div>
         </div>
-        <div className="t-panel-bd t-panel-bd-tight">
-          {loading ? (
-            <DataState tone="loading" title="Đang tải danh mục quyền…" />
-          ) : permissionGroups.length === 0 ? (
-            <DataState
-              tone="empty"
-              icon={<Info className="t-ic" />}
-              title="Không có permission phù hợp bộ lọc."
-              description="Thử xoá từ khoá hoặc chọn scope khác."
-            />
-          ) : (
-            <div className="admin-tree" role="tree" aria-label="Cây quyền">
-              {permissionGroups.map(([moduleName, scopesByModule]) => {
-                const moduleCount = scopesByModule.reduce(
-                  (total, [, items]) => total + items.length,
-                  0
-                );
-                return (
-                  <details className="admin-tree-module" key={moduleName} open>
-                    <summary className="admin-tree-node admin-tree-module-node">
-                      <span className="admin-tree-label">{moduleName}</span>
-                      <span className="admin-tree-count">{moduleCount} quyền</span>
-                    </summary>
-                    <div className="admin-tree-children">
-                      {scopesByModule.map(([scopeName, items]) => (
-                        <details className="admin-tree-scope" key={scopeName} open>
-                          <summary className="admin-tree-node admin-tree-scope-node">
-                            <span className="t-lab t-lab-d">{identityScopeLabel(scopeName)}</span>
-                            <span className="admin-tree-count">{items.length} quyền</span>
-                          </summary>
-                          <ul className="admin-tree-list">
-                            {items.map((permission) => (
-                              <li className="admin-tree-leaf" key={permission.id} role="treeitem">
-                                <div className="admin-tree-leaf-copy">
-                                  <code className="admin-tree-key">{permission.key}</code>
-                                  {permission.description && <span>{permission.description}</span>}
-                                </div>
-                                <div className="admin-tree-leaf-actions">
-                                  <span className="admin-tree-scope-badge">
-                                    {identityScopeLabel(permission.scope)}
-                                  </span>
-                                  {permission.isBuiltIn ? (
-                                    <StatusBadge tone="neutral">Quyền chuẩn</StatusBadge>
-                                  ) : (
-                                    <>
-                                      <button
-                                        type="button"
-                                        className="btn btn-secondary btn-sm"
-                                        onClick={() => openEdit(permission)}
-                                        aria-label={`Sửa quyền ${permission.key}`}
-                                      >
-                                        <Pencil className="t-ic t-ic-s" aria-hidden="true" />
-                                        Sửa
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-danger btn-sm"
-                                        onClick={() => {
-                                          setSelectedPermission(permission);
-                                          setError(null);
-                                          setShowDeleteModal(true);
-                                        }}
-                                        aria-label={`Xóa quyền ${permission.key}`}
-                                      >
-                                        <Trash2 className="t-ic t-ic-s" aria-hidden="true" />
-                                        Xóa
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      ))}
-                    </div>
-                  </details>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {loading ? (
+          <DataState tone="loading" title="Đang tải danh mục quyền…" />
+        ) : visible.length === 0 ? (
+          <DataState
+            tone="empty"
+            title="Không có quyền phù hợp"
+            description="Thử xóa từ khóa hoặc chọn phạm vi khác."
+          />
+        ) : (
+          <table className="t-tbl pen-responsive-table">
+            <thead>
+              <tr>
+                <th>Mã quyền · mô tả</th>
+                <th>Phạm vi</th>
+                <th>Nguồn</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.slice((currentPage - 1) * 10, currentPage * 10).map((permission) => (
+                <tr key={permission.id}>
+                  <td data-label="Mã quyền">
+                    <span className="t-cell-main">{permission.key}</span>
+                    <div className="t-cell-sub">{permissionDescription(permission)}</div>
+                  </td>
+                  <td data-label="Phạm vi">{identityScopeLabel(permission.scope)}</td>
+                  <td data-label="Nguồn">
+                    <StatusBadge tone="info">
+                      {permission.isBuiltIn ? 'Quyền chuẩn' : 'Tùy chỉnh'}
+                    </StatusBadge>
+                  </td>
+                  <td data-label="Thao tác">
+                    <button className="pen-detail-link" onClick={() => setDetail(permission)}>
+                      Chi tiết →
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <Pagination
+        page={currentPage}
+        pageCount={Math.ceil(visible.length / 10)}
+        onChange={setPage}
+        summary={`${filteredCount} quyền · Trang ${currentPage}`}
+      />
+      <div className="pen-info">
+        Mã quyền giữ nguyên để đối chiếu. Việc cấp quyền nằm tại vai trò hoặc tài khoản tương ứng.
       </div>
+      <Modal
+        open={detail !== null}
+        onClose={() => setDetail(null)}
+        title="Chi tiết quyền"
+        size="form"
+      >
+        {detail && (
+          <div className="t-stack">
+            <strong className="break-all">{detail.key}</strong>
+            <p>{permissionDescription(detail)}</p>
+            {detail.description && detail.description !== permissionDescription(detail) && (
+              <div>
+                <p className="t-lab">Mô tả gốc</p>
+                <p>{detail.description}</p>
+              </div>
+            )}
+            <p>
+              {identityScopeLabel(detail.scope)} · {detail.module}
+            </p>
+            {!detail.isBuiltIn && (
+              <div className="pen-actions">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    openEdit(detail);
+                    setDetail(null);
+                  }}
+                >
+                  <Pencil size={16} /> Sửa
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={() => {
+                    setSelectedPermission(detail);
+                    setShowDeleteModal(true);
+                    setDetail(null);
+                  }}
+                >
+                  <Trash2 size={16} /> Xóa
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal open={showCreateModal} onClose={closeCreate} title="Tạo quyền" size="form">
         <form onSubmit={handleCreate}>
@@ -583,4 +598,24 @@ export function PermissionsPage() {
       </Modal>
     </section>
   );
+}
+
+function permissionDescription(permission: PermissionDto): string {
+  if (permission.description && /[àáảãạăâđêôơưấếệộự]/i.test(permission.description))
+    return permission.description;
+  const labels: Record<string, string> = {
+    read: 'Xem',
+    manage: 'Quản lý',
+    approve: 'Phê duyệt',
+    execute: 'Thực hiện',
+    create: 'Tạo',
+    update: 'Cập nhật',
+    delete: 'Xóa',
+    refund: 'Hoàn tiền',
+    review: 'Rà soát',
+    override: 'Ghi đè ngoại lệ',
+  };
+  const parts = permission.key.split('.');
+  const action = parts.find((part) => labels[part]);
+  return `${action ? labels[action] : 'Quyền truy cập'} · ${permission.module} · ${identityScopeLabel(permission.scope)}`;
 }

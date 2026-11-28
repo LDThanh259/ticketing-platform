@@ -1,15 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowRight,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  RefreshCw,
-  Search,
-  Wallet,
-} from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../shared/apiClient.v2';
+import { DataState, Pagination, StatusBadge } from '../ui';
 import { formatMinor } from '../../shared/money';
 import { operationError } from '../../shared/operationErrors';
 import type { components, operations } from '../../shared/api.generated';
@@ -61,7 +54,7 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
   const [confirmed, setConfirmed] = useState(false);
   const actionHeading = useRef<HTMLHeadingElement>(null);
   const actionTrigger = useRef<HTMLButtonElement | null>(null);
-  const picker = useRef<HTMLDetailsElement>(null);
+  const [currencyFilter, setCurrencyFilter] = useState('');
   useEffect(() => {
     onBusyChange(working);
     return () => onBusyChange(false);
@@ -175,114 +168,119 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
     setSelection(null);
   };
   return (
-    <section className="payout-workspace" aria-label="Chi trả theo sự kiện">
-      <details ref={picker} className="payout-picker" open>
-        <summary>
-          <span>
-            <CalendarDays size={18} aria-hidden="true" /> Sự kiện
-          </span>
-          <span className="payout-picker-count">{events?.total ?? '…'}</span>
-        </summary>
-        <form
-          className="payout-search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setListPage(1);
-            setQuery(search.trim());
-            setListRefresh((value) => value + 1);
-          }}
-        >
-          <label htmlFor="payout-event-search" className="sr-only">
-            Tìm theo tên hoặc mã sự kiện
-          </label>
-          <input
-            id="payout-event-search"
-            className={field}
-            type="search"
-            placeholder="Tên hoặc mã sự kiện…"
-            maxLength={100}
-            value={search}
-            disabled={working}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <button className={button} aria-label="Tìm sự kiện" disabled={working || listLoading}>
-            <Search size={18} aria-hidden="true" />
-          </button>
-        </form>
-        {listError && (
-          <p role="alert" className="ui-error-banner">
-            {listError}
-          </p>
-        )}
-        {listLoading ? (
-          <p role="status" className="payout-picker-message">
-            Đang tải sự kiện…
-          </p>
-        ) : (
-          events && (
-            <>
-              <p className="payout-picker-meta">
-                {query ? 'Kết quả tìm kiếm' : 'Danh sách sự kiện'}
-              </p>
-              {events.items.length === 0 ? (
-                <p className="payout-picker-message">
-                  Không tìm thấy sự kiện. Thử tên hoặc mã khác.
+    <section className="payout-workspace pen-payout-workspace" aria-label="Chi trả theo sự kiện">
+      {!eventId && (
+        <div className="t-stack">
+          <form
+            className="pen-toolbar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setListPage(1);
+              setQuery(search.trim());
+              setListRefresh((value) => value + 1);
+            }}
+          >
+            <label>
+              Tìm kiếm
+              <input
+                id="payout-event-search"
+                className="form-input"
+                type="search"
+                value={search}
+                placeholder="Tìm tên hoặc mã sự kiện"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <label>
+              Tiền tệ trong trang
+              <select
+                className="form-select"
+                value={currencyFilter}
+                onChange={(e) => setCurrencyFilter(e.target.value)}
+              >
+                <option value="">Tất cả tiền tệ</option>
+                {[...new Set(events?.items.map((item) => item.currency) ?? [])].map((currency) => (
+                  <option key={currency}>{currency}</option>
+                ))}
+              </select>
+            </label>
+            <button className="btn btn-secondary" disabled={working || listLoading}>
+              Tìm kiếm
+            </button>
+          </form>
+          {listError && (
+            <p className="ui-error-banner" role="alert">
+              {listError}
+            </p>
+          )}
+          <section className="t-panel">
+            <div className="t-panel-hd">
+              <div>
+                <h2 className="t-panel-t">Chọn sự kiện</h2>
+                <p className="t-panel-x">
+                  {events?.total ?? '…'} sự kiện · Không gộp tổng tiền khác loại tiền tệ
                 </p>
-              ) : (
-                <ul className="payout-event-list">
-                  {events.items.map((item) => (
-                    <li key={item.eventId}>
-                      <button
-                        className="payout-event"
-                        aria-pressed={item.eventId === eventId}
-                        disabled={working}
-                        onClick={() => {
-                          if (item.eventId === eventId) void load();
-                          else setParams({ scope: 'event', eventId: item.eventId });
-                          if (window.matchMedia('(max-width: 1100px)').matches && picker.current) {
-                            picker.current.open = false;
-                            picker.current.querySelector('summary')?.focus();
-                          }
-                        }}
-                      >
-                        <span className="payout-event-title">{item.title}</span>
-                        <span className="payout-event-meta">
-                          {new Date(item.startAt).toLocaleDateString('vi-VN')} <span>·</span>{' '}
-                          {item.currency}
-                        </span>
-                        {item.eventId === eventId && (
-                          <span className="payout-event-selected">Đang xem</span>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <nav className="payout-pagination" aria-label="Phân trang sự kiện">
-                <button
-                  className={button}
-                  aria-label="Trang sự kiện trước"
-                  disabled={listPage <= 1 || working}
-                  onClick={() => setListPage(listPage - 1)}
-                >
-                  <ChevronLeft size={16} aria-hidden="true" />
-                </button>
-                <span>
-                  {listPage} / {Math.max(1, Math.ceil(events.total / 10))}
-                </span>
-                <button
-                  className={button}
-                  aria-label="Trang sự kiện sau"
-                  disabled={listPage * 10 >= events.total || working}
-                  onClick={() => setListPage(listPage + 1)}
-                >
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              </nav>
-            </>
-          )
-        )}
-      </details>
+              </div>
+            </div>
+            {listLoading ? (
+              <DataState tone="loading" title="Đang tải sự kiện…" />
+            ) : !events?.items.length ? (
+              <DataState tone="empty" title="Không tìm thấy sự kiện" />
+            ) : (
+              <table className="t-tbl pen-responsive-table">
+                <thead>
+                  <tr>
+                    <th>Sự kiện</th>
+                    <th>Ngày diễn ra</th>
+                    <th>Tiền tệ</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.items
+                    .filter((item) => !currencyFilter || item.currency === currencyFilter)
+                    .map((item) => (
+                      <tr key={item.eventId}>
+                        <td data-label="Sự kiện">{item.title}</td>
+                        <td data-label="Ngày diễn ra">
+                          {new Date(item.startAt).toLocaleDateString('vi-VN')}
+                        </td>
+                        <td data-label="Tiền tệ">
+                          <StatusBadge tone="info">{item.currency}</StatusBadge>
+                        </td>
+                        <td data-label="Thao tác">
+                          <button
+                            className="pen-detail-link"
+                            onClick={() => setParams({ scope: 'event', eventId: item.eventId })}
+                          >
+                            Chi tiết →
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+          {events && (
+            <Pagination
+              page={listPage}
+              pageCount={Math.ceil(events.total / 10)}
+              onChange={setListPage}
+              summary={`${events.total} sự kiện · Trang ${listPage}`}
+            />
+          )}
+        </div>
+      )}
+      {eventId && (
+        <button
+          className="btn btn-secondary"
+          disabled={working}
+          onClick={() => setParams({ scope: 'event' })}
+        >
+          ← Về danh sách sự kiện
+        </button>
+      )}
       <div className="payout-detail" aria-busy={loading || working}>
         {notice && (
           <p className="payout-notice" role="status">
@@ -307,16 +305,6 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
             <RefreshCw size={28} aria-hidden="true" />
             <h2>Đang tổng hợp khoản chi trả…</h2>
             <p>Đang lấy số tiền và trạng thái của các đơn trong sự kiện.</p>
-          </div>
-        )}
-        {!eventId && !loading && (
-          <div className="payout-empty">
-            <Wallet size={36} aria-hidden="true" />
-            <h2>Chọn sự kiện để quản lý chi trả</h2>
-            <p>
-              Tìm sự kiện trong danh sách để xem khoản phải trả, đối soát và xác nhận chi tiền cho
-              ban tổ chức.
-            </p>
           </div>
         )}
         {data && (

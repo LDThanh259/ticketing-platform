@@ -18,7 +18,8 @@ export interface DataTableProps<T> {
   rowKey: (row: T) => string;
   loading?: boolean;
   loadingText?: string;
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
+  responsive?: boolean;
   onRowClick?: (row: T) => void;
 }
 
@@ -32,6 +33,7 @@ export function DataTable<T>({
   loading = false,
   loadingText = 'Loading...',
   emptyMessage = 'No records found',
+  responsive = false,
   onRowClick,
 }: DataTableProps<T>) {
   return (
@@ -51,7 +53,7 @@ export function DataTable<T>({
         <div className="ui-data-table-empty t-empty">{emptyMessage}</div>
       ) : (
         <div className="ui-data-table-scroll t-tbl-wrap">
-          <table className="data-table t-tbl">
+          <table className={`data-table t-tbl${responsive ? ' pen-responsive-table' : ''}`}>
             <thead>
               <tr>
                 {columns.map((column) => (
@@ -68,7 +70,11 @@ export function DataTable<T>({
               {rows.map((row) => (
                 <tr key={rowKey(row)} onClick={onRowClick ? () => onRowClick(row) : undefined}>
                   {columns.map((column) => (
-                    <td key={column.key} style={{ textAlign: column.align ?? 'left' }}>
+                    <td
+                      key={column.key}
+                      data-label={typeof column.header === 'string' ? column.header : undefined}
+                      style={{ textAlign: column.align ?? 'left' }}
+                    >
                       {column.render(row)}
                     </td>
                   ))}
