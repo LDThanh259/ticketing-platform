@@ -42,7 +42,7 @@ public sealed class AssignMapVersionCommandHandler(
             throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
         if (aggregate.OrganizerId != command.OrganizerId || aggregate.OrganizationId != command.OrganizationId)
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
-        if (aggregate.Status is not (Domain.Enums.EventStatus.Draft or Domain.Enums.EventStatus.PendingReview))
+        if (aggregate.Status != Domain.Enums.EventStatus.Draft)
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Map version can only be assigned before publish.");
         if (aggregate.VenueId is null)
             throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound, "Online events cannot use a venue map.");
@@ -96,5 +96,6 @@ public sealed class AssignMapVersionCommandHandler(
         }
 
         show.AssignMapVersion(command.MapVersionId);
+        await repository.MaterializeLegacyShowMapAsync(show.Id, map, ct);
     }
 }

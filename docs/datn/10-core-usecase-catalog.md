@@ -3,6 +3,21 @@
 Tài liệu này **đóng băng** tập use case sẽ trình bày đầy đủ (đặc tả + sequence + diagram) trong báo cáo.
 Không sửa DOCX, không sửa diagram. Mọi mã/tên UC lấy nguyên từ repo, không đặt mới.
 
+> **Cập nhật sau khi chốt Chương IV:** báo cáo đặc tả 24/29 use case. Năm use case dưới đây là bước
+> trung gian hoặc bước đọc lại của use case khác nên được **gộp** vào use case tương ứng thay vì
+> trình bày riêng, nhằm giữ Chương IV trong giới hạn số trang của quy định:
+>
+> | UC bị gộp | Gộp vào | Lý do |
+> |---|---|---|
+> | UC07-05 Xem sức chứa / trạng thái ghế | UC07-03 | Truy vấn phụ, đã có trong luồng xem sơ đồ ghế |
+> | UC07-08 Chọn suất diễn để mua vé | UC11-01 | Bước trung gian ở client, phát sinh `POST /api/booking/holds` |
+> | UC07-09 Chọn ghế / vé không đánh số | UC11-01 | Bước trung gian ở client, trùng đầu vào của UC11-01 |
+> | UC11-08 Xem trạng thái / chi tiết đơn | UC11-03, UC11-05 | Bước đọc lại của báo giá và đơn hàng |
+> | UC12-06 Xem kết quả trở về từ cổng | UC11-05 | Dùng lại `GET /api/booking/orders/{id}` |
+>
+> Sơ đồ use case của nhóm 07 vẫn hiển thị đủ 6 UC để bảo toàn bức tranh tổng thể;
+> chương IV giải thích rõ điểm này ở mục 4.0.
+
 Nguồn đối chiếu:
 
 - `docs/diagrams/usecase/README.md` — 28 nhóm, 284 use case, 42 trang

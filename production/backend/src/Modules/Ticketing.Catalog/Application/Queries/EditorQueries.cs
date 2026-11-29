@@ -16,8 +16,10 @@ public sealed record GetShowPreviewQuery(Guid ShowId, Guid ActorId, Guid Organiz
 
 public sealed class EditorQueries(
     CatalogDbContext db,
-    IMapVersionReader mapVersions)
+    IMapVersionReader mapVersions,
+    ShowMapService? showMaps = null)
 {
+    private readonly ShowMapService _showMaps = showMaps ?? new ShowMapService(db, mapVersions);
     public async Task<EventEditorDto> GetEventEditorAsync(GetEventEditorQuery query, CancellationToken ct = default)
     {
         if (query.OrganizationId == Guid.Empty)
@@ -49,6 +51,13 @@ public sealed class EditorQueries(
 
         var currency = ev.Currency ?? CurrencyCatalog.LegacyDefaultCode;
 
+        var showMapCache = new Dictionary<Guid, ShowMapReadModel>();
+        foreach (var show in ev.Shows)
+        {
+            var showMap = await _showMaps.GetAsync(show.Id, ct);
+            if (showMap is not null) showMapCache[show.Id] = showMap;
+        }
+
         var shows = ev.Shows
             .OrderBy(s => s.StartAt)
             .Select(s => new ShowEditorDto(
@@ -56,8 +65,10 @@ public sealed class EditorQueries(
                 s.StartAt,
                 s.EndAt,
                 s.Status,
-                s.MapVersionId,
+                null,
                 s.ConfigRevision,
+                showMapCache.TryGetValue(s.Id, out var showMap) ? showMap.Map : null,
+                showMapCache.TryGetValue(s.Id, out var mapped) ? mapped.Revision : null,
                 s.TicketTypes
                     .OrderBy(t => t.CreatedAt)
                     .Select(t => t.ToDto(currency))
@@ -107,33 +118,18 @@ public sealed class EditorQueries(
         var issues = new List<string>();
         var isReady = true;
 
-        VenueMapDto? map = null;
-        if (show.MapVersionId is { } mapVersionId)
+        var showMap = await _showMaps.GetAsync(show.Id, ct);
+        VenueMapDto? map = showMap?.Map;
+        if (showMap is null && ev.Mode == EventMode.Offline)
         {
-            map = await mapVersions.GetMapAsync(mapVersionId, ct);
-            if (map is null)
-            {
-                issues.Add($"Bản đồ đã gán cho suất diễn (MapVersionId: {mapVersionId}) không tồn tại hoặc dữ liệu không hợp lệ.");
-                isReady = false;
-            }
-        }
-
-        VenueMapDto? venueTemplateMap = null;
-        if (ev.VenueId is { } venueId)
-        {
-            venueTemplateMap = await mapVersions.GetVenueTemplateMapAsync(venueId, ct);
+            issues.Add("Suất diễn trực tiếp chưa có map riêng hợp lệ (không tồn tại hoặc dữ liệu không hợp lệ).");
+            isReady = false;
         }
 
         var currency = ev.Currency ?? CurrencyCatalog.LegacyDefaultCode;
         var activeTickets = show.TicketTypes
             .Where(t => t.Status != TicketTypeStatus.Closed)
             .ToList();
-
-        if (ev.Mode == EventMode.Offline && show.MapVersionId is null)
-        {
-            issues.Add("Suất diễn trực tiếp chưa được gán sơ đồ chỗ ngồi.");
-            isReady = false;
-        }
 
         if (activeTickets.Count == 0)
         {
@@ -177,13 +173,13 @@ public sealed class EditorQueries(
                         var activeSeatIds = activeSeats.Select(s => s.Id).ToHashSet();
                         var allocatedSeatIds = ticket.SeatAllocations.Select(a => a.SeatDefinitionId).ToHashSet();
 
-                        if (ticket.Capacity != activeSeats.Count)
+                        if (ticket.Capacity != allocatedSeatIds.Count)
                         {
-                            issues.Add($"Số lượng vé của hạng ghế \"{ticket.Name}\" ({ticket.Capacity}) không khớp số ghế hoạt động trên sơ đồ ({activeSeats.Count}).");
+                            issues.Add($"Số lượng vé của hạng ghế \"{ticket.Name}\" ({ticket.Capacity}) không khớp số ghế được phân bổ ({allocatedSeatIds.Count}).");
                             isReady = false;
                         }
 
-                        if (!activeSeatIds.SetEquals(allocatedSeatIds))
+                        if (allocatedSeatIds.Count == 0 || !allocatedSeatIds.IsSubsetOf(activeSeatIds))
                         {
                             issues.Add($"Phân bổ ghế của hạng vé \"{ticket.Name}\" không khớp với danh sách ghế hoạt động trên sơ đồ hiện tại.");
                             isReady = false;
@@ -197,13 +193,13 @@ public sealed class EditorQueries(
                             isReady = false;
                         }
 
-                        if (venueTemplateMap is not null)
+                        if (map is not null)
                         {
-                            var venueSec = venueTemplateMap.Sections.FirstOrDefault(s => s.Id == section.Id)
-                                ?? venueTemplateMap.Sections.FirstOrDefault(s =>
+                            var venueSec = map.Sections.FirstOrDefault(s => s.Id == section.Id)
+                                ?? map.Sections.FirstOrDefault(s =>
                                     string.Equals(s.Name, section.Name, StringComparison.OrdinalIgnoreCase));
 
-                            if (venueSec?.GaCapacity is { } limit && limit > 0 && ticket.Capacity > limit)
+                            if (venueSec?.GaCapacity is { } limit && ticket.Capacity > limit)
                             {
                                 issues.Add($"Số lượng vé GA của hạng vé \"{ticket.Name}\" ({ticket.Capacity}) vượt quá giới hạn an toàn vật lý của địa điểm ({limit}).");
                                 isReady = false;
@@ -251,9 +247,10 @@ public sealed class EditorQueries(
             show.StartAt,
             show.EndAt,
             show.Status,
-            show.MapVersionId,
+            null,
             show.ConfigRevision,
             map,
+            showMap?.Revision,
             tickets,
             isReady,
             issues);

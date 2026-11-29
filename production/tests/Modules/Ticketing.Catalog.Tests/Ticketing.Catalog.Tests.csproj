@@ -15,6 +15,7 @@
     <Compile Include="Infrastructure\ShowAccessibilityCheckerTests.cs" />
     <Compile Include="Infrastructure\CatalogTicketTypeReaderTests.cs" />
     <Compile Include="Infrastructure\CatalogPostgresRaceTests.cs" />
+    <Compile Include="Infrastructure\ShowMapPostgresTests.cs" />
     <Compile Include="Application\EventShowsIsolationTests.cs" />
     <Compile Include="Application\PublicEventSearchTests.cs" />
     <Compile Include="Application\LifecycleAckConsumerTests.cs" />
@@ -28,6 +29,7 @@
     <Compile Include="Infrastructure\MapShowTicketPersistenceTests.cs" />
     <Compile Include="Application\EventCurrencyCommandTests.cs" />
     <Compile Include="Application\MapEditorIntegrationTests.cs" />
+    <Compile Include="Application\ShowMapServiceTests.cs" />
     <Compile Include="Fakes\TestFakes.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
     <PackageReference Include="xunit" Version="2.9.3" />

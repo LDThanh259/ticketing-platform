@@ -106,7 +106,7 @@ export default function CreateEventPage() {
   // 1=PendingReview: Chỉ cho phép sửa liên kết khu vực sơ đồ ghế và capacity của vé hiện có
   // 2=Published, 3=Completed, 4=Cancelled: Chế độ chỉ xem
   const canEditEvent = !editingEventId || eventStatus === 0;
-  const canEditTicketLinks = !editingEventId || eventStatus === 0 || eventStatus === 1;
+  const canEditTicketLinks = !editingEventId || eventStatus === 0;
   /**
    * VenueId hiện có của sự kiện đang sửa (hoặc venue vừa tạo trong phiên).
    * BẮT BUỘC tái dùng khi lưu: sơ đồ ghế (map_sections) gắn theo CatalogVenueId,
@@ -158,7 +158,7 @@ export default function CreateEventPage() {
                 }));
                 setShows((current) => current.map((show) => ({
                   ...show,
-                  mapVersionId: undefined,
+                  showMapRevision: undefined,
                   ticketTypes: show.ticketTypes.map((ticket) => ({
                     ...ticket,
                     seatMapSectionId: undefined,
@@ -190,7 +190,7 @@ export default function CreateEventPage() {
               }));
               setShows((current) => current.map((show) => ({
                 ...show,
-                mapVersionId: undefined,
+                showMapRevision: undefined,
                 ticketTypes: show.ticketTypes.map((ticket) => ({
                   ...ticket,
                   seatMapSectionId: undefined,
@@ -278,7 +278,7 @@ export default function CreateEventPage() {
     if (venueId && !venue) return;
     if (venue?.id === existingVenueId) return;
 
-    const affectedShows = shows.filter((s) => !!s.mapVersionId).length;
+    const affectedShows = shows.filter((s) => !!s.showMapRevision).length;
     const affectedTickets = shows.reduce((count, show) => count + show.ticketTypes.filter((ticket) =>
       !!ticket.seatMapSectionId || !!ticket.seatDefinitionIds?.length,
     ).length, 0);
@@ -294,7 +294,7 @@ export default function CreateEventPage() {
     if (affectedShows > 0 || affectedTickets > 0) {
       setShows((current) => current.map((show) => ({
         ...show,
-        mapVersionId: undefined,
+        showMapRevision: undefined,
         ticketTypes: show.ticketTypes.map((ticket) => ({
           ...ticket,
           seatMapSectionId: undefined,
@@ -328,7 +328,7 @@ export default function CreateEventPage() {
     if (!canEditEvent) return;
     if (newMode === basic.mode) return;
     if (newMode === 'Online') {
-      const affectedShows = shows.filter((s) => !!s.mapVersionId).length;
+      const affectedShows = shows.filter((s) => !!s.showMapRevision).length;
       const affectedTickets = shows.reduce((count, show) => count + show.ticketTypes.filter((ticket) =>
         !!ticket.seatMapSectionId || !!ticket.seatDefinitionIds?.length,
       ).length, 0);
@@ -344,7 +344,7 @@ export default function CreateEventPage() {
       if (affectedShows > 0 || affectedTickets > 0) {
         setShows((current) => current.map((show) => ({
           ...show,
-          mapVersionId: undefined,
+          showMapRevision: undefined,
           ticketTypes: show.ticketTypes.map((ticket) => ({
             ...ticket,
             seatMapSectionId: undefined,
@@ -428,7 +428,7 @@ export default function CreateEventPage() {
         id: `show-${si}-${show.id}`,
         backendId: show.id,
         status: show.status,
-        mapVersionId: show.mapVersionId ?? undefined,
+        showMapRevision: undefined,
         startAt: toDatetimeLocal(show.startAt),
         endAt: toDatetimeLocal(show.endAt),
         ticketTypes: (show.ticketTypes ?? []).map((ticket, ti) => {
@@ -478,20 +478,13 @@ export default function CreateEventPage() {
       // Mỗi show có thể dùng snapshot khác nhau; lưu danh sách khu vực riêng theo từng show
       // để dropdown chọn khu vực chỉ hiển thị các khu vực thuộc snapshot của suất đang sửa.
       try {
-        const needsDefaultVenueMap = Boolean(dto.venueId) && (
-          (dto.shows ?? []).length === 0 || (dto.shows ?? []).some((show) => !show.mapVersionId)
-        );
+        const needsDefaultVenueMap = Boolean(dto.venueId) && (dto.shows ?? []).length === 0;
         const defaultVenueMap = needsDefaultVenueMap
-          ? await mapApi.getVenueMap(dto.venueId!.toString())
+          ? await mapApi.getVenueMap(dto.venueId!.toString()).catch(() => null)
           : null;
         const showsWithMaps = await Promise.all((dto.shows ?? []).map(async (show, si) => {
-          const map = show.mapVersionId
-            ? await mapApi.getMapVersion(show.mapVersionId)
-            : defaultVenueMap;
-          if (show.mapVersionId && !map) {
-            throw new Error(`Map snapshot của suất ${show.startAt} không tồn tại hoặc không hợp lệ.`);
-          }
-          return { showId: show.id, clientShowId: `show-${si}-${show.id}`, map };
+          const showMap = await mapApi.getShowMap(show.id);
+          return { showId: show.id, clientShowId: `show-${si}-${show.id}`, map: showMap?.map ?? null, mapRevision: showMap?.revision };
         }));
         const nextSectionsByShow: Record<string, MapSectionDto[]> = {};
         for (const { showId, clientShowId, map } of showsWithMaps) {
@@ -520,6 +513,7 @@ export default function CreateEventPage() {
           if (!activeSeatsBySection) return show;
           return {
             ...show,
+            showMapRevision: showsWithMaps.find(item => item.showId === show.backendId)?.mapRevision,
             ticketTypes: show.ticketTypes.map((ticket) => {
               if (!ticket.seatMapSectionId || !ticket.seatDefinitionIds?.length) return ticket;
               const activeSeats = activeSeatsBySection.get(ticket.seatMapSectionId);
@@ -770,24 +764,13 @@ export default function CreateEventPage() {
 
         let persistedUpdatesCount = 0;
         let venueId: string | undefined = existingVenueId;
-        let preflightVenueMap: Awaited<ReturnType<typeof mapApi.getVenueMap>> | undefined;
-        const persistedShows: Array<{ id: string; mapVersionId?: string }> = [];
         const persistedShowIdsByClientId = new Map<string, string>();
-        let serverMapVersionIds: Map<string, string | undefined> | undefined;
 
         if (canEditEvent && basic.mode !== 'Offline') {
           venueId = undefined;
           setExistingVenueId(undefined);
           setLoadedVenue(undefined);
           setMapSections([]);
-        }
-
-        if (submit && basic.mode === 'Offline' && venueId) {
-          preflightVenueMap = await mapApi.getVenueMap(venueId);
-          setMapSections(preflightVenueMap?.sections ?? []);
-          if (!preflightVenueMap) {
-            throw new Error('Sự kiện offline cần sơ đồ venue trước khi gửi duyệt. Hãy mở “Cấu hình sơ đồ ghế” để tạo sơ đồ.');
-          }
         }
 
         const startTimes = shows.map((s) => new Date(s.startAt).getTime()).filter(Boolean);
@@ -839,14 +822,6 @@ export default function CreateEventPage() {
             : await catalogApi.createEvent(payload);
           eventId = event.id;
           eventCheckpointRef.current = eventId;
-          if (event.shows) {
-            serverMapVersionIds = new Map(event.shows.map(show => [show.id, show.mapVersionId ?? undefined]));
-            const versionIds = serverMapVersionIds;
-            setShows((current) => current.map((item) => {
-              if (!item.backendId || !versionIds.has(item.backendId)) return item;
-              return { ...item, mapVersionId: versionIds.get(item.backendId) };
-            }));
-          }
           setEventStatus(0);
           persistedUpdatesCount++;
         }
@@ -883,10 +858,22 @@ export default function CreateEventPage() {
           persistedShowIdsByClientId.set(showId, showId);
           persistedShowIdsByClientIdRef.current.set(show.id, showId);
           persistedShowIdsByClientIdRef.current.set(showId, showId);
-          const mapVersionId = serverMapVersionIds?.has(showId)
-            ? serverMapVersionIds.get(showId)
-            : show.mapVersionId;
-          persistedShows.push({ id: showId, mapVersionId });
+          // Copy a venue template only when this show has no map. Existing show maps
+          // remain authoritative even after the venue template changes or is removed.
+          if (basic.mode === 'Offline' && show.status !== 2 && show.status !== 3 && (submit || show.ticketTypes.some(t => t.seatMapSectionId))) {
+            let ownMap = await mapApi.getShowMap(showId);
+            if (!ownMap) {
+              try { ownMap = await mapApi.initializeShowMap(showId, 0); }
+              catch (error) {
+                if (error instanceof ApiError && error.status === 404)
+                  throw new Error('Suất diễn chưa có map riêng và địa điểm chưa có map mẫu. Hãy mở “Cấu hình sơ đồ ghế” trước khi gửi duyệt.');
+                throw error;
+              }
+            }
+            setShows(current => current.map(item => item.id === show.id
+              ? { ...item, showMapRevision: ownMap!.revision } : item));
+            setMapSectionsByShowId(current => ({ ...current, [showId]: ownMap!.map.sections, [show.id]: ownMap!.map.sections }));
+          }
         }
 
         // ShowStatus 2/3 are Completed/Cancelled: closed shows are read-only,

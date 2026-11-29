@@ -1,14 +1,15 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Enums;
-using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Media.Application.Abstractions;
+using Ticketing.Core.Contracts.MapDefinition;
 
 namespace Ticketing.Catalog.Infrastructure.Services;
 
 public sealed class PublicCatalogEventReader(
     ICatalogRepository repository,
-    IMapVersionReader mapVersions) : IPublicCatalogEventReader
+    IMapVersionReader? legacyMapVersions = null) : IPublicCatalogEventReader
 {
+    private readonly IMapVersionReader? _legacyMapVersions = legacyMapVersions;
     public async Task<bool> IsPublicAsync(Guid eventId, CancellationToken cancellationToken = default)
     {
         var eventAggregate = await repository.GetEventByIdAsync(eventId, cancellationToken);
@@ -25,12 +26,10 @@ public sealed class PublicCatalogEventReader(
         CancellationToken cancellationToken = default)
     {
         if (mediaId == Guid.Empty || venueId == Guid.Empty) return false;
-        var versionIds = await repository.GetPublicAssignedMapVersionIdsAsync(venueId, cancellationToken);
-        foreach (var versionId in versionIds)
-        {
-            var map = await mapVersions.GetMapAsync(versionId, cancellationToken);
-            if (TryParseMediaId(map?.MapImageUrl) == mediaId) return true;
-        }
+        _ = _legacyMapVersions;
+        var urls = await repository.GetPublicShowMapImageUrlsAsync(venueId, cancellationToken);
+        if (urls.Any(url => TryParseMediaId(url) == mediaId)) return true;
+
         return false;
     }
 

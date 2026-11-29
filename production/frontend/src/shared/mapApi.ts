@@ -109,6 +109,22 @@ export interface SaveVenueMapResult {
   etag?: string;
 }
 
+export interface ShowMapReadModel {
+  showId: string;
+  revision: number;
+  sourceVenueMapRevision?: number | null;
+  configRevision: number;
+  schemaVersion: number;
+  map: VenueMapDto;
+}
+
+export interface SaveShowMapRequest {
+  expectedRevision: number;
+  snapshot: VenueMapDto;
+}
+
+export type SaveShowMapResult = ShowMapReadModel;
+
 export interface SaveVenueMapOptions {
   /** Sent as the JSON token and If-Match; omitted values use the new-venue revision 0. */
   expectedVersion?: string | number;
@@ -168,6 +184,46 @@ export const mapApi = {
       headers,
       body: JSON.stringify({ ...request, expectedVersion }),
       signal: options.signal,
+    });
+  },
+
+  /** Organizer: load the show-owned editable map. */
+  async getShowMap(showId: string, signal?: AbortSignal): Promise<ShowMapReadModel | null> {
+    try {
+      return await apiFetch<ShowMapReadModel>(`/api/catalog/shows/${showId}/map/edit`, {
+        headers: requireOrganizationHeaders(),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  },
+
+  /** Organizer: replace the show-owned map while the show is still Draft. */
+  saveShowMap(
+    showId: string,
+    request: VenueMapDto,
+    expectedRevision: number,
+    signal?: AbortSignal,
+  ): Promise<SaveShowMapResult> {
+    return apiFetch<SaveShowMapResult>(`/api/catalog/shows/${showId}/map`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...requireOrganizationHeaders(),
+      },
+      body: JSON.stringify({ expectedRevision, snapshot: request }),
+      signal,
+    });
+  },
+
+  initializeShowMap(showId: string, expectedRevision: number, signal?: AbortSignal): Promise<ShowMapReadModel> {
+    return apiFetch<ShowMapReadModel>(`/api/catalog/shows/${showId}/map/from-template`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify({ expectedRevision }),
+      signal,
     });
   },
 

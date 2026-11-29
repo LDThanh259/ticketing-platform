@@ -434,18 +434,21 @@ public sealed class PublicEventSearchTests
         var maps = new StubMapVersionReader();
         var expected = new VenueMapDto(
             venueId, null, 0, null, 1,
-            [new MapSectionDto(sectionId, "A", 0, [], null, 10, 0, [])]);
+            [new MapSectionDto(sectionId, "A", 0, null, null, 10, 0, [])]);
         maps.Seed(versionId, expected);
+        await repository.MaterializeLegacyShowMapAsync(show.Id, expected);
+        await db.SaveChangesAsync();
         var queries = new PublicEventQueries(repository);
 
         var result = await queries.GetPublicShowMapAsync(show.Id, maps);
-        Assert.Same(expected, result);
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(expected, result));
 
         var foreignVersionId = Guid.NewGuid();
         maps.Seed(foreignVersionId, expected with { VenueId = Guid.NewGuid() });
         show.AssignMapVersion(foreignVersionId);
         await db.SaveChangesAsync();
-        Assert.Null(await queries.GetPublicShowMapAsync(show.Id, maps));
+        // Changing only the legacy pointer cannot replace the copied show map.
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(expected, await queries.GetPublicShowMapAsync(show.Id, maps)));
 
         show.AssignMapVersion(versionId);
         await db.SaveChangesAsync();
@@ -486,16 +489,20 @@ public sealed class PublicEventSearchTests
         await db.SaveChangesAsync();
 
         var maps = new StubMapVersionReader();
-        var map = new VenueMapDto(venueId, $"/api/media/{mediaId}/download", 0, null, 1, []);
+        var map = new VenueMapDto(venueId, $"/api/media/{mediaId}/download", 0, null, 1,
+            [new MapSectionDto(Guid.NewGuid(), "GA", 0, null, null, 10, 0, [])]);
         maps.Seed(firstVersionId, map);
         maps.Seed(secondVersionId, map);
+        await repository.MaterializeLegacyShowMapAsync(firstShow.Id, map);
+        await repository.MaterializeLegacyShowMapAsync(secondShow.Id, map);
+        await db.SaveChangesAsync();
         var reader = new PublicCatalogEventReader(repository, maps);
 
         Assert.True(await reader.IsPublicMapImageAsync(mediaId, venueId));
     }
 
     [Fact]
-    public async Task PublicLegacyShowMap_ReturnsLiveMapOnlyForUnassignedPublicShow()
+    public async Task PublicLegacyShowMap_DoesNotExposeMutableVenueForUnassignedShow()
     {
         var (db, repository, media, _) = NewHarness();
         var venueId = Guid.NewGuid();
@@ -524,10 +531,7 @@ public sealed class PublicEventSearchTests
         Assert.False(await scope.IsVenuePublicAsync(venueId));
         Assert.True(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
         Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, Guid.NewGuid()));
-        var result = await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps);
-        var map = Assert.IsType<VenueMapDto>(result);
-        Assert.Equal(venueId, map.VenueId);
-        Assert.Equal(sectionId, Assert.Single(map.Sections).Id);
+        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
 
         show.AssignMapVersion(compatibilityVersion.VersionId);
         await db.SaveChangesAsync();
@@ -580,6 +584,10 @@ public sealed class PublicEventSearchTests
         await db.SaveChangesAsync();
 
         var scope = new CatalogMapDefinitionVenueScope(db);
+        var showMapRepository = new CatalogRepository(db);
+        await showMapRepository.MaterializeLegacyShowMapAsync(show.Id, new VenueMapDto(
+            venueId, null, 0, null, 1, [new MapSectionDto(Guid.NewGuid(), "GA", 0, null, null, 10, 0, [])]));
+        await db.SaveChangesAsync();
         var publicReader = new PublicCatalogEventReader(new CatalogRepository(db), new StubMapVersionReader());
         Assert.True(await scope.IsVenuePublicAsync(venueId));
         Assert.True(await scope.IsVersionAssignedToPublicShowAsync(versionId));

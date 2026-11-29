@@ -20,7 +20,7 @@ Kế hoạch 8 tuần hoàn thiện `docs/DATN-BaoCaoMau.docx` thành báo cáo 
 | [08-finalize-checklist.md](08-finalize-checklist.md) | Checklist nghiệm thu, vướng mắc PDF, việc còn lại | 8 |
 | [09-diagrams-and-screenshots.md](09-diagrams-and-screenshots.md) | 4 loại sơ đồ, ảnh chụp từ Docker Compose, link demo | GĐ 2 |
 | [10-core-usecase-catalog.md](10-core-usecase-catalog.md) | Danh mục 29 use case cốt lõi (đóng băng), tiêu chí, lý do loại | GĐ 3 |
-| [usecases/](usecases/) | Đặc tả backend **29 UC** thuộc 9 nhóm 07–15 (đủ theo catalog) — 5 mục theo skill `backend-usecase-report` | GĐ 4–8 |
+| [usecases/](usecases/) | Đặc tả backend **24/29 UC** thuộc 9 nhóm 07–15 — 5 mục, mục 4–5 viết dạng văn xuôi | GĐ 4–8 |
 | [11-demo-data-plan.md](11-demo-data-plan.md) | Entity, số lượng, IDs, trạng thái và bất biến của dataset demo local | Dữ liệu demo |
 | [12-demo-flow.md](12-demo-flow.md) | Chạy seed, booking, PayPal sandbox, QR, check-in và reset an toàn | Dữ liệu demo |
 | [13-demo-capture.md](13-demo-capture.md) | Checklist route, vai trò và record cần cho từng ảnh báo cáo | Dữ liệu demo |

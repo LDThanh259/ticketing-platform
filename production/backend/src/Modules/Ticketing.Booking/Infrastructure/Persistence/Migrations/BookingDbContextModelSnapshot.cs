@@ -17,7 +17,7 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.3")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -444,17 +444,23 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("InventoryUnitId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("MapVersionId")
+                    b.Property<Guid?>("MapVersionId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("OrderItemId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("SeatLabel")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<Guid>("SectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ShowId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("TicketOrdinal")
@@ -469,6 +475,11 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OrderItemId", "TicketOrdinal")
                         .IsUnique();
+
+                    b.HasIndex("ShowId", "InventoryUnitId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_order_item_seat_allocations_active_show_seat")
+                        .HasFilter("\"ReleasedAt\" IS NULL");
 
                     b.ToTable("order_item_seat_allocations", null, t =>
                         {

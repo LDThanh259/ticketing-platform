@@ -17,6 +17,7 @@ from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from pathlib import Path
 import csv
+import json
 import os
 
 from datn_usecase_docx import render_usecase_chapter
@@ -458,10 +459,11 @@ def add_abstract(doc):
         "có khả năng mở rộng, bảo mật và dễ triển khai, đáp ứng các yêu cầu chức năng và phi chức năng đã đề ra. "
         "Đồ án cũng đưa ra hướng phát triển như ứng dụng di động, phân tích dữ liệu và mở rộng phương thức thanh toán.")
     add_body(doc,
-        "Báo cáo được tổ chức thành ba chương. Chương I trình bày lý do, mục tiêu, đối tượng, phạm vi "
+        "Báo cáo được tổ chức thành bốn chương. Chương I trình bày lý do, mục tiêu, đối tượng, phạm vi "
         "và phương pháp nghiên cứu. Chương II giới thiệu cơ sở lý thuyết, công nghệ sử dụng và phân tích "
         "yêu cầu chức năng, phi chức năng của hệ thống. Chương III trình bày thiết kế kiến trúc, cơ sở dữ liệu, "
-        "API, giao diện, bảo mật, kiểm thử và triển khai. Phần kết luận tóm tắt kết quả, hạn chế và hướng phát triển.")
+        "API, giao diện, bảo mật, kiểm thử và triển khai. Chương IV đặc tả chi tiết 24 use case cốt lõi thuộc "
+        "chín nhóm chức năng. Phần kết luận tóm tắt kết quả, hạn chế và hướng phát triển.")
     p = doc.add_paragraph()
     p.paragraph_format.first_line_indent = Cm(0)
     r = p.add_run("Từ khóa: bán vé trực tuyến, đặt vé sự kiện, ASP.NET Core, React, PostgreSQL, QR code, check-in.")
@@ -548,9 +550,10 @@ def add_preface(doc):
         add_bullet(doc, t)
     add_bold_body(doc, "Bố cục báo cáo")
     add_body(doc,
-        "Báo cáo gồm ba chương. Chương I trình bày lý do, mục tiêu, đối tượng, phạm vi và phương pháp nghiên cứu. "
+        "Báo cáo gồm bốn chương. Chương I trình bày lý do, mục tiêu, đối tượng, phạm vi và phương pháp nghiên cứu. "
         "Chương II trình bày cơ sở lý thuyết, công nghệ sử dụng và phân tích yêu cầu hệ thống. Chương III trình bày "
-        "thiết kế và triển khai hệ thống. Phần kết luận tóm tắt kết quả, hạn chế và hướng phát triển; phần phụ lục "
+        "thiết kế và triển khai hệ thống. Chương IV đặc tả chi tiết các use case cốt lõi của hệ thống. "
+        "Phần kết luận tóm tắt kết quả, hạn chế và hướng phát triển; phần phụ lục "
         "cung cấp tài liệu tham khảo và hướng dẫn cài đặt.")
     add_bold_body(doc, "Lời cảm ơn")
     add_body(doc,
@@ -651,9 +654,10 @@ def add_chapter1(doc):
 
     add_h2(doc, "1.5. Bố cục báo cáo")
     add_body(doc,
-        "Ngoài phần mở đầu, kết luận, tài liệu tham khảo và phụ lục, báo cáo gồm ba chương. Chương I trình bày lý do, mục tiêu, "
+        "Ngoài phần mở đầu, kết luận, tài liệu tham khảo và phụ lục, báo cáo gồm bốn chương. Chương I trình bày lý do, mục tiêu, "
         "đối tượng, phạm vi và phương pháp nghiên cứu. Chương II trình bày cơ sở lý thuyết, công nghệ sử dụng và phân tích yêu cầu "
-        "hệ thống. Chương III trình bày thiết kế kiến trúc, cơ sở dữ liệu, API, giao diện, bảo mật, kiểm thử và triển khai.")
+        "hệ thống. Chương III trình bày thiết kế kiến trúc, cơ sở dữ liệu, API, giao diện, bảo mật, kiểm thử và triển khai. "
+        "Chương IV đặc tả chi tiết các use case cốt lõi thuộc các nhóm chức năng của hệ thống.")
 
 
 def add_chapter2(doc):
@@ -833,6 +837,154 @@ def add_chapter2(doc):
         "Các yêu cầu này là cơ sở để thiết kế kiến trúc, cơ sở dữ liệu và API ở chương tiếp theo.")
 
 
+def load_db_schema():
+    """Đọc schema thật trích từ PostgreSQL (scripts/gen_db_erd.py)."""
+    path = REPO_ROOT / "docs" / "datn" / "data" / "db-schema.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def add_database_overview(doc, schema):
+    """Mục 3.2.1 — mô hình dữ liệu tổng thể + ERD trích từ DB."""
+    add_h3(doc, "3.2.1. Mô hình dữ liệu tổng thể")
+    add_body(doc,
+        "Cơ sở dữ liệu được thiết kế theo hướng chuẩn hóa, mỗi module sở hữu một DbContext và tập bảng riêng. Các tham chiếu xuyên module "
+        "phần lớn là khóa Guid mềm, không dùng foreign key xuyên module; một số trường hợp đặc biệt dùng shadow entity để tạo FK thật "
+        "(ví dụ OrderItemLink trong Ticketing, TicketPrincipal trong Admission).")
+    if schema:
+        total_tables = sum(len(v) for v in schema["schemas"].values())
+        total_cols = sum(len(v) for v in schema["columns"].values())
+        total_fk = sum(len(v) for v in schema["foreign_keys"].values())
+        add_body(doc,
+            "Hình dưới đây được trích trực tiếp từ cơ sở dữ liệu đang chạy trong container PostgreSQL 16 "
+            "(database ticketing_dev) bằng truy vấn information_schema và pg_constraint, không phải bản vẽ tay. "
+            "Kết quả đọc được %d bảng, %d cột và %d khoá ngoại; hai bảng __EFMigrationsHistory mang tính kỹ thuật "
+            "của Entity Framework nên không được đưa vào mô tả nghiệp vụ."
+            % (total_tables, total_cols, total_fk))
+    add_figure(doc, FIG_DIR / "fig-3-4-erd-overview.png",
+               "Hình 3.4. ERD tổng thể trích xuất trực tiếp từ PostgreSQL 16", width_cm=16.5)
+    add_note(doc,
+        "Nguồn: scripts/gen_db_erd.py truy vấn docker exec ticketing-postgres psql với information_schema và "
+        "pg_constraint; số liệu đầy đủ lưu ở docs/datn/data/db-schema.json. Các mũi tên là quan hệ 1-N liên module, "
+        "số trên mũi tên là số khoá ngoại; quan hệ trong cùng một module thể hiện ở các hình chi tiết phía sau.")
+    return total_tables if schema else 0
+
+
+def add_database_module_figures(doc, schema, start_no):
+    """Mục 3.2.2 — ERD chi tiết từng module, mỗi hình kèm mô tả lời."""
+    mods = [("Identity", "identity"), ("Auth", "auth"), ("Catalog", "catalog"),
+            ("MapDefinition", "mapdefinition"), ("Inventory", "inventory"),
+            ("Booking", "booking"), ("Payment", "payment"), ("Ticketing", "ticketing"),
+            ("Admission", "admission"), ("Media", "media"),
+            ("Notification", "notification"), ("Infrastructure", "infrastructure")]
+    by_mod = {}
+    if schema:
+        for key, cols in schema["columns"].items():
+            sch, table = key.split(".", 1)
+            mod = ("Identity" if sch == "identity" else
+                   "Auth" if sch == "auth" else
+                   _module_of_public(table))
+            by_mod.setdefault(mod, []).append((table, cols))
+
+    notes = {
+        "identity": "Nhóm bảng tài khoản, vai trò, quyền và phiên đăng nhập do ASP.NET Core Identity quản lý; "
+                    "users là bảng trung tâm, các bảng còn lại là bảng phụ thuộc trực tiếp hoặc gián tiếp.",
+        "auth": "Bốn bảng OpenIddict lưu ứng dụng client, phạm vi, uỷ quyền và token; đây là nơi authorization server "
+                "phát hành và kiểm tra access token, refresh token.",
+        "catalog": "Danh mục sự kiện, nháp sự kiện, loại sự kiện và địa điểm; events là bảng trung tâm, "
+                   "event_category_assignments là bảng nối với event_categories.",
+        "mapdefinition": "Sơ đồ ghế theo phiên bản: venues chứa metadata địa điểm, map_versions đóng băng một snapshot, "
+                         "map_sections/map_rows/map_seat_definitions mô tả khu vực, hàng và từng ghế.",
+        "inventory": "inventory_units là đơn vị bán được (ghế hoặc suất GA), inventory_buckets là dạng sức chứa không đánh số; "
+                     "inventory_bucket_holds giữ chỗ cho dạng GA.",
+        "booking": "holds và hold_items là bước giữ chỗ tạm; orders, order_items và order_item_seat_allocations là đơn hàng "
+                   "chính thức với ảnh chụp giá; booking_idempotency_records chống gửi lặp request tạo đơn.",
+        "payment": "payment_attempts ghi giao dịch với cổng thanh toán, payment_provider_events lưu sự kiện webhook đã chuẩn hoá, "
+                   "payment_exceptions giữ các trường hợp cần xử lý tay, provider_fee_records và fee_policies phục vụ đối soát phí.",
+        "ticketing": "tickets là bảng vé phát hành; ticket_types định nghĩa hạng vé; ticket_type_seat_allocations gắn hạng vé với ghế; "
+                     "ticket_qr_issue_audits và ticket_issuance_failures phục vụ kiểm toán và thử lại việc cấp mã QR.",
+        "admission": "gates, check_in_assignments và check_ins phục vụ soát vé tại cổng; scan_attempts ghi mọi lần quét để đối soát; "
+                     "offline_check_in_* và offline_revoked_admissions phục vụ chế độ ngoại tuyến.",
+        "media": "media_assets là metadata tệp, media_variants là các biến thể kích thước, media_upload_sessions và "
+                 "media_upload_parts phục vụ tải lên theo từng phần.",
+        "notification": "Notifications là bản ghi thông báo, NotificationLogs ghi kết quả gửi từng kênh, "
+                        "ScheduledNotifications phục vụ gửi theo lịch, UserNotificationPreferences lưu tuỳ chọn người dùng.",
+        "infrastructure": "Các bảng hạ tầng dùng chung: outbox_messages và inbox_messages cho mẫu outbox/inbox, "
+                          "các bảng *_rate_limit_counters lưu bộ đếm chống lạm dụng.",
+    }
+
+    no = start_no
+    for mod, slug in mods:
+        path = FIG_DIR / ("fig-3-4-erd-%s.png" % slug)
+        if not path.exists():
+            continue
+        count = len(by_mod.get(mod, []))
+        no += 1
+        add_figure(doc, path,
+                   "Hình 3.%d. ERD module %s (%d bảng)" % (no, mod, count), width_cm=16.5)
+        add_body(doc, notes.get(slug, ""), indent=True)
+    return no
+
+
+def _module_of_public(table):
+    table = table.lower()
+    for mod, prefixes in [
+        ("Notification", ("notification", "userdevicetoken", "usernotificationpreference")),
+        ("Media", ("media_",)), ("MapDefinition", ("map_",)), ("Inventory", ("inventory_",)),
+        ("Admission", ("check_in", "offline_", "gate", "scan_attempt")),
+        ("Ticketing", ("ticket",)), ("Payment", ("payment_", "provider_fee", "fee_polic")),
+    ]:
+        if table.startswith(prefixes):
+            return mod
+    if table in ("holds", "hold_items", "orders", "order_items",
+                 "order_item_seat_allocations", "booking_idempotency_records"):
+        return "Booking"
+    if table.startswith("event") or table == "venues":
+        return "Catalog"
+    return "Infrastructure"
+
+
+def add_database_catalog(doc, schema):
+    """Mục 3.2.3 — danh mục bảng đọc từ schema thật."""
+    add_h3(doc, "3.2.3. Danh mục bảng và mô tả trường dữ liệu")
+    add_body(doc,
+        "Bảng dưới đây liệt kê toàn bộ bảng theo module kèm số cột, khoá chính và số khoá ngoại trích từ "
+        "information_schema. Chi tiết kiểu dữ liệu và tính chất NULL của từng cột được thể hiện trên các hình ERD "
+        "của mục 3.2.2.")
+    if not schema:
+        add_body(doc, "Chưa có dữ liệu schema để lập bảng danh mục.")
+        return
+
+    rows = []
+    for key, cols in schema["columns"].items():
+        sch, table = key.split(".", 1)
+        mod = ("Identity" if sch == "identity" else
+               "Auth" if sch == "auth" else _module_of_public(table))
+        pk = schema["primary_keys"].get(key, [])
+        rows.append([table, mod, str(len(cols)),
+                     ", ".join(pk) if pk else "—",
+                     str(len(schema["foreign_keys"].get(key, [])))])
+    rows.sort(key=lambda r: (r[1], r[0]))
+
+    add_table(doc, ["Bảng", "Module", "Số cột", "Khoá chính", "Số FK"], rows,
+              caption="Bảng 3.1. Danh mục bảng theo module (trích từ PostgreSQL)",
+              widths=[5.2, 3.0, 1.6, 4.0, 1.4])
+
+
+def add_database_integrity(doc):
+    """Mục 3.2.4 — ràng buộc toàn vẹn."""
+    add_h3(doc, "3.2.4. Ràng buộc toàn vẹn")
+    for t in [
+        "Chống đặt trùng: unique (OrderItemId, Ordinal) trên bảng tickets; unique TicketId trên check_ins.",
+        "Chống vượt sức chứa: check constraint held + sold ≤ sellable trên inventory_buckets; transaction + row lock khi giữ chỗ.",
+        "Chống allocation sai: unique (OrderItemId, TicketOrdinal) và unique InventoryUnitId trên order_item_seat_allocations.",
+        "Toàn vẹn thanh toán: unique provider event key; idempotency key cho các request tạo hold/order.",
+        "Toàn vẹn check-in: FK composite (GateId, ShowId) sang gates; check-in chỉ lưu kết quả Accepted.",
+    ]:
+        add_bullet(doc, t)
+
+
 def add_chapter3(doc):
     add_h1(doc, "CHƯƠNG III. THIẾT KẾ VÀ TRIỂN KHAI HỆ THỐNG", break_before=True)
     add_h2(doc, "3.1. Kiến trúc hệ thống")
@@ -875,49 +1027,17 @@ def add_chapter3(doc):
         "đối chiếu docs/diagrams/usecase/UC11-05-spec.md.")
 
     add_h2(doc, "3.2. Thiết kế cơ sở dữ liệu")
-    add_h3(doc, "3.2.1. Mô hình dữ liệu tổng thể")
-    add_body(doc,
-        "Cơ sở dữ liệu được thiết kế theo hướng chuẩn hóa, mỗi module sở hữu một DbContext và tập bảng riêng. Các tham chiếu xuyên module "
-        "phần lớn là khóa Guid mềm, không dùng foreign key xuyên module; một số trường hợp đặc biệt dùng shadow entity để tạo FK thật "
-        "(ví dụ OrderItemLink trong Ticketing, TicketPrincipal trong Admission).")
-    add_figure(doc, FIG_DIR / "fig-erd-overview.png",
-               "Hình 3.4. Mô hình dữ liệu tổng quát theo 11 DbContext", width_cm=16.5)
-    add_note(doc,
-        "Nguồn: docs/00-tong-quan/schema-du-lieu-production.md, docs/00-tong-quan/hop-dong-chung.md; "
-        "file .drawio: docs/datn/diagrams/erd-overview.drawio.")
-    add_h3(doc, "3.2.2. Các bảng chính")
-    add_table(doc,
-        ["Bảng", "Mô tả", "Khóa/ràng buộc chính"],
-        [
-            ["events, shows, ticket_types", "Danh mục sự kiện, suất diễn, hạng vé", "Event 1-N Show 1-N TicketType"],
-            ["venues, map_sections, map_rows, map_seat_definitions", "Địa điểm, khu vực, hàng ghế, ghế", "MapVersion snapshot bất biến"],
-            ["inventory_units, inventory_buckets", "Ghế cụ thể và sức chứa GA", "CHECK held + sold ≤ sellable"],
-            ["holds, hold_items", "Giữ chỗ và dòng giữ chỗ", "CHECK đúng một trong InventoryUnitId/BucketId"],
-            ["orders, order_items, order_item_seat_allocations", "Đơn hàng, dòng hàng, phân bổ ghế", "UNIQUE (OrderItemId, TicketOrdinal)"],
-            ["payment_attempts, payment_provider_events, payment_exceptions", "Giao dịch, webhook, đối soát", "UNIQUE provider event key"],
-            ["tickets, ticket_qr_issue_audits, ticket_issuance_failures", "Vé, audit QR, trạng thái retry", "UNIQUE (OrderItemId, Ordinal)"],
-            ["gates, check_in_assignments, check_ins, scan_attempts", "Cổng, phân công, check-in, audit", "UNIQUE TicketId cho check_ins"],
-            ["media_assets, media_variants, media_upload_sessions", "Metadata media, biến thể, upload chunked", "OwnerModule + OwnerEntityId"],
-            ["Notifications, NotificationLogs, ScheduledNotifications", "Thông báo, log gửi, lịch gửi", "UNIQUE (NotificationId, Channel) khi Success"],
-        ],
-        caption="Bảng 3.1. Các nhóm bảng chính",
-        widths=[4.0, 6.0, 4.0],
-    )
-    add_h3(doc, "3.2.3. Ràng buộc toàn vẹn")
-    for t in [
-        "Chống đặt trùng: unique (OrderItemId, Ordinal) trên bảng tickets; unique TicketId trên check_ins.",
-        "Chống vượt sức chứa: check constraint held + sold ≤ sellable trên inventory_buckets; transaction + row lock khi giữ chỗ.",
-        "Chống allocation sai: unique (OrderItemId, TicketOrdinal) và unique InventoryUnitId trên order_item_seat_allocations.",
-        "Toàn vẹn thanh toán: unique provider event key; idempotency key cho các request tạo hold/order.",
-        "Toàn vẹn check-in: FK composite (GateId, ShowId) sang gates; check-in chỉ lưu kết quả Accepted.",
-    ]:
-        add_bullet(doc, t)
+    db_schema = load_db_schema()
+    add_database_overview(doc, db_schema)
+    add_database_module_figures(doc, db_schema, 4)
+    add_database_catalog(doc, db_schema)
+    add_database_integrity(doc)
 
     add_h2(doc, "3.3. Thiết kế API")
     add_body(doc,
         "API được thiết kế theo REST, base path /api/v1, trao đổi JSON, có mã lỗi nghiệp vụ chuẩn hóa dạng SCREAMING_SNAKE và "
         "idempotency key cho các request tạo hold/order. Tổng cộng hệ thống có 231 route riêng biệt (229 trên api-host và 2 trên "
-        "worker-host), trong đó GET 101, POST 98, PUT 13, DELETE 12, PATCH 3 và 2 route SignalR Hub. Bảng dưới đây liệt kê các "
+        "worker-host), trong đó GET 103, POST 90, PUT 16, DELETE 15, PATCH 3 và 2 route SignalR Hub. Bảng dưới đây liệt kê các "
         "nhóm API chính với endpoint thực tế trong source.")
     add_table(doc,
         ["Nhóm", "Endpoint thực tế", "Mô tả"],
@@ -959,9 +1079,9 @@ def add_chapter3(doc):
     ]:
         add_bullet(doc, t)
     add_figure(doc, REPO_ROOT / "docs" / "datn" / "screenshots" / "datn-04-booking-seat.png",
-               "Hình 3.5. Giao diện chọn ghế trên sơ đồ", width_cm=16.0)
+               "Hình 3.17. Giao diện chọn ghế trên sơ đồ", width_cm=16.0)
     add_figure(doc, REPO_ROOT / "docs" / "datn" / "screenshots" / "datn-03-event-detail.png",
-               "Hình 3.6. Trang chi tiết sự kiện", width_cm=16.0)
+               "Hình 3.18. Trang chi tiết sự kiện", width_cm=16.0)
     add_note(doc,
         "Ảnh chụp từ stack Docker Compose chạy local ngày 16/11/2026 (frontend http://localhost:3000, API http://localhost:5000, "
         "PostgreSQL 16 trong container). Màn hình thanh toán và vé/QR chưa có ảnh vì môi trường local chưa cấu hình PayPal sandbox; "
@@ -973,15 +1093,15 @@ def add_chapter3(doc):
         "Trình duyệt đi qua mô hình BFF: không nhận access token hay refresh token, chỉ giữ cookie phiên opaqu. Các biện pháp "
         "chính được áp dụng:")
     for t in [
-        "Phiên đăng nhập: cookie ticketing_session (HttpOnly, SameSite=Lax, Secure khi không phải Development); access token 10 phút, refresh token 14 ngày có rotation và phát hiện tái sử dụng.",
-        "Chống CSRF: cookie XSRF-TOKEN kết hợp header X-XSRF-TOKEN; request sai bị trả 403 với mã CSRF_INVALID.",
+        "Phiên đăng nhập: cookie ticketing_session (HttpOnly, SameSite=Lax, Secure theo Request.IsHttps); access token 10 phút, refresh token 14 ngày; hệ thống chỉ ghi nhận token có được đổi hay không, việc luân chuyển token do authorization server quản lý.",
+        "Chống CSRF: cookie XSRF-TOKEN kết hợp header X-XSRF-TOKEN; thiếu token trả 400, sai token trả 403 với mã nghiệp vụ 2005 (CsrfInvalid).",
         "Phân quyền: RBAC kết hợp resource scope theo OrganizationId; API không tin organizationId/eventId do client khai báo.",
-        "MFA: TOTP và recovery code cho Organizer Owner và Platform Admin; step-up 10 phút cho thao tác đặc quyền.",
-        "Chống lạm dụng: rate limit fixed window theo IP và actor — login 60/phút, account 30/phút, MFA 10/phút, admin 300/phút.",
+        "MFA: TOTP và 10 recovery code do ASP.NET Core Identity quản lý; chính sách PrivilegedMfa áp dụng cho các endpoint khai báo là đặc quyền và không phân biệt vai trò; bằng chứng xác thực mạnh là cookie ticketing_auth hạn 30 phút.",
+        "Chống lạm dụng: rate limit fixed window theo IP và actor — login 60/phút, account 30/phút, MFA 10/phút theo actor, admin 300/phút theo IP và 120/phút theo actor.",
         "Vé QR: ký bằng ES256 (ECDSA P-256, SHA-256), chữ ký dạng R‖S 64 byte; không lưu token trong DB; chống dùng lại bằng tokenVersion.",
-        "Thanh toán: xác minh chữ ký webhook, lưu raw event để audit và replay, đối chiếu số tiền, không tin payload chưa xác minh.",
+        "Thanh toán: xác minh chữ ký webhook qua API verify-webhook-signature của PayPal, lưu bản ghi sự kiện đã chuẩn hoá sáu trường để chống trùng và đối soát, đối chiếu số tiền, không tin payload chưa xác minh.",
         "Bảo vệ dữ liệu: không ghi password/token/OTP vào log; che thông tin nhạy cảm khi hiển thị; secret quản lý qua biến môi trường.",
-        "Audit: ghi login, MFA, thu hồi phiên, phân quyền, duyệt sự kiện, hoàn tiền, check-in và export PII.",
+        "Audit: ghi MFA (bật, tắt, đăng nhập), thu hồi phiên do quản trị viên, thay đổi vai trò và quyền, duyệt sự kiện và hoàn tiền; check-in dùng bảng riêng (check_ins, scan_attempts), còn đăng nhập không ghi audit.",
     ]:
         add_bullet(doc, t)
     add_note(doc,
@@ -990,8 +1110,8 @@ def add_chapter3(doc):
 
     add_h2(doc, "3.6. Kiểm thử và đánh giá")
     add_body(doc,
-        "Kiểm thử được tổ chức theo nhiều mức. Backend có 8 project test với 1.383 test method (1.322 [Fact] và 61 [Theory], "
-        "kèm 244 [InlineData]); frontend có 466 test trong 54 file. Toàn bộ test được chạy bằng scripts/test.ps1 với mỗi suite "
+        "Kiểm thử được tổ chức theo nhiều mức. Backend có 8 project test với 1.407 test method (1.345 [Fact] và 62 [Theory], "
+        "kèm 246 [InlineData]); frontend có 492 lượt it() trong 61 file test. Toàn bộ test được chạy bằng scripts/test.ps1 với mỗi suite "
         "một process riêng để tránh xung đột phiên bản assembly.")
     add_table(doc,
         ["Mức kiểm thử", "Phạm vi", "Công cụ"],
@@ -1007,8 +1127,9 @@ def add_chapter3(doc):
         widths=[3.0, 7.0, 4.0],
     )
     add_note(doc,
-        "Nguồn: production/tests/README.md, scripts/test.ps1, production/load-tests/. Repo chưa lưu báo cáo kết quả chạy gần nhất "
-        "và chưa có kết quả load test; số liệu trong báo cáo là số lượng test đếm được từ source, không phải kết quả thực thi.")
+        "Nguồn: production/tests/README.md, scripts/test.ps1, production/load-tests/. Repo chỉ lưu hai tệp kết quả chạy .trx ngày "
+        "14/08/2026 (một tệp 3/4 pass, một tệp 4/4 pass) cho một suite nhỏ, không phải lần chạy đầy đủ; chưa có kết quả load test. "
+        "Số liệu trong báo cáo là số lượng test đếm được từ source, không phải kết quả thực thi.")
     add_body(doc,
         "Kết quả đánh giá cần mô tả: mức độ hoàn thành mục tiêu, các chức năng đã triển khai, các bài toán đã giải quyết (chống "
         "đặt trùng, toàn vẹn dữ liệu, bảo mật) và các hạn chế còn lại.")
@@ -1017,15 +1138,15 @@ def add_chapter3(doc):
     for t in [
         "Đóng gói: backend và frontend được build thành Docker image; PostgreSQL, RabbitMQ, Redis, MinIO chạy trong Docker Compose.",
         "Cấu hình: connection string, OpenIddict, PayPal, Brevo, FCM và khóa ký QR được cấu hình qua biến môi trường hoặc file secret.",
-        "Migration: chạy dotnet ef database update trước khi khởi động backend; production dùng bước release riêng, không dùng ApplyOnStartup.",
+        "Migration: chạy dotnet run --no-build -c Release -- --migrate (scripts/migrate.ps1) theo thứ tự Identity, Auth, Notification, Media, Inventory, MapDefinition, Catalog, Booking, Payment, Ticketing, Admission dưới advisory lock; production bắt buộc Deployment:Tier=production vì khi đó ApplyOnStartup=true bị chặn cứng.",
         "Vận hành: health check /health/live và /health/ready, log có correlation ID, metrics Prometheus, alert Alertmanager, backup PostgreSQL.",
-        "CI/CD: 12 job gồm build backend/frontend, test PostgreSQL, security scan, build image và deploy; có workflow riêng cho pull request.",
+        "CI/CD: 11 job gồm build backend/frontend, test PostgreSQL, security scan, build image và deploy; có workflow riêng cho pull request và migration được chạy hai lần kèm test migration đồng thời.",
         "Bảo mật hạ tầng: mọi port chỉ bind loopback, TLS ở lớp proxy, secret không nằm trong image.",
         "Truy cập: hệ thống hiện chạy local qua Docker Compose tại http://localhost:3000; link public đang chờ cấp.",
     ]:
         add_bullet(doc, t)
     add_figure(doc, FIG_DIR / "fig-3-7-deployment.png",
-               "Hình 3.7. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
+               "Hình 3.19. Sơ đồ triển khai với Docker Compose", width_cm=16.5)
     add_note(doc,
         "Nguồn: production/docker-compose.yml, .github/workflows/ci.yml, docs/runbooks/, "
         "docs/00-tong-quan/van-hanh-chung.md.")
@@ -1036,23 +1157,26 @@ def add_chapter4_usecases(doc):
 
     add_h2(doc, "4.0 Giới thiệu chương")
     add_body(doc,
-        "Chương này trình bày đặc tả chi tiết cho toàn bộ use case đã được chọn trong danh mục "
-        "use case đã đóng băng (docs/datn/10-core-usecase-catalog.md). Danh mục gồm 29 use case "
-        "thuộc 9 nhóm 07–15; mỗi use case có một mã ổn định dạng UCxx-yy và một sequence diagram "
-        "đánh số SEQ-UCxx-yy tương ứng.")
+        "Chương này trình bày đặc tả chi tiết các use case cốt lõi đã được chọn từ danh mục "
+        "use case đã đóng băng (docs/datn/10-core-usecase-catalog.md). Danh mục đầy đủ gồm 29 use case "
+        "thuộc 9 nhóm 07–15; chương này đặc tả 24 use case, năm use case còn lại là bước trung gian "
+        "hoặc bước đọc lại của use case khác nên được gộp vào use case tương ứng. Mỗi use case có một mã "
+        "ổn định dạng UCxx-yy và một sequence diagram đánh số SEQ-UCxx-yy tương ứng.")
     add_body(doc,
         "Cách đọc: mỗi nhóm mở đầu bằng sơ đồ use case của nhóm đặt trên trang ngang, sau đó là "
-        "đặc tả từng use case theo đúng năm mục bắt buộc — (1) tóm tắt chức năng, (2) đặc tả use "
-        "case dạng bảng thuộc tính, (3) sequence diagram, (4) bảng dữ liệu liên quan và (5) ánh xạ "
-        "hành động người dùng với cơ sở dữ liệu. Các hình và sequence khổ rộng đều được đặt trên "
-        "trang ngang, có ngắt trang trước và sau, kèm chú thích và nguồn; phần văn bản tiếp tục "
-        "theo chiều dọc.")
+        "đặc tả từng use case theo đúng năm mục — (1) tóm tắt chức năng, (2) đặc tả use case dạng bảng "
+        "thuộc tính, (3) sequence diagram kèm mô tả lời luồng tương tác, (4) dữ liệu sử dụng và "
+        "(5) API và phân quyền. Hai mục cuối được viết dưới dạng văn xuôi, mô tả bảng ghi và bảng đọc, "
+        "ràng buộc toàn vẹn, endpoint, handler và cơ chế phân quyền của use case. Danh mục cột đầy đủ "
+        "của toàn bộ 77 bảng được tập hợp ở mục 3.2.3 cùng các hình ERD trích trực tiếp từ cơ sở dữ liệu, "
+        "vì vậy không lặp lại danh sách cột trong từng use case. Sơ đồ use case của nhóm đặt trên trang "
+        "ngang và hiển thị toàn bộ use case của nhóm; những use case không được đặc tả riêng đã được nêu "
+        "lý do ở đầu mỗi nhóm. Sequence diagram của từng use case đặt trong luồng văn bản, kèm chú thích "
+        "và nguồn.")
     add_body(doc,
-        "Các đoạn SQL trong mục ánh xạ là SQL tương đương, trích từ mã nguồn nhằm mô tả đúng thứ tự "
-        "và điều kiện xử lý; chúng không phải là bản ghi lại từ runtime. Những điểm chưa đủ căn cứ "
-        "được đánh dấu “Cần xác nhận” thay vì suy diễn. Nhóm 15 chỉ trình bày luồng check-in trực "
-        "tuyến theo đúng phạm vi catalog; nhánh soát ngoại tuyến bị loại bằng tiêu chí L3 và được "
-        "giải thích ở mục 4.1.")
+        "Những điểm chưa đủ căn cứ được đánh dấu “Cần xác nhận” thay vì suy diễn. Nhóm 15 chỉ trình bày "
+        "luồng check-in trực tuyến theo đúng phạm vi catalog; nhánh soát ngoại tuyến bị loại bằng tiêu "
+        "chí L3 và được giải thích ở mục 4.1.")
 
     md_dir = REPO_ROOT / "docs" / "datn" / "usecases"
     md_files = sorted(md_dir.glob("nhom-*.md"))
@@ -1068,8 +1192,8 @@ def add_conclusion(doc):
     add_body(doc,
         "Đồ án đã xây dựng hệ thống quản lý bán vé sự kiện trực tuyến theo kiến trúc modular monolith với 10 module nghiệp vụ, "
         "11 DbContext và 67 DbSet. Backend dùng ASP.NET Core trên .NET 10, frontend dùng React 18 và TypeScript, dữ liệu chính "
-        "là PostgreSQL 16. Hệ thống hiện có 231 route thuộc 28 nhóm chức năng với 284 use case, được kiểm chứng bằng 1.383 test "
-        "method ở backend và 466 test ở frontend.")
+        "là PostgreSQL 16. Hệ thống hiện có 231 route thuộc 28 nhóm chức năng với 284 use case, được kiểm chứng bằng 1.407 test "
+        "method ở backend và 492 lượt kiểm thử ở frontend.")
     add_body(doc,
         "Các bài toán cốt lõi đã được giải quyết: chống đặt trùng bằng giữ chỗ có thời hạn kết hợp ràng buộc duy nhất ở cơ sở dữ liệu; "
         "toàn vẹn dữ liệu bằng transaction và cơ chế outbox/inbox; thanh toán an toàn bằng xác minh chữ ký webhook và idempotency key; "
@@ -1154,7 +1278,7 @@ def add_appendix(doc):
         "Clone mã nguồn và cài đặt dependencies: dotnet restore; cd production/frontend && npm install.",
         "Cấu hình ConnectionStrings, OpenIddict, PayPal, Brevo, FCM và khóa ký QR trong appsettings.json hoặc biến môi trường.",
         "Khởi động hạ tầng: docker compose -f production/docker-compose.yml up -d --build.",
-        "Chạy migration: dotnet ef database update --project src/Ticketing.Infrastructure --startup-project src/Ticketing.Api.",
+        "Chạy migration: dotnet run --no-build -c Release --project src/Ticketing.Api -- --migrate (tương đương scripts/migrate.ps1).",
         "Chạy backend: dotnet run --project src/Ticketing.Api.",
         "Chạy frontend: cd production/frontend && npm run dev (cổng 5173).",
         "Truy cập http://localhost:3000 khi chạy bằng Docker Compose; kiểm tra health tại http://localhost:5000/health/ready.",

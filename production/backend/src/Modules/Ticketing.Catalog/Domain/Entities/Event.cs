@@ -305,8 +305,6 @@ public class Event
         foreach (var sourceShow in _shows)
         {
             var show = duplicate.AddShow(sourceShow.StartAt, sourceShow.EndAt, now);
-            if (sourceShow.MapVersionId is { } mapVersionId)
-                show.AssignMapVersion(mapVersionId, now);
 
             foreach (var sourceTicket in sourceShow.TicketTypes
                          .Where(ticket => ticket.Status != TicketTypeStatus.Closed))
@@ -484,7 +482,7 @@ public class Event
             throw new InvalidOperationException("Every active ticket type must be configured before review.");
         }
 
-        EnsureVenueMapVersions();
+
 
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         Status = EventStatus.PendingReview;
@@ -521,7 +519,7 @@ public class Event
             throw new InvalidOperationException("Every active ticket type must be configured before approval.");
         }
 
-        EnsureVenueMapVersions();
+
 
         var utcNow = (now ?? DateTime.UtcNow).ToUniversalTime();
         Status = EventStatus.Published;
@@ -584,10 +582,4 @@ public class Event
         }
     }
 
-    private void EnsureVenueMapVersions()
-    {
-        if (Mode == EventMode.Offline && _shows.Any(show =>
-                show.Status is not (ShowStatus.Cancelled or ShowStatus.Completed) && show.MapVersionId is null))
-            throw new InvalidOperationException("Every active offline show requires a map version before publish.");
-    }
 }

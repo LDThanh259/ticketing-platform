@@ -159,7 +159,7 @@ export function ShowSelectorBar({
             >
               {shows.map((show, index) => {
                 const startStr = formatDateTime(show.startAt);
-                const hasMap = Boolean(show.mapVersionId);
+                const hasMap = Boolean(show.showMap ?? show.mapVersionId);
                 const countTickets = show.ticketTypes?.length ?? 0;
                 return (
                   <option key={show.showId} value={show.showId}>

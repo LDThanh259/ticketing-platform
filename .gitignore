@@ -81,3 +81,4 @@ __pycache__/
 .playwright-cli/
 production/frontend/playwright-report/
 production/frontend/test-results/
+/.tmp/

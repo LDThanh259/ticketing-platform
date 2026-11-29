@@ -4,6 +4,7 @@ using Ticketing.Booking.Application;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Money;
 using Ticketing.Infrastructure.Persistence;
 using Ticketing.Inventory.Application;
@@ -93,6 +94,8 @@ public sealed class CreateOrderHandler(
     BookingDbContext bookingDb,
     ILogger<CreateOrderHandler> logger)
 {
+    private readonly ICatalogShowMapReader _catalogShowMap = catalogShowMap;
+
     public async Task<CreateOrderResult> HandleAsync(
         CreateOrderCommand command, Guid actorId, CancellationToken ct)
     {
@@ -291,7 +294,8 @@ public sealed class CreateOrderHandler(
                         InventoryUnitId = draft.InventoryUnitId,
                         SeatLabel = draft.SeatLabel,
                         SectionId = draft.SectionId,
-                        MapVersionId = draft.MapVersionId
+                        ShowId = hold.ShowId,
+                        MapVersionId = null
                     });
                 }
 
@@ -304,6 +308,9 @@ public sealed class CreateOrderHandler(
                 }
             }
 
+            if (priced.SeatAllocations.Count > 0)
+                await ReleaseExpiredAllocationsForSeatsAsync(hold.ShowId,
+                    priced.SeatAllocations.Select(a => a.InventoryUnitId).ToArray(), dbNow, ct);
             bookingDb.Orders.Add(order);
 
             try
@@ -318,6 +325,14 @@ public sealed class CreateOrderHandler(
                 logger.LogInformation(
                     ex, "Concurrent checkout for hold {HoldId} lost the unique HoldId race.", hold.Id);
                 return CreateOrderResult.Fail(BookingErrorCode.OrderAlreadyCreated);
+            }
+
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_order_item_seat_allocations_active_show_seat" })
+            {
+                await uow.RollbackAsync(ct);
+                return CreateOrderResult.Fail(BookingErrorCode.InventoryUnavailable,
+                    "Seat already has an active order allocation.");
             }
 
             // 7. Complete idempotency record cùng transaction.
@@ -374,6 +389,30 @@ public sealed class CreateOrderHandler(
     // Helpers
     // ------------------------------------------------------------------
 
+    private async Task ReleaseExpiredAllocationsForSeatsAsync(
+        Guid showId, Guid[] inventoryUnitIds, DateTime dbNow, CancellationToken ct)
+    {
+        // Only expired payment windows are eligible. Lock the old orders first so a
+        // payment webhook cannot change their status between eligibility and release.
+        await bookingDb.Database.ExecuteSqlRawAsync("""
+            WITH stale AS (
+                SELECT o."Id" FROM "orders" o
+                WHERE o."Status" = 'PendingPayment' AND o."ExpiresAt" <= @now
+                  AND EXISTS (
+                    SELECT 1 FROM "order_items" i JOIN "order_item_seat_allocations" a ON a."OrderItemId" = i."Id"
+                    WHERE i."OrderId" = o."Id" AND a."ShowId" = @show
+                      AND a."InventoryUnitId" = ANY(@seats) AND a."ReleasedAt" IS NULL)
+                ORDER BY o."Id" FOR UPDATE OF o
+            )
+            UPDATE "orders" o SET "Status" = 'Expired' FROM stale WHERE o."Id" = stale."Id";
+            UPDATE "order_item_seat_allocations" a SET "ReleasedAt" = @now
+            FROM "order_items" i JOIN "orders" o ON i."OrderId" = o."Id"
+            WHERE a."OrderItemId" = i."Id" AND o."Status" = 'Expired'
+              AND a."ShowId" = @show AND a."InventoryUnitId" = ANY(@seats) AND a."ReleasedAt" IS NULL;
+            """, [new NpgsqlParameter("now", dbNow), new NpgsqlParameter("show", showId),
+                new NpgsqlParameter("seats", inventoryUnitIds)], ct);
+    }
+
     private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
     {
         if (!bookingDb.Database.IsRelational()) return DateTime.UtcNow;
@@ -428,7 +467,7 @@ public sealed class CreateOrderHandler(
 
     /// <summary>D10a: ghế + metadata đã chụp lúc tạo order, chờ gán TicketOrdinal khi dựng order.</summary>
     private sealed record SeatAllocationDraft(
-        Guid TicketTypeId, Guid InventoryUnitId, string SeatLabel, Guid SectionId, Guid MapVersionId);
+        Guid TicketTypeId, Guid InventoryUnitId, string SeatLabel, Guid SectionId);
 
     private readonly record struct PricedOrder(
         long AmountMinor,
@@ -494,7 +533,7 @@ public sealed class CreateOrderHandler(
             Guid ticketTypeId;
             if (item.InventoryUnitId.HasValue)
             {
-                if (!seats.TryGetValue(item.InventoryUnitId.Value, out var seat))
+                if (!seats.TryGetValue(item.InventoryUnitId.Value, out var seat) || seat.ShowId != hold.ShowId)
                     return Fail(BookingErrorCode.InventoryUnavailable, "Hold item no longer resolves to inventory.");
                 ticketTypeId = seat.TicketTypeId;
                 seatDrafts.Add((seat.TicketTypeId, seat));
@@ -530,7 +569,7 @@ public sealed class CreateOrderHandler(
         // Sắp theo TicketTypeId để order_items có thứ tự ổn định giữa các lần chạy.
         foreach (var (ticketTypeId, quantity) in quantities.OrderBy(q => q.Key))
         {
-            if (!ticketTypes.TryGetValue(ticketTypeId, out var ticketType) || ticketType.Price < 0)
+            if (!ticketTypes.TryGetValue(ticketTypeId, out var ticketType) || ticketType.Price < 0 || ticketType.ShowId != hold.ShowId)
                 return Fail(BookingErrorCode.TicketTypeNotFound, "Ticket type is not available for pricing.");
 
             if (!ticketType.IsSellableAt(dbNow))
@@ -562,16 +601,15 @@ public sealed class CreateOrderHandler(
             });
         }
 
-        // D10a: chụp section + map version NGAY BÂY GIỜ. Vé phải mang map version của lúc mua;
-        // đọc Show.MapVersionId lúc phát hành sẽ ghi ra map đã bị thay đổi. Ghế reserved mà
-        // tra không ra section hoặc map version thì DỪNG tạo order — không phát vé thiếu snapshot.
+        // The show map is immutable after submission; the order only needs the seat/section
+        // snapshot. MapVersionId is intentionally not captured.
         var seatAllocations = new List<SeatAllocationDraft>(seatDrafts.Count);
         if (seatDrafts.Count > 0)
         {
-            var mapVersionId = await catalogShowMap.GetMapVersionIdAsync(hold.ShowId, ct);
-            if (mapVersionId is null)
+            var showMap = await _catalogShowMap.GetShowMapAsync(hold.ShowId, ct);
+            if (showMap is null)
                 return Fail(BookingErrorCode.InventoryUnavailable,
-                    "Show has no map version; reserved seats cannot be allocated.");
+                    "Show has no show map; reserved seats cannot be allocated.");
 
             foreach (var (ticketTypeId, seat) in seatDrafts)
             {
@@ -582,8 +620,14 @@ public sealed class CreateOrderHandler(
                     return Fail(BookingErrorCode.InventoryUnavailable,
                         "Reserved seat has no map section; refusing to create an order without a seat snapshot.");
 
+                var layout = showMap.GetSectionLayout(sectionId);
+                if (layout?.Type != MapSectionType.Seated
+                    || !layout.Seats.Any(s => s.SeatDefinitionId == seat.SeatDefinitionId))
+                    return Fail(BookingErrorCode.InventoryUnavailable,
+                        "Inventory seat does not belong to an active seat in this show's ticket section.");
+
                 seatAllocations.Add(new SeatAllocationDraft(
-                    ticketTypeId, seat.InventoryUnitId, seat.SeatLabel, sectionId, mapVersionId.Value));
+                    ticketTypeId, seat.InventoryUnitId, seat.SeatLabel, sectionId));
             }
         }
 

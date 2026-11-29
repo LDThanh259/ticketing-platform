@@ -1,5 +1,6 @@
 using Npgsql;
 using Ticketing.Catalog.Application.Abstractions;
+using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Catalog.Options;
 using Ticketing.Core.Contracts;
 using Ticketing.Identity.Infrastructure;
@@ -245,6 +246,10 @@ public sealed class CatalogTestHarness
     {
         DatabaseName = databaseName;
         Repository = repository;
+        if (repository is CatalogRepository catalogRepository)
+        {
+            catalogRepository.LegacyMapVersions = MapVersions;
+        }
     }
 
     /// <summary>Một banner media hợp lệ đã sẵn sàng.</summary>

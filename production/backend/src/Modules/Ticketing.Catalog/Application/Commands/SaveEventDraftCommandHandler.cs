@@ -78,9 +78,17 @@ public sealed class SaveEventDraftCommandHandler(CatalogDbContext db)
                     .SingleOrDefaultAsync(ct);
             }
 
+            var current = await db.Events.AsNoTracking().SingleAsync(e => e.Id == command.EventId, ct);
+            if (current.OrganizerId != command.ActorId || current.OrganizationId != command.OrganizationId)
+                throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+            if (current.Status != Domain.Enums.EventStatus.Draft)
+                throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Chỉ lưu bản nháp khi sự kiện còn Nháp.");
+
             var draft = await db.EventDrafts.FirstOrDefaultAsync(d => d.EventId == command.EventId, ct);
             if (draft is null)
             {
+                if (command.ExpectedRevision != 0)
+                    throw new ConflictException(BusinessErrorCodes.DraftConcurrentModification, "Bản nháp chưa tồn tại; tải lại revision trước khi lưu.");
                 var venueId = ev.VenueId ?? Guid.Empty;
                 draft = EventDraft.Create(
                     command.EventId,

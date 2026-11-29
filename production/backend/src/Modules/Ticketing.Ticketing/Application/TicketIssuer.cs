@@ -133,6 +133,11 @@ public sealed class TicketIssuer(
             .GroupBy(a => a.OrderItemId)
             .ToDictionary(g => g.Key, g => g.ToDictionary(a => a.TicketOrdinal));
 
+        if (seatByTicket.Any(group => !itemIds.Contains(group.Key)
+            || group.Value.Values.Any(seat => seat.ShowId != order.ShowId.Value
+                || seat.TicketOrdinal <= 0 || seat.InventoryUnitId == Guid.Empty)))
+            throw new OutboxPermanentException($"Order {orderId} has a seat snapshot belonging to a different show/item.");
+
         var created = 0;
         foreach (var item in order.Items)
         {
@@ -140,7 +145,8 @@ public sealed class TicketIssuer(
             // allocation là vé GA. Lệch là dữ liệu allocation hỏng → dừng issuance thay vì phát
             // vé thiếu snapshot.
             var seats = seatByTicket.GetValueOrDefault(item.Id);
-            if (seats is { Count: > 0 } && seats.Count != item.Quantity)
+            if (seats is { Count: > 0 } && (seats.Count != item.Quantity
+                || seats.Keys.Any(ordinal => ordinal < 1 || ordinal > item.Quantity)))
                 throw new OutboxPermanentException(
                     $"Order {orderId} item {item.Id} has {seats.Count} seat allocations for {item.Quantity} tickets.");
 
@@ -169,7 +175,7 @@ public sealed class TicketIssuer(
                     InventoryUnitId = seat?.InventoryUnitId,
                     SeatLabel = seat?.SeatLabel,
                     SectionId = seat?.SectionId,
-                    MapVersionId = seat?.MapVersionId
+                    MapVersionId = null
                 });
                 created++;
             }

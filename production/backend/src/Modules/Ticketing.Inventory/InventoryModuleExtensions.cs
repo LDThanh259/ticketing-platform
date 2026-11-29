@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Inventory.Api;
 using Ticketing.Inventory.Application;
@@ -45,6 +46,7 @@ public static class InventoryModuleExtensions
 
         services.AddScoped<IInventoryReservationService, InventoryReservationService>();
         services.AddScoped<OrganizerInventoryQueries>();
+        services.AddScoped<IShowInventoryUsageProbe, ShowInventoryUsageProbe>();
 
         // D10a: Booking chụp metadata ghế qua contract này thay vì đọc InventoryDbContext.
         services.AddScoped<IInventoryItemMetadataReader, InventoryItemMetadataReader>();

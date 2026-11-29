@@ -334,19 +334,29 @@ public class TicketType
 
         var nextIds = ids.ToHashSet();
         if (_seatAllocations.Count == nextIds.Count &&
-            _seatAllocations.All(allocation => nextIds.Contains(allocation.SeatDefinitionId))) return;
+            _seatAllocations.All(allocation => nextIds.Contains(allocation.SeatDefinitionId)
+                && allocation.SectionId == SeatMapSectionId)) return;
 
-        _seatAllocations.RemoveAll(allocation => !nextIds.Contains(allocation.SeatDefinitionId));
+        _seatAllocations.RemoveAll(allocation => !nextIds.Contains(allocation.SeatDefinitionId)
+            || allocation.SectionId != SeatMapSectionId);
         var currentIds = _seatAllocations.Select(allocation => allocation.SeatDefinitionId).ToHashSet();
         _seatAllocations.AddRange(ids
             .Where(id => !currentIds.Contains(id))
-            .Select(id => new TicketTypeSeatAllocation(ShowId, Id, id)));
+            .Select(id => new TicketTypeSeatAllocation(ShowId, Id, id, SeatMapSectionId)));
         if (incrementRevision) Touch(now);
     }
 
     /// <summary>
     /// Đánh dấu SoldOut khi Inventory báo hết chỗ (nhận qua event, Catalog không tự đếm).
     /// </summary>
+    public void ClearMapAssignment(DateTime? now = null)
+    {
+        ReplaceSeatAllocations([], now, incrementRevision: false);
+        SeatMapSectionId = null;
+        SalesMode = TicketSalesMode.Unconfigured;
+        Touch(now);
+    }
+
     public void MarkSoldOut(DateTime? now = null)
     {
         if (Status == TicketTypeStatus.Closed)

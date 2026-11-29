@@ -163,6 +163,13 @@ describe('MapEditorPage relink state', () => {
     });
     vi.spyOn(catalogApi, 'getVenue').mockResolvedValue({ id: 'venue-1', name: 'Hall' } as never);
     vi.spyOn(mapApi, 'getVenueMap').mockResolvedValue(map);
+    vi.spyOn(mapApi, 'getShowMap').mockImplementation(async (showId, signal) => {
+      const snapshot = await mapApi.getVenueMap('venue-1', signal);
+      return snapshot ? { showId, revision: Number(snapshot.version ?? snapshot.expectedVersion ?? 0), configRevision: 1, schemaVersion: 1, map: snapshot } : null;
+    });
+    vi.spyOn(mapApi, 'saveShowMap').mockImplementation(async (showId, snapshot, expectedRevision) => ({
+      showId, revision: expectedRevision + 1, configRevision: 2, schemaVersion: 1, map: snapshot,
+    }));
     vi.spyOn(mapApi, 'createMapVersion').mockResolvedValue({
       versionId: 'map-version-1', venueId: 'venue-1', versionNumber: 1, schemaVersion: 1, createdAt: '2026-01-01T00:00:00Z',
     });
@@ -205,11 +212,11 @@ describe('MapEditorPage relink state', () => {
     expect(screen.getByRole('button', { name: 'Lưu cấu hình suất' })).toBeDisabled();
   });
 
-  it('keeps a pending-review event editable through the editor endpoint', async () => {
+  it('locks a pending-review event through the editor endpoint', async () => {
     vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('PendingReview') as never);
     renderEditor();
     await screen.findByText(/Sơ đồ sự kiện/);
-    expect(screen.queryByText(/trạng thái chỉ xem/)).not.toBeInTheDocument();
+    expect(screen.getByText(/trạng thái chỉ xem/)).toBeInTheDocument();
   });
 
   it('keeps dirty and retries a relink after the map save succeeds', async () => {
@@ -220,7 +227,7 @@ describe('MapEditorPage relink state', () => {
     expect(screen.getByText('Chưa lưu')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalled());
+    await waitFor(() => expect(mapApi.saveShowMap).toHaveBeenCalled());
     await waitFor(() => expect(catalogApi.updateTicketType).toHaveBeenCalledTimes(1));
     expect(screen.getByText('Chưa lưu')).toBeInTheDocument();
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('cần thử lại liên kết hạng vé'));
@@ -231,7 +238,7 @@ describe('MapEditorPage relink state', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
     await waitFor(() => expect(catalogApi.updateTicketType).toHaveBeenCalledTimes(2));
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1);
+    expect(mapApi.saveShowMap).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Chưa lưu')).toBeInTheDocument();
   });
 
@@ -315,91 +322,9 @@ describe('MapEditorPage relink state', () => {
     expect(sessionStorage.getItem(draftKey)).toBeTruthy();
   });
 
-  it('keeps committed server IDs in the retry draft when version sync fails', async () => {
-    vi.mocked(mapApi.createMapVersion).mockRejectedValueOnce(new Error('temporary version sync failure'));
-    renderEditor();
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1));
-    await waitFor(() => {
-      const raw = sessionStorage.getItem(draftKey);
-      expect(raw).toBeTruthy();
-      const draft = JSON.parse(raw!);
-      expect(draft.zones[0]?.id).toBe('section-server');
-      expect(draft.versionResourceId).toBeTruthy();
-      expect(draft.versionSyncStage).toBe('first');
-    });
-    const resourceId = JSON.parse(sessionStorage.getItem(draftKey)!).versionResourceId;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[1]?.[1]).toBe(resourceId);
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1);
-  });
 
-  it('rotates the version resource after a partial assignment and a later map edit', async () => {
-    let snapshotNumber = 0;
-    vi.mocked(mapApi.createMapVersion).mockImplementation(async (_venueId, resourceId) => ({
-      versionId: resourceId,
-      venueId: 'venue-1',
-      versionNumber: ++snapshotNumber,
-      schemaVersion: 1,
-      createdAt: '2026-09-20T00:00:00Z',
-    }));
-    vi.mocked(catalogApi.assignMapVersion).mockImplementation(async (showId, mapVersionId) => ({
-      ...event.shows![0]!,
-      id: showId,
-      eventId: event.id,
-      mapVersionId,
-    } as never));
-    vi.mocked(catalogApi.assignMapVersion)
-      .mockRejectedValueOnce(new Error('temporary assignment failure'))
-      .mockRejectedValueOnce(new Error('temporary assignment retry failure'));
-    vi.mocked(mapApi.saveVenueMap).mockImplementation(async (_venueId, payload) => ({
-      venueId: 'venue-1',
-      version: 1,
-      sections: payload.sections.map((section) => ({
-        ...section,
-        id: section.id ?? 'section-server',
-        name: section.name,
-        seatCount: section.gaCapacity ?? 0,
-        rows: [],
-      })) as never,
-    }));
-    renderEditor();
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.change(await screen.findByLabelText('Tên'), { target: { value: 'Premium updated' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(catalogApi.assignMapVersion).toHaveBeenCalledTimes(1));
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('temporary assignment failure'));
-    const firstResourceId = vi.mocked(mapApi.createMapVersion).mock.calls[0]?.[1];
-
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[1]?.[1]).toBe(firstResourceId);
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1);
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('temporary assignment retry failure'));
-
-    fireEvent.click(await screen.findByText('Premium updated'));
-    fireEvent.change(await screen.findByLabelText('Tên'), { target: { value: 'Premium edited again' } });
-    await waitFor(() => {
-      const draft = JSON.parse(sessionStorage.getItem(draftKey)!);
-      expect(draft.versionResourceId).toBeTruthy();
-      expect(draft.versionResourceId).not.toBe(firstResourceId);
-      expect(draft.versionSyncStage).toBe('first-put');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledTimes(3));
-    expect(catalogApi.assignMapVersion).toHaveBeenCalledTimes(3);
-    expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining('nhiều map version'));
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[2]?.[1]).not.toBe(firstResourceId);
-  });
 
   it('stops repeated saves after a 4004 revision conflict', async () => {
     sessionStorage.setItem(draftKey, JSON.stringify({
@@ -410,179 +335,35 @@ describe('MapEditorPage relink state', () => {
         points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [],
       }],
     }));
-    vi.mocked(mapApi.saveVenueMap).mockRejectedValue(new ApiError(
+    vi.mocked(mapApi.saveShowMap).mockRejectedValue(new ApiError(
       409, 'Revision conflict', { status: 409, code: 4004, message: 'Revision conflict' },
     ));
 
     renderEditor();
     const save = await screen.findByRole('button', { name: 'Lưu sơ đồ' });
     fireEvent.click(save);
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mapApi.saveShowMap).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/không thể gửi lại với revision cũ/)).toBeInTheDocument();
     expect(save).toBeDisabled();
 
     fireEvent.click(save);
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1);
+    expect(mapApi.saveShowMap).toHaveBeenCalledTimes(1);
     const reload = screen.getByRole('button', { name: 'Tải bản mới & bỏ nháp' });
     fireEvent.click(reload);
     expect(sessionStorage.getItem(draftKey)).toBeNull();
   });
 
-  it('rejects mixed show versions instead of collapsing them', async () => {
-    const mixed = {
-      ...event,
-      shows: [
-        { ...event.shows![0]!, mapVersionId: 'map-version-old' },
-        { ...event.shows![0]!, id: 'show-2', eventId: 'event-1', mapVersionId: 'map-version-new' },
-      ],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(mixed);
-    renderEditor();
-    expect(await screen.findByText(/nhiều map version/)).toBeInTheDocument();
-    expect(mapApi.getVenueMap).not.toHaveBeenCalled();
-  });
 
-  it('skips cancelled shows when syncing a map version', async () => {
-    const closedShow = {
-      ...event.shows![0]!,
-      id: 'show-closed',
-      status: 3 as const,
-      mapVersionId: undefined,
-      ticketTypes: [],
-    };
-    const openShow = {
-      ...event.shows![0]!,
-      id: 'show-open',
-      eventId: 'event-1',
-    };
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue({
-      ...event,
-      shows: [closedShow, openShow],
-    } as CatalogEventDto);
-    vi.mocked(catalogApi.updateTicketType).mockResolvedValue({
-      ...openShow.ticketTypes[0]!,
-      showId: openShow.id,
-      seatMapSectionId: 'section-server',
-    } as never);
 
-    renderEditor();
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
-    await waitFor(() => expect(catalogApi.assignMapVersion).toHaveBeenCalledWith('show-open', 'map-version-1', expect.any(AbortSignal)));
-    expect(catalogApi.assignMapVersion).not.toHaveBeenCalledWith('show-closed', expect.anything(), expect.anything());
-  });
 
-  it('defers mixed-version capacity validation to Catalog for a resumable draft', async () => {
-    const mixed = {
-      ...event,
-      shows: [
-        { ...event.shows![0]!, mapVersionId: 'map-version-old' },
-        {
-          ...event.shows![0]!,
-          id: 'show-2',
-          eventId: 'event-1',
-          mapVersionId: 'map-version-new',
-          ticketTypes: [{ ...event.shows![0]!.ticketTypes![0]!, id: 'ticket-2', showId: 'show-2', capacity: 11 }],
-        },
-      ],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(mixed);
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0,
-      expectedVersion: 3, mapVersionId: 'map-version-target', versionResourceId: 'resume-resource',
-      eventShows: [
-        { id: 'show-1', mapVersionId: 'map-version-old' },
-        { id: 'show-2', mapVersionId: 'map-version-new' },
-      ],
-      mapDirty: true, pendingRelinks: [],
-      zones: [{
-        id: 'section-server', clientId: 'draft-zone', name: 'Premium', type: 0,
-        points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [],
-      }],
-    }));
 
-    renderEditor();
-    fireEvent.click(await screen.findByText('Premium'));
-    expect(screen.getByText(/kiểm tra sức chứa sẽ do Catalog thực hiện/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1));
-    expect(mapApi.createMapVersion).toHaveBeenCalledWith('venue-1', 'resume-resource', 3, expect.any(AbortSignal));
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('kiểm tra sức chứa'));
-    expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining('vượt sức chứa'));
-  });
 
-  it('uses the assigned snapshot revision as the live-map concurrency token', async () => {
-    const assignedEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, mapVersionId: 'snapshot-1' }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(assignedEvent);
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue({ ...map, version: 4 });
-    vi.spyOn(mapApi, 'getMapVersion').mockResolvedValue({ ...map, version: 3 });
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0, mapDirty: true,
-      pendingRelinks: [], zones: [{ ...map.sections[0]!, id: 'section-server', clientId: 'draft-zone' }],
-    }));
 
-    renderEditor();
-    await screen.findByText('Premium');
-    await screen.findByText('Chưa lưu');
-    expect(screen.getByText(/Bản snapshot đã cũ hơn bản sơ đồ hiện tại/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalled());
-    expect(vi.mocked(mapApi.saveVenueMap).mock.calls[0]![2]?.expectedVersion).toBe(3);
-  });
 
-  it('fails closed when an assigned snapshot has no revision', async () => {
-    const assignedEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, mapVersionId: 'map-version-old' }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(assignedEvent);
-    // A snapshot without a version cannot prove staleness; the live token must
-    // not be substituted for it.
-    vi.spyOn(mapApi, 'getMapVersion').mockResolvedValue({ ...map, version: undefined } as never);
 
-    renderEditor();
 
-    expect(await screen.findByText(/không có revision nên không thể kiểm tra xung đột/)).toBeInTheDocument();
-    expect(mapApi.saveVenueMap).not.toHaveBeenCalled();
-  });
-
-  it('reuses a persisted version resource ID when resuming a partial assignment', async () => {
-    const targetVersion = 'map-version-target';
-    const resumableEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, mapVersionId: undefined }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(resumableEvent);
-    vi.spyOn(mapApi, 'getMapVersion').mockResolvedValue({
-      ...map,
-      sections: [{ ...map.sections[0]!, id: 'section-server' }],
-    });
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0,
-      expectedVersion: 7, mapVersionId: targetVersion, versionResourceId: 'resume-resource',
-      eventShows: [{ id: 'show-1', mapVersionId: targetVersion }], mapDirty: true, pendingRelinks: [],
-      zones: [{
-        id: 'section-server', clientId: 'draft-zone', name: 'Premium', type: 0,
-        points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [],
-      }],
-    }));
-    vi.mocked(catalogApi.updateTicketType).mockResolvedValue({
-      ...event.shows![0]!.ticketTypes![0]!, seatMapSectionId: 'section-server',
-    } as never);
-
-    renderEditor();
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledWith('venue-1', 'resume-resource', 7, expect.any(AbortSignal)));
-  });
 
   it('keeps a pending relink across an SPA remount', async () => {
     const view = renderEditor();
@@ -610,246 +391,13 @@ describe('MapEditorPage relink state', () => {
     expect(screen.getByText('Chưa lưu')).toBeInTheDocument();
   });
 
-  it('retains a linked section until the move is relinked, then removes it', async () => {
-    const linkedEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, ticketTypes: [{ ...event.shows![0]!.ticketTypes![0]!, seatMapSectionId: 'old-section' }] }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(linkedEvent);
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue({
-      ...map,
-      expectedVersion: 9,
-      sections: [{ ...map.sections[0]!, id: 'old-section', name: 'Old section' }],
-    });
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0, expectedVersion: 2,
-      mapDirty: true, pendingRelinks: [],
-      zones: [
-        { id: 'old-section', clientId: 'old-client', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [] },
-        { clientId: 'new-client', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 0, rows: [] },
-      ],
-    }));
-    vi.mocked(mapApi.saveVenueMap).mockImplementation(async (_venue, payload) => ({
-      venueId: 'venue-1',
-      version: payload.sections.length,
-      sections: payload.sections.map((section) => ({
-        id: section.id ?? (section.name === 'New section' ? 'new-server' : 'server-section'),
-        name: section.name, type: section.type, points: section.points ?? [], color: section.color,
-        gaCapacity: section.gaCapacity, seatCount: section.gaCapacity ?? 0, rows: [],
-      })),
-    }));
-    vi.mocked(catalogApi.updateTicketType).mockResolvedValue({
-      ...linkedEvent.shows![0]!.ticketTypes![0]!, seatMapSectionId: 'new-server',
-    } as never);
 
-    renderEditor();
-    fireEvent.click(await screen.findByText('New section'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByText('Old section'));
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa khu vực' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(mapApi.saveVenueMap).mock.calls[0]![2]?.expectedVersion).toBe(2);
-    const firstPayload = vi.mocked(mapApi.saveVenueMap).mock.calls[0]![1];
-    const secondPayload = vi.mocked(mapApi.saveVenueMap).mock.calls[1]![1];
-    expect(firstPayload.sections.map((section) => section.id)).toContain('old-section');
-    expect(secondPayload.sections).toHaveLength(1);
-    expect(secondPayload.sections[0]?.name).toBe('New section');
-    expect(catalogApi.updateTicketType).toHaveBeenCalledTimes(1);
-    expect(mapApi.createMapVersion).toHaveBeenCalledTimes(2);
-    expect(mapApi.createMapVersion).toHaveBeenNthCalledWith(1, 'venue-1', expect.any(String), 2, expect.any(AbortSignal));
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[0]?.[1])
-      .not.toBe(vi.mocked(mapApi.createMapVersion).mock.calls[1]?.[1]);
-  });
 
-  it('replays a failed first-phase relink before the second PUT', async () => {
-    const linkedEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, ticketTypes: [{ ...event.shows![0]!.ticketTypes![0]!, seatMapSectionId: 'old-section' }] }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(linkedEvent);
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue({
-      ...map,
-      expectedVersion: 9,
-      sections: [{ ...map.sections[0]!, id: 'old-section', name: 'Old section' }],
-    });
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0, expectedVersion: 2,
-      mapDirty: true, pendingRelinks: [],
-      zones: [
-        { id: 'old-section', clientId: 'old-client', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [] },
-        { clientId: 'new-client', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 0, rows: [] },
-      ],
-    }));
-    vi.mocked(mapApi.saveVenueMap).mockImplementation(async (_venue, payload) => ({
-      venueId: 'venue-1',
-      version: payload.sections.length === 2 ? 3 : 4,
-      sections: payload.sections.map((section) => ({
-        id: section.id ?? 'new-server', name: section.name, type: section.type, points: section.points ?? [],
-        color: section.color, gaCapacity: section.gaCapacity, seatCount: section.gaCapacity ?? 0, rows: [],
-      })),
-    }));
-    vi.mocked(catalogApi.updateTicketType)
-      .mockRejectedValueOnce(new Error('temporary relink failure'))
-      .mockResolvedValueOnce({
-        ...linkedEvent.shows![0]!.ticketTypes![0]!,
-        seatMapSectionId: 'new-server',
-      } as never);
-    vi.mocked(mapApi.createMapVersion).mockImplementation(async (_venue, resourceId) => ({
-      versionId: resourceId,
-      venueId: 'venue-1', versionNumber: 1, schemaVersion: 1, createdAt: '2026-01-01T00:00:00Z',
-    }));
-    vi.mocked(catalogApi.assignMapVersion).mockImplementation(async (showId, mapVersionId) => ({
-      ...linkedEvent.shows![0]!, id: showId, mapVersionId,
-    }));
 
-    renderEditor();
-    fireEvent.click(await screen.findByText('New section'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByText('Old section'));
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa khu vực' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(catalogApi.updateTicketType).toHaveBeenCalledTimes(1));
-    const firstResourceId = vi.mocked(mapApi.createMapVersion).mock.calls[0]?.[1];
-    expect(firstResourceId).toBeTruthy();
-    await waitFor(() => {
-      const draft = JSON.parse(sessionStorage.getItem(draftKey)!);
-      expect(draft.versionSyncStage).toBe('second-put');
-      expect(draft.versionResourceId).toBe(firstResourceId);
-    });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(2));
-    expect(mapApi.createMapVersion).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[1]?.[1]).toBe(firstResourceId);
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[2]?.[1]).not.toBe(firstResourceId);
-    expect(vi.mocked(mapApi.saveVenueMap).mock.calls[0]![1].sections.map((section) => section.id)).toContain('old-section');
-    expect(vi.mocked(mapApi.saveVenueMap).mock.calls[1]![1].sections).toHaveLength(1);
-    await waitFor(() => expect(sessionStorage.getItem(draftKey)).toBeNull());
-  });
 
-  it('restores the first committed snapshot when the second two-phase PUT returns an invalid response', async () => {
-    const linkedEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, ticketTypes: [{ ...event.shows![0]!.ticketTypes![0]!, seatMapSectionId: 'old-section' }] }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(linkedEvent);
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue({
-      ...map,
-      expectedVersion: 9,
-      sections: [{ ...map.sections[0]!, id: 'old-section', name: 'Old section' }],
-    });
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0, expectedVersion: 2,
-      mapDirty: true, pendingRelinks: [],
-      zones: [
-        { id: 'old-section', clientId: 'old-client', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [] },
-        { clientId: 'new-client', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 0, rows: [] },
-      ],
-    }));
-    vi.mocked(mapApi.saveVenueMap)
-      .mockResolvedValueOnce({
-        venueId: 'venue-1', version: 3,
-        sections: [
-          { id: 'old-section', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 10, rows: [] },
-          { id: 'new-server', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 10, rows: [] },
-        ],
-      })
-      .mockResolvedValueOnce({ venueId: 'venue-1', version: 4, sections: [] });
-    vi.mocked(catalogApi.updateTicketType).mockResolvedValue({
-      ...linkedEvent.shows![0]!.ticketTypes![0]!,
-      seatMapSectionId: 'new-server',
-    } as never);
-
-    renderEditor();
-    fireEvent.click(await screen.findByText('New section'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByText('Old section'));
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa khu vực' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('bản nháp')));
-    await waitFor(() => {
-      const raw = sessionStorage.getItem(draftKey);
-      expect(raw).toBeTruthy();
-      const draft = JSON.parse(raw!);
-      expect(draft.zones.map((zone: { id?: string }) => zone.id)).toEqual(['old-section', 'new-server']);
-      expect(draft.expectedVersion).toBe(3);
-      expect(draft.versionResourceId).toBeTruthy();
-      expect(draft.versionSyncStage).toBe('second-put');
-    });
-  });
-
-  it('reuses the second version resource when its response is lost', async () => {
-    const linkedEvent = {
-      ...event,
-      shows: [{ ...event.shows![0]!, ticketTypes: [{ ...event.shows![0]!.ticketTypes![0]!, seatMapSectionId: 'old-section' }] }],
-    } as CatalogEventDto;
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(linkedEvent);
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue({
-      ...map,
-      expectedVersion: 9,
-      sections: [{ id: 'old-section', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [] }],
-    });
-    sessionStorage.setItem(draftKey, JSON.stringify({
-      eventId: 'event-1', scope: draftScope, schemaVersion: 2, savedAt: Date.now(), venueId: 'venue-1', mapImageRotation: 0, expectedVersion: 2,
-      mapDirty: true, pendingRelinks: [],
-      zones: [
-        { id: 'old-section', clientId: 'old-client', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [] },
-        { clientId: 'new-client', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 0, rows: [] },
-      ],
-    }));
-    vi.mocked(mapApi.saveVenueMap)
-      .mockResolvedValueOnce({
-        venueId: 'venue-1', version: 3,
-        sections: [
-          { id: 'old-section', name: 'Old section', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10], color: '#3b82f6', gaCapacity: 10, seatCount: 10, rows: [] },
-          { id: 'new-server', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 10, rows: [] },
-        ],
-      })
-      .mockResolvedValueOnce({
-        venueId: 'venue-1', version: 4,
-        sections: [{ id: 'new-server', name: 'New section', type: 0, points: [20, 0, 30, 0, 30, 10, 20, 10], color: '#10b981', gaCapacity: 10, seatCount: 10, rows: [] }],
-      });
-    vi.mocked(catalogApi.updateTicketType).mockResolvedValue({
-      ...linkedEvent.shows![0]!.ticketTypes![0]!,
-      seatMapSectionId: 'new-server',
-    } as never);
-    vi.mocked(catalogApi.assignMapVersion).mockImplementation(async (showId, mapVersionId) => ({
-      ...linkedEvent.shows![0]!, id: showId, mapVersionId,
-    }));
-    vi.mocked(mapApi.createMapVersion)
-      .mockResolvedValueOnce({ versionId: 'map-v1', venueId: 'venue-1', versionNumber: 1, schemaVersion: 1, createdAt: '2026-01-01T00:00:00Z' })
-      .mockRejectedValueOnce(new Error('temporary second version response loss'))
-      .mockResolvedValueOnce({ versionId: 'map-v2', venueId: 'venue-1', versionNumber: 2, schemaVersion: 1, createdAt: '2026-01-01T00:00:00Z' });
-
-    renderEditor();
-    fireEvent.click(await screen.findByText('New section'));
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
-    fireEvent.click(screen.getByText('Old section'));
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa khu vực' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('temporary second version')));
-    const secondResourceId = vi.mocked(mapApi.createMapVersion).mock.calls[1]?.[1];
-    expect(secondResourceId).toBeTruthy();
-    await waitFor(() => {
-      const draft = JSON.parse(sessionStorage.getItem(draftKey)!);
-      expect(draft.versionSyncStage).toBe('second-sync');
-      expect(draft.versionResourceId).toBe(secondResourceId);
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.createMapVersion).toHaveBeenCalledTimes(3));
-    expect(vi.mocked(mapApi.createMapVersion).mock.calls[2]?.[1]).toBe(secondResourceId);
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(sessionStorage.getItem(draftKey)).toBeNull());
-  });
 
   it('allows a section to be shared by shows when each show fits capacity', async () => {
     const sharedEvent = {
@@ -865,7 +413,7 @@ describe('MapEditorPage relink state', () => {
     fireEvent.click(await screen.findByText('Premium'));
     fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalled());
+    await waitFor(() => expect(mapApi.saveShowMap).toHaveBeenCalled());
     expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining('vượt'));
   });
 
@@ -910,22 +458,22 @@ describe('MapEditorPage relink state', () => {
   it('retries a resolved relink without another map PUT', async () => {
     vi.mocked(catalogApi.updateTicketType)
       .mockRejectedValueOnce(new Error('temporary catalog failure'))
-      .mockResolvedValueOnce({
+      .mockImplementationOnce(async (_id, request) => ({
         ...event.shows![0]!.ticketTypes![0]!,
-        seatMapSectionId: 'section-server',
-      });
+        seatMapSectionId: request.seatMapSectionId,
+      }));
     renderEditor();
     fireEvent.click(await screen.findByText('Premium'));
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ticket-1' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
     await waitFor(() => expect(catalogApi.updateTicketType).toHaveBeenCalledTimes(1));
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1);
+    expect(mapApi.saveShowMap).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
     await waitFor(() => expect(catalogApi.updateTicketType).toHaveBeenCalledTimes(2));
-    expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Chưa lưu')).not.toBeInTheDocument();
+    expect(mapApi.saveShowMap).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText('Chưa lưu')).not.toBeInTheDocument());
   });
 
   describe('direct venue map route (/my-events/venues/:venueId/map)', () => {
@@ -1080,45 +628,7 @@ describe('MapEditorPage relink state', () => {
     });
   });
 
-  it('loads and saves when an event has multiple valid show snapshots at the same venue revision', async () => {
-    const validMultiSnapshotEvent = {
-      ...event,
-      shows: [
-        { ...event.shows![0]!, id: 'show-1', mapVersionId: 'ver-a' },
-        { ...event.shows![0]!, id: 'show-2', eventId: 'event-1', mapVersionId: 'ver-b' },
-      ],
-    } as CatalogEventDto;
-    const snapshotMap: VenueMapDto = {
-      venueId: 'venue-1',
-      version: 3,
-      sections: [{
-        id: 'section-server', name: 'Premium', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10],
-        color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [],
-      }],
-    };
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(validMultiSnapshotEvent);
-    vi.spyOn(mapApi, 'getMapVersion').mockResolvedValue(snapshotMap);
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue(snapshotMap);
-    vi.mocked(mapApi.saveVenueMap).mockResolvedValue({
-      venueId: 'venue-1',
-      version: 4,
-      sections: [{ ...snapshotMap.sections[0]!, color: '#ef4444' }],
-    });
-    vi.mocked(catalogApi.assignMapVersion).mockImplementation(async (showId, mapVersionId) => ({
-      ...validMultiSnapshotEvent.shows!.find((s) => s.id === showId)!,
-      mapVersionId,
-    }));
 
-    renderEditor();
-
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
-
-    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(catalogApi.assignMapVersion).toHaveBeenCalledWith('show-1', 'map-version-1', expect.any(AbortSignal)));
-    await waitFor(() => expect(catalogApi.assignMapVersion).toHaveBeenCalledWith('show-2', 'map-version-1', expect.any(AbortSignal)));
-  });
 
   it('preserves concurrent server updates and deletions on untouched sections when refreshing revision', async () => {
     vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'My Grand Hall' }]);
@@ -1400,80 +910,9 @@ describe('MapEditorPage relink state', () => {
     });
   });
 
-  it('rejects loading when multiple show snapshots have identical layout but different seat IDs', async () => {
-    const divergentSeatIdsEvent = {
-      ...event,
-      shows: [
-        { ...event.shows![0]!, id: 'show-1', mapVersionId: 'ver-a' },
-        { ...event.shows![0]!, id: 'show-2', eventId: 'event-1', mapVersionId: 'ver-b' },
-      ],
-    } as CatalogEventDto;
-    const makeSeatedSnapshot = (seatId: string): VenueMapDto => ({
-      venueId: 'venue-1',
-      version: 3,
-      sections: [{
-        id: 'section-seated',
-        name: 'VIP Seated',
-        type: 1,
-        points: [0, 0, 100, 0, 100, 100, 0, 100],
-        color: '#3b82f6',
-        seatCount: 1,
-        rows: [{
-          id: 'row-a',
-          rowLabel: 'A',
-          displayOrder: 0,
-          seatCount: 1,
-          seats: [{ id: seatId, seatNumber: '1', positionX: 10, positionY: 10, isActive: true }],
-        }],
-      }],
-    });
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(divergentSeatIdsEvent);
-    vi.spyOn(mapApi, 'getMapVersion').mockImplementation(async (verId) => (
-      verId === 'ver-a' ? makeSeatedSnapshot('seat-old-1') : makeSeatedSnapshot('seat-new-1')
-    ));
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue(makeSeatedSnapshot('seat-new-1'));
 
-    renderEditor();
 
-    expect(await screen.findByText(/nhiều map version/)).toBeInTheDocument();
-    expect(mapApi.saveVenueMap).not.toHaveBeenCalled();
-  });
 
-  it('rejects loading when multiple show snapshots have different section or seat layouts despite matching revision', async () => {
-    const divergentMultiSnapshotEvent = {
-      ...event,
-      shows: [
-        { ...event.shows![0]!, id: 'show-1', mapVersionId: 'ver-a' },
-        { ...event.shows![0]!, id: 'show-2', eventId: 'event-1', mapVersionId: 'ver-b' },
-      ],
-    } as CatalogEventDto;
-    const snapshotA: VenueMapDto = {
-      venueId: 'venue-1',
-      version: 3,
-      sections: [{
-        id: 'section-server', name: 'Premium', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10],
-        color: '#3b82f6', gaCapacity: 10, seatCount: 0, rows: [],
-      }],
-    };
-    const snapshotB: VenueMapDto = {
-      venueId: 'venue-1',
-      version: 3,
-      sections: [{
-        id: 'section-server', name: 'Premium', type: 0, points: [0, 0, 10, 0, 10, 10, 0, 10],
-        color: '#3b82f6', gaCapacity: 50, seatCount: 0, rows: [],
-      }],
-    };
-    vi.mocked(catalogApi.getMyEvent).mockResolvedValue(divergentMultiSnapshotEvent);
-    vi.spyOn(mapApi, 'getMapVersion').mockImplementation(async (verId) => (
-      verId === 'ver-a' ? snapshotA : snapshotB
-    ));
-    vi.mocked(mapApi.getVenueMap).mockResolvedValue(snapshotA);
-
-    renderEditor();
-
-    expect(await screen.findByText(/nhiều map version/)).toBeInTheDocument();
-    expect(mapApi.saveVenueMap).not.toHaveBeenCalled();
-  });
 
   it('scopes assigned seats to the active preview section when switching to a ticket from another section', async () => {
     const twoSeatedEvent = {

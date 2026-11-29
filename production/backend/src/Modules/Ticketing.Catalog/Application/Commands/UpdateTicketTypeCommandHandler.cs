@@ -67,9 +67,9 @@ public sealed class UpdateTicketTypeCommandHandler
                 if (current is null)
                     throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for ticket type {command.TicketTypeId} not found.");
                 EnsureOwnership(current, command.OrganizerId, command.OrganizationId);
-                if (current.Status is not (Domain.Enums.EventStatus.Draft or Domain.Enums.EventStatus.PendingReview))
+                if (current.Status != Domain.Enums.EventStatus.Draft)
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable,
-                        "Chỉ chỉnh được liên kết khu vực/capacity khi sự kiện còn nháp hoặc chờ duyệt.");
+                        "Chỉ chỉnh được liên kết khu vực/capacity khi sự kiện còn Nháp.");
                 if (command.SalesMode.HasValue && !Enum.IsDefined(typeof(TicketSalesMode), command.SalesMode.Value))
                     throw new ValidationException(BusinessErrorCodes.ValidationError, $"Invalid ticket sales mode: {command.SalesMode.Value}.");
                 if (command.PlannedCapacity is < 0)
@@ -140,17 +140,14 @@ public sealed class UpdateTicketTypeCommandHandler
                     if (current.VenueId is null)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             "Event online không thể dùng section thuộc venue.");
-                    if (show.MapVersionId is not { } mapVersionId)
-                        throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
-                            "Show chưa được gán map version; hãy đồng bộ sơ đồ trước khi cập nhật ticket.");
-                    var map = await _mapVersions.GetMapAsync(mapVersionId, ct);
+                    var map = await _repository.GetShowMapAsync(show.Id, ct);
                     if (map is null || map.VenueId != current.VenueId)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
-                            $"Map version không hợp lệ hoặc không thuộc venue của event.");
+                            $"Show chưa có map riêng hợp lệ hoặc map không thuộc venue của event.");
                     var layout = map.GetSectionLayout(sectionId);
                     if (layout is null)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
-                            $"Khu vực {sectionId} không tồn tại trong map version của show.");
+                            $"Khu vực {sectionId} không tồn tại trong map của show.");
 
                     if (layout.Type == MapSectionType.Seated)
                     {
@@ -232,6 +229,7 @@ public sealed class UpdateTicketTypeCommandHandler
                 {
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable, ex.Message);
                 }
+                show.IncrementConfigRevision();
             },
             (_, _, _) => Task.CompletedTask,
             ct);

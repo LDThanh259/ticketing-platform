@@ -81,6 +81,7 @@ public sealed class CancelHoldHandler(
                 await ReleaseHoldInventoryAsync(hold, dbNow, ct);
                 hold.Status = HoldStatus.Cancelled;
                 await bookingDb.SaveChangesAsync(ct);
+                await ReleaseExpiredOrderAllocationsAsync(order, dbNow, ct);
                 await uow.CommitAsync(ct);
                 return CancelHoldResult.Ok(holdId, HoldStatus.Cancelled);
             }
@@ -100,6 +101,7 @@ public sealed class CancelHoldHandler(
                 {
                     hold.Status = HoldStatus.Expired;
                     await bookingDb.SaveChangesAsync(ct);
+                    await ReleaseExpiredOrderAllocationsAsync(order, dbNow, ct);
                     await uow.CommitAsync(ct);
                     return CancelHoldResult.Ok(holdId, HoldStatus.Expired);
                 }
@@ -114,6 +116,7 @@ public sealed class CancelHoldHandler(
                 if (order?.Status == OrderStatus.Expired)
                 {
                     await bookingDb.SaveChangesAsync(ct);
+                    await ReleaseExpiredOrderAllocationsAsync(order, dbNow, ct);
                     await uow.CommitAsync(ct);
                 }
                 else
@@ -130,6 +133,7 @@ public sealed class CancelHoldHandler(
                 // theo HoldExpiresAt/ExpiresAt — release thêm ở đây là double-release.
                 hold.Status = HoldStatus.Expired;
                 await bookingDb.SaveChangesAsync(ct);
+                await ReleaseExpiredOrderAllocationsAsync(order, dbNow, ct);
                 await uow.CommitAsync(ct);
                 return CancelHoldResult.Ok(holdId, HoldStatus.Expired);
             }
@@ -138,6 +142,7 @@ public sealed class CancelHoldHandler(
 
             hold.Status = HoldStatus.Cancelled;
             await bookingDb.SaveChangesAsync(ct);
+            await ReleaseExpiredOrderAllocationsAsync(order, dbNow, ct);
             await uow.CommitAsync(ct);
             return CancelHoldResult.Ok(holdId, HoldStatus.Cancelled);
         }
@@ -147,6 +152,14 @@ public sealed class CancelHoldHandler(
             throw;
         }
     }
+
+    private Task ReleaseExpiredOrderAllocationsAsync(Order? order, DateTime dbNow, CancellationToken ct)
+        => order?.Status == OrderStatus.Expired
+            ? bookingDb.OrderItemSeatAllocations
+                .Where(a => a.ReleasedAt == null
+                    && bookingDb.OrderItems.Any(i => i.Id == a.OrderItemId && i.OrderId == order.Id))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.ReleasedAt, dbNow), ct)
+            : Task.CompletedTask;
 
     private async Task<bool> TryLockHoldAsync(Guid holdId, Guid actorId, CancellationToken ct)
     {

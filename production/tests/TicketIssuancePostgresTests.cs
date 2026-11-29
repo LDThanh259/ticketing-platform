@@ -7,6 +7,8 @@ using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Core.Contracts;
+using Ticketing.Admission.Persistence;
+using Ticketing.Inventory.Infrastructure.Persistence;
 using Ticketing.Infrastructure.Auditing;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Persistence;
@@ -43,7 +45,10 @@ public sealed class TicketPostgresFixture : IAsyncLifetime
 {
     private static readonly Lazy<bool> Probe = new(() => CanConnect(Resolve()));
 
-    public string ConnectionString { get; } = Resolve();
+    public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(Resolve())
+    {
+        Database = "ticketing_tickets_" + Guid.NewGuid().ToString("N"), Pooling = true
+    }.ConnectionString;
 
     public bool Available => Probe.Value;
 
@@ -59,11 +64,15 @@ public sealed class TicketPostgresFixture : IAsyncLifetime
         if (!Available) return;
         await EnsureDatabaseExistsAsync();
 
+        await using (var inventory = new InventoryDbContext(new DbContextOptionsBuilder<InventoryDbContext>().UseNpgsql(ConnectionString).Options))
+            await inventory.Database.MigrateAsync();
         // Đúng thứ tự production: Booking (order_items) trước, Ticketing (FK) sau.
         await using (var booking = CreateBookingDb())
             await booking.Database.MigrateAsync();
         await using (var ticketing = CreateTicketingDb())
             await ticketing.Database.MigrateAsync();
+        await using (var admission = new AdmissionDbContext(new DbContextOptionsBuilder<AdmissionDbContext>().UseNpgsql(ConnectionString).Options))
+            await admission.Database.MigrateAsync();
         await using var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("""
@@ -83,7 +92,12 @@ public sealed class TicketPostgresFixture : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public async Task DisposeAsync()
+    {
+        if (!Available) return;
+        await using var cleanup = CreateBookingDb();
+        await cleanup.Database.EnsureDeletedAsync();
+    }
 
     public BookingDbContext CreateBookingDb() =>
         new(new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(ConnectionString).Options);
@@ -481,7 +495,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
             Assert.NotNull(t.InventoryUnitId);
             Assert.NotNull(t.SeatLabel);
             Assert.NotEqual(Guid.Empty, t.SectionId!.Value);
-            Assert.Equal(seeded.MapVersionId, t.MapVersionId);   // map LÚC MUA, không phải hiện tại
+            Assert.Null(t.MapVersionId);   // show-map migration: tickets no longer copy map_versions
         });
         Assert.Equal(
             new[] { seeded.InventoryUnitIds[0], seeded.InventoryUnitIds[1] },
@@ -821,6 +835,7 @@ public sealed class TicketIssuancePostgresTests(TicketPostgresFixture fixture)
         {
             db.OrderItemSeatAllocations.Add(new OrderItemSeatAllocation
             {
+                ShowId = showId,
                 Id = Guid.NewGuid(),
                 OrderItemId = itemId,
                 TicketOrdinal = ++ordinal,

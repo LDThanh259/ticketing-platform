@@ -18,11 +18,24 @@ public sealed record SaveShowConfigurationCommand(
     Guid ActorId,
     Guid OrganizationId);
 
-public sealed class SaveShowConfigurationCommandHandler(
-    CatalogDbContext db,
-    IMapVersionReader mapVersions,
-    IMapSnapshotCreator snapshotCreator)
+public sealed class SaveShowConfigurationCommandHandler
 {
+    private readonly CatalogDbContext _db;
+    private readonly ShowMapService _showMapService;
+
+    public SaveShowConfigurationCommandHandler(CatalogDbContext db, ShowMapService showMapService)
+    {
+        _db = db;
+        _showMapService = showMapService;
+    }
+
+    public SaveShowConfigurationCommandHandler(
+        CatalogDbContext db,
+        IMapVersionReader mapVersions,
+        object? legacySnapshotCreator)
+        : this(db, new ShowMapService(db, mapVersions))
+    {
+    }
     public async Task<SaveShowConfigurationResponse> HandleAsync(
         SaveShowConfigurationCommand command,
         CancellationToken ct = default)
@@ -30,41 +43,41 @@ public sealed class SaveShowConfigurationCommandHandler(
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        await using var tx = db.Database.IsRelational()
-            ? await db.Database.BeginTransactionAsync(ct)
+        await using var tx = _db.Database.IsRelational()
+            ? await _db.Database.BeginTransactionAsync(ct)
             : null;
 
         try
         {
             // 1. Khóa hàng sự kiện và địa điểm nếu chạy trên PostgreSQL để tránh race condition (Finding 2)
-            var showInfo = await db.Shows
+            var showInfo = await _db.Shows
                 .Where(s => s.Id == command.ShowId)
                 .Select(s => new
                 {
                     s.EventId,
-                    VenueId = db.Events.Where(e => e.Id == s.EventId).Select(e => e.VenueId).FirstOrDefault()
+                    VenueId = _db.Events.Where(e => e.Id == s.EventId).Select(e => e.VenueId).FirstOrDefault()
                 })
                 .FirstOrDefaultAsync(ct);
 
             if (showInfo is null)
                 throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
-            if (db.Database.IsRelational())
+            if (_db.Database.IsRelational())
             {
                 if (showInfo.VenueId.HasValue)
                 {
-                    await db.Venues
+                    await _db.Venues
                         .FromSqlInterpolated($"SELECT * FROM venues WHERE \"Id\" = {showInfo.VenueId.Value} FOR UPDATE")
                         .SingleOrDefaultAsync(ct);
                 }
 
-                await db.Events
+                await _db.Events
                     .FromSqlInterpolated($"SELECT * FROM events WHERE \"Id\" = {showInfo.EventId} FOR UPDATE")
                     .SingleOrDefaultAsync(ct);
             }
 
             // 2. Tải toàn bộ aggregate sự kiện dưới khóa
-            var ev = await db.Events
+            var ev = await _db.Events
                 .Include(e => e.Shows)
                     .ThenInclude(s => s.TicketTypes)
                         .ThenInclude(t => t.SeatAllocations)
@@ -97,7 +110,7 @@ public sealed class SaveShowConfigurationCommandHandler(
                 {
                     if (await IsMatchingReplayAsync(show, command, ct))
                     {
-                        return BuildResponse(show);
+                        return BuildResponse(show, await _showMapService.GetAsync(show.Id, ct));
                     }
                 }
 
@@ -192,71 +205,54 @@ public sealed class SaveShowConfigurationCommandHandler(
                     $"Khu vực sơ đồ {duplicateSectionIds.First()} được gán cho nhiều hơn một hạng vé trong cùng một suất diễn.");
             }
 
-            // 7. Xác định sơ đồ chỗ ngồi (Map Snapshot) & Validate toàn vẹn (Finding 4)
-            VenueMapDto? resolvedMap = null;
+            // Clear allocations before changing their ticket/section principal keys. The
+            // transaction rolls back these intermediate writes if map validation fails.
+            foreach (var ticket in activeTickets) ticket.ReplaceSeatAllocations([]);
+            await _db.SaveChangesAsync(ct);
+            foreach (var ticket in activeTickets) ticket.ConfigureSalesMode(TicketSalesMode.Unconfigured, null);
+            await _db.SaveChangesAsync(ct);
+
+            // 7. Show map is the only map source for a show. The venue map is read
+            // only to initialize a missing show map; it is never used as a live fallback.
+            VenueMapDto? resolvedMap;
+            var existingShowMap = await _showMapService.GetAsync(show.Id, ct);
             if (command.MapSnapshot is not null)
             {
-                // Xác thực snapshot toàn vẹn trước khi ghi và gắn (Finding 4)
-                MapSnapshotValidator.Validate(command.MapSnapshot, ev.VenueId);
-
-                var snapshotKey = command.IdempotencyKey ?? Guid.NewGuid();
-                var venueId = ev.VenueId ?? Guid.Empty;
-                var versionId = await snapshotCreator.CreateSnapshotAsync(
-                    venueId,
+                var saved = await _showMapService.SaveAsync(
+                    show.Id,
+                    existingShowMap?.Revision ?? 0,
+                    command.MapSnapshot,
                     command.ActorId,
                     command.OrganizationId,
-                    snapshotKey,
-                    command.MapSnapshot,
-                    sourceEventId: ev.Id,
-                    ct: ct);
-
-                show.AssignMapVersion(versionId);
-                resolvedMap = command.MapSnapshot;
+                    ct, incrementConfigRevision: false);
+                resolvedMap = saved.Map;
             }
-            else if (show.MapVersionId is { } existingVersionId)
+            else if (existingShowMap is not null)
             {
-                resolvedMap = await mapVersions.GetMapAsync(existingVersionId, ct);
-                if (resolvedMap is null)
-                {
-                    throw new ValidationException(
-                        BusinessErrorCodes.SeatMapSectionNotFound,
-                        "Bản đồ đã gán cho suất diễn không tồn tại hoặc dữ liệu không hợp lệ.");
-                }
+                resolvedMap = existingShowMap.Map;
             }
             else if (ev.VenueId is { } venueId)
             {
-                resolvedMap = await mapVersions.GetVenueTemplateMapAsync(venueId, ct);
-                if (resolvedMap is not null)
+                try
                 {
-                    MapSnapshotValidator.Validate(resolvedMap, venueId);
-
-                    var snapshotKey = Guid.NewGuid();
-                    var versionId = await snapshotCreator.CreateSnapshotAsync(
-                        venueId,
-                        command.ActorId,
-                        command.OrganizationId,
-                        snapshotKey,
-                        resolvedMap,
-                        sourceEventId: ev.Id,
-                        ct: ct);
-
-                    show.AssignMapVersion(versionId);
+                    var initialized = await _showMapService.InitializeFromVenueTemplateAsync(
+                        show.Id, command.ActorId, command.OrganizationId, ct, incrementConfigRevision: false);
+                    resolvedMap = initialized.Map;
+                }
+                catch (NotFoundException)
+                {
+                    // A draft may be saved before the venue template exists; publishing
+                    // still requires a show map and will reject it later.
+                    resolvedMap = null;
                 }
             }
-
-            VenueMapDto? venueTemplateMap = null;
-            if (ev.VenueId is { } vId)
+            else
             {
-                venueTemplateMap = await mapVersions.GetVenueTemplateMapAsync(vId, ct);
+                resolvedMap = null;
             }
 
-            // 8. Xử lý swap an toàn: Gỡ section tạm thời trên các vé được cấu hình trong transaction (Finding 1)
-            foreach (var ticket in show.TicketTypes.Where(t => activeTicketIds.Contains(t.Id)))
-            {
-                ticket.ConfigureSalesMode(TicketSalesMode.Unconfigured, null);
-            }
-            await db.SaveChangesAsync(ct);
-
+            // GA safety limits come from the show's own copied section, not the venue template.
+            VenueMapDto? venueTemplateMap = resolvedMap;
             // 9. Gán cấu hình chính thức cho từng vé
             foreach (var a in assignments)
             {
@@ -317,7 +313,7 @@ public sealed class SaveShowConfigurationCommandHandler(
                                 ?? venueTemplateMap.Sections.FirstOrDefault(s =>
                                     string.Equals(s.Name, section.Name, StringComparison.OrdinalIgnoreCase));
 
-                            if (venueSection?.GaCapacity is { } safetyLimit && safetyLimit > 0)
+                            if (venueSection?.GaCapacity is { } safetyLimit)
                             {
                                 if (targetCapacity > safetyLimit)
                                 {
@@ -354,14 +350,14 @@ public sealed class SaveShowConfigurationCommandHandler(
 
             // 10. Tăng ConfigRevision và commit transaction nguyên tử (Finding 1)
             show.IncrementConfigRevision();
-            await db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(ct);
 
             if (tx is not null)
             {
                 await tx.CommitAsync(ct);
             }
 
-            return BuildResponse(show);
+            return BuildResponse(show, await _showMapService.GetAsync(show.Id, ct));
         }
         catch
         {
@@ -383,8 +379,7 @@ public sealed class SaveShowConfigurationCommandHandler(
         // Đối chiếu toàn bộ nội dung bản đồ (Finding 4)
         if (command.MapSnapshot is not null)
         {
-            if (show.MapVersionId is null) return false;
-            var currentMap = await mapVersions.GetMapAsync(show.MapVersionId.Value, ct);
+            var currentMap = await _showMapService.GetMapAsync(show.Id, ct);
             if (currentMap is null || !MapSnapshotEquivalence.AreEquivalent(currentMap, command.MapSnapshot))
             {
                 return false;
@@ -407,7 +402,7 @@ public sealed class SaveShowConfigurationCommandHandler(
         return true;
     }
 
-    private static SaveShowConfigurationResponse BuildResponse(Show show)
+    private SaveShowConfigurationResponse BuildResponse(Show show, ShowMapReadModel? showMap)
     {
         var ticketDtos = show.TicketTypes
             .OrderBy(t => t.CreatedAt)
@@ -422,7 +417,7 @@ public sealed class SaveShowConfigurationCommandHandler(
 
         return new SaveShowConfigurationResponse(
             show.Id,
-            show.MapVersionId,
+            showMap?.Revision,
             show.ConfigRevision,
             show.UpdatedAt,
             ticketDtos);

@@ -83,9 +83,9 @@ public sealed class PublicEventQueries
         return eventAggregate.ToPublicDto();
     }
 
-    /// <summary>Resolve a show's assigned snapshot only when its event is public.</summary>
+    /// <summary>Resolve a show's own map only when its event is public.</summary>
     public async Task<VenueMapDto?> GetPublicShowMapAsync(
-        Guid showId, IMapVersionReader mapVersions, CancellationToken ct = default)
+        Guid showId, ShowMapService showMaps, CancellationToken ct = default)
     {
         var eventAggregate = await _repository.GetEventByShowIdAsync(showId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Show {showId} not found.");
@@ -98,42 +98,38 @@ public sealed class PublicEventQueries
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {showId} not found.");
         if (eventAggregate.Mode != Domain.Enums.EventMode.Offline
             || eventAggregate.VenueId is null
-            || show.Status == Domain.Enums.ShowStatus.Cancelled
-            || show.MapVersionId is not { } versionId)
+            || show.Status == Domain.Enums.ShowStatus.Cancelled)
         {
             return null;
         }
 
-        var map = await mapVersions.GetMapAsync(versionId, ct);
+        var map = await showMaps.GetMapAsync(showId, ct);
         return map is not null && map.VenueId == eventAggregate.VenueId ? map : null;
     }
 
-    /// <summary>
-    /// Resolve the mutable live map only for a public offline, non-cancelled show with
-    /// <c>MapVersionId == null</c> (legacy/unassigned compatibility; no age cutoff).
-    /// </summary>
+    public async Task<VenueMapDto?> GetPublicShowMapAsync(
+        Guid showId, IMapVersionReader mapVersions, CancellationToken ct = default)
+    {
+        var aggregate = await _repository.GetEventByShowIdAsync(showId, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Show {showId} not found.");
+        if (!aggregate.Status.IsPubliclyVisible())
+            throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Show {showId} is not public.");
+        var show = aggregate.Shows.Single(s => s.Id == showId);
+        if (aggregate.Mode != Domain.Enums.EventMode.Offline || aggregate.VenueId is null
+            || show.Status == Domain.Enums.ShowStatus.Cancelled) return null;
+        var map = await _repository.GetShowMapAsync(showId, ct);
+        return map is not null && map.VenueId == aggregate.VenueId ? map : null;
+    }
+
+    /// <summary>Retired mutable alias: only already-copied show maps can be returned.</summary>
     public async Task<VenueMapDto?> GetPublicLegacyShowMapAsync(
         Guid showId, ILegacyShowMapReader venueMaps, CancellationToken ct = default)
     {
-        var eventAggregate = await _repository.GetEventByShowIdAsync(showId, ct);
-        if (eventAggregate is null || !eventAggregate.Status.IsPubliclyVisible())
-        {
+        var aggregate = await _repository.GetEventByShowIdAsync(showId, ct);
+        if (aggregate is null || !aggregate.Status.IsPubliclyVisible()
+            || aggregate.Mode != Domain.Enums.EventMode.Offline || aggregate.VenueId is null
+            || aggregate.Shows.Single(s => s.Id == showId).Status == Domain.Enums.ShowStatus.Cancelled)
             return null;
-        }
-
-        var show = eventAggregate.Shows.FirstOrDefault(candidate => candidate.Id == showId);
-        if (show is null)
-        {
-            return null;
-        }
-        if (eventAggregate.Mode != Domain.Enums.EventMode.Offline
-            || eventAggregate.VenueId is not { } venueId
-            || show.Status == Domain.Enums.ShowStatus.Cancelled
-            || show.MapVersionId is not null)
-        {
-            return null;
-        }
-
-        return await venueMaps.GetPublicLegacyShowMapAsync(showId, venueId, ct);
+        return await _repository.GetShowMapAsync(showId, ct);
     }
 }

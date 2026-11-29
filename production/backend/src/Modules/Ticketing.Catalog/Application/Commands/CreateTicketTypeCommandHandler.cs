@@ -80,6 +80,12 @@ public sealed class CreateTicketTypeCommandHandler
                 // can be retried after the first request has published the event.
                 if (requestedTicketId is { } clientId)
                 {
+                    // Repeat the global ID check under the event lock. A competing
+                    // request may have committed to another show since preflight.
+                    var ownerShowId = await _repository.GetShowIdForTicketTypeAsync(clientId, ct);
+                    if (ownerShowId.HasValue && ownerShowId.Value != show.Id)
+                        throw new ConflictException(BusinessErrorCodes.EventNotEditable,
+                            "Client ticket id is already in use for another show.");
                     var existing = show.TicketTypes.FirstOrDefault(t => t.Id == clientId);
                     if (existing is not null)
                     {
@@ -128,14 +134,10 @@ public sealed class CreateTicketTypeCommandHandler
                     if (current.VenueId is null)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
                             "An online event cannot use a venue seat-map section.");
-                    if (show.MapVersionId is not { } mapVersionId)
-                        throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
-                            "Show chưa được gán map version; hãy đồng bộ sơ đồ trước khi tạo hạng vé.");
-
-                    var map = await _mapVersions.GetMapAsync(mapVersionId, ct);
+                    var map = await _repository.GetShowMapAsync(command.ShowId, ct);
                     if (map is null || map.VenueId != current.VenueId)
                         throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound,
-                            "Map version không hợp lệ hoặc không thuộc venue của event.");
+                            "Show chưa có map riêng hợp lệ; hãy khởi tạo/đồng bộ sơ đồ trước khi tạo hạng vé.");
 
                     var layout = map.GetSectionLayout(sectionId);
                     if (layout is null)
@@ -208,6 +210,7 @@ public sealed class CreateTicketTypeCommandHandler
                 {
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable, ex.Message);
                 }
+                show.IncrementConfigRevision();
             },
             (_, _, _) => Task.CompletedTask,
             ct);
@@ -260,8 +263,8 @@ public sealed class CreateTicketTypeCommandHandler
         if (command.SeatDefinitionIds is not null && existingSeatIds.Length > 0)
             return existingSeatIds.SequenceEqual(command.SeatDefinitionIds.Order());
 
-        if (aggregate.VenueId is null || show.MapVersionId is not { } mapVersionId) return false;
-        var map = await _mapVersions.GetMapAsync(mapVersionId, ct);
+        if (aggregate.VenueId is null) return false;
+        var map = await _repository.GetShowMapAsync(show.Id, ct);
         if (map is null || map.VenueId != aggregate.VenueId) return false;
         var layout = map.GetSectionLayout(command.SeatMapSectionId.Value);
         if (layout is null) return false;

@@ -7,7 +7,7 @@ namespace Ticketing.Catalog.Tests.Application;
 public sealed class MapVersionPublishGateTests
 {
     [Fact]
-    public void OfflineEventWithoutMapVersion_CannotPublish()
+    public void OfflineEventWithoutMapVersion_DoesNotThrowAtDomainLevel()
     {
         var eventAggregate = Event.Create(
             "Offline", null, null, EventMode.Offline, Guid.NewGuid(), Guid.NewGuid(), null,
@@ -17,8 +17,8 @@ public sealed class MapVersionPublishGateTests
         show.AddTicketType(null, "GA", 1, 1, 1, 1, null, null,
             DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddDays(1));
 
-        var error = Assert.Throws<InvalidOperationException>(() => eventAggregate.SubmitForReview());
-
-        Assert.Contains("map version", error.Message, StringComparison.OrdinalIgnoreCase);
+        // Show-map validation is a command-level invariant; the domain no longer
+        // reaches into map_versions.
+        eventAggregate.SubmitForReview();
     }
 }

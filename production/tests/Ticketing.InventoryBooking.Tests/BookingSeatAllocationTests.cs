@@ -66,6 +66,8 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
         Assert.Equal(original.SectionId, preserved.SectionId);
         Assert.Equal(original.MapVersionId, preserved.MapVersionId);
         Assert.All(rows, a => Assert.Equal(seats[0], a.InventoryUnitId));
+        Assert.NotNull(preserved.ReleasedAt);
+        Assert.Single(rows, a => a.ReleasedAt is null);
         var oldOrder = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == orderA);
         Assert.Equal(originalOrder.AmountMinor, oldOrder.AmountMinor);
         Assert.Equal(originalOrder.Currency, oldOrder.Currency);
@@ -109,6 +111,64 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
         {
             foreach (var response in responses) response.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task CancelPendingOrder_ReleasesAllocationAtomically_AndAllowsResale()
+    {
+        var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+        using var first = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        using var next = fixture.CreateClient(BookingPublicApiFixture.ActorB);
+        var hold = await HoldAsync(first, seats);
+        var order = await CreateOrderAsync(first, hold, 1, 0, "cancel-original");
+        using var response = await first.SendAsync(fixture.Json(HttpMethod.Post,
+            $"/api/booking/orders/{order}/cancel", new { }, "cancel-pending-order"));
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var replacementHold = await HoldAsync(next, seats);
+        await CreateOrderAsync(next, replacementHold, 1, 0, "after-cancel");
+        await using var db = fixture.CreateBookingDb();
+        var rows = await db.OrderItemSeatAllocations.AsNoTracking().ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.Single(rows, row => row.ReleasedAt is null);
+        Assert.Single(rows, row => row.ReleasedAt is not null);
+        Assert.Equal(OrderStatus.Expired, (await db.Orders.SingleAsync(o => o.Id == order)).Status);
+    }
+
+    [Fact]
+    public async Task ActiveSeat_CannotBeAllocatedToAnotherOrderItemInTheSameShow()
+    {
+        var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+        await OrderAsync(seats, 0, null);
+        await using var db = fixture.CreateBookingDb();
+        var original = await db.OrderItemSeatAllocations.AsNoTracking().SingleAsync();
+        var originalItem = await db.OrderItems.AsNoTracking().SingleAsync();
+        var item = new OrderItem { Id = Guid.NewGuid(), OrderId = originalItem.OrderId,
+            TicketTypeId = originalItem.TicketTypeId, Quantity = 1, UnitPriceMinor = originalItem.UnitPriceMinor };
+        db.OrderItems.Add(item);
+        db.OrderItemSeatAllocations.Add(new OrderItemSeatAllocation { Id = Guid.NewGuid(), OrderItemId = item.Id,
+            TicketOrdinal = 1, ShowId = original.ShowId, InventoryUnitId = original.InventoryUnitId,
+            SectionId = original.SectionId, SeatLabel = original.SeatLabel });
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        var postgres = Assert.IsType<Npgsql.PostgresException>(error.InnerException);
+        Assert.Equal("ux_order_item_seat_allocations_active_show_seat", postgres.ConstraintName);
+    }
+
+    [Fact]
+    public async Task Checkout_RejectsAnInventorySeatOutsideTheCopiedShowSection()
+    {
+        var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
+        using var client = fixture.CreateClient(BookingPublicApiFixture.ActorA);
+        var hold = await HoldAsync(client, seats);
+        await using (var inventory = fixture.CreateInventoryDb())
+        {
+            var seat = await inventory.InventoryUnits.SingleAsync(u => u.Id == seats[0]);
+            seat.SeatDefinitionId = Guid.NewGuid();
+            await inventory.SaveChangesAsync();
+        }
+        using var response = await client.SendAsync(fixture.OrderRequest(hold, fixture.ExpectedTotal(1, 0), "foreign-show-map-seat"));
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await using var db = fixture.CreateBookingDb();
+        Assert.Empty(await db.OrderItemSeatAllocations.ToListAsync());
     }
 
     [Fact]
@@ -277,7 +337,7 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
         Assert.All(allocations, a =>
         {
             Assert.Equal(Guid.Parse(BookingPublicApiFixture.SeatSectionId), a.SectionId);
-            Assert.Equal(Guid.Parse(BookingPublicApiFixture.ShowMapVersionId), a.MapVersionId);
+            Assert.Null(a.MapVersionId);
         });
         // Nhãn ghế lấy từ hàng Inventory qua contract, không suy ra lại từ SeatDefinition.
         await using var inv = fixture.CreateInventoryDb();
@@ -290,9 +350,9 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
     }
 
     [Fact]
-    public async Task Order_IsRefused_WhenShowHasNoMapVersion()
+    public async Task Order_IsRefused_WhenShowHasNoShowMap()
     {
-        fixture.ShowMapVersionIdOverride = null;
+        fixture.HasShowMap = false;
         try
         {
             var seats = (await fixture.GetFreeSeatIdsAsync(1)).ToArray();
@@ -312,7 +372,8 @@ public sealed class BookingSeatAllocationTests(BookingPublicApiFixture fixture) 
         }
         finally
         {
-            fixture.ShowMapVersionIdOverride = Guid.Parse(BookingPublicApiFixture.ShowMapVersionId);
+            fixture.HasShowMap = true;
+            fixture.SeatSectionIdOverride = Guid.Parse(BookingPublicApiFixture.SeatSectionId);
         }
     }
 

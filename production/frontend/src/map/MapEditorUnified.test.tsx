@@ -42,6 +42,8 @@ const toast = vi.hoisted(() => ({
 }));
 
 vi.mock('../components/ui/Toast', () => ({ useToast: () => toast }));
+const confirmTemplate = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../components/ui/ConfirmDialog', () => ({ useConfirm: () => confirmTemplate }));
 
 vi.mock('../organizer/OrganizerLayout', () => ({
   default: ({
@@ -1571,4 +1573,75 @@ describe('MapEditorUnified (Task A4)', () => {
       ).toBeInTheDocument();
     });
   });
+  it.each(['PendingReview', 'Published', 'Completed', 'Cancelled'])(
+    'locks map, template selection and server drafts in %s', async (eventStatus) => {
+      vi.mocked(catalogApi.getEventEditor).mockResolvedValue({ ...mockEventEditor, eventStatus });
+      renderEditor();
+      expect(await screen.findByRole('button', { name: /Lưu cấu hình suất/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Dùng map mẫu' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Lưu nháp' })).toBeDisabled();
+      expect(catalogApi.saveShowConfiguration).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reopens a rejected event after reloading its Draft state', async () => {
+    vi.mocked(catalogApi.getEventEditor).mockResolvedValueOnce({ ...mockEventEditor, eventStatus: 'PendingReview' });
+    const first = renderEditor();
+    expect(await screen.findByRole('button', { name: /Lưu cấu hình suất/i })).toBeDisabled();
+    first.unmount();
+    vi.mocked(catalogApi.getEventEditor).mockResolvedValueOnce(mockEventEditor);
+    renderEditor();
+    expect(await screen.findByRole('button', { name: /Lưu cấu hình suất/i })).toBeEnabled();
+  });
+
+  it.each([2, 7, 19])('saves the selected show copy independently of template revision %s', async (templateRevision) => {
+    const ownMap = { ...mockVenueTemplateMap, version: 1, mapImageUrl: '/show-image', mapImageRotation: 90,
+      sections: mockVenueTemplateMap.sections.map((section, i) => ({ ...section, name: `Show copy ${i}` })) };
+    vi.mocked(catalogApi.getEventEditor).mockResolvedValue({ ...mockEventEditor,
+      venueTemplateMap: { ...mockVenueTemplateMap, version: templateRevision, mapImageUrl: '/changed-template-image' },
+      shows: [{ ...mockShows[0], showMap: ownMap, showMapRevision: 1 },
+        { ...mockShows[1], showMap: { ...ownMap, sections: [] }, showMapRevision: 9 }],
+    });
+    const saveVenue = vi.spyOn(mapApi, 'saveVenueMap');
+    const createVersion = vi.spyOn(mapApi, 'createMapVersion');
+    const assignVersion = vi.spyOn(catalogApi, 'assignMapVersion');
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: /Lưu cấu hình suất/i }));
+    await waitFor(() => expect(catalogApi.saveShowConfiguration).toHaveBeenCalledWith('show-1',
+      expect.objectContaining({ mapSnapshot: expect.objectContaining({ mapImageUrl: '/show-image', mapImageRotation: 90,
+        sections: expect.arrayContaining([expect.objectContaining({ name: 'Show copy 0' })]) }) })));
+    expect(saveVenue).not.toHaveBeenCalled();
+    expect(createVersion).not.toHaveBeenCalled();
+    expect(assignVersion).not.toHaveBeenCalled();
+    expect(mapApi.getMapVersion).not.toHaveBeenCalled();
+  });
+
+  it('uses the map revision returned by configuration save when choosing another template', async () => {
+    confirmTemplate.mockResolvedValue(true);
+    const initial = { ...mockEventEditor, shows: [{ ...mockShows[0], showMap: mockVenueTemplateMap, showMapRevision: 7 }] };
+    const initialized = { ...initial, shows: [{ ...initial.shows[0], showMapRevision: 9, configRevision: 3 }] };
+    vi.mocked(catalogApi.getEventEditor).mockResolvedValueOnce(initial).mockResolvedValueOnce(initialized);
+    vi.mocked(catalogApi.saveShowConfiguration).mockResolvedValueOnce({ showId: 'show-1', showMapRevision: 8,
+      configRevision: 2, updatedAt: new Date().toISOString(), tickets: [] });
+    const initialize = vi.spyOn(mapApi, 'initializeShowMap').mockResolvedValue({ showId: 'show-1', revision: 9,
+      configRevision: 3, schemaVersion: 1, map: mockVenueTemplateMap });
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: /Lưu cấu hình suất/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Đã lưu cấu hình suất diễn thành công.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng map mẫu' }));
+    await waitFor(() => expect(initialize).toHaveBeenCalledWith('show-1', 8));
+  });
+
+  it('keeps the current map when template replacement loses its revision race', async () => {
+    confirmTemplate.mockResolvedValue(true);
+    vi.mocked(catalogApi.getEventEditor).mockResolvedValue({ ...mockEventEditor,
+      shows: [{ ...mockShows[0], showMap: mockVenueTemplateMap, showMapRevision: 4 }] });
+    const initialize = vi.spyOn(mapApi, 'initializeShowMap').mockRejectedValue(new ApiError(409, 'Map revision conflict'));
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Dùng map mẫu' }));
+    await waitFor(() => expect(initialize).toHaveBeenCalledWith('show-1', 4));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Map revision conflict'));
+    expect(screen.getByText('Vé VIP Khán Đài A')).toBeInTheDocument();
+  });
+
 });

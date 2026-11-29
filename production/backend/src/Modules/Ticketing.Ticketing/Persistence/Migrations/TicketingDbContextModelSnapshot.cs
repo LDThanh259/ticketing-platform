@@ -17,7 +17,7 @@ namespace Ticketing.Ticketing.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.3")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -113,7 +113,7 @@ namespace Ticketing.Ticketing.Persistence.Migrations
                     b.HasIndex("ShowId", "InventoryUnitId")
                         .IsUnique()
                         .HasDatabaseName("ux_tickets_ShowId_InventoryUnitId")
-                        .HasFilter("\"InventoryUnitId\" IS NOT NULL");
+                        .HasFilter("\"InventoryUnitId\" IS NOT NULL AND \"Status\" <> 'Revoked'");
 
                     b.HasIndex("ShowId", "Status");
 

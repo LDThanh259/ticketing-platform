@@ -245,7 +245,41 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @deprecated */
         post: operations["assignCatalogMapVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/map/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEditableShowMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/shows/{showId}/map/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Draft only. Atomically copies the venue template, image and rotation, and clears previous ticket bindings. Refuses shows with inventory/orders. */
+        post: operations["initializeShowMap"];
         delete?: never;
         options?: never;
         head?: never;
@@ -340,7 +374,8 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getShowMap"];
-        put?: never;
+        /** @description Draft only. Saves the JSON and normalized image/section/seat projection atomically; a stale expectedRevision returns 409. */
+        put: operations["saveShowMap"];
         post?: never;
         delete?: never;
         options?: never;
@@ -355,7 +390,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Explicit mutable legacy/unassigned compatibility read for a public offline, non-cancelled show with MapVersionId == null (no age cutoff). This is the current venue live map, not an immutable show snapshot, and returns 404 for assigned, cancelled, online, missing, or non-public shows. */
+        /** @description Deprecated alias of the show-owned public map. Never reads the mutable venue template or map_versions. Returns 404 when no copied show map exists. */
         get: operations["getLegacyShowMap"];
         put?: never;
         post?: never;
@@ -2005,6 +2040,7 @@ export interface components {
             /** Format: uuid */
             mapVersionId?: string | null;
             configRevision: number;
+            showMapRevision?: number | null;
             /** Format: date-time */
             updatedAt: string;
             tickets: components["schemas"]["TicketConfigurationResultDto"][];
@@ -2039,6 +2075,7 @@ export interface components {
             /** Format: uuid */
             mapVersionId?: string | null;
             configRevision: number;
+            showMapRevision?: number | null;
             map?: components["schemas"]["MapSnapshot"] | null;
             tickets: components["schemas"]["TicketPreviewDto"][];
             isReadyForSale: boolean;
@@ -2091,6 +2128,8 @@ export interface components {
             /** Format: uuid */
             mapVersionId?: string | null;
             configRevision: number;
+            showMapRevision?: number | null;
+            showMap?: components["schemas"]["MapSnapshot"] | null;
             ticketTypes: components["schemas"]["TicketTypeDto"][];
         };
         ServerDraftDto: {
@@ -2360,7 +2399,29 @@ export interface components {
             /** Format: date-time */
             timestamp: string;
         };
-        /** @description VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned getLegacyShowMap compatibility read returns the current mutable venue map. */
+        SaveShowMapRequest: {
+            expectedRevision: number;
+            snapshot: components["schemas"]["MapSnapshot"];
+        };
+        ShowMapResponse: {
+            success: boolean;
+            data: components["schemas"]["ShowMapReadModel"];
+            errorCode?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        ShowMapReadModel: {
+            /** Format: uuid */
+            showId: string;
+            revision: number;
+            sourceVenueMapRevision?: number | null;
+            configRevision: number;
+            /** @enum {integer} */
+            schemaVersion: 1;
+            map: components["schemas"]["MapSnapshot"];
+        };
+        /** @description Show-owned layout, copied from a venue template and editable only while Draft. Public reads return this show copy; template edits never change it. */
         MapSnapshot: {
             /** Format: uuid */
             venueId: string;
@@ -3505,13 +3566,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Show assigned to the immutable map snapshot */
+            /** @description Retired. Use map/from-template with the current show-map revision. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEditableShowMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organizer-owned show map; the response includes map and configuration revisions. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShowResponse"];
+                    "application/json": components["schemas"]["ShowMapResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    initializeShowMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedRevision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Independent show map created or replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowMapResponse"];
                 };
             };
             409: components["responses"]["Conflict"];
@@ -3747,6 +3858,34 @@ export interface operations {
             };
         };
     };
+    saveShowMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                showId: components["parameters"]["ShowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveShowMapRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved show map and its updated revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowMapResponse"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     getLegacyShowMap: {
         parameters: {
             query?: never;
@@ -3758,7 +3897,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current mutable venue map for an eligible legacy/unassigned show */
+            /** @description Existing independent show map for a public offline show */
             200: {
                 headers: {
                     "Cache-Control"?: string;

@@ -1,19 +1,11 @@
-using Microsoft.EntityFrameworkCore;
-using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Application;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Contracts.MapDefinition;
 
 namespace Ticketing.Catalog.Infrastructure.Services;
 
-/// <summary>
-/// Implementation của <see cref="ICatalogShowMapReader"/> — đọc map version của show từ
-/// CatalogDbContext. Đăng ký trong AddCatalogModule.
-/// </summary>
-public sealed class CatalogShowMapReader(CatalogDbContext db) : ICatalogShowMapReader
+public sealed class CatalogShowMapReader(ShowMapService showMaps) : ICatalogShowMapReader
 {
-    public Task<Guid?> GetMapVersionIdAsync(
-        Guid showId, CancellationToken cancellationToken = default) =>
-        db.Shows.AsNoTracking()
-            .Where(x => x.Id == showId)
-            .Select(x => x.MapVersionId)
-            .FirstOrDefaultAsync(cancellationToken)!;
+    public Task<VenueMapDto?> GetShowMapAsync(Guid showId, CancellationToken ct = default)
+        => showMaps.GetMapAsync(showId, ct);
 }

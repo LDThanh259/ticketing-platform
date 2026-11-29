@@ -17,15 +17,18 @@ public sealed class UpdateEventCommandHandler
     private readonly ICatalogRepository _repository;
     private readonly IMediaReader _mediaReader;
     private readonly IEventTransactionProbe _transactionProbe;
+    private readonly ShowMapService? _showMaps;
     private readonly ILogger<UpdateEventCommandHandler> _logger;
 
     public UpdateEventCommandHandler(
         ICatalogRepository repository,
         IMediaReader mediaReader,
         IEventTransactionProbe transactionProbe,
-        ILogger<UpdateEventCommandHandler> logger)
+        ILogger<UpdateEventCommandHandler> logger,
+        ShowMapService? showMaps = null)
     {
         _repository = repository;
+        _showMaps = showMaps;
         _mediaReader = mediaReader;
         _transactionProbe = transactionProbe;
         _logger = logger;
@@ -136,6 +139,8 @@ public sealed class UpdateEventCommandHandler
                     throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Only draft events can be edited.");
                 try
                 {
+                    if (_showMaps is not null && (current.VenueId != command.VenueId || current.Mode != command.Mode))
+                        await _showMaps.ResetForVenueChangeAsync(current, ct);
                     current.UpdateDetails(
                         command.Title, command.Description, categorySlugs.FirstOrDefault(), command.Mode,
                         command.VenueId, command.BannerMediaId, command.BannerMobileMediaId,

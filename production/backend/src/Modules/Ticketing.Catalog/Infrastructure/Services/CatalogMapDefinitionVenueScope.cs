@@ -23,10 +23,12 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
                     || e.Status == Domain.Enums.EventStatus.Completed
                     || (e.Status == Domain.Enums.EventStatus.Cancelled && e.ApprovedAt != null))
                 && e.Shows.Any(show => show.MapVersionId == null
+                    && !db.ShowMaps.Any(sm => sm.ShowId == show.Id)
                     && show.Status != Domain.Enums.ShowStatus.Cancelled), ct);
 
     public Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default)
         => db.TicketTypes.AsNoTracking().AnyAsync(t => t.SeatMapSectionId == sectionId
+            && !db.ShowMaps.Any(sm => sm.ShowId == t.ShowId)
             && db.Shows.Any(show => show.Id == t.ShowId && show.MapVersionId == null
                 && db.Events.Any(e => e.Id == show.EventId
                     && (e.Status == Domain.Enums.EventStatus.Draft
@@ -35,10 +37,11 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
     public async Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default)
         => await db.TicketTypes.AsNoTracking()
             .Where(t => t.SeatMapSectionId == sectionId)
-            .Where(t => db.Shows.Any(show => show.Id == t.ShowId && show.MapVersionId == null
-                && db.Events.Any(e => e.Id == show.EventId
-                    && (e.Status == Domain.Enums.EventStatus.Draft
-                        || e.Status == Domain.Enums.EventStatus.PendingReview))))
+            .Where(t => !db.ShowMaps.Any(sm => sm.ShowId == t.ShowId)
+                && db.Shows.Any(show => show.Id == t.ShowId && show.MapVersionId == null
+                    && db.Events.Any(e => e.Id == show.EventId
+                        && (e.Status == Domain.Enums.EventStatus.Draft
+                            || e.Status == Domain.Enums.EventStatus.PendingReview))))
             .GroupBy(t => t.ShowId)
             .Select(group => (int?)group.Sum(t => t.Capacity))
             .MaxAsync(ct);
@@ -55,7 +58,8 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
                 && e.Mode == Domain.Enums.EventMode.Offline
                 && (e.Status == Domain.Enums.EventStatus.Published
                     || e.Status == Domain.Enums.EventStatus.Completed)
-                && e.Shows.Any(show => show.MapVersionId != null
+                && e.Shows.Any(show => (db.ShowMaps.Any(sm => sm.ShowId == show.Id)
+                    || show.MapVersionId != null)
                     && show.Status != Domain.Enums.ShowStatus.Cancelled), ct);
 
     public Task<bool> IsVersionAssignedToPublicShowAsync(Guid versionId, CancellationToken ct = default)
@@ -78,6 +82,7 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
                     || e.Status == Domain.Enums.EventStatus.Completed)
                 && e.Shows.Any(show => show.Id == showId
                     && show.MapVersionId == null
+                    && !db.ShowMaps.Any(sm => sm.ShowId == show.Id)
                     && show.Status != Domain.Enums.ShowStatus.Cancelled), ct);
 
     public async Task<T> ExecuteWithVenueWriteLockAsync<T>(

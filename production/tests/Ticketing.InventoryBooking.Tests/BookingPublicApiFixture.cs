@@ -79,7 +79,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
     /// Map version mà Catalog giả trả về. Đặt null để mô phỏng show không còn map: Booking phải
     /// DỪNG tạo order thay vì phát vé thiếu snapshot (D10a).
     /// </summary>
-    public Guid? ShowMapVersionIdOverride { get; set; } = Guid.Parse(ShowMapVersionId);
+    public bool HasShowMap { get; set; } = true;
+    public Ticketing.Core.Contracts.MapDefinition.VenueMapDto? ShowMapSnapshot { get; private set; }
 
     /// <summary>Section mà Catalog giả trả về cho hạng vé ghế. Null = ghế reserved không có section.</summary>
     public Guid? SeatSectionIdOverride { get; set; } = Guid.Parse(SeatSectionId);
@@ -230,7 +231,7 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
         // The fixture prices below are VND major-unit values (500,000 / 200,000).
         // Keep this synthetic Catalog on VND; currency-specific tests override it explicitly.
         Currency = "VND";
-        ShowMapVersionIdOverride = Guid.Parse(ShowMapVersionId);
+        HasShowMap = true;
         SeatSectionIdOverride = Guid.Parse(SeatSectionId);
 
         await using (var booking = new BookingDbContext(bkOptions))
@@ -277,6 +278,12 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
             HeldQuantity = 0
         });
         await seed.SaveChangesAsync();
+        var copiedSeats = await seed.InventoryUnits.AsNoTracking().Where(u => u.ShowId == showId).ToListAsync();
+        var copiedRows = copiedSeats.GroupBy(u => u.RowLabel).Select((row, i) => new Ticketing.Core.Contracts.MapDefinition.MapRowDto(
+            Guid.NewGuid(), row.Key, i, row.Count(), row.Select(u => new Ticketing.Core.Contracts.MapDefinition.MapSeatDto(
+                u.SeatDefinitionId, u.SeatNumber, null, null, true)).ToArray())).ToArray();
+        ShowMapSnapshot = new Ticketing.Core.Contracts.MapDefinition.VenueMapDto(showId, null, 0, null, 1,
+            [new Ticketing.Core.Contracts.MapDefinition.MapSectionDto(Guid.Parse(SeatSectionId), "Section", 1, null, null, null, copiedSeats.Count, copiedRows)]);
     }
 
     public async Task<(Guid unitId1, Guid unitId2, Guid bucketId)> GetSeedIdsAsync()
@@ -604,10 +611,10 @@ internal sealed class MutableCatalogTicketTypeReader(BookingPublicApiFixture fix
 /// <summary>Catalog giả cho <see cref="ICatalogShowMapReader"/> — giá trị đổi được lúc test chạy.</summary>
 internal sealed class FixtureCatalogShowMapReader(BookingPublicApiFixture fixture) : ICatalogShowMapReader
 {
-    public Task<Guid?> GetMapVersionIdAsync(Guid showId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(showId == Guid.Parse(BookingPublicApiFixture.ShowId)
-            ? fixture.ShowMapVersionIdOverride
-            : null);
+    public Task<Ticketing.Core.Contracts.MapDefinition.VenueMapDto?> GetShowMapAsync(
+        Guid showId, CancellationToken cancellationToken = default)
+        => Task.FromResult(fixture.HasShowMap && showId == Guid.Parse(BookingPublicApiFixture.ShowId)
+            ? fixture.ShowMapSnapshot : null);
 }
 /// <summary>Ảnh chụp buyer/consent đọc thẳng từ bảng orders (không qua response).</summary>
 public sealed record BuyerConsentRow(

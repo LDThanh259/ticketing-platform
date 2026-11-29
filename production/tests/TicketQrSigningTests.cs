@@ -371,9 +371,9 @@ public sealed class TicketQrSigningTests
         Assert.Equal("ES256", only.Algorithm);
         using var imported = ECDsa.Create();
         imported.ImportSubjectPublicKeyInfo(Convert.FromBase64String(only.PublicKeySpkiBase64), out _);
-        Assert.True(imported.VerifyData(
-            new byte[] { 1, 2, 3 }, new byte[64], HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
-            || true);   // import thành công là đủ; phần verify ở test khác
+        // Khẳng định thật: nửa công khai phải là khoá P-256 (ES256). Nếu import hỏng,
+        // ImportSubjectPublicKeyInfo đã ném trước đó; nếu không phải P-256 thì KeySize khác 256.
+        Assert.Equal(256, imported.KeySize);
     }
 
     // ------------------------------------------------------------------
