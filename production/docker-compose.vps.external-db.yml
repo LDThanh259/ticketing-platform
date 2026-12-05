@@ -1,0 +1,30 @@
+# Apply AFTER docker-compose.yml and docker-compose.vps.yml.
+# See vps/external-postgres.md. The external database must already exist.
+services:
+  postgres:
+    # Retain local data/volumes, but do not start a database in this deployment.
+    profiles: ["local-db"]
+
+  backend:
+    depends_on: !override
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      data-protection-keys-init:
+        condition: service_completed_successfully
+      auth-certificate-store-init:
+        condition: service_completed_successfully
+      qr-key-init:
+        condition: service_completed_successfully
+    environment:
+      ConnectionStrings__Postgres: "Host=${POSTGRES_HOST:?Set POSTGRES_HOST to the external database hostname};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:-ticketing};Username=${POSTGRES_USER:-ticketing_app};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD};SSL Mode=VerifyFull;Maximum Pool Size=20;Minimum Pool Size=0;Timeout=15;Command Timeout=30;Include Error Detail=false;Options=-c search_path=public,identity,auth"
+
+  ticket-issuance-worker:
+    depends_on: !override
+      rabbitmq:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Postgres: "Host=${POSTGRES_HOST:?Set POSTGRES_HOST to the external database hostname};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:-ticketing};Username=${POSTGRES_USER:-ticketing_app};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD};SSL Mode=VerifyFull;Maximum Pool Size=8;Minimum Pool Size=0;Timeout=15;Command Timeout=30;Include Error Detail=false;Options=-c search_path=public,identity,auth"

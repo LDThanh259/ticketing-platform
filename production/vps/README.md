@@ -10,6 +10,10 @@ RabbitMQ không bật plugin management, Prometheus hoặc shovel; không publis
 database, Redis, broker hay API. Chỉ frontend có cổng loopback để host proxy HTTPS.
 Ba container init chỉ chuẩn bị quyền volume/khóa QR rồi thoát.
 
+Nếu đã có PostgreSQL trên Azure hoặc server riêng, dùng thêm override và quy trình
+trong [Kết nối PostgreSQL bên ngoài](external-postgres.md). Khi đó PostgreSQL local
+không được khởi chạy; các bước dùng hai file Compose dưới đây dành cho DB local.
+
 ## Ngân sách tài nguyên
 
 | Service | RAM tối đa | Giới hạn CPU mỗi container |
