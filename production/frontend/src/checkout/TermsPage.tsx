@@ -15,7 +15,7 @@ export function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-lg font-semibold text-ink">Giữ vé và thời hạn</h2>
           <p className="text-base leading-relaxed text-muted">
-            Thời gian giữ vé bắt đầu khi bạn xác nhận lựa chọn để tiếp tục thanh toán. Hãy hoàn tất trước thời hạn hiển thị tại bước thanh toán. Khi hết hạn, vé được mở bán lại và bạn cần chọn vé mới.
+            Vé được giữ trong 15 phút kể từ khi bạn chọn vé. Nếu hết thời gian, ghế sẽ được mở bán lại và bạn cần quay lại sự kiện để chọn vé mới.
           </p>
         </section>
 

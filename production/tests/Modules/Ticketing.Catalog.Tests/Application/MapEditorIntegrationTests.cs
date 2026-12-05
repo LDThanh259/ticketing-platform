@@ -627,7 +627,10 @@ public sealed class MapEditorIntegrationTests
             OrganizationId: OrganizationId));
 
         Assert.NotNull(response.ShowMapRevision);
-        Assert.Empty(snapshotCreator.Calls);
+        Assert.Equal(expectedSnapshotId, response.MapVersionId);
+        var call = Assert.Single(snapshotCreator.Calls);
+        Assert.Equal(ev.Id, call.SourceEventId);
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(map, await mapReader.GetMapAsync(expectedSnapshotId)));
     }
 
     [Fact]

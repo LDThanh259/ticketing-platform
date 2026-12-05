@@ -25,7 +25,8 @@ public sealed class ShowMapService(
     IMapVersionReader venueMaps,
     IEventTransactionProbe? transactions = null,
     IShowInventoryUsageProbe? inventory = null,
-    IMediaReader? media = null)
+    IMediaReader? media = null,
+    IMapSnapshotCreator? snapshots = null)
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -67,6 +68,7 @@ public sealed class ShowMapService(
             existing ??= AddMap(showId);
             await PrepareSeatUpdatesAsync(existing, template, ct);
             ReplaceContent(existing, template, checked((int)template.Version));
+            await EnsureLegacySnapshotAsync(show, aggregate.Id, template, actorId, organizationId, ct);
             if (incrementConfigRevision) show.IncrementConfigRevision();
             await db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
@@ -106,6 +108,7 @@ public sealed class ShowMapService(
             existing ??= AddMap(showId);
             await PrepareSeatUpdatesAsync(existing, snapshot, ct);
             ReplaceContent(existing, snapshot, existing.SourceVenueMapRevision);
+            await EnsureLegacySnapshotAsync(show, aggregate.Id, snapshot, actorId, organizationId, ct);
             if (incrementConfigRevision) show.IncrementConfigRevision();
             await db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
@@ -133,6 +136,7 @@ public sealed class ShowMapService(
             await ClearAssignmentsAsync(show.TicketTypes.Where(t => t.SeatMapSectionId != null).ToArray(), ct);
             var map = await db.ShowMaps.SingleOrDefaultAsync(m => m.ShowId == show.Id, ct);
             if (map is not null) db.ShowMaps.Remove(map);
+            show.ClearMapVersion();
             show.IncrementConfigRevision();
         }
         await db.SaveChangesAsync(ct);
@@ -144,6 +148,68 @@ public sealed class ShowMapService(
         var copy = AddMap(targetShowId);
         ReplaceContent(copy, source.Map, source.SourceVenueMapRevision);
         return Read(copy);
+    }
+
+    // The legacy frontend resolves a real immutable map version. Inventory and booking
+    // continue to read the show-owned map; this pointer is only its compatibility projection.
+    public async Task EnsureLegacySnapshotAsync(Show show, Guid eventId, VenueMapDto snapshot,
+        Guid actorId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (show.MapVersionId is { } currentId
+            && MapSnapshotEquivalence.AreEquivalent(await venueMaps.GetMapAsync(currentId, ct), snapshot))
+            return;
+        if (snapshots is null)
+        {
+            show.ClearMapVersion();
+            return;
+        }
+        var versionId = await snapshots.CreateSnapshotAsync(snapshot.VenueId, actorId, organizationId,
+            Guid.NewGuid(), snapshot, eventId, ct);
+        show.AssignMapVersion(versionId);
+    }
+
+    public async Task<Show> AssignLegacySnapshotAsync(Guid showId, Guid versionId,
+        Guid actorId, Guid organizationId, CancellationToken ct = default)
+    {
+        EnsureOrganization(organizationId);
+        await using var tx = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct) : null;
+        try
+        {
+            var (aggregate, show) = await LockDraftShowAsync(showId, actorId, organizationId, ct);
+            await EnsureUnusedAsync(showId, ct);
+            var venueId = aggregate.VenueId
+                ?? throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound, "Online events cannot use a venue map.");
+            var snapshot = await venueMaps.GetMapAsync(versionId, ct)
+                ?? throw new NotFoundException(BusinessErrorCodes.SeatMapSectionNotFound, "Map version not found.");
+            MapSnapshotValidator.Validate(snapshot, venueId);
+            if (snapshot.Version != await venueMaps.GetLiveRevisionAsync(venueId, ct))
+                throw new ConflictException(BusinessErrorCodes.MapVersionConflict,
+                    "Bản đồ live đã thay đổi; hãy tạo lại snapshot trước khi gán.");
+            await ValidateImageAsync(snapshot, venueId, actorId, organizationId, ct);
+            var existing = await db.ShowMaps.AsSplitQuery().FirstOrDefaultAsync(x => x.ShowId == showId, ct);
+            if (show.MapVersionId == versionId && existing is not null
+                && MapSnapshotEquivalence.AreEquivalent(ReadValidated(existing), snapshot))
+                return show;
+            var invalid = show.TicketTypes.Where(t => t.SeatMapSectionId is { } sectionId
+                && !snapshot.IsTicketCapacityValid(sectionId, t.Capacity,
+                    t.SeatAllocations.Select(a => a.SeatDefinitionId).ToArray())).ToArray();
+            await ClearAssignmentsAsync(invalid, ct);
+            existing ??= AddMap(showId);
+            await PrepareSeatUpdatesAsync(existing, snapshot, ct);
+            ReplaceContent(existing, snapshot, null);
+            show.AssignMapVersion(versionId);
+            // Legacy clients only consume MapVersionId from this response. Preserve
+            // their ConfigRevision contract; new map endpoints advance both revisions.
+            await db.SaveChangesAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+            return show;
+        }
+        catch
+        {
+            if (tx is not null) await tx.RollbackAsync(ct);
+            throw;
+        }
     }
 
     private ShowMap AddMap(Guid showId)

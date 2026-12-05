@@ -465,8 +465,8 @@ paths:
     post:
       tags: [Catalog]
       operationId: assignCatalogMapVersion
-      deprecated: true
-      security: [{ bearerAuth: [] }]
+      security:
+        - bearerAuth: []
       parameters: [{ $ref: '#/components/parameters/ShowId' }]
       requestBody:
         required: true
@@ -474,46 +474,11 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/AssignMapVersionRequest' }
       responses:
-        '410':
-          description: Retired. Use map/from-template with the current show-map revision.
-  /catalog/shows/{showId}/map/edit:
-    servers: [{ url: /api }]
-    get:
-      tags: [Catalog]
-      operationId: getEditableShowMap
-      security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/ShowId' }]
-      responses:
         '200':
-          description: Organizer-owned show map; the response includes map and configuration revisions.
+          description: Show assigned to the immutable map snapshot
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ShowMapResponse' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /catalog/shows/{showId}/map/from-template:
-    servers: [{ url: /api }]
-    post:
-      tags: [Catalog]
-      operationId: initializeShowMap
-      description: Draft only. Atomically copies the venue template, image and rotation, and clears previous ticket bindings. Refuses shows with inventory/orders.
-      security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/ShowId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [expectedRevision]
-              properties:
-                expectedRevision: { type: integer, minimum: 0 }
-      responses:
-        '200':
-          description: Independent show map created or replaced.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ShowMapResponse' }
+              schema: { $ref: '#/components/schemas/ShowResponse' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
   /catalog/shows/{showId}:
@@ -682,40 +647,22 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MapResponse' }
-    put:
-      tags: [Catalog]
-      operationId: saveShowMap
-      servers: [{ url: /api }]
-      description: Draft only. Saves the JSON and normalized image/section/seat projection atomically; a stale expectedRevision returns 409.
-      security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/ShowId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/SaveShowMapRequest' }
-      responses:
-        '200':
-          description: Saved show map and its updated revisions.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ShowMapResponse' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '422': { $ref: '#/components/responses/ValidationError' }
   /catalog/shows/{showId}/legacy-map:
     get:
       tags: [Catalog]
       operationId: getLegacyShowMap
       description: >-
-        Deprecated alias of the show-owned public map. Never reads the mutable venue
-        template or map_versions. Returns 404 when no copied show map exists.
+        Explicit mutable legacy/unassigned compatibility read for a public offline,
+        non-cancelled show with MapVersionId == null (no age cutoff). This is the current
+        venue live map, not an immutable show snapshot, and returns 404 for assigned,
+        cancelled, online, missing, or non-public shows.
       servers:
         - url: /api
       security: []
       parameters: [{ $ref: '#/components/parameters/ShowId' }]
       responses:
         '200':
-          description: Existing independent show map for a public offline show
+          description: Current mutable venue map for an eligible legacy/unassigned show
           headers:
             Cache-Control:
               schema: { type: string, example: 'no-store' }
@@ -3996,7 +3943,6 @@ components:
         showId: { type: string, format: uuid }
         mapVersionId: { type: [string, 'null'], format: uuid }
         configRevision: { type: integer, minimum: 1 }
-        showMapRevision: { type: [integer, 'null'], minimum: 1 }
         updatedAt: { type: string, format: date-time }
         tickets:
           type: array
@@ -4033,7 +3979,6 @@ components:
         status: { type: integer }
         mapVersionId: { type: [string, 'null'], format: uuid }
         configRevision: { type: integer, minimum: 1 }
-        showMapRevision: { type: [integer, 'null'], minimum: 1 }
         map:
           oneOf:
             - { $ref: '#/components/schemas/MapSnapshot' }
@@ -4101,11 +4046,6 @@ components:
         status: { type: integer }
         mapVersionId: { type: [string, 'null'], format: uuid }
         configRevision: { type: integer, minimum: 1 }
-        showMapRevision: { type: [integer, 'null'], minimum: 1 }
-        showMap:
-          oneOf:
-            - { $ref: '#/components/schemas/MapSnapshot' }
-            - { type: 'null' }
         ticketTypes:
           type: array
           items: { $ref: '#/components/schemas/TicketTypeDto' }
@@ -4423,35 +4363,10 @@ components:
         errorCode: { type: [integer, 'null'] }
         message: { type: [string, 'null'] }
         timestamp: { type: string, format: date-time }
-    SaveShowMapRequest:
-      type: object
-      required: [expectedRevision, snapshot]
-      properties:
-        expectedRevision: { type: integer, minimum: 0 }
-        snapshot: { $ref: '#/components/schemas/MapSnapshot' }
-    ShowMapResponse:
-      type: object
-      required: [success, data, timestamp]
-      properties:
-        success: { type: boolean }
-        data: { $ref: '#/components/schemas/ShowMapReadModel' }
-        errorCode: { type: [integer, 'null'] }
-        message: { type: [string, 'null'] }
-        timestamp: { type: string, format: date-time }
-    ShowMapReadModel:
-      type: object
-      required: [showId, revision, configRevision, schemaVersion, map]
-      properties:
-        showId: { type: string, format: uuid }
-        revision: { type: integer, minimum: 1 }
-        sourceVenueMapRevision: { type: [integer, 'null'] }
-        configRevision: { type: integer, minimum: 1 }
-        schemaVersion: { type: integer, enum: [1] }
-        map: { $ref: '#/components/schemas/MapSnapshot' }
     MapSnapshot:
       description: >-
-        Show-owned layout, copied from a venue template and editable only while Draft.
-        Public reads return this show copy; template edits never change it.
+        VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned
+        getLegacyShowMap compatibility read returns the current mutable venue map.
       type: object
       required: [venueId, mapImageRotation, version, sections]
       properties:

@@ -111,10 +111,6 @@ function jsonResponse(data: unknown, status = 200) {
 
 
 
-function showMapResponse(map: unknown, showId = 'show-1') {
-  return jsonResponse({ showId, revision: 1, configRevision: 1, schemaVersion: 1, map });
-}
-
 function problemResponse(status: number, message: string) {
   return new Response(
     JSON.stringify({
@@ -383,8 +379,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(assignedDraft);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) {
-        return showMapResponse({
+      if (url.includes('/api/map/versions/snapshot-1')) {
+        return jsonResponse({
           venueId: 'venue-456',
           version: 3,
           sections: [{ id: 'snapshot-section', name: 'Snapshot Zone', type: 0, gaCapacity: 7, seatCount: 0, rows: [] }],
@@ -403,7 +399,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     expect(await screen.findByDisplayValue('Hòa Nhạc Mùa Thu')).toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/catalog/shows/show-1/map/edit'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/snapshot-1'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/venues/'))).toBe(false);
 
     fireEvent.click(await screen.findByRole('button', { name: /Tiếp theo →/i }));
@@ -433,8 +429,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mixedDraft);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) return showMapResponse(mockMapA);
-      if (url.includes('/api/catalog/shows/show-2/map/edit')) return showMapResponse(mockMapB);
+      if (url.includes('/api/map/versions/map-version-a')) return jsonResponse(mockMapA);
+      if (url.includes('/api/map/versions/map-version-b')) return jsonResponse(mockMapB);
       return jsonResponse(null, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -443,8 +439,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     expect(await screen.findByDisplayValue('Hòa Nhạc Mùa Thu')).toBeInTheDocument();
     expect(screen.queryByText(/nhiều map version/i)).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/catalog/shows/show-1/map/edit'))).toBe(true);
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/catalog/shows/show-2/map/edit'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/map-version-a'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/map-version-b'))).toBe(true);
   });
 
   it('does not show the create policy again after a page reload in the same session', async () => {
@@ -792,7 +788,6 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithReservedTicket);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) return showMapResponse({ venueId: 'venue-456', version: 1, sections: [{ id: 'section-1', name: 'A', type: 0, gaCapacity: 100, seatCount: 0, rows: [] }] });
       if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
         return jsonResponse(draftWithReservedTicket);
       }
@@ -885,8 +880,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     // Suất đã hủy không được nhận map version hay ghi hạng vé.
     expect(fetchMock.mock.calls.some(([url]) =>
       String(url).includes('/api/map/venues/venue-456/versions'))).toBe(false);
-    expect(fetchMock.mock.calls.some(([url, init]) =>
-      String(url).includes('/api/catalog/shows/show-2/') && ['POST', 'PUT', 'DELETE'].includes(init?.method ?? 'GET'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) =>
+      String(url).includes('/api/catalog/shows/show-2/'))).toBe(false);
   });
 
   it('báo rõ khi event offline chưa có sơ đồ venue và không gọi submit', async () => {
@@ -910,8 +905,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Gửi duyệt sự kiện/i }));
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
-      String(url).includes('/api/catalog/shows/show-1/map/from-template'))).toBe(true));
-    expect((await screen.findAllByText(/Suất diễn chưa có map riêng/i)).length).toBeGreaterThan(0);
+      String(url).includes('/api/map/venues/venue-456'))).toBe(true));
+    expect((await screen.findAllByText(/Sự kiện offline cần sơ đồ venue trước khi gửi duyệt/i)).length).toBeGreaterThan(0);
     expect(fetchMock.mock.calls.some(([url, init]) =>
       String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(false);
   });
@@ -1080,15 +1075,15 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(twoShowDraft);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) {
-        return showMapResponse({
+      if (url.includes('/api/map/versions/snapshot-a')) {
+        return jsonResponse({
           venueId: 'venue-456',
           version: 1,
           sections: [{ id: 'sec-shared', name: 'Khu Chung', type: 0, gaCapacity: 50, rows: [] }],
         });
       }
-      if (url.includes('/api/catalog/shows/show-2/map/edit')) {
-        return showMapResponse({
+      if (url.includes('/api/map/versions/snapshot-b')) {
+        return jsonResponse({
           venueId: 'venue-456',
           version: 2,
           sections: [
@@ -1135,8 +1130,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithShow);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) {
-        return showMapResponse({ venueId: 'venue-456', version: 1, sections: [seatedSection] });
+      if (url.includes('/api/map/versions/snapshot-seated')) {
+        return jsonResponse({ venueId: 'venue-456', version: 1, sections: [seatedSection] });
       }
       if (url.includes('/api/map/venues/venue-456')) {
         return jsonResponse({ venueId: 'venue-456', version: 1, sections: [seatedSection] });
@@ -1215,7 +1210,6 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithLinkedTicket);
       if (url.includes('/api/catalog/venues/mine')) return jsonResponse([oldVenue, newVenue]);
       if (url.includes('/api/catalog/venues/venue-new')) return jsonResponse(newVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) return showMapResponse(newVenueMap);
       if (url.includes('/api/map/venues/venue-new/versions') && init?.method === 'POST') {
         return jsonResponse({
           versionId: 'ver-new-1',
@@ -1400,7 +1394,6 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithUnconfiguredTicket);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/catalog/shows/show-1/map/edit')) return showMapResponse({ venueId: 'venue-456', version: 1, sections: [{ id: 'sec-1', name: 'Khu A', type: 0, gaCapacity: 100, seatCount: 0, rows: [] }] });
       if (url.includes('/api/map/venues/venue-456')) return jsonResponse({ venueId: 'venue-456', version: 1, sections: [{ id: 'sec-1', name: 'Khu A', type: 0, gaCapacity: 100, rows: [] }] });
       if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
         return jsonResponse(draftWithUnconfiguredTicket);

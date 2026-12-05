@@ -9,15 +9,11 @@ vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
 const hasPermission = vi.hoisted(() => vi.fn(() => true));
 vi.mock('../../shared/auth', () => ({ useAuth: () => ({ hasPermission }) }));
 
-const orgHeaders = vi.hoisted(() => vi.fn(() => ({}) as Record<string, string>));
+const orgHeaders = vi.hoisted(() => vi.fn(() => ({} as Record<string, string>)));
 vi.mock('../../shared/organizationContext', () => ({ organizationHeaders: orgHeaders }));
 
 function renderPage() {
-  return render(
-    <ConfirmProvider>
-      <NotificationConfigPage />
-    </ConfirmProvider>
-  );
+  return render(<ConfirmProvider><NotificationConfigPage /></ConfirmProvider>);
 }
 
 const KEYS = {
@@ -99,8 +95,7 @@ describe('NotificationConfigPage', () => {
       if (path === '/api/notification-config/keys') return Promise.resolve(KEYS);
       if (path === '/api/notification-config/events')
         return Promise.resolve([{ eventId: 'event-1', title: 'Hội chẩy 2026' }]);
-      if (path.startsWith('/api/notification-config/config?'))
-        return Promise.resolve(configResponse());
+      if (path.startsWith('/api/notification-config/config?')) return Promise.resolve(configResponse());
       return Promise.resolve(undefined);
     });
   });
@@ -108,11 +103,11 @@ describe('NotificationConfigPage', () => {
   it('liệt kê key hệ thống và sự kiện trên cùng màn cấu hình', async () => {
     renderPage();
 
-    expect(await screen.findByRole('group', { name: 'Thông báo sự kiện' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Thông báo hệ thống' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Booking thành công/ })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Booking thất bại/ })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Đổi mật khẩu thành công/ })).toBeInTheDocument();
+    expect(await screen.findByText('Thông báo sự kiện')).toBeInTheDocument();
+    expect(screen.getByText('Thông báo hệ thống')).toBeInTheDocument();
+    expect(screen.getByText('Booking thành công')).toBeInTheDocument();
+    expect(screen.getByText('Booking thất bại')).toBeInTheDocument();
+    expect(screen.getByText('Đổi mật khẩu thành công')).toBeInTheDocument();
   });
 
   it('nêu rõ đang kế thừa template mặc định khi chưa có cấu hình riêng', async () => {
@@ -133,7 +128,7 @@ describe('NotificationConfigPage', () => {
 
   it('chặn lưu khi dùng biến chưa khai báo, báo lỗi tại chỗ và ở bảng tổng', async () => {
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
     const title = await screen.findByLabelText('Tiêu đề push');
@@ -156,7 +151,7 @@ describe('NotificationConfigPage', () => {
 
   it('lưu cấu hình theo đúng key và phạm vi đang chọn', async () => {
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     // Chờ config nạp xong (preview chỉ có khi response đã về) rồi mới gõ — gõ lúc
     // đang tải sẽ bị loadConfig xoá mất, và test sẽ chập chờn tuỳ tải máy.
     await screen.findByText('Thành công ABC12345');
@@ -174,8 +169,8 @@ describe('NotificationConfigPage', () => {
       )
     );
 
-    const put = apiFetch.mock.calls.find(
-      (call) => (call[1] as RequestInit | undefined)?.method === 'PUT'
+    const put = apiFetch.mock.calls.find((call) =>
+      (call[1] as RequestInit | undefined)?.method === 'PUT'
     );
     const body = JSON.parse((put![1] as RequestInit).body as string);
     expect(body.key).toBe('booking.succeeded');
@@ -203,7 +198,7 @@ describe('NotificationConfigPage', () => {
     });
 
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
 
     expect(await screen.findByText(/chỉ có quyền xem cấu hình/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lưu cấu hình/ })).toBeDisabled();
@@ -215,7 +210,7 @@ describe('NotificationConfigPage', () => {
     orgHeaders.mockReturnValue({ 'X-Organization-Id': 'org-77' });
 
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalled());
     const configCalls = apiFetch.mock.calls.filter((call) =>
@@ -239,7 +234,7 @@ describe('NotificationConfigPage', () => {
     });
 
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'Booking {{BookingCode}}' } });
@@ -252,9 +247,7 @@ describe('NotificationConfigPage', () => {
         expect.objectContaining({ method: 'PUT' })
       )
     );
-    const put = apiFetch.mock.calls.find(
-      (call) => (call[1] as RequestInit | undefined)?.method === 'PUT'
-    );
+    const put = apiFetch.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === 'PUT');
     const headers = new Headers((put?.[1] as RequestInit).headers);
     // PUT đi qua configFetch nên cũng phải có header, không chỉ GET.
     expect(headers.get('X-Organization-Id')).toBe('org-77');
@@ -262,20 +255,14 @@ describe('NotificationConfigPage', () => {
 
   it('chỉ hiện phạm vi hợp lệ với nhóm của key đang chọn', async () => {
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
 
     // Mặc định chọn key sự kiện đầu tiên → không có nút phạm vi hệ thống.
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Mặc định sự kiện' })).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mặc định sự kiện' })).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Riêng sự kiện' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'ChangePasswordSuccess' },
-    });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument()
-    );
+    fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Mặc định sự kiện' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Riêng sự kiện' })).toBeNull();
   });
@@ -292,20 +279,16 @@ describe('NotificationConfigPage', () => {
           },
         });
       if (path === '/api/notification-config/events') return Promise.resolve([]);
-      return Promise.resolve(
-        configResponse({
-          key: 'ChangePasswordSuccess',
-          displayName: 'Đổi mật khẩu thành công',
-          group: 0,
-          scope: 0,
-        })
-      );
+      return Promise.resolve(configResponse({
+        key: 'ChangePasswordSuccess',
+        displayName: 'Đổi mật khẩu thành công',
+        group: 0,
+        scope: 0,
+      }));
     });
 
     renderPage();
-    expect(await screen.findAllByRole('option', { name: /Đổi mật khẩu thành công/ })).toHaveLength(
-      1
-    );
+    expect(await screen.findAllByRole('button', { name: /Đổi mật khẩu thành công/ })).toHaveLength(1);
 
     expect(screen.queryByText('Booking thành công')).toBeNull();
     expect(screen.queryByText('Booking thất bại')).toBeNull();
@@ -329,13 +312,11 @@ describe('NotificationConfigPage', () => {
     });
 
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     await waitFor(() => expect(pending).toHaveLength(1));
 
     // Chuyển sang key sự kiện khác trước khi yêu cầu đầu kịp về.
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
     await waitFor(() => expect(pending).toHaveLength(2));
     expect(pending.map((p) => p.key)).toEqual(['booking.succeeded', 'booking.failed']);
 
@@ -355,9 +336,7 @@ describe('NotificationConfigPage', () => {
         preview: { pushTitle: 'NỘI DUNG CŨ SỰ KIỆN', pushContent: '' },
       })
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await act(async () => { await Promise.resolve(); });
 
     expect(screen.getByText('NỘI DUNG RIÊNG MỚI')).toBeInTheDocument();
     expect(screen.queryByText('NỘI DUNG CŨ SỰ KIỆN')).toBeNull();
@@ -381,7 +360,7 @@ describe('NotificationConfigPage', () => {
     });
 
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
 
     expect(await screen.findByText(/chưa chọn được sự kiện nào/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lưu cấu hình/ })).toBeDisabled();
@@ -395,37 +374,32 @@ describe('NotificationConfigPage', () => {
 
   it('hỏi trước khi đổi key khi còn bản nháp chưa lưu, và giữ bản nháp nếu từ chối', async () => {
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
     // Từ chối đổi key.
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
 
-    expect(
-      await screen.findByRole('alertdialog', { name: 'Bỏ bản nháp chưa lưu?' })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('alertdialog', { name: 'Bỏ bản nháp chưa lưu?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }));
     // Vẫn ở key cũ và bản nháp còn nguyên — không mất, không tải lại.
     expect(title).toHaveValue('BẢN NHÁP CHƯA LƯU');
     expect(screen.getByText('Thành công ABC12345')).toBeInTheDocument();
+
   });
 
   it('chuyển key và nạp cấu hình mới khi người dùng đồng ý bỏ bản nháp', async () => {
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }));
     await waitFor(() => {
       const requested = apiFetch.mock.calls
@@ -437,16 +411,15 @@ describe('NotificationConfigPage', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Tiêu đề push')).toHaveValue('Thành công {{BookingCode}}')
     );
+
   });
 
   it('không hỏi khi chưa sửa gì', async () => {
     renderPage();
-    await screen.findAllByRole('option', { name: /Booking thành công/ });
+    await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => {
       const requested = apiFetch.mock.calls
@@ -454,5 +427,6 @@ describe('NotificationConfigPage', () => {
         .filter((p) => p.startsWith('/api/notification-config/config?'));
       expect(requested.some((p) => p.includes('key=booking.failed'))).toBe(true);
     });
+
   });
 });

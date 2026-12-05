@@ -59,10 +59,8 @@ public sealed record SaveShowConfigurationResponse(
     int? ShowMapRevision,
     int ConfigRevision,
     DateTime UpdatedAt,
-    IReadOnlyList<TicketConfigurationResultDto> Tickets)
-{
-    public Guid? MapVersionId => null;
-}
+    IReadOnlyList<TicketConfigurationResultDto> Tickets,
+    Guid? MapVersionId = null);
 
 public sealed record TicketConfigurationResultDto(
     Guid TicketTypeId,

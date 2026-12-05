@@ -3,9 +3,9 @@
 Tài liệu thuộc gói đặc tả use case cốt lõi của báo cáo ĐATN. Danh mục UC chuẩn:
 [10-core-usecase-catalog.md](../10-core-usecase-catalog.md). Chỉ dùng sequence có sẵn, không vẽ lại.
 
-Phạm vi: 3 UC cốt lõi của nhóm 07 (UC07-01, UC07-02, UC07-03) theo catalog đã đóng băng. Cả 3 UC đều
-**chỉ đọc** phía server (không có DML). Hai bước trung gian ở phía client — chọn suất diễn và chọn ghế
-hoặc số lượng vé không đánh số — thuộc UC11-01 nên không đặc tả riêng ở chương này.
+Phạm vi: 6 UC của nhóm 07 theo catalog đã đóng băng. Cả 6 UC đều **chỉ đọc** phía server
+(không có DML); riêng UC07-08 và UC07-09 là thao tác chọn ở client, chỉ phát sinh một lời gọi
+`POST /api/booking/holds` thuộc UC11-01.
 
 ## Sơ đồ use case của nhóm
 
@@ -40,27 +40,145 @@ Use case cho phép khách chưa đăng nhập hoặc người mua vé tra cứu 
 
 ### 3. Sequence diagram
 
-Tương tác do khách chưa đăng nhập hoặc người mua vé khởi tạo: client gửi `GET /api/catalog/events` kèm các tham số lọc, `EventsController.GetPublicEvents` chuyển cho `PublicEventQueries.SearchPublicEventsAsync`, và lớp truy vấn chuẩn hoá tham số (giới hạn `pageSize` trong `[1, 100]`, chuẩn hoá slug danh mục, bỏ slug khi `uncategorized = true`) trước khi uỷ thác cho `CatalogRepository.SearchPublicEventsAsync`. Repository dựng truy vấn không tracking trên `events`, lọc `Status` thuộc `{Published, Completed}`, áp lần lượt `q`, danh mục, `uncategorized`, `featured`, `from`, `to`, đếm tổng, sắp xếp theo `sort`, phân trang bằng `Skip/Take`, rồi nạp kèm `CategoryAssignments.Category` và `Shows.TicketTypes` bằng `AsSplitQuery`. Các nhánh quyết định nằm ở khâu chuẩn hoá: `uncategorized` loại điều kiện danh mục, `sort = trending` đổi cách sắp xếp. Tương tác kết thúc bằng `200 OK` và không phát sinh lệnh ghi nào.
-
 ![Sequence UC07-01 — Tìm kiếm, lọc và duyệt danh sách sự kiện](../../diagrams/sequence/by-usecase/seq-UC07-01.png)
 
 *File nguồn: [seq-UC07-01.drawio](../../diagrams/sequence/by-usecase/seq-UC07-01.drawio) — 12 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-Use case là luồng đọc thuần: không có câu lệnh ghi nào và không bảng nào bị ghi. Nguồn dữ liệu chính là bảng **events**, được đọc ở chế độ không tracking và giữ vai trò bảng sự kiện với khoá chính `Id` (`uuid`), đồng thời là khoá sắp xếp phụ nhằm bảo đảm thứ tự ổn định. Các cột tham gia trực tiếp vào điều kiện lọc và sắp xếp gồm `Title` (`varchar(300)`, NOT NULL, phục vụ điều kiện `q`), `Category` (`varchar(100)`, nullable, tên danh mục cũ, vừa phục vụ `q` vừa phục vụ lọc danh mục), `Status` (`varchar(32)`, NOT NULL, lọc `Published`/`Completed`), `StartAt` (`timestamptz`, NOT NULL, điều kiện `from`/`to` và khoá sắp xếp), `IsFeatured` (`boolean`, NOT NULL DEFAULT `false`, điều kiện `featured`), `Mode` (`varchar(32)`, NOT NULL) và `VenueId` (`uuid`, nullable, là tham chiếu mềm tới `venues.Id`).
+**`events`** — bảng chính, chỉ đọc.
 
-Danh mục chuẩn nằm ở bảng **event_categories**, chỉ được đọc gián tiếp qua quan hệ gán: `Id` (`uuid`) là khoá chính, `Slug` (`varchar(100)`, NOT NULL) mang unique index `IX_event_categories_Slug`, `Name` (`varchar(200)`, NOT NULL), `IsActive` (`boolean`, NOT NULL) và `SortOrder` (`integer`, NOT NULL). Bảng nối **event_category_assignments** gồm `EventId` và `CategoryId`, cả hai NOT NULL và cùng tạo thành khoá chính; mỗi cột là khoá ngoại tới `events(Id)` và `event_categories(Id)` với `ON DELETE CASCADE`, nên cặp (sự kiện, danh mục) là duy nhất và liên kết bị xoá tự động khi sự kiện hoặc danh mục bị xoá.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK, khoá sắp xếp phụ |
+| `Title` | `varchar(300)` | NOT NULL, điều kiện `q` |
+| `Category` | `varchar(100)` | NULL, tên danh mục cũ, điều kiện `q` và lọc danh mục |
+| `Status` | `varchar(32)` | NOT NULL, lọc `Published`/`Completed` |
+| `StartAt` | `timestamptz` | NOT NULL, điều kiện `from`/`to` và khoá sắp xếp |
+| `IsFeatured` | `boolean` | NOT NULL DEFAULT `false`, điều kiện `featured` |
+| `Mode` | `varchar(32)` | NOT NULL |
+| `VenueId` | `uuid` | NULL |
 
-Cuối cùng, **shows** và **ticket_types** chỉ được đọc qua `Include` để dựng `PublicEventDto` và để nhánh sắp xếp `trending` kiểm tra hạng vé đang mở bán ở trạng thái `OnSale`. Invariant duy nhất do database bảo đảm ở use case này là tính duy nhất của `IX_event_categories_Slug` và của cặp khoá chính ở bảng nối; các điều kiện nghiệp vụ còn lại — trạng thái công khai, `pageSize` tối đa 100, `to` hiểu là hết ngày — do lớp truy vấn áp đặt, không phải ràng buộc cơ sở dữ liệu.
+**`event_categories`** — danh mục chuẩn, đọc gián tiếp qua quan hệ gán.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `Slug` | `varchar(100)` | NOT NULL, UNIQUE index `IX_event_categories_Slug` |
+| `Name` | `varchar(200)` | NOT NULL |
+| `IsActive` | `boolean` | NOT NULL |
+| `SortOrder` | `integer` | NOT NULL |
 
-Use case chỉ có một endpoint là `GET /api/catalog/events`, do `EventsController.GetPublicEvents` xử lý, gọi `PublicEventQueries.SearchPublicEventsAsync` rồi `CatalogRepository.SearchPublicEventsAsync`. Hành động của người dùng được đặc tả bằng các tham số truy vấn `q`, `category`, `categories`, `categorySlug`, `from`, `to`, `featured`, `uncategorized`, `sort`, `page` (mặc định 1) và `pageSize` (mặc định 20). Endpoint được đánh dấu `[AllowAnonymous]`, không yêu cầu đăng nhập và không đọc phiên đăng nhập; do đó không có policy phân quyền nào áp dụng cho use case này.
+**`event_category_assignments`** — bảng nối sự kiện ↔ danh mục.
 
-Phản hồi là `200 OK` với `ApiResponse<PagedResult<PublicEventDto>>`. Lỗi duy nhất là `400` khi tham số không đúng kiểu (ví dụ `page` không phải số); không có lỗi nghiệp vụ nào khác vì use case không phụ thuộc phiên đăng nhập và không ghi dữ liệu. Kết quả rỗng không được coi là lỗi: hệ thống trả danh sách rỗng với `totalCount = 0`.
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `EventId` | `uuid` | NOT NULL, PK, FK → `events(Id)` ON DELETE CASCADE |
+| `CategoryId` | `uuid` | NOT NULL, PK, FK → `event_categories(Id)` ON DELETE CASCADE |
 
-Trước khi truy vấn, `ParseCategorySlugs` gộp `categories` (tách theo dấu phẩy), `category`, rồi tới `categorySlug` cũ; sau đó `page = max(1, page)`, `pageSize` bị giới hạn trong `[1, 100]`, slug được chuẩn hoá về chữ thường và khử trùng lặp, `sort` được đưa về chữ thường, và nếu `uncategorized = true` thì toàn bộ slug danh mục bị loại bỏ. Toàn bộ việc lọc, đếm tổng bằng `LongCountAsync`, sắp xếp và phân trang `Skip/Take` chạy trong database trên truy vấn `AsNoTracking`; danh mục và hạng vé được nạp kèm bằng `AsSplitQuery`. Use case không có cơ chế idempotency hay kiểm soát đồng thời vì không phát sinh lệnh ghi.
+**`shows`**, **`ticket_types`** — đọc gián tiếp qua `Include` để dựng `PublicEventDto` và để
+hàm sắp xếp `trending` kiểm tra hạng vé đang mở bán (`Status = OnSale`).
+
+Quan hệ: `event_category_assignments.EventId → events.Id`, `event_category_assignments.CategoryId → event_categories.Id`.
+`events.VenueId` là tham chiếu mềm tới `venues.Id`.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. GET /api/catalog/events
+
+- **Method/đường dẫn:** `GET /api/catalog/events`
+- **Handler:** `EventsController.GetPublicEvents` → `PublicEventQueries.SearchPublicEventsAsync` → `CatalogRepository.SearchPublicEventsAsync`
+- **Quyền truy cập:** `[AllowAnonymous]` — không yêu cầu đăng nhập.
+- **Request (query):** `q`, `category`, `categories`, `categorySlug`, `from`, `to`, `featured`, `uncategorized`, `sort`, `page` (mặc định 1), `pageSize` (mặc định 20).
+- **Response:** `200 OK` với `ApiResponse<PagedResult<PublicEventDto>>`.
+- **Lỗi:** 400 khi tham số không đúng kiểu. Không có lỗi nghiệp vụ.
+
+Các bước theo thứ tự:
+
+1. **Chuẩn hoá danh mục (trong bộ nhớ).**
+
+```csharp
+// Tương đương: bước 1
+values = (categories ?? "").Split(',', RemoveEmptyEntries | TrimEntries);
+if (category không rỗng) values.Insert(0, category);
+if (values.Count == 0 && categorySlug không rỗng) values.Add(categorySlug);
+```
+
+2. **Chuẩn hoá tham số.** `page = max(1, page)`; `pageSize = clamp(pageSize, 1, 100)`; slug `trim` + `ToLowerInvariant` + `Distinct`; `sort` = `trim().ToLowerInvariant()`; nếu `uncategorized` thì `CategorySlugs = []`.
+3. **Dựng truy vấn nền (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 3
+SELECT * FROM events
+WHERE "Status" IN ('Published', 'Completed');
+```
+
+4. **Áp điều kiện `q`.**
+
+```sql
+-- Tương đương: bước 4
+AND (LOWER(e."Title") LIKE '%' || :q || '%'
+     OR EXISTS (SELECT 1 FROM event_category_assignments ea
+                JOIN event_categories ec ON ec."Id" = ea."CategoryId"
+                WHERE ea."EventId" = e."Id" AND LOWER(ec."Slug") LIKE '%' || :q || '%')
+     OR (e."Category" IS NOT NULL AND LOWER(e."Category") LIKE '%' || :q || '%'))
+```
+
+5. **Áp điều kiện danh mục.** Mỗi slug được ánh xạ sang tập tên cũ (`LegacyCategoryNames`), sau đó lọc theo slug trong bảng gán hoặc tên cũ trong `events.Category`.
+
+```sql
+-- Tương đương: bước 5
+AND (EXISTS (SELECT 1 FROM event_category_assignments ea
+             WHERE ea."EventId" = e."Id" AND ea."CategoryId" IN
+                   (SELECT "Id" FROM event_categories WHERE "Slug" = ANY(:slugs)))
+     OR LOWER(e."Category") IN :legacyNames)
+```
+
+6. **Áp `uncategorized`, `featured`, `from`, `to`.**
+
+```sql
+-- Tương đương: bước 6
+AND NOT EXISTS (SELECT 1 FROM event_category_assignments ea WHERE ea."EventId" = e."Id")   -- uncategorized
+AND e."IsFeatured" = true                                                                    -- featured
+AND e."StartAt" >= :fromUtc                                                                  -- from
+AND e."StartAt" <  :toDatePlusOneDayUtc                                                      -- to
+```
+
+7. **Đếm tổng.**
+
+```sql
+-- Tương đương: bước 7
+SELECT count(*) FROM events e WHERE /* toàn bộ điều kiện ở trên */;
+```
+
+8. **Sắp xếp.**
+
+```sql
+-- Tương đương: bước 8 (mặc định)
+ORDER BY e."StartAt" DESC, e."Id" ASC
+
+-- Tương đương: bước 8 (sort = trending)
+ORDER BY (EXISTS (SELECT 1 FROM shows s JOIN ticket_types t ON t."ShowId" = s."Id"
+                  WHERE s."EventId" = e."Id" AND t."Status" = 'OnSale')) DESC,
+         e."StartAt" ASC, e."Id" ASC
+```
+
+9. **Phân trang và nạp kèm.**
+
+```sql
+-- Tương đương: bước 9
+SELECT * FROM events e
+WHERE /* điều kiện */
+ORDER BY /* sắp xếp */
+OFFSET :skip ROWS FETCH NEXT :pageSize ROWS ONLY;
+
+SELECT * FROM event_category_assignments WHERE "EventId" = ANY(:ids);
+SELECT * FROM event_categories WHERE "Id" = ANY(:categoryIds);
+SELECT * FROM shows WHERE "EventId" = ANY(:ids);
+SELECT * FROM ticket_types WHERE "ShowId" = ANY(:showIds);
+```
+
+10. **Đóng gói kết quả.** `PagedResult<PublicEventDto>(items, totalCount, page, pageSize)`. Không có lệnh ghi nào trong toàn bộ use case.
 
 ---
 
@@ -89,25 +207,90 @@ Use case cho phép khách xem đầy đủ thông tin một sự kiện đã cô
 
 ### 3. Sequence diagram
 
-Tương tác do khách chưa đăng nhập hoặc người mua vé khởi tạo bằng `GET /api/catalog/events/{id}`; `EventsController.GetPublicEvent` chuyển cho `PublicEventQueries.GetPublicEventAsync`, và lớp truy vấn đọc aggregate sự kiện theo `id` với `Shows` → `TicketTypes` và `CategoryAssignments` → `Category` đã nạp kèm. Hai điểm quyết định nằm ngay sau khi đọc: nếu không tìm thấy bản ghi, hệ thống ném `NotFoundException` với mã `EventNotFound`; nếu tìm thấy nhưng `Status.IsPubliclyVisible()` không thoả, hệ thống ném `NotFoundException` với cùng mã `EventNotFound` và thông điệp "Event {id} is not public." nhằm không tiết lộ bản nháp. Khi cả hai kiểm tra đều đạt, aggregate được chuyển sang `PublicEventDto` bằng `ToPublicDto()`, lấy giá và tiền tệ theo `events.Currency`, rồi trả về `200 OK` mà không có lệnh ghi nào.
-
 ![Sequence UC07-02 — Xem chi tiết sự kiện công khai](../../diagrams/sequence/by-usecase/seq-UC07-02.png)
 
 *File nguồn: [seq-UC07-02.drawio](../../diagrams/sequence/by-usecase/seq-UC07-02.drawio) — 13 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-Use case chỉ đọc và không ghi bảng nào. Bảng **events** là aggregate gốc, được tra cứu theo khoá chính `Id` (`uuid`). Các cột được nạp gồm `Title` (`varchar(300)`, NOT NULL), `Description` (`varchar(4000)`, nullable), `Category` (`varchar(100)`, nullable), `Mode` (`varchar(32)`, NOT NULL, quyết định sự kiện có dùng sơ đồ ghế hay không), `VenueId` (`uuid`, nullable), `Status` (`varchar(32)`, NOT NULL, là điều kiện hiển thị công khai), `StartAt` và `EndAt` (`timestamptz`, NOT NULL), `Currency` (`varchar(10)`, NOT NULL DEFAULT `'USD'`), nhóm snapshot địa điểm `VenueSnapshot` gồm 5 cột `Venue*` (`varchar`, nullable), `OrganizerName`, `OrganizerInfo`, `OrganizerLogoMediaId` (nullable), `BannerMediaId` và `BannerMobileMediaId` (`uuid`, nullable), `IsFeatured` (`boolean`, NOT NULL) và `CreatedAt`/`UpdatedAt` (`timestamptz`, NOT NULL).
+**`events`** — chỉ đọc, là aggregate gốc.
 
-Bảng **shows** được đọc qua aggregate để dựng danh sách suất diễn: `Id` (`uuid`) là khoá chính, `EventId` (`uuid`, NOT NULL) là khoá ngoại tới `events(Id)` với `ON DELETE CASCADE`, `StartAt`/`EndAt` (`timestamptz`, NOT NULL), `Status` (`varchar(32)`, NOT NULL) và `MapVersionId` (`uuid`, nullable). Bảng **ticket_types** được đọc qua aggregate để dựng hạng vé và giá: `Id` (`uuid`) là khoá chính, `ShowId` (`uuid`, NOT NULL) là khoá ngoại tới `shows(Id)`, `SeatMapSectionId` (`uuid`, nullable), `Name` (`varchar(200)`, NOT NULL), `Price` (`numeric(18,2)`, NOT NULL), `Capacity` (`integer`, NOT NULL), `Status` (`varchar(32)`, NOT NULL) và `SaleStartAt`/`SaleEndAt` (`timestamptz`, NOT NULL). Cuối cùng, **event_categories** và **event_category_assignments** được đọc để trả về danh mục của sự kiện.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK, điều kiện tra cứu |
+| `Title` | `varchar(300)` | NOT NULL |
+| `Description` | `varchar(4000)` | NULL |
+| `Category` | `varchar(100)` | NULL |
+| `Mode` | `varchar(32)` | NOT NULL — quyết định có dùng sơ đồ ghế hay không |
+| `VenueId` | `uuid` | NULL |
+| `Status` | `varchar(32)` | NOT NULL — điều kiện hiển thị công khai |
+| `StartAt` / `EndAt` | `timestamptz` | NOT NULL |
+| `Currency` | `varchar(10)` | NOT NULL DEFAULT `'USD'` |
+| `VenueSnapshot` (5 cột `Venue*`) | `varchar` | NULL — snapshot địa điểm |
+| `OrganizerName`, `OrganizerInfo`, `OrganizerLogoMediaId` | `varchar` / `uuid` | NULL |
+| `BannerMediaId`, `BannerMobileMediaId` | `uuid` | NULL |
+| `IsFeatured` | `boolean` | NOT NULL |
+| `CreatedAt` / `UpdatedAt` | `timestamptz` | NOT NULL |
 
-Về invariant, database bảo đảm tính duy nhất của các khoá chính, tính toàn vẹn tham chiếu của `shows.EventId → events.Id` và `ticket_types.ShowId → shows.Id` — cả hai là khoá ngoại thật và đều `ON DELETE CASCADE` — cùng với các ràng buộc NOT NULL trên `Price`, `Capacity`, `Status`, `Mode`, `Currency` và mốc thời gian. Việc giới hạn hiển thị ở `Published`/`Completed` là quy tắc nghiệp vụ do lớp truy vấn áp đặt, không phải ràng buộc của bảng; tương tự, quy ước mọi hạng vé trong cùng sự kiện dùng chung một tiền tệ lấy theo `events.Currency` là quy tắc ở tầng ứng dụng.
+**`shows`** — đọc qua aggregate, dùng để dựng danh sách suất diễn.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `EventId` | `uuid` | NOT NULL, FK → `events(Id)` ON DELETE CASCADE |
+| `StartAt` / `EndAt` | `timestamptz` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL |
+| `MapVersionId` | `uuid` | NULL |
 
-Use case chỉ có một endpoint là `GET /api/catalog/events/{id}`, do `EventsController.GetPublicEvent` xử lý và gọi `PublicEventQueries.GetPublicEventAsync`; tham số `id` trên route có kiểu `Guid`. Endpoint được đánh dấu `[AllowAnonymous]`, không yêu cầu đăng nhập, không đọc phiên đăng nhập và không áp dụng policy phân quyền nào.
+**`ticket_types`** — đọc qua aggregate, dùng để dựng hạng vé và giá.
 
-Phản hồi thành công là `200 OK` với `ApiResponse<PublicEventDto>`. Các kết quả lỗi gồm `400` khi `id` rỗng hoặc không đúng định dạng GUID (do ràng buộc route) và `404` với mã `EventNotFound` trong hai trường hợp: không tồn tại bản ghi, hoặc tồn tại nhưng không hiển thị công khai (`Draft`, `PendingReview`, `Rejected`, `Cancelled`), với thông điệp "Event {id} is not public.". Việc dùng chung một mã lỗi cho cả hai trường hợp là chủ ý, nhằm không phân biệt "không tồn tại" và "không công khai" trong phản hồi. Use case không có lệnh ghi, nên không có cơ chế idempotency hay kiểm soát đồng thời nào được áp dụng; toàn bộ chi tiết được đóng gói trong một request duy nhất để client dựng trang chi tiết.
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `ShowId` | `uuid` | NOT NULL, FK → `shows(Id)` |
+| `SeatMapSectionId` | `uuid` | NULL |
+| `Name` | `varchar(200)` | NOT NULL |
+| `Price` | `numeric(18,2)` | NOT NULL |
+| `Capacity` | `integer` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL |
+| `SaleStartAt` / `SaleEndAt` | `timestamptz` | NOT NULL |
+
+**`event_categories`** / **`event_category_assignments`** — đọc để trả về danh mục của sự kiện.
+
+Quan hệ: `shows.EventId → events.Id`, `ticket_types.ShowId → shows.Id` (FK thật, cascade).
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. GET /api/catalog/events/{id}
+
+- **Method/đường dẫn:** `GET /api/catalog/events/{id}`
+- **Handler:** `EventsController.GetPublicEvent` → `PublicEventQueries.GetPublicEventAsync`
+- **Quyền truy cập:** `[AllowAnonymous]` — không yêu cầu đăng nhập.
+- **Request (route):** `id` kiểu `Guid`.
+- **Response:** `200 OK` với `ApiResponse<PublicEventDto>`.
+- **Lỗi:** 400 (GUID không hợp lệ), 404 `EventNotFound`.
+
+Các bước theo thứ tự:
+
+1. **Đọc aggregate (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 1
+SELECT * FROM events WHERE "Id" = @id;
+```
+
+2. **Kiểm tra tồn tại.** `null` → `NotFoundException(EventNotFound, "Event {id} not found.")`.
+3. **Kiểm tra hiển thị công khai.**
+
+```csharp
+// Tương đương: bước 3
+if (!aggregate.Status.IsPubliclyVisible())
+    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {id} is not public.");
+```
+
+4. **Nạp quan hệ để dựng DTO.** Aggregate đã nạp kèm `Shows` → `TicketTypes` và `CategoryAssignments` → `Category` khi đọc.
+5. **Đóng gói DTO.** `ToPublicDto()` sinh `PublicEventDto`; giá và tiền tệ lấy theo `events.Currency`.
+6. **Kết thúc.** Không có lệnh ghi nào trong use case.
 
 ---
 
@@ -136,35 +319,427 @@ Use case cho phép khách xem sơ đồ ghế bất biến đã gán cho một s
 
 ### 3. Sequence diagram
 
-Tương tác do khách chưa đăng nhập hoặc người mua vé khởi tạo bằng `GET /api/catalog/shows/{showId}/map`; `ShowsController.GetPublicShowMap` chuyển cho `PublicEventQueries.GetPublicShowMapAsync` để đọc aggregate sự kiện theo `showId`. Chuỗi tương tác gồm nhiều điểm quyết định: aggregate không tồn tại hoặc `Status` không công khai dẫn tới 404 `EventNotFound`; suất diễn không có trong aggregate dẫn tới 404 `ShowNotFound`; sự kiện không `Offline`, thiếu `VenueId`, suất diễn `Cancelled` hoặc chưa gán `MapVersionId` làm truy vấn trả `null`. Khi các điều kiện trên đều thoả, snapshot được đọc qua `IMapVersionReader.GetMapAsync(versionId)` và chỉ được chấp nhận nếu `VenueId` của snapshot khớp `events.VenueId`, ngược lại kết quả vẫn là `null`. Controller biến `null` thành 404 với mã `NotFound` và thông điệp "Show chưa có sơ đồ được gán."; trường hợp hợp lệ trả về `200 OK` với `VenueMapDto`.
-
 ![Sequence UC07-03 — Xem sơ đồ ghế của suất diễn](../../diagrams/sequence/by-usecase/seq-UC07-03.png)
 
 *File nguồn: [seq-UC07-03.drawio](../../diagrams/sequence/by-usecase/seq-UC07-03.drawio) — 43 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-Use case chỉ đọc và không ghi bảng nào. Bảng **events** được đọc để kiểm tra tính công khai và `Mode`, với các cột `Id` (`uuid`, khoá chính), `Mode` (`varchar(32)`, NOT NULL, phải là `Offline`), `VenueId` (`uuid`, nullable nhưng bắt buộc có giá trị để có sơ đồ) và `Status` (`varchar(32)`, NOT NULL, phải công khai). Bảng **shows** được đọc để kiểm tra `MapVersionId` và trạng thái suất diễn, gồm `Id` (`uuid`, khoá chính), `EventId` (`uuid`, NOT NULL, khoá ngoại tới `events(Id)`), `Status` (`varchar(32)`, NOT NULL, phải khác `Cancelled`) và `MapVersionId` (`uuid`, nullable, là điều kiện bắt buộc để có sơ đồ).
+**`events`** — đọc để kiểm tra tính công khai và `Mode`.
 
-Bảng **map_versions** chỉ được đọc gián tiếp qua `IMapVersionReader`, không truy vấn trực tiếp từ use case. Các cột được nạp gồm `Id` (`uuid`, khoá chính và cũng chính là `MapVersionId` của suất diễn), `CatalogVenueId` (`uuid`, NOT NULL, phải khớp `events.VenueId`), `VersionNumber` (`integer`, NOT NULL), `SchemaVersion` (`integer`, NOT NULL), `SnapshotJson` (`jsonb`, NOT NULL, chứa toàn bộ sơ đồ), `CreatedAt` (`timestamptz`, NOT NULL) và `SourceEventId` (`uuid`, nullable). Các bảng **map_sections**, **map_rows**, **map_seat_definitions** có thể được đọc tuỳ cách `IMapVersionReader` dựng `VenueMapDto`; chi tiết này **Cần xác nhận** vì use case không truy vấn trực tiếp.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `Mode` | `varchar(32)` | NOT NULL — phải là `Offline` |
+| `VenueId` | `uuid` | NULL — phải có giá trị |
+| `Status` | `varchar(32)` | NOT NULL — phải công khai |
 
-Về invariant, database bảo đảm tính duy nhất của các khoá chính và tính toàn vẹn tham chiếu của `shows.EventId → events.Id`, cùng các ràng buộc NOT NULL trên `Mode`, `Status`, `VersionNumber`, `SchemaVersion`, `SnapshotJson` và `CreatedAt`. Tính bất biến của sơ đồ không phải ràng buộc cơ sở dữ liệu mà là hệ quả của việc chỉ đọc snapshot qua interface `IMapVersionReader` và không bao giờ trả sơ đồ live qua route này; việc sinh snapshot thuộc UC09-07. Quan hệ `shows.MapVersionId` và `map_versions.CatalogVenueId` là tham chiếu mềm, không có khoá ngoại.
+**`shows`** — đọc để kiểm tra `MapVersionId` và trạng thái suất diễn.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `EventId` | `uuid` | NOT NULL, FK → `events(Id)` |
+| `Status` | `varchar(32)` | NOT NULL — phải khác `Cancelled` |
+| `MapVersionId` | `uuid` | NULL — điều kiện bắt buộc để có sơ đồ |
 
-Use case chỉ có một endpoint là `GET /api/catalog/shows/{showId}/map`, do `ShowsController.GetPublicShowMap` xử lý và gọi `PublicEventQueries.GetPublicShowMapAsync`; tham số `showId` trên route có kiểu `Guid`. Endpoint được đánh dấu `[AllowAnonymous]`, không yêu cầu đăng nhập và không áp dụng policy phân quyền nào.
+**`map_versions`** — chỉ đọc qua `IMapVersionReader`.
 
-Phản hồi thành công là `200 OK` với `ApiResponse<VenueMapDto>`. Các kết quả lỗi gồm `400` khi `showId` không đúng GUID, `404` với mã `EventNotFound` khi không có aggregate hoặc sự kiện không công khai, `404` với mã `ShowNotFound` khi aggregate không chứa suất diễn, và `404` với mã `NotFound` khi không có sơ đồ hợp lệ — khi đó phản hồi được dựng bằng `ApiResponse<VenueMapDto>.Fail(...)` với thông điệp "Show chưa có sơ đồ được gán.". Endpoint `/legacy-map` (sơ đồ live, chưa gán snapshot) nằm ngoài phạm vi use case này theo catalog (L1 — API thế hệ cũ). Use case không có lệnh ghi, nên không có cơ chế idempotency hay kiểm soát đồng thời nào được áp dụng.
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK, là `MapVersionId` |
+| `CatalogVenueId` | `uuid` | NOT NULL — phải khớp `events.VenueId` |
+| `VersionNumber` | `integer` | NOT NULL |
+| `SchemaVersion` | `integer` | NOT NULL |
+| `SnapshotJson` | `jsonb` | NOT NULL — toàn bộ sơ đồ |
+| `CreatedAt` | `timestamptz` | NOT NULL |
+| `SourceEventId` | `uuid` | NULL |
+
+**`map_sections`**, **`map_rows`**, **`map_seat_definitions`** — có thể được đọc tuỳ cách
+`IMapVersionReader` dựng `VenueMapDto`; chi tiết **Cần xác nhận** vì use case không truy vấn trực tiếp.
+
+Quan hệ: `shows.EventId → events.Id`; `shows.MapVersionId` và `map_versions.CatalogVenueId` là tham chiếu mềm.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. GET /api/catalog/shows/{showId}/map
+
+- **Method/đường dẫn:** `GET /api/catalog/shows/{showId}/map`
+- **Handler:** `ShowsController.GetPublicShowMap` → `PublicEventQueries.GetPublicShowMapAsync`
+- **Quyền truy cập:** `[AllowAnonymous]` — không yêu cầu đăng nhập.
+- **Request (route):** `showId` kiểu `Guid`.
+- **Response:** `200 OK` với `ApiResponse<VenueMapDto>`; 404 với `ApiResponse<VenueMapDto>.Fail(...)` khi không có sơ đồ.
+- **Lỗi:** 400 (GUID sai), 404 `EventNotFound`, 404 `ShowNotFound`, 404 `NotFound`.
+
+Các bước theo thứ tự:
+
+1. **Đọc aggregate theo suất diễn (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 1
+SELECT e.*, s.*
+FROM events e
+JOIN shows s ON s."EventId" = e."Id"
+WHERE s."Id" = @showId;
+```
+
+2. **Kiểm tra tồn tại và hiển thị công khai.** Không có aggregate → 404 `EventNotFound`; `Status` không công khai → 404 `EventNotFound`.
+3. **Tìm suất diễn trong aggregate.** Không thấy → 404 `ShowNotFound`.
+4. **Kiểm tra điều kiện có sơ đồ.**
+
+```csharp
+// Tương đương: bước 4
+if (aggregate.Mode != EventMode.Offline
+    || aggregate.VenueId is null
+    || show.Status == ShowStatus.Cancelled
+    || show.MapVersionId is not { } versionId)
+{
+    return null;   // controller sẽ trả 404
+}
+```
+
+5. **Đọc snapshot (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 5
+SELECT "Id", "CatalogVenueId", "VersionNumber", "SchemaVersion", "SnapshotJson", "CreatedAt"
+FROM map_versions
+WHERE "Id" = @versionId;
+```
+
+6. **Kiểm tra snapshot thuộc đúng địa điểm.**
+
+```csharp
+// Tương đương: bước 6
+var map = await mapVersions.GetMapAsync(versionId, ct);
+return map is not null && map.VenueId == aggregate.VenueId ? map : null;
+```
+
+7. **Đóng gói phản hồi.** Có map → `200 OK` với `VenueMapDto`. `null` → 404 mã `NotFound`, thông điệp "Show chưa có sơ đồ được gán.".
+8. **Kết thúc.** Không có lệnh ghi nào trong use case.
+
+---
+
+## UC07-05 — Xem sức chứa / trạng thái ghế hiện tại
+
+### 1. Tóm tắt chức năng
+
+Use case cung cấp ảnh chụp trạng thái tồn kho hiện tại của một suất diễn: từng ghế (còn trống, đang giữ, đã bán) và từng hạng vé GA (sức chứa còn lại). Hệ thống tính lại các giữ chỗ GA đã hết hạn ngay trong truy vấn để số liệu trả về nhất quán, kèm `snapshotVersion` và `serverTime` để client phát hiện khoảng trống realtime. Thao tác chỉ đọc.
+
+### 2. Đặc tả use case
+
+| Thuộc tính | Nội dung |
+|---|---|
+| ID | UC07-05 |
+| Tên | Xem sức chứa / trạng thái ghế hiện tại |
+| Mô tả | Khách xem tồn kho hiện tại của một suất diễn theo hai dạng: ghế có đánh số và bucket vé không đánh số (GA), kèm phiên bản snapshot để đồng bộ với realtime. |
+| Tác nhân | Khách chưa đăng nhập, Người mua vé |
+| Mức độ ưu tiên | Cao |
+| Tiền điều kiện | Không yêu cầu đăng nhập. Suất diễn tồn tại, trạng thái `Scheduled` hoặc `Ongoing`, và sự kiện mẹ ở trạng thái `Published`. |
+| Hậu điều kiện | Trả về snapshot gồm `showId`, `snapshotVersion`, `serverTime`, danh sách ghế và danh sách bucket. Không thay đổi dữ liệu. |
+| Luồng chính | 1. Client gửi `GET /api/inventory/shows/{showId}/availability`.<br>2. `IShowAccessibilityChecker.IsSubscribableAsync(showId)` kiểm tra suất diễn tồn tại, trạng thái `Scheduled`/`Ongoing`, sự kiện mẹ `Published`.<br>3. Không thoả → 404, không trả chi tiết.<br>4. Lấy `dbNow` bằng `SELECT NOW()` để mọi phép so sánh dùng cùng một mốc thời gian.<br>5. Tính tổng `Quantity` của các `inventory_bucket_holds` chưa `Released` và đã quá `ExpiresAt`, gom theo `BucketId`.<br>6. Đọc `inventory_units` của suất diễn; ghế `Held` đã quá `HoldExpiresAt` được quy về `Available` ngay trong projection.<br>7. Đọc `inventory_buckets` của suất diễn; `Available = SellableCapacity − SoldQuantity − HeldQuantity`.<br>8. Cộng phần giữ chỗ GA đã hết hạn vào `Available` của từng bucket.<br>9. Tính `snapshotVersion = max(version lớn nhất của ghế, version lớn nhất của bucket)`.<br>10. Trả `200 OK` với `serverTime` là `dbNow` ở nhãn UTC. |
+| Luồng thay thế | A1. Suất diễn không có ghế và không có bucket: trả mảng rỗng, `snapshotVersion = 0`.<br>A2. Ghế `Held` đã hết hạn: trả về `Available` nhưng bản ghi trong DB vẫn giữ nguyên trạng thái `Held`.<br>A3. Bucket có giữ chỗ GA đã hết hạn: `Available` được cộng thêm phần đã hết hạn. |
+| Luồng ngoại lệ | E1. Suất diễn không tồn tại, đã `Cancelled`/`Completed`, hoặc sự kiện mẹ không `Published` → 404.<br>E2. `showId` không đúng GUID → 400. |
+| Quy tắc nghiệp vụ | R1. Chỉ suất diễn `Scheduled`/`Ongoing` thuộc sự kiện `Published` mới xem được tồn kho.<br>R2. Mọi so sánh thời gian dùng cùng một `dbNow` lấy từ database, không dùng đồng hồ ứng dụng.<br>R3. Ghế `Held` quá hạn được hiển thị như `Available`, nhưng use case không giải phóng bản ghi — việc giải phóng thuộc UC11-01/UC11-04.<br>R4. `Available` của bucket = sức chứa bán được − đã bán − đang giữ, sau đó cộng phần giữ chỗ đã hết hạn.<br>R5. `snapshotVersion` là max version của ghế và bucket, dùng để client phát hiện lệch so với realtime.<br>R6. Không có DML ở tầng application. |
+| Yêu cầu phi chức năng | P1. Truy vấn không tracking (`AsNoTracking`).<br>P2. Có endpoint realtime đi kèm (`/hubs/availability` và SSE legacy `availability-stream`); cả hai **nằm ngoài phạm vi** use case này theo catalog (L1/L6).<br>P3. Không có cam kết hiệu năng cụ thể trong mã — **Cần xác nhận**. |
+
+### 3. Sequence diagram
+
+![Sequence UC07-05 — Xem sức chứa / trạng thái ghế hiện tại](../../diagrams/sequence/by-usecase/seq-UC07-05.png)
+
+*File nguồn: [seq-UC07-05.drawio](../../diagrams/sequence/by-usecase/seq-UC07-05.drawio) — 16 message.*
+
+### 4. Bảng dữ liệu liên quan
+
+**`inventory_units`** — tồn kho theo từng ghế, chỉ đọc.
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `ShowId` | `uuid` | NOT NULL, index `IX_inventory_units_ShowId_Status` |
+| `TicketTypeId` | `uuid` | NOT NULL |
+| `SeatDefinitionId` | `uuid` | NOT NULL, UNIQUE `(ShowId, SeatDefinitionId)` |
+| `RowLabel` | `varchar(50)` | NOT NULL |
+| `SeatNumber` | `varchar(50)` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL — `Available`/`Held`/`Sold` |
+| `ActiveHoldId` | `uuid` | NULL, CHECK `chk_inventory_unit_hold_state` |
+| `HoldExpiresAt` | `timestamptz` | NULL, index partial `IX_inventory_units_HoldExpiresAt` |
+| `SoldAt` | `timestamptz` | NULL |
+| `Version` | `bigint` | NOT NULL |
+
+**`inventory_buckets`** — tồn kho theo hạng vé GA, chỉ đọc.
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `ShowId` | `uuid` | NOT NULL |
+| `TicketTypeId` | `uuid` | NOT NULL, UNIQUE `IX_inventory_buckets_TicketTypeId` |
+| `SellableCapacity` | `integer` | NOT NULL |
+| `SoldQuantity` | `integer` | NOT NULL |
+| `HeldQuantity` | `integer` | NOT NULL |
+| `Version` | `bigint` | NOT NULL DEFAULT `0` |
+
+CHECK: `HeldQuantity + SoldQuantity <= SellableCapacity` (`chk_bucket_capacity`);
+`HeldQuantity >= 0 AND SoldQuantity >= 0 AND SellableCapacity >= 0` (`chk_bucket_nonnegative`).
+
+**`inventory_bucket_holds`** — giữ chỗ GA tạm thời, chỉ đọc.
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `Id` | `uuid` | PK DEFAULT `gen_random_uuid()` |
+| `HoldId` | `uuid` | NOT NULL |
+| `BucketId` | `uuid` | NOT NULL, index `IX_inventory_bucket_holds_BucketId` (partial, `Released = false`) |
+| `Quantity` | `integer` | NOT NULL, CHECK `Quantity > 0` |
+| `ExpiresAt` | `timestamptz` | NOT NULL, index partial `IX_inventory_bucket_holds_ExpiresAt` |
+| `Released` | `boolean` | NOT NULL |
+| `CreatedAt` | `timestamptz` | NOT NULL DEFAULT `now()` |
+| `SoldAt` | `timestamptz` | NULL |
+
+**`shows`** / **`events`** — chỉ đọc qua `CatalogShowAccessibilityChecker` để kiểm tra điều kiện xem.
+
+Quan hệ: `inventory_units.ShowId` và `inventory_buckets.ShowId` tham chiếu mềm tới `shows.Id`;
+`inventory_bucket_holds.BucketId` tham chiếu mềm tới `inventory_buckets.Id`.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. GET /api/inventory/shows/{showId}/availability
+
+- **Method/đường dẫn:** `GET /api/inventory/shows/{showId}/availability`
+- **Handler:** `InventoryEndpoints` (minimal API) → `InventoryDbContext` + `IShowAccessibilityChecker`
+- **Quyền truy cập:** không marc `[Authorize]`/`[AllowAnonymous]` tường minh; nhóm `/api/inventory` không yêu cầu đăng nhập (đã kiểm tra bằng request thật trên stack đang chạy).
+- **Request (route):** `showId` kiểu `Guid`.
+- **Response:** `200 OK` với `{ showId, snapshotVersion, serverTime, seats[], buckets[] }`; 404 khi không đủ điều kiện.
+- **Lỗi:** 400 (GUID sai), 404 (suất diễn không tồn tại / không `Scheduled`/`Ongoing` / sự kiện mẹ không `Published`).
+
+Các bước theo thứ tự:
+
+1. **Kiểm tra điều kiện xem (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 1
+SELECT (s."Status" IN ('Scheduled', 'Ongoing') AND e."Status" = 'Published')
+FROM shows s
+JOIN events e ON e."Id" = s."EventId"
+WHERE s."Id" = @showId;
+```
+
+Không thoả → `404`.
+
+2. **Lấy mốc thời gian dùng chung.**
+
+```sql
+-- Tương đương: bước 2
+SELECT NOW() AS "Value";
+```
+
+3. **Tính giữ chỗ GA đã hết hạn (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 3
+SELECT "BucketId", SUM("Quantity") AS "Quantity"
+FROM inventory_bucket_holds
+WHERE NOT "Released" AND "ExpiresAt" <= :dbNow
+GROUP BY "BucketId";
+```
+
+4. **Đọc ghế (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 4
+SELECT "Id", "TicketTypeId", "SeatDefinitionId",
+       CASE WHEN "Status" = 'Held' AND "HoldExpiresAt" IS NOT NULL AND "HoldExpiresAt" <= :dbNow
+            THEN 'Available' ELSE "Status" END AS "Status",
+       "Version", "RowLabel", "SeatNumber"
+FROM inventory_units
+WHERE "ShowId" = @showId;
+```
+
+5. **Đọc bucket (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 5
+SELECT "Id", "TicketTypeId", "Version",
+       "SellableCapacity" - "SoldQuantity" - "HeldQuantity" AS "Available"
+FROM inventory_buckets
+WHERE "ShowId" = @showId;
+```
+
+6. **Cộng phần GA đã hết hạn.**
+
+```csharp
+// Tương đương: bước 6
+foreach (var b in buckets)
+    b.Available += expiredGaHolds.GetValueOrDefault(b.Id);
+```
+
+7. **Tính phiên bản snapshot.**
+
+```csharp
+// Tương đương: bước 7
+snapshotVersion = Math.Max(
+    seats.Count == 0 ? 0L : seats.Max(s => (long)s.Version),
+    buckets.Count == 0 ? 0L : buckets.Max(b => b.Version));
+```
+
+8. **Trả kết quả.** `serverTime = DateTime.SpecifyKind(dbNow, DateTimeKind.Utc)`. Không có lệnh ghi nào trong use case.
+
+---
+
+## UC07-08 — Chọn suất diễn để mua vé
+
+### 1. Tóm tắt chức năng
+
+Use case ghi nhận việc người mua vé chọn một suất diễn cụ thể trong trang chi tiết sự kiện. Đây là thao tác ở client: hệ thống giữ trạng thái lựa chọn, nạp tồn kho của suất diễn được chọn, và chỉ khi lựa chọn hợp lệ mới phát sinh lời gọi tạo giữ chỗ. Backend không có endpoint riêng cho việc "chọn suất diễn"; phần máy chủ chỉ tham gia gián tiếp qua các API đọc đã nêu ở UC07-02 và UC07-05, và qua `POST /api/booking/holds` khi bắt đầu thanh toán.
+
+### 2. Đặc tả use case
+
+| Thuộc tính | Nội dung |
+|---|---|
+| ID | UC07-08 |
+| Tên | Chọn suất diễn để mua vé |
+| Mô tả | Người mua vé chọn một suất diễn trong danh sách suất diễn của sự kiện, làm cơ sở cho việc tải sơ đồ/tồn kho và tạo giữ chỗ. |
+| Tác nhân | Người mua vé |
+| Mức độ ưu tiên | Cao |
+| Tiền điều kiện | Người dùng đang ở trang chi tiết sự kiện công khai; sự kiện có ít nhất một suất diễn hiển thị. |
+| Hậu điều kiện | Trạng thái `selectedShow` được đặt; tồn kho của suất diễn đó được nạp; nút/điều khiển mua vé chỉ khả dụng khi có dữ liệu tồn kho hợp lệ. |
+| Luồng chính | 1. Client dựng danh sách suất diễn từ `PublicEventDto` (UC07-02).<br>2. Client đặt `selectedShow` theo suất diễn người dùng chọn.<br>3. Khi `event.mode` hoặc `selectedShow.id` thay đổi, client huỷ request tồn kho đang chạy và nạp lại tồn kho của suất diễn mới.<br>4. Client tính `minPrice` từ toàn bộ hạng vé của sự kiện để hiển thị mức giá thấp nhất.<br>5. Nếu chưa chọn suất diễn hoặc chưa có tồn kho, luồng mua vé chưa kích hoạt.<br>6. Khi bắt đầu thanh toán, client kiểm tra `selectedShow` khác `null` và `event.status` bằng giá trị `Published`; nếu không thoả thì dừng.<br>7. Client dựng payload giữ chỗ từ suất diễn đang chọn và gọi `POST /api/booking/holds` (thuộc UC11-01). |
+| Luồng thay thế | A1. Đổi suất diễn đang chọn: huỷ request tồn kho cũ (dùng `AbortController`), nạp lại theo suất diễn mới.<br>A2. Sự kiện chỉ có một suất diễn: vẫn phải chọn tường minh, không tự chọn.<br>A3. Suất diễn không còn tồn kho: client nhận `availabilityError`, chặn luồng mua vé. |
+| Luồng ngoại lệ | E1. Chưa chọn suất diễn → không gọi API giữ chỗ.<br>E2. Tồn kho tải lỗi → không gọi API giữ chỗ.<br>E3. Sự kiện không còn `Published` → không gọi API giữ chỗ.<br>E4. Chưa đăng nhập → client chuyển hướng tới `/auth?redirect=<đường-dẫn-đặt-vé>`, không gọi API. |
+| Quy tắc nghiệp vụ | R1. Việc "chọn suất diễn" là trạng thái ở client; backend không lưu lựa chọn này.<br>R2. Mọi quyết định mua vé phụ thuộc dữ liệu tồn kho đã nạp, không dựa trên dữ liệu tĩnh.<br>R3. Sự kiện chỉ cho mua khi `status` là giá trị `Published` tương ứng.<br>R4. Payload giữ chỗ được tái sử dụng khóa idempotency khi nội dung không đổi, để retry an toàn.<br>R5. Không có bước máy chủ nào khác ngoài các API đã nêu. |
+| Yêu cầu phi chức năng | P1. Huỷ request tồn kho khi đổi suất diễn để tránh ghi đè trạng thái cũ.<br>P2. Đặc tả chỉ mô tả hành vi phía máy chủ và hợp đồng dữ liệu; chi tiết trình bày giao diện **nằm ngoài phạm vi** tài liệu này.<br>P3. Ba message trong sequence là cấu trúc tĩnh, không phải trace runtime — **Cần xác nhận** nếu cần đối chiếu chi tiết từng bước. |
+
+### 3. Sequence diagram
+
+![Sequence UC07-08 — Chọn suất diễn để mua vé](../../diagrams/sequence/by-usecase/seq-UC07-08.png)
+
+*File nguồn: [seq-UC07-08.drawio](../../diagrams/sequence/by-usecase/seq-UC07-08.drawio) — 3 message.*
+
+### 4. Bảng dữ liệu liên quan
+
+Use case này **không đọc/ghi trực tiếp** bảng nào ở backend. Dữ liệu đi qua các API đã đặc tả:
+
+| Nguồn dữ liệu | API | UC liên quan |
+|---|---|---|
+| Danh sách suất diễn + hạng vé + giá | `GET /api/catalog/events/{id}` | UC07-02 |
+| Tồn kho của suất diễn đang chọn | `GET /api/inventory/shows/{showId}/availability` | UC07-05 |
+| Tạo giữ chỗ (khi bắt đầu thanh toán) | `POST /api/booking/holds` | UC11-01 |
+
+Bảng `shows` và `ticket_types` là nguồn gốc của dữ liệu suất diễn và giá; `inventory_units` và
+`inventory_buckets` là nguồn gốc của tồn kho. Chi tiết cột đã nêu ở UC07-02 và UC07-05.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. Không có endpoint riêng — chuỗi gọi API
+
+- **Method/đường dẫn:** không có route riêng cho UC07-08. Chuỗi liên quan:
+  - `GET /api/catalog/events/{id}` (UC07-02)
+  - `GET /api/inventory/shows/{showId}/availability` (UC07-05)
+  - `POST /api/booking/holds` (UC11-01)
+- **Handler:** `EventsController.GetPublicEvent`, `InventoryEndpoints` availability, `BookingPublicEndpoints.CreateHoldAsync`.
+- **Quyền truy cập:** hai API đọc là public; `POST /api/booking/holds` yêu cầu đăng nhập (`RequireAuthorization` trên nhóm `/api/booking`).
+- **Request:** không có body riêng; lựa chọn suất diễn nằm ở trạng thái client và được chuyển thành `showId` trong payload giữ chỗ.
+- **Response:** không có phản hồi riêng; kết quả cuối là phản hồi của `POST /api/booking/holds`.
+- **Lỗi:** 401 khi tạo giữ chỗ mà chưa đăng nhập (client chuyển hướng đăng nhập trước khi gọi).
+
+Các bước theo thứ tự:
+
+1. **Đọc danh sách suất diễn (chỉ đọc).** Dùng kết quả UC07-02.
+2. **Nạp tồn kho theo suất diễn (chỉ đọc).** Gọi UC07-05 với `showId` đang chọn; huỷ request cũ nếu có.
+3. **Giữ trạng thái lựa chọn ở client.** `selectedShow` là nguồn dữ liệu cho mọi bước sau.
+4. **Gọi API giữ chỗ khi bắt đầu thanh toán.** Nếu `selectedShow` rỗng, tồn kho lỗi, hoặc sự kiện không `Published` → dừng, **không gọi API**.
+5. **Không có thao tác ghi nào do UC07-08 thực hiện trực tiếp.** Việc ghi `holds` / `hold_items` / `inventory_*` thuộc UC11-01.
+
+---
+
+## UC07-09 — Chọn ghế hoặc số lượng vé không đánh số
+
+### 1. Tóm tắt chức năng
+
+Use case ghi nhận việc người mua vé chọn ghế cụ thể hoặc chọn số lượng đối với hạng vé không đánh số, sau đó hệ thống kiểm tra lựa chọn có còn hợp lệ so với tồn kho vừa nạp hay không. Nếu lựa chọn rỗng hoặc không hợp lệ, client không phát sinh lời gọi máy chủ. Nếu hợp lệ, client dựng payload giữ chỗ và gọi `POST /api/booking/holds`. Backend không có endpoint riêng cho thao tác chọn.
+
+### 2. Đặc tả use case
+
+| Thuộc tính | Nội dung |
+|---|---|
+| ID | UC07-09 |
+| Tên | Chọn ghế hoặc số lượng vé không đánh số |
+| Mô tả | Người mua vé chọn ghế cụ thể (hạng vé có ghế) hoặc số lượng vé (hạng vé GA), với kiểm tra hợp lệ dựa trên tồn kho đã nạp trước khi gửi yêu cầu giữ chỗ. |
+| Tác nhân | Người mua vé |
+| Mức độ ưu tiên | Cao |
+| Tiền điều kiện | Đã chọn suất diễn (UC07-08); đã nạp tồn kho của suất diễn; hạng vé thuộc suất diễn có `SeatMapSectionId` (có ghế) hoặc không có (GA). |
+| Hậu điều kiện | Lựa chọn ghế/số lượng được giữ ở trạng thái client; nếu hợp lệ và người dùng tiếp tục, payload giữ chỗ được gửi tới `POST /api/booking/holds`. |
+| Luồng chính | 1. Client dựng payload giữ chỗ từ: `showId` đang chọn, danh sách `seatIds` đã chọn, `gaQuantities` đã chọn, dữ liệu tồn kho và danh sách hạng vé của suất diễn.<br>2. Hàm dựng payload kiểm tra tính hợp lệ và trả về `reason` nếu không hợp lệ.<br>3. Nếu có `reason`: client dừng, **không gọi API**, hiển thị thông báo tương ứng.<br>4. Nếu hợp lệ: sinh khoá idempotency theo nội dung payload.<br>5. Gọi `POST /api/booking/holds` với payload và khoá idempotency.<br>6. Nếu người dùng chưa đăng nhập: chuyển hướng `/auth?redirect=<đường-dẫn-đặt-vé>`, không gọi API.<br>7. Nếu thành công: lưu `holdId` + `showId` + `eventId` vào bộ nhớ client và chuyển sang trang thanh toán. |
+| Luồng thay thế | A1. Hạng vé GA: chọn số lượng theo từng bucket, không chọn ghế lẻ.<br>A2. Hạng vé có ghế: chọn `SeatDefinitionId`; nếu không chọn ghế lẻ thì dùng toàn bộ ghế của section.<br>A3. Nội dung payload không đổi khi retry: tái sử dụng khoá idempotency để backend trả lại kết quả cũ thay vì tạo giữ chỗ mới.<br>A4. Lỗi 401 khi gọi API: client chuyển hướng đăng nhập và giữ đường dẫn quay lại. |
+| Luồng ngoại lệ | E1. Lựa chọn rỗng (không ghế, không số lượng) → không gọi API.<br>E2. Ghế đã bị người khác giữ hoặc không còn `Available` → không gọi API, báo lựa chọn không còn hợp lệ.<br>E3. Số lượng vượt `Available` của bucket → không gọi API.<br>E4. Chưa đăng nhập → chuyển hướng `/auth`, không gọi API.<br>E5. Máy chủ trả lỗi giữ chỗ đang tồn tại cho cùng suất diễn → client khôi phục giữ chỗ cũ thay vì tạo mới. |
+| Quy tắc nghiệp vụ | R1. Kiểm tra hợp lệ diễn ra ở client dựa trên tồn kho đã nạp; máy chủ vẫn kiểm tra lại khi tạo giữ chỗ.<br>R2. Không gửi request khi lựa chọn rỗng hoặc không hợp lệ.<br>R3. Ghế lẻ chỉ áp dụng cho hạng vé có `SeatMapSectionId` khác `null`; hạng vé GA không được phân bổ ghế lẻ.<br>R4. Khoá idempotency dẫn xuất từ nội dung payload, không phải sinh ngẫu nhiên mỗi lần bấm.<br>R5. Backend không lưu lựa chọn ghế tạm thời ở bước này. |
+| Yêu cầu phi chức năng | P1. Dùng `AbortController` khi huỷ request để tránh cập nhật trạng thái cũ.<br>P2. Đặc tả chỉ mô tả hợp đồng dữ liệu và phía máy chủ; chi tiết trình bày giao diện **nằm ngoài phạm vi** tài liệu này.<br>P3. Ba message trong sequence là cấu trúc tĩnh — **Cần xác nhận** nếu cần đối chiếu chi tiết từng bước. |
+
+### 3. Sequence diagram
+
+![Sequence UC07-09 — Chọn ghế hoặc số lượng vé không đánh số](../../diagrams/sequence/by-usecase/seq-UC07-09.png)
+
+*File nguồn: [seq-UC07-09.drawio](../../diagrams/sequence/by-usecase/seq-UC07-09.drawio) — 3 message.*
+
+### 4. Bảng dữ liệu liên quan
+
+Use case này **không đọc/ghi trực tiếp** bảng nào ở backend.
+
+| Nguồn dữ liệu | API | UC liên quan |
+|---|---|---|
+| Ghế khả dụng theo suất diễn | `GET /api/inventory/shows/{showId}/availability` | UC07-05 |
+| Hạng vé và `SeatMapSectionId` của suất diễn | `GET /api/catalog/events/{id}` | UC07-02 |
+| Giữ chỗ (ghi) | `POST /api/booking/holds` | UC11-01 |
+
+Các bảng liên quan gián tiếp: `inventory_units` (ghế + trạng thái), `inventory_buckets` /
+`inventory_bucket_holds` (GA), `ticket_types` (`SeatMapSectionId` quyết định hạng vé có ghế hay GA).
+Chi tiết cột đã nêu ở UC07-05 và UC07-02.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. Không có endpoint riêng — chuỗi gọi API
+
+- **Method/đường dẫn:** không có route riêng cho UC07-09. Chuỗi liên quan:
+  - `GET /api/inventory/shows/{showId}/availability` (UC07-05)
+  - `POST /api/booking/holds` (UC11-01)
+- **Handler:** `InventoryEndpoints` availability, `BookingPublicEndpoints.CreateHoldAsync`.
+- **Quyền truy cập:** API đọc là public; `POST /api/booking/holds` yêu cầu đăng nhập.
+- **Request:** `CreateHoldBody(guid showId, SeatHoldBody[]? seats, GaHoldBody[]? gaItems)` kèm header `Idempotency-Key` (1..255 ký tự). Mỗi `SeatHoldBody` chứa một `inventoryUnitId`; mỗi `GaHoldBody` chứa `bucketId` và `quantity`.
+- **Response:** `201 Created` với `{ holdId, expiresAt, serverTime }`.
+- **Lỗi:** 400 (thiếu `showId`, thiếu idempotency key, hoặc không có ghế/GA nào), 401 (chưa đăng nhập), 409 (xung đột giữ chỗ).
+
+Các bước theo thứ tự:
+
+1. **Nạp tồn kho (chỉ đọc).** Dùng kết quả UC07-05: danh sách ghế `Available` và `Available` của từng bucket.
+2. **Dựng payload ở client.**
+   - Hạng vé có ghế: danh sách `inventoryUnitId` tương ứng các ghế đã chọn.
+   - Hạng vé GA: danh sách `{ bucketId, quantity }` cho từng hạng vé đã chọn số lượng.
+3. **Kiểm tra hợp lệ.** Nếu không có ghế nào và không có GA nào, hoặc ghế không còn `Available`, hoặc số lượng vượt `Available` → dừng, không gọi API.
+4. **Sinh khoá idempotency** từ nội dung payload (JSON đã chuẩn hoá), để retry cùng nội dung trả về cùng kết quả.
+5. **Gọi API giữ chỗ (ghi).**
+
+```sql
+-- Tương đương: bước 5 (phần máy chủ của UC11-01, chỉ để định vị)
+INSERT INTO holds ("Id", "ShowId", "ExpiresAt", "Status", "CreatedAt")
+VALUES (@holdId, @showId, @expiresAt, 'Active', @now);
+
+INSERT INTO hold_items ("Id", "HoldId", "InventoryUnitId", ...)
+VALUES (@itemId, @holdId, @inventoryUnitId, ...);
+
+UPDATE inventory_units
+SET "Status" = 'Held', "ActiveHoldId" = @holdId, "HoldExpiresAt" = @expiresAt, "Version" = "Version" + 1
+WHERE "Id" = @inventoryUnitId AND "Status" = 'Available';
+```
+
+6. **Kết thúc use case.** Việc ghi tồn kho và tạo đơn thuộc UC11-01/UC11-05, không thuộc UC07-09.
 
 ---
 
 ## Ghi chú chung
 
-- Cả 3 UC thuộc nhóm 07 đều là **chỉ đọc** phía máy chủ; không có DML nào ở tầng application. Hai bước
-  trung gian ở phía client (chọn suất diễn, chọn ghế hoặc số lượng vé không đánh số) thuộc UC11-01 và
-  được đặc tả ở nhóm 11, không phải hành vi của nhóm 07.
-- Các truy vấn được mô tả bằng lời; project dùng EF Core nên báo cáo không trích lại câu lệnh SQL
-  do framework sinh ra.
+- Cả 6 UC thuộc nhóm 07 đều là **chỉ đọc** phía máy chủ; không có DML nào ở tầng application. Riêng
+  UC07-08 và UC07-09 dẫn tới `POST /api/booking/holds` (thuộc UC11-01) và khối SQL ở mục 5.1 của
+  UC07-09 chỉ nêu để định vị, không phải hành vi của UC07-09.
+- Các câu SQL là **tương đương/minh hoạ**, không phải SQL ghi lại từ runtime; project dùng EF Core.
 - Ràng buộc FK thật đã kiểm tra trên database: `event_category_assignments.CategoryId → event_categories(Id)`,
   `event_category_assignments.EventId → events(Id)`, `shows.EventId → events(Id)`,
   `ticket_types.ShowId → shows(Id)`.

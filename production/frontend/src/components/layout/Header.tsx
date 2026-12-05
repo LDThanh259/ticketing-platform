@@ -116,7 +116,7 @@ export default function Header({
 
   const currentRoute = location.pathname
   const isCatalog = currentRoute === '/catalog'
-  const isFocusedPage = /^\/(account|checkout|payment)(\/|$)/.test(currentRoute)
+  const isAccountPage = currentRoute.startsWith('/account')
   const isControlled = searchValue !== undefined
   useEffect(() => {
     if (!isControlled && isCatalog) setLocalSearch(new URLSearchParams(location.search).get('q') ?? '')
@@ -202,7 +202,7 @@ export default function Header({
     <header className="sticky top-0 z-50 bg-gradient-to-b from-brand-header to-brand-dim shadow-lg shadow-black/20">
       <div className="mx-auto max-w-page px-4">
         {/* -------- top bar -------- */}
-        <div className="flex h-16 items-center justify-between gap-3">
+        <div className={`flex items-center justify-between gap-3 ${isCatalog ? 'h-[72px]' : 'h-16'}`}>
           {/* logo */}
           <a
             href="/"
@@ -213,26 +213,27 @@ export default function Header({
             }}
             className="flex shrink-0 items-center gap-2"
           >
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-deep to-blue-brand shadow-glow">
+            <span className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-deep to-blue-brand shadow-glow ${isCatalog ? 'hidden' : ''}`}>
               <Ticket className="h-5 w-5 -rotate-45 text-white" />
             </span>
-            <span className="text-2xl font-black tracking-tight text-white">
+            <span className={`font-black tracking-tight text-white ${isCatalog ? 'text-[30px] tracking-[-0.06em]' : 'text-2xl'}`}>
               ticketbox
             </span>
           </a>
 
           {/* search (desktop) */}
           <div className="hidden flex-1 justify-center px-4 lg:flex">
-            <form onSubmit={submitSearch} className="relative w-full max-w-md">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
+            <form onSubmit={submitSearch} className={`relative w-full ${isCatalog ? 'max-w-xl' : 'max-w-md'}`}>
+              <Search className={`pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 ${isCatalog ? 'text-slate-500' : 'text-white/60'}`} />
               <input
                 type="text"
                 aria-label="Tìm kiếm sự kiện"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Bạn tìm gì hôm nay?"
-                className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-11 pr-4 text-sm text-white outline-none transition placeholder-white/50 focus:border-brand focus:bg-white/15 focus:ring-2 focus:ring-white/50"
+                className={`w-full py-2.5 pl-11 text-sm outline-none transition focus:ring-2 focus:ring-white/50 ${isCatalog ? 'rounded-xl bg-white pr-24 text-slate-800 placeholder:text-slate-500' : 'rounded-full border border-white/15 bg-white/10 pr-4 text-white placeholder-white/50 focus:border-brand focus:bg-white/15'}`}
               />
+              {isCatalog && <button type="submit" className="absolute inset-y-0 right-0 rounded-r-xl border-l border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Tìm kiếm</button>}
             </form>
           </div>
 
@@ -252,7 +253,7 @@ export default function Header({
                 e.preventDefault()
                 navigate('/create')
               }}
-              className="hidden items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-sm font-bold text-black transition hover:brightness-110 md:inline-flex"
+              className={`hidden items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold transition md:inline-flex ${isCatalog ? 'border border-white/70 bg-white/5 text-white hover:bg-white/15' : 'bg-brand text-black hover:brightness-110'}`}
             >
               <Plus className="h-4 w-4" strokeWidth={3} />
               Tạo sự kiện
@@ -265,9 +266,10 @@ export default function Header({
                 e.preventDefault()
                 navigate('/my-tickets')
               }}
-              className="hidden h-9 w-9 place-items-center rounded-full text-white/90 transition hover:bg-white/10 sm:flex"
+              className={`hidden h-9 place-items-center rounded-full text-white/90 transition hover:bg-white/10 sm:flex ${isCatalog ? 'w-auto gap-2 px-2 text-sm font-semibold' : 'w-9'}`}
             >
               <Ticket className="h-5 w-5" />
+              {isCatalog && <span>Vé của tôi</span>}
             </a>
 
             <button
@@ -281,7 +283,7 @@ export default function Header({
               className="hidden h-9 items-center gap-1 rounded-full px-3 text-sm font-semibold text-white/90 transition hover:bg-white/10 sm:flex"
             >
               <User className="h-4 w-4" />
-              {isAuthenticated ? accountLabel : 'Đăng nhập | Đăng ký'}
+              {isCatalog ? 'Tài khoản' : isAuthenticated ? accountLabel : 'Đăng nhập | Đăng ký'}
             </button>
 
             <button
@@ -371,7 +373,7 @@ export default function Header({
         </div>
 
         {/* -------- category nav (desktop) -------- */}
-        <nav className={`hidden border-t border-white/5 lg:block ${isFocusedPage ? '!hidden' : ''}`}>
+        <nav className={`hidden border-t border-white/5 lg:block ${isCatalog || isAccountPage ? '!hidden' : ''}`}>
           <div className="flex items-center justify-between gap-2">
             {canScrollPrev && (
               <button
@@ -436,7 +438,7 @@ export default function Header({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Bạn tìm gì hôm nay?"
-                className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-11 pr-4 text-sm text-white placeholder-white/50 outline-none focus:border-brand"
+                className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-4 pr-4 text-sm text-white placeholder-white/50 outline-none focus:border-brand"
               />
             </form>
             <ul className="grid grid-cols-2 gap-1">

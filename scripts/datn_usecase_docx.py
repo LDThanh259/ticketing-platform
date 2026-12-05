@@ -457,8 +457,8 @@ def render_lines(doc, lines, ctx, base_dir=None, table_caption=None,
                 i = j + 1
             else:
                 i += 1
-            add_inline_figure(doc, base_dir / rel if base_dir else rel,
-                              alt, source, ctx, base_dir, desc=pending_desc)
+            add_landscape_figure(doc, base_dir / rel if base_dir else rel,
+                                 alt, source, ctx, base_dir, desc=pending_desc)
             pending_desc = None
             continue
 
@@ -545,23 +545,6 @@ def add_landscape_figure(doc, image_path, alt, source, ctx, base_dir=None,
     if source:
         add_note(doc, source, base_dir=base_dir)
     new_section(doc, landscape=False)
-
-
-def add_inline_figure(doc, image_path, alt, source, ctx, base_dir=None,
-                      max_w=16.5, max_h=11.5, desc=None):
-    """Ảnh đặt thẳng trong luồng văn bản.
-
-    Dùng cho sequence diagram của từng use case: ảnh không còn chiếm trọn một
-    trang ngang riêng, nhờ đó tiết kiệm khoảng một trang cho mỗi use case mà
-    không phải cắt nội dung.
-    """
-    add_picture_fitted(doc, image_path, max_w, max_h,
-                       alt=f"{alt}. {desc}" if desc else alt)
-    add_caption(doc, ctx.next_fig(), alt)
-    if desc:
-        add_description(doc, desc, base_dir=base_dir)
-    if source:
-        add_note(doc, source, base_dir=base_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -724,9 +707,8 @@ def render_usecase_chapter(doc, md_paths, docx_dir, fig_no=0, tbl_no=0,
         _heading(doc, 2, f"{chapter}.{section_no} Nhóm {code} — {name}")
         section_no += 1
         _para(doc, f"Nhóm {code} gồm {len(items)} use case được chọn trong catalog "
-                   f"đã duyệt. Sơ đồ use case của nhóm đặt trên trang ngang bên dưới và hiển thị "
-                   f"toàn bộ use case của nhóm; sau đó là đặc tả và sequence diagram riêng của "
-                   f"từng use case được nêu ở mục 4.0.",
+                   f"đã duyệt. Sơ đồ use case của nhóm đặt trên trang ngang bên dưới; "
+                   f"sau đó là đặc tả và sequence diagram riêng của từng use case.",
               indent=1.0)
         add_landscape_figure(
             doc, figures_dir / diagram,
@@ -762,12 +744,6 @@ def render_uc(doc, block, ctx):
             caption = f"Đặc tả use case {block['id']}"
         desc = None
         if title.startswith("3."):
-            # Nếu mục 3 đã có đoạn văn mô tả tự viết thì không thêm mô tả máy sinh
-            # (tránh lặp hai đoạn mô tả cho cùng một hình).
-            prose = [ln for ln in body
-                     if ln.strip() and not IMAGE_RE.match(ln.strip())
-                     and not SOURCE_RE.match(ln.strip())]
-            if not prose:
-                desc = describe_sequence(seq_drawio, block["name"])
+            desc = describe_sequence(seq_drawio, block["name"])
         render_lines(doc, body, ctx, base_dir=base, table_caption=caption,
                      image_desc=desc)

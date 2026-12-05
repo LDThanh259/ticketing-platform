@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { checkoutStorage } from '../checkout/checkoutStorage';
 import { OrderStatusCard } from './OrderStatusCard';
 import './payment.css';
@@ -21,7 +21,8 @@ export function PaymentReturnPage() {
         <p className="payment-eyebrow">VNPay</p>
         <h1>Đã quay lại từ VNPay</h1>
         <p className="payment-muted">
-          Chúng tôi đang kiểm tra kết quả thanh toán. Hãy kiểm tra trạng thái đơn bên dưới trước khi thanh toán lại.
+          Kết quả trên trình duyệt chỉ mang tính thông báo. Máy chủ xác nhận thanh toán qua IPN của VNPay nên trạng
+          thái dưới đây được đọc lại từ máy chủ, không suy ra từ tham số URL.
         </p>
 
         {orderId ? (
@@ -32,8 +33,6 @@ export function PaymentReturnPage() {
             thái thanh toán.
           </p>
         )}
-
-        {!orderId && <Link to="/account/tickets" className="inline-flex min-h-11 items-center text-sm font-semibold text-accent">Kiểm tra ví vé</Link>}
 
         <dl className="payment-fields">
           <div><dt>Mã giao dịch VNPay</dt><dd>{params.get('vnp_TxnRef') ?? '-'}</dd></div>

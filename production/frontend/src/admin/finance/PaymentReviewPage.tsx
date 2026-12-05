@@ -1,19 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Bell,
-  BellOff,
-  CheckCircle2,
-  Clock3,
-  Copy,
-  RefreshCw,
-  Wallet,
-} from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, CheckCircle2, Clock3, Copy, RefreshCw, Wallet } from 'lucide-react';
 import { ApiError } from '../../shared/apiTypes';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { formatMinor } from '../../shared/money';
 import { useAuth } from '../../shared/auth';
-import { KpiCard, KpiRow, PageHeader, DataState, Pagination, StatusBadge } from '../ui';
+import { DataState, Pagination, StatusBadge } from '../ui';
 
 const API = '/api/admin/payment-exceptions';
 const PAGE_SIZE = 25;
@@ -62,10 +53,8 @@ type PaymentException = {
 type ExceptionList = { items: PaymentException[]; total: number; page: number; pageSize: number };
 type ReviewResult = { providerStatus: string; outcome: string; detail?: string | null };
 
-const fieldClass =
-  'min-h-11 rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
-const buttonClass =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60';
+const fieldClass = 'min-h-11 rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
+const buttonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60';
 
 export function PaymentReviewPage() {
   const { hasPermission } = useAuth();
@@ -87,36 +76,29 @@ export function PaymentReviewPage() {
   const [overrideCheckedIn, setOverrideCheckedIn] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
 
-  const selected = useMemo(
-    () => items.find((item) => item.exceptionId === selectedId) ?? null,
-    [items, selectedId]
-  );
+  const selected = useMemo(() => items.find((item) => item.exceptionId === selectedId) ?? null, [items, selectedId]);
 
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError('');
-      try {
-        const query = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
-        if (status) query.set('status', status);
-        if (type) query.set('type', type);
-        if (manualOnly) query.set('requiresManualReview', 'true');
-        if (excludeAcknowledged) query.set('excludeAcknowledged', 'true');
-        const result = await apiFetch<ExceptionList>(`${API}?${query}`, { signal });
-        setItems(result.items);
-        setTotal(result.total);
-        setSelectedId((current) =>
-          result.items.some((item) => item.exceptionId === current) ? current : null
-        );
-      } catch (cause) {
-        if (signal?.aborted) return;
-        setError(messageOf(cause, 'Không tải được hàng chờ thanh toán.'));
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [excludeAcknowledged, manualOnly, page, status, type]
-  );
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError('');
+    try {
+      const query = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+      if (status) query.set('status', status);
+      if (type) query.set('type', type);
+      if (manualOnly) query.set('requiresManualReview', 'true');
+      if (excludeAcknowledged) query.set('excludeAcknowledged', 'true');
+      const result = await apiFetch<ExceptionList>(`${API}?${query}`, { signal });
+      setItems(result.items);
+      setTotal(result.total);
+      setSelectedId((current) => result.items.some((item) => item.exceptionId === current)
+        ? current : result.items[0]?.exceptionId ?? null);
+    } catch (cause) {
+      if (signal?.aborted) return;
+      setError(messageOf(cause, 'Không tải được hàng chờ thanh toán.'));
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [excludeAcknowledged, manualOnly, page, status, type]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -124,9 +106,7 @@ export function PaymentReviewPage() {
     return () => controller.abort();
   }, [load]);
 
-  const refresh = () => {
-    void load();
-  };
+  const refresh = () => { void load(); };
 
   const closeRefundForm = () => {
     setRefundOpen(false);
@@ -141,9 +121,7 @@ export function PaymentReviewPage() {
     setError('');
     setNotice('');
     try {
-      const result = await apiFetch<ReviewResult>(`${API}/${selected.exceptionId}/reconcile`, {
-        method: 'POST',
-      });
+      const result = await apiFetch<ReviewResult>(`${API}/${selected.exceptionId}/reconcile`, { method: 'POST' });
       setNotice(reviewMessage(result));
       await load();
     } catch (cause) {
@@ -163,11 +141,9 @@ export function PaymentReviewPage() {
         method: 'POST',
         body: JSON.stringify({ acknowledged }),
       });
-      setNotice(
-        acknowledged
-          ? 'Đã tiếp nhận mục này. Payment vẫn chờ đối soát; Telegram tiếp tục báo nếu còn mục chưa được tiếp nhận.'
-          : 'Đã bật lại cảnh báo cho mục này.'
-      );
+      setNotice(acknowledged
+        ? 'Đã tiếp nhận mục này. Payment vẫn chờ đối soát; Telegram tiếp tục báo nếu còn mục chưa được tiếp nhận.'
+        : 'Đã bật lại cảnh báo cho mục này.');
       await load();
     } catch (cause) {
       setError(messageOf(cause, 'Không cập nhật được trạng thái tiếp nhận.'));
@@ -197,11 +173,9 @@ export function PaymentReviewPage() {
         }
       );
       closeRefundForm();
-      setNotice(
-        result.requiresManualReview
-          ? 'Yêu cầu hoàn tiền đã được ghi nhận và vẫn cần rà soát thủ công.'
-          : 'Yêu cầu hoàn tiền đã được gửi; trạng thái sẽ cập nhật sau khi cổng xác nhận.'
-      );
+      setNotice(result.requiresManualReview
+        ? 'Yêu cầu hoàn tiền đã được ghi nhận và vẫn cần rà soát thủ công.'
+        : 'Yêu cầu hoàn tiền đã được gửi; trạng thái sẽ cập nhật sau khi cổng xác nhận.');
       await load();
     } catch (cause) {
       setError(messageOf(cause, 'Không gửi được yêu cầu hoàn tiền.'));
@@ -210,80 +184,38 @@ export function PaymentReviewPage() {
     }
   };
 
-  const canReconcile = Boolean(
-    selected &&
-    selected.status === 'Pending' &&
-    (selected.type === PAYMENT_REVIEW || selected.type === AMOUNT_MISMATCH) &&
-    (selected.requiresManualReview ||
-      selected.paymentAttemptRequiresManualReview ||
-      selected.type === PAYMENT_REVIEW)
-  );
-  const canAcknowledge = Boolean(
-    selected &&
-    selected.status === 'Pending' &&
-    (selected.requiresManualReview ||
-      selected.paymentAttemptRequiresManualReview ||
-      selected.type === PAYMENT_REVIEW)
-  );
-  const canRefund = Boolean(
-    hasPermission(PAYMENT_REFUND_PERMISSION) &&
-    selected &&
-    selected.status === 'Pending' &&
-    selected.type === PAYMENT_REVIEW &&
-    ['Paid', 'UnknownPendingReconciliation'].includes(selected.paymentStatus)
-  );
+  const canReconcile = Boolean(selected && selected.status === 'Pending'
+    && (selected.type === PAYMENT_REVIEW || selected.type === AMOUNT_MISMATCH)
+    && (selected.requiresManualReview || selected.paymentAttemptRequiresManualReview || selected.type === PAYMENT_REVIEW));
+  const canAcknowledge = Boolean(selected && selected.status === 'Pending'
+    && (selected.requiresManualReview || selected.paymentAttemptRequiresManualReview || selected.type === PAYMENT_REVIEW));
+  const canRefund = Boolean(hasPermission(PAYMENT_REFUND_PERMISSION) && selected && selected.status === 'Pending'
+    && selected.type === PAYMENT_REVIEW
+    && ['Paid', 'UnknownPendingReconciliation'].includes(selected.paymentStatus));
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <section className="t-stack" aria-labelledby="payment-review-heading">
-      <PageHeader
-        eyebrow="Tài chính"
-        title={<span id="payment-review-heading">Rà soát thanh toán</span>}
-        description="Ưu tiên các khoản sai lệch và yêu cầu cần xử lý."
-        actions={
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={refresh}
-            disabled={loading || working}
-          >
-            <RefreshCw size={16} /> Tải lại
-          </button>
-        }
-      />
-      <KpiRow>
-        <KpiCard label="Mục cần rà soát" value={loading ? '…' : error ? '—' : total} />
-        <KpiCard label="Đã tải" value={loading ? '…' : items.length} />
-        <KpiCard label="Trang" value={`${page} / ${pageCount}`} />
-      </KpiRow>
-      {error && (
-        <div className="ui-error-banner" role="alert">
-          {error}
+    <section className="space-y-5" aria-labelledby="payment-review-heading">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Vận hành · tài chính</p>
+          <h1 id="payment-review-heading" className="mt-1 text-2xl font-bold text-ink">Rà soát thanh toán</h1>
+          <p className="mt-1 max-w-3xl text-sm text-muted">
+            Kiểm tra các giao dịch bị giữ lại. Đối soát sẽ hỏi cổng thanh toán và chỉ cập nhật trạng thái qua kết quả đã xác minh.
+          </p>
         </div>
-      )}
-      {notice && (
-        <div
-          className="rounded-lg border border-accent/40 bg-accent/10 p-3 text-sm text-ink"
-          role="status"
-        >
-          {notice}
-        </div>
-      )}
+        <button type="button" className={buttonClass} onClick={refresh} disabled={loading || working}>
+          <RefreshCw size={16} aria-hidden="true" /> Tải lại
+        </button>
+      </header>
 
-      <section
-        className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-2 xl:grid-cols-4"
-        aria-label="Bộ lọc hàng chờ"
-      >
+      {error && <div className="ui-error-banner" role="alert">{error}</div>}
+      {notice && <div className="rounded-lg border border-accent/40 bg-accent/10 p-3 text-sm text-ink" role="status">{notice}</div>}
+
+      <section className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Bộ lọc hàng chờ">
         <label className="grid gap-1 text-sm font-semibold text-ink">
           Trạng thái
-          <select
-            className={fieldClass}
-            value={status}
-            onChange={(event) => {
-              setPage(1);
-              setStatus(event.target.value);
-            }}
-          >
+          <select className={fieldClass} value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
             <option value="Pending">Đang chờ</option>
             <option value="Resolved">Đã xử lý</option>
             <option value="Refunded">Đã hoàn tiền</option>
@@ -292,14 +224,7 @@ export function PaymentReviewPage() {
         </label>
         <label className="grid gap-1 text-sm font-semibold text-ink">
           Loại ngoại lệ
-          <select
-            className={fieldClass}
-            value={type}
-            onChange={(event) => {
-              setPage(1);
-              setType(event.target.value);
-            }}
-          >
+          <select className={fieldClass} value={type} onChange={(event) => { setPage(1); setType(event.target.value); }}>
             <option value="">Tất cả loại</option>
             <option value={PAYMENT_REVIEW}>Cần kiểm tra thanh toán</option>
             <option value={AMOUNT_MISMATCH}>Sai lệch số tiền</option>
@@ -307,84 +232,42 @@ export function PaymentReviewPage() {
           </select>
         </label>
         <label className="t-check-row self-end">
-          <input
-            className="size-4 accent-current"
-            type="checkbox"
-            checked={manualOnly}
-            onChange={(event) => {
-              setPage(1);
-              setManualOnly(event.target.checked);
-            }}
-          />
+          <input className="size-4 accent-current" type="checkbox" checked={manualOnly} onChange={(event) => { setPage(1); setManualOnly(event.target.checked); }} />
           Chỉ việc cần rà soát
         </label>
         <label className="t-check-row self-end">
-          <input
-            className="size-4 accent-current"
-            type="checkbox"
-            checked={excludeAcknowledged}
-            onChange={(event) => {
-              setPage(1);
-              setExcludeAcknowledged(event.target.checked);
-            }}
-          />
+          <input className="size-4 accent-current" type="checkbox" checked={excludeAcknowledged} onChange={(event) => { setPage(1); setExcludeAcknowledged(event.target.checked); }} />
           Ẩn mục đã tiếp nhận
         </label>
       </section>
 
-      <div className="grid min-w-0 gap-6">
-        <section
-          hidden={!!selected}
-          className="rounded-xl border border-border bg-surface p-4"
-          aria-labelledby="payment-queue-heading"
-        >
+      <div className="grid items-start gap-4 lg:grid-cols-1 xl:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
+        <section className="rounded-xl border border-border bg-surface p-4" aria-labelledby="payment-queue-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="payment-queue-heading" className="t-panel-t">
-              Hàng chờ xử lý
-            </h2>
+            <h2 id="payment-queue-heading" className="t-panel-t">Hàng chờ xử lý</h2>
             <span className="text-sm text-muted">{total.toLocaleString('vi-VN')} mục</span>
           </div>
-          {loading ? (
-            <DataState tone="loading" title="Đang tải giao dịch…" />
-          ) : items.length === 0 ? (
-            <DataState
-              tone="empty"
-              title="Không có ngoại lệ phù hợp"
-              description="Nới bộ lọc hoặc tải lại hàng chờ để thử lại."
-            />
+          {loading ? <DataState tone="loading" title="Đang tải giao dịch…" /> : items.length === 0 ? (
+            <DataState tone="empty" title="Không có ngoại lệ phù hợp" description="Nới bộ lọc hoặc tải lại hàng chờ để thử lại." />
           ) : (
             <ul className="mt-3 space-y-2">
               {items.map((item) => (
                 <li key={item.exceptionId}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedId(item.exceptionId);
-                      setNotice('');
-                      closeRefundForm();
-                    }}
+                    onClick={() => { setSelectedId(item.exceptionId); setNotice(''); closeRefundForm(); }}
                     aria-pressed={item.exceptionId === selectedId}
                     className={`w-full rounded-lg border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${item.exceptionId === selectedId ? 'border-accent bg-accent/10' : 'border-border bg-base hover:border-accent/60'}`}
                   >
                     <span className="flex flex-wrap items-start justify-between gap-2">
                       <span className="min-w-0">
-                        <span className="block break-all text-sm font-bold text-ink">
-                          Đơn {shortId(item.orderId)}
-                        </span>
-                        <span className="mt-1 block text-sm text-muted">
-                          {typeLabel(item.type)} · {item.provider}
-                        </span>
+                        <span className="block break-all text-sm font-bold text-ink">Đơn {shortId(item.orderId)}</span>
+                        <span className="mt-1 block text-sm text-muted">{typeLabel(item.type)} · {item.provider}</span>
                       </span>
-                      <span className="shrink-0">
-                        <StatusBadge tone={statusTone(item.status)}>
-                          {statusLabel(item.status)}
-                        </StatusBadge>
-                      </span>
+                      <span className="shrink-0"><StatusBadge tone={statusTone(item.status)}>{statusLabel(item.status)}</StatusBadge></span>
                     </span>
                     <span className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span className="font-semibold text-ink">
-                        {formatMinor(item.amountMinor, item.currency)}
-                      </span>
+                      <span className="font-semibold text-ink">{formatMinor(item.amountMinor, item.currency)}</span>
                       <span className="text-muted">{formatDate(item.createdAt)}</span>
                     </span>
                   </button>
@@ -396,186 +279,82 @@ export function PaymentReviewPage() {
             <Pagination
               page={page}
               pageCount={pageCount}
-              onChange={(next) => {
-                if (!loading) setPage(next);
-              }}
+              onChange={(next) => { if (!loading) setPage(next); }}
               summary={`Trang ${page} / ${pageCount}`}
             />
           </div>
         </section>
 
-        <section
-          hidden={!selected}
-          className="rounded-xl border border-border bg-surface p-6 lg:sticky lg:top-4 lg:self-start"
-          aria-labelledby="payment-detail-heading"
-        >
-          <button
-            className="btn btn-secondary mb-4"
-            onClick={() => {
-              setSelectedId(null);
-              closeRefundForm();
-            }}
-          >
-            ← Về hàng chờ thanh toán
-          </button>
-          <h2 id="payment-detail-heading" className="t-panel-t">
-            Chi tiết và thao tác
-          </h2>
-          {error && (
-            <div className="ui-error-banner mt-4" role="alert">
-              {error}
-            </div>
-          )}
+        <section className="rounded-xl border border-border bg-surface p-4 lg:sticky lg:top-4 lg:self-start" aria-labelledby="payment-detail-heading">
+          <h2 id="payment-detail-heading" className="t-panel-t">Chi tiết và thao tác</h2>
+          {error && <div className="ui-error-banner mt-4" role="alert">{error}</div>}
           {!selected ? (
             <p className="mt-4 text-sm text-muted">Chọn một mục trong hàng chờ để xem chi tiết.</p>
           ) : (
             <>
               <div className="mt-4 flex items-start gap-3">
-                <span
-                  className="rounded-lg bg-amber-500/10 p-2 text-[color:var(--t-warn)]"
-                  aria-hidden="true"
-                >
-                  {selected.requiresManualReview || selected.paymentAttemptRequiresManualReview ? (
-                    <AlertTriangle size={20} />
-                  ) : (
-                    <Clock3 size={20} />
-                  )}
+                <span className="rounded-lg bg-amber-500/10 p-2 text-[color:var(--t-warn)]" aria-hidden="true">
+                  {selected.requiresManualReview || selected.paymentAttemptRequiresManualReview
+                    ? <AlertTriangle size={20} /> : <Clock3 size={20} />}
                 </span>
                 <div className="min-w-0">
                   <p className="font-bold text-ink">{typeLabel(selected.type)}</p>
-                  <p className="mt-1 text-sm text-muted">
-                    {statusLabel(selected.status)} · {paymentStatusLabel(selected.paymentStatus)}
-                  </p>
+                  <p className="mt-1 text-sm text-muted">{statusLabel(selected.status)} · {paymentStatusLabel(selected.paymentStatus)}</p>
                 </div>
               </div>
 
               <dl className="mt-4 grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2">
                 <Detail label="Mã đơn" value={selected.orderId} />
                 <Detail label="Lần thử thanh toán" value={selected.paymentAttemptId} />
-                <Detail
-                  label="Số tiền dự kiến"
-                  value={formatMinor(selected.amountMinor, selected.currency)}
-                />
-                <Detail
-                  label="Số tiền cổng báo"
-                  value={
-                    selected.actualAmountMinor == null
-                      ? '—'
-                      : formatMinor(
-                          selected.actualAmountMinor,
-                          selected.actualCurrency ?? selected.currency
-                        )
-                  }
-                />
+                <Detail label="Số tiền dự kiến" value={formatMinor(selected.amountMinor, selected.currency)} />
+                <Detail label="Số tiền cổng báo" value={selected.actualAmountMinor == null ? '—' : formatMinor(selected.actualAmountMinor, selected.actualCurrency ?? selected.currency)} />
                 <Detail label="Cổng thanh toán" value={selected.provider} />
                 <Detail label="Số lần đối soát" value={String(selected.reconciliationAttempts)} />
                 <Detail label="Tạo lúc" value={formatDate(selected.createdAt)} />
-                <Detail
-                  label="Mã tham chiếu thanh toán"
-                  value={selected.providerReference}
-                  copyable
-                />
-                {selected.providerRefundReference && (
-                  <Detail
-                    label="Mã tham chiếu hoàn tiền"
-                    value={selected.providerRefundReference}
-                    copyable
-                  />
-                )}
-                {selected.providerEventKey && (
-                  <Detail
-                    label="Sự kiện từ cổng thanh toán"
-                    value={selected.providerEventKey}
-                    copyable
-                  />
-                )}
+                <Detail label="Mã tham chiếu thanh toán" value={selected.providerReference} copyable />
+                {selected.providerRefundReference && <Detail label="Mã tham chiếu hoàn tiền" value={selected.providerRefundReference} copyable />}
+                {selected.providerEventKey && <Detail label="Sự kiện từ cổng thanh toán" value={selected.providerEventKey} copyable />}
               </dl>
 
               {(selected.reason || selected.reconciliationNote) && (
                 <div className="mt-4 space-y-3 rounded-lg border border-border bg-base p-3 text-sm">
-                  {selected.reason && (
-                    <div>
-                      <p className="font-semibold text-ink">Lý do</p>
-                      <p className="mt-1 break-words text-muted">{selected.reason}</p>
-                    </div>
-                  )}
-                  {selected.reconciliationNote && (
-                    <div>
-                      <p className="font-semibold text-ink">Ghi chú đối soát</p>
-                      <p className="mt-1 break-words text-muted">{selected.reconciliationNote}</p>
-                    </div>
-                  )}
+                  {selected.reason && <div><p className="font-semibold text-ink">Lý do</p><p className="mt-1 break-words text-muted">{selected.reason}</p></div>}
+                  {selected.reconciliationNote && <div><p className="font-semibold text-ink">Ghi chú đối soát</p><p className="mt-1 break-words text-muted">{selected.reconciliationNote}</p></div>}
                 </div>
               )}
 
               {selected.manualReviewAcknowledgedAt && (
-                <p
-                  className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-ink"
-                  role="status"
-                >
-                  Đã tiếp nhận lúc {formatDate(selected.manualReviewAcknowledgedAt)}. Trạng thái
-                  thanh toán vẫn cần đối soát.
+                <p className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-ink" role="status">
+                  Đã tiếp nhận lúc {formatDate(selected.manualReviewAcknowledgedAt)}. Trạng thái thanh toán vẫn cần đối soát.
                 </p>
               )}
 
               <div className="mt-4 space-y-3 border-t border-border pt-4">
                 {canAcknowledge && (
-                  <button
-                    type="button"
-                    className={buttonClass + ' w-full'}
-                    onClick={() => void setAcknowledged(!selected.manualReviewAcknowledgedAt)}
-                    disabled={working || loading}
-                  >
-                    {selected.manualReviewAcknowledgedAt ? (
-                      <>
-                        <Bell size={16} aria-hidden="true" /> Bật lại nhắc Telegram
-                      </>
-                    ) : (
-                      <>
-                        <BellOff size={16} aria-hidden="true" /> Đã tiếp nhận, ngừng nhắc mục này
-                      </>
-                    )}
+                  <button type="button" className={buttonClass + ' w-full'} onClick={() => void setAcknowledged(!selected.manualReviewAcknowledgedAt)} disabled={working || loading}>
+                    {selected.manualReviewAcknowledgedAt
+                      ? <><Bell size={16} aria-hidden="true" /> Bật lại nhắc Telegram</>
+                      : <><BellOff size={16} aria-hidden="true" /> Đã tiếp nhận, ngừng nhắc mục này</>}
                   </button>
                 )}
                 {canReconcile && (
-                  <button
-                    type="button"
-                    className="btn btn-primary min-h-11 w-full"
-                    onClick={() => void reconcile()}
-                    disabled={working || loading}
-                  >
+                  <button type="button" className="btn btn-primary min-h-11 w-full" onClick={() => void reconcile()} disabled={working || loading}>
                     <RefreshCw size={16} aria-hidden="true" />
                     {working ? 'Đang hỏi cổng thanh toán…' : 'Đối soát lại với cổng thanh toán'}
                   </button>
                 )}
                 {canRefund && !refundOpen && (
-                  <button
-                    type="button"
-                    className={buttonClass + ' w-full'}
-                    onClick={() => setRefundOpen(true)}
-                    disabled={working || loading}
-                  >
+                  <button type="button" className={buttonClass + ' w-full'} onClick={() => setRefundOpen(true)} disabled={working || loading}>
                     <Wallet size={16} aria-hidden="true" /> Yêu cầu hoàn toàn bộ
                   </button>
                 )}
                 {canRefund && refundOpen && (
-                  <form
-                    className="space-y-3 rounded-lg border border-border bg-base p-3"
-                    onSubmit={(event) => void requestRefund(event)}
-                  >
+                  <form className="space-y-3 rounded-lg border border-border bg-base p-3" onSubmit={(event) => void requestRefund(event)}>
                     <p className="text-sm font-semibold text-ink">Gửi yêu cầu hoàn toàn bộ</p>
-                    <p className="text-sm text-muted">
-                      Yêu cầu này gọi cổng thanh toán. Nếu chưa xác minh được kết quả, giao dịch sẽ
-                      tiếp tục nằm trong hàng chờ.
-                    </p>
+                    <p className="text-sm text-muted">Yêu cầu này gọi cổng thanh toán. Nếu chưa xác minh được kết quả, giao dịch sẽ tiếp tục nằm trong hàng chờ.</p>
                     <label className="grid gap-1 text-sm font-semibold text-ink">
                       Nhóm lý do
-                      <select
-                        className={fieldClass}
-                        value={refundReason}
-                        onChange={(event) => setRefundReason(event.target.value)}
-                        required
-                      >
+                      <select className={fieldClass} value={refundReason} onChange={(event) => setRefundReason(event.target.value)} required>
                         <option value="SystemError">Lỗi hệ thống</option>
                         <option value="BuyerRequested">Khách yêu cầu</option>
                         <option value="OrganizerCancelled">Ban tổ chức hủy</option>
@@ -583,72 +362,34 @@ export function PaymentReviewPage() {
                     </label>
                     <label className="grid gap-1 text-sm font-semibold text-ink">
                       Lý do xử lý
-                      <textarea
-                        className="min-h-24 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                        value={refundNote}
-                        onChange={(event) => setRefundNote(event.target.value)}
-                        maxLength={1000}
-                        required
-                      />
+                      <textarea className="min-h-24 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" value={refundNote} onChange={(event) => setRefundNote(event.target.value)} maxLength={1000} required />
                     </label>
                     <label className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-ink">
-                      <input
-                        className="mt-0.5 size-4 shrink-0 accent-current"
-                        type="checkbox"
-                        checked={overrideCheckedIn}
-                        onChange={(event) => {
-                          setOverrideCheckedIn(event.target.checked);
-                          if (!event.target.checked) setOverrideReason('');
-                        }}
-                      />
+                      <input className="mt-0.5 size-4 shrink-0 accent-current" type="checkbox" checked={overrideCheckedIn} onChange={(event) => {
+                        setOverrideCheckedIn(event.target.checked);
+                        if (!event.target.checked) setOverrideReason('');
+                      }} />
                       <span>
                         <span className="block font-semibold">Cho phép hoàn dù vé đã check-in</span>
-                        <span className="mt-1 block text-muted">
-                          Chỉ bật khi đã xác minh và được phép xử lý ngoại lệ này. Lý do ghi đè sẽ
-                          được lưu vào nhật ký.
-                        </span>
+                        <span className="mt-1 block text-muted">Chỉ bật khi đã xác minh và được phép xử lý ngoại lệ này. Lý do ghi đè sẽ được lưu vào nhật ký.</span>
                       </span>
                     </label>
                     {overrideCheckedIn && (
                       <label className="grid gap-1 text-sm font-semibold text-ink">
                         Lý do ghi đè check-in
-                        <textarea
-                          className="min-h-20 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                          value={overrideReason}
-                          onChange={(event) => setOverrideReason(event.target.value)}
-                          maxLength={1000}
-                          required
-                        />
+                        <textarea className="min-h-20 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} maxLength={1000} required />
                       </label>
                     )}
                     <div className="flex flex-wrap justify-end gap-2">
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        onClick={closeRefundForm}
-                        disabled={working}
-                      >
-                        Hủy
-                      </button>
-                      <button
-                        type="submit"
-                        className="btn btn-primary min-h-11"
-                        disabled={
-                          working ||
-                          !refundNote.trim() ||
-                          (overrideCheckedIn && !overrideReason.trim())
-                        }
-                      >
-                        {working ? 'Đang gửi…' : 'Xác nhận yêu cầu hoàn'}
-                      </button>
+                      <button type="button" className={buttonClass} onClick={closeRefundForm} disabled={working}>Hủy</button>
+                      <button type="submit" className="btn btn-primary min-h-11" disabled={working || !refundNote.trim() || (overrideCheckedIn && !overrideReason.trim())}>{working ? 'Đang gửi…' : 'Xác nhận yêu cầu hoàn'}</button>
                     </div>
                   </form>
                 )}
                 {!canReconcile && !canRefund && (
                   <p className="flex items-start gap-2 rounded-lg border border-border bg-base p-3 text-sm text-muted">
                     <CheckCircle2 className="mt-0.5 shrink-0" size={16} aria-hidden="true" />
-                    Mục này không có thao tác tự động an toàn. Kiểm tra provider reference và ghi
-                    chú với cổng thanh toán trước khi xử lý ngoài hệ thống.
+                    Mục này không có thao tác tự động an toàn. Kiểm tra provider reference và ghi chú với cổng thanh toán trước khi xử lý ngoài hệ thống.
                   </p>
                 )}
               </div>
@@ -662,15 +403,7 @@ export function PaymentReviewPage() {
 
 type CopyState = 'idle' | 'done' | 'error';
 
-function Detail({
-  label,
-  value,
-  copyable = false,
-}: {
-  label: string;
-  value: string;
-  copyable?: boolean;
-}) {
+function Detail({ label, value, copyable = false }: { label: string; value: string; copyable?: boolean }) {
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const copy = async () => {
     try {
@@ -689,15 +422,8 @@ function Detail({
         {copyable && (
           <span className="flex shrink-0 items-center gap-1">
             {copyState === 'done' && <StatusBadge tone="success">Đã chép</StatusBadge>}
-            <button
-              type="button"
-              className="shrink-0 rounded p-1 text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-              aria-label={copyState === 'done' ? `Đã sao chép ${label}` : `Sao chép ${label}`}
-              onClick={() => void copy()}
-            >
-              <span className="flex min-h-11 min-w-11 items-center justify-center">
-                <Copy size={14} aria-hidden="true" />
-              </span>
+            <button type="button" className="shrink-0 rounded p-1 text-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={copyState === 'done' ? `Đã sao chép ${label}` : `Sao chép ${label}`} onClick={() => void copy()}>
+              <span className="flex min-h-11 min-w-11 items-center justify-center"><Copy size={14} aria-hidden="true" /></span>
             </button>
           </span>
         )}
@@ -737,14 +463,10 @@ function typeLabel(type: string) {
 }
 
 function reviewMessage(result: ReviewResult) {
-  if (result.outcome === 'Settled')
-    return 'Provider xác nhận thanh toán thành công; hệ thống đã cập nhật qua luồng settlement.';
-  if (result.outcome === 'LateSuccessRefundPending')
-    return 'Provider xác nhận thanh toán đến muộn; giao dịch đã được chuyển sang hàng chờ hoàn tiền.';
-  if (result.outcome === 'PaymentNotCaptured')
-    return 'Provider xác nhận chưa thu tiền; payment đã chuyển sang hết hạn và được gỡ khỏi hàng chờ.';
-  if (result.outcome === 'StillRequiresReview')
-    return `Provider trả trạng thái ${result.providerStatus}; mục này vẫn cần rà soát.`;
+  if (result.outcome === 'Settled') return 'Provider xác nhận thanh toán thành công; hệ thống đã cập nhật qua luồng settlement.';
+  if (result.outcome === 'LateSuccessRefundPending') return 'Provider xác nhận thanh toán đến muộn; giao dịch đã được chuyển sang hàng chờ hoàn tiền.';
+  if (result.outcome === 'PaymentNotCaptured') return 'Provider xác nhận chưa thu tiền; payment đã chuyển sang hết hạn và được gỡ khỏi hàng chờ.';
+  if (result.outcome === 'StillRequiresReview') return `Provider trả trạng thái ${result.providerStatus}; mục này vẫn cần rà soát.`;
   return `Provider trả trạng thái ${result.providerStatus}; kết quả: ${result.outcome}${result.detail ? ` (${result.detail})` : ''}.`;
 }
 
@@ -754,9 +476,7 @@ function shortId(value: string) {
 
 function formatDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? '—'
-    : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(date);
+  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(date);
 }
 
 function messageOf(error: unknown, fallback: string) {

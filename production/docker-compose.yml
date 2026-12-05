@@ -427,7 +427,8 @@ services:
       dockerfile: production/frontend/Dockerfile
       args:
         VITE_API_BASE_URL: ""             # same-origin → nginx proxy, không CORS
-    image: ticketing-frontend:local
+        GIT_SHA: ${GIT_SHA:-local}
+    image: ${FRONTEND_IMAGE:-ticketing-frontend:local}
     container_name: ticketing-frontend
     depends_on:
       backend:

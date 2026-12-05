@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 /**
  * Tầng giao diện dùng chung của /admin.
@@ -31,14 +31,7 @@ export function PageHeader({
   return (
     <header className="t-page-head">
       <div className="t-page-head-main">
-        {eyebrow ? (
-          <p className="t-page-eyebrow">
-            {eyebrow}
-            {typeof title === 'string' && title !== eyebrow ? (
-              <span className="pen-breadcrumb-title"> / {title}</span>
-            ) : null}
-          </p>
-        ) : null}
+        {eyebrow ? <p className="t-page-eyebrow">{eyebrow}</p> : null}
         <h1 className="t-page-title">{title}</h1>
         {description ? <p className="t-page-desc">{description}</p> : null}
       </div>
@@ -80,16 +73,9 @@ export function DataState({
       role={tone === 'error' ? 'alert' : 'status'}
       aria-live="polite"
     >
-      {icon || tone ? (
+      {icon ? (
         <span className="t-ds-icon" aria-hidden="true">
-          {icon ??
-            (tone === 'error' ? (
-              <CircleAlert />
-            ) : tone === 'loading' ? (
-              <LoaderCircle className="t-spin" />
-            ) : (
-              <CircleCheck />
-            ))}
+          {icon}
         </span>
       ) : null}
       <p className="t-ds-t">{title ?? fallbackTitle}</p>

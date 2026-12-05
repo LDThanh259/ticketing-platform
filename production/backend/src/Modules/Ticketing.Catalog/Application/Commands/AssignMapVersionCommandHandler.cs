@@ -9,10 +9,17 @@ public sealed record AssignMapVersionCommand(Guid ShowId, Guid OrganizerId, Guid
 
 public sealed class AssignMapVersionCommandHandler(
     ICatalogRepository repository,
-    IMapVersionReader mapVersions)
+    IMapVersionReader mapVersions,
+    ShowMapService? showMaps = null)
 {
     public async Task<Domain.Entities.Show> HandleAsync(AssignMapVersionCommand command, CancellationToken ct = default)
     {
+        // Production resolves ShowMapService so legacy callers use the same guards,
+        // map replacement and lock order as the show-owned editor endpoints.
+        if (showMaps is not null)
+            return await showMaps.AssignLegacySnapshotAsync(command.ShowId, command.MapVersionId,
+                command.OrganizerId, command.OrganizationId, ct);
+
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var aggregate = await repository.GetEventByShowIdAsync(command.ShowId, ct)

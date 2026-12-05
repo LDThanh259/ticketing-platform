@@ -91,6 +91,11 @@ TICKET_ISSUANCE_WORKER_IMAGE, FRONTEND_IMAGE và QR_KEY_INIT_IMAGE theo cùng re
 chuyển ba image runtime và image init QR nhỏ tới VPS bằng registry hoặc docker
 save/load. Các secret env là runtime, không đưa vào build arg/image.
 
+CI hiện tại trên main publish ba image runtime; image QR init cần được build và
+chuyển riêng theo bước dưới. Job deploy hiện có chỉ dùng `docker-compose.yml`, chưa
+áp dụng hai override VPS/DB ngoài. Quy trình trong thư mục này là lựa chọn deploy
+riêng; merge cấu hình không tự chuyển server đang chạy sang cấu hình VPS mới.
+
 ```bash
 docker compose --env-file production/.env.vps -p ticketing-vps \
   -f production/docker-compose.yml -f production/docker-compose.vps.yml build
@@ -141,6 +146,11 @@ check-in trước khi phục vụ người dùng. Giữ healthcheck và log cụ
 giám sát. Theo dõi RAM/CPU, OOMKilled, queue phát hành vé và dung lượng đĩa; đừng chỉ
 đọc tổng RAM lúc idle. Cần nâng máy hoặc tách worker nếu thường xuyên chạm giới hạn.
 
-Rollback cấu hình bằng cách dùng release image trước đó với cùng volume và file
-Compose tương ứng; schema rollback phải xét migration riêng. Không dùng các lệnh
-khởi động stack local không có override trên VPS vì sẽ kéo thêm service giám sát.
+Rollback cấu hình tài nguyên/proxy bằng file Compose đã kiểm thử với cùng release
+ứng dụng và volume. Việc đổi về binary cũ cần đánh giá tương thích dữ liệu riêng:
+sau refactor show-map, allocation mới có thể không có `MapVersionId`, nên bảng/cột
+legacy còn tồn tại không bảo đảm binary cũ đọc/ghi được. Không mặc định dùng image
+trước refactor để rollback. Diễn tập backup/restore trước cutover và ưu tiên sửa
+tiếp bằng release tương thích sau khi đã mở ghi. Xem [ADR map show](../../docs/adr/2026-11-29-show-owned-maps.md).
+Không dùng các lệnh khởi động stack local không có override trên VPS vì sẽ kéo thêm
+service giám sát.

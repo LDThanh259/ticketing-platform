@@ -16,6 +16,7 @@
     <Compile Include="Infrastructure\CatalogTicketTypeReaderTests.cs" />
     <Compile Include="Infrastructure\CatalogPostgresRaceTests.cs" />
     <Compile Include="Infrastructure\ShowMapPostgresTests.cs" />
+    <Compile Include="Infrastructure\LegacyMapAssignmentTests.cs" />
     <Compile Include="Application\EventShowsIsolationTests.cs" />
     <Compile Include="Application\PublicEventSearchTests.cs" />
     <Compile Include="Application\LifecycleAckConsumerTests.cs" />

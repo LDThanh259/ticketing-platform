@@ -33,7 +33,7 @@ public sealed class SaveShowConfigurationCommandHandler
         CatalogDbContext db,
         IMapVersionReader mapVersions,
         object? legacySnapshotCreator)
-        : this(db, new ShowMapService(db, mapVersions))
+        : this(db, new ShowMapService(db, mapVersions, snapshots: legacySnapshotCreator as IMapSnapshotCreator))
     {
     }
     public async Task<SaveShowConfigurationResponse> HandleAsync(
@@ -349,6 +349,9 @@ public sealed class SaveShowConfigurationCommandHandler
             }
 
             // 10. Tăng ConfigRevision và commit transaction nguyên tử (Finding 1)
+            if (resolvedMap is not null)
+                await _showMapService.EnsureLegacySnapshotAsync(show, ev.Id, resolvedMap,
+                    command.ActorId, command.OrganizationId, ct);
             show.IncrementConfigRevision();
             await _db.SaveChangesAsync(ct);
 
@@ -420,6 +423,7 @@ public sealed class SaveShowConfigurationCommandHandler
             showMap?.Revision,
             show.ConfigRevision,
             show.UpdatedAt,
-            ticketDtos);
+            ticketDtos,
+            show.MapVersionId);
     }
 }

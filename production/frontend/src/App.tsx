@@ -82,13 +82,7 @@ function PublicLayout() {
     );
   }
   const isBookingPage = /^\/event\/[^/]+\/booking\/?$/.test(pathname);
-  return (
-    <div className="flex min-h-dvh flex-col bg-bg text-ink">
-      <Header />
-      <div className="min-w-0 flex-1"><Outlet /></div>
-      {!isBookingPage && <Footer />}
-    </div>
-  );
+  return <><Header /><Outlet />{!isBookingPage && <Footer />}</>;
 }
 
 function AuthPageWithRedirect() {
@@ -144,22 +138,27 @@ export function App() {
                   <Route path="devices" element={<AccountDevicesPage />} />
                   <Route path="tickets" element={<TicketWalletPage />}>
                     <Route index element={<TicketWalletListPage />} />
-                    <Route path=":ticketId" element={<TicketDetailPage />} />
-                    <Route path=":ticketId/qr" element={<TicketQrPage />} />
+                    <Route path=":ticketId" element={<TicketDetailPage />}>
+                      <Route path="qr" element={<TicketQrPage />} />
+                    </Route>
                   </Route>
                 </Route>
                 <Route path="security/two-factor/setup" element={<TwoFactorSetupPage />} />
               </Route>
               {/* Preserve the old wallet link; replace the URL with its account route. */}
               <Route path="/my-tickets" element={<Navigate to="/account/tickets" replace />} />
-              {/* Buyer checkout and provider returns share the public site chrome.
-                  Keep owner-scoped resources behind the same session guard. */}
-              <Route path="/checkout/:holdId" element={<CheckoutPage />} />
-              <Route path="/payment/return" element={<PaymentReturnPage />} />
-              <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
-              <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
+          </Route>
+
+          {/* Checkout và các trang quay lại từ provider đều đọc tài nguyên owner-scoped
+              nên cần phiên. ProtectedRoute đưa buyer qua /auth rồi quay lại đúng URL;
+              sessionStorage giữ mã đơn/hold (chỉ resource id) xuyên suốt. */}
+          <Route element={<ProtectedRoute />}>
+            <Route path="/checkout/:holdId" element={<CheckoutPage />} />
+            <Route path="/payment/return" element={<PaymentReturnPage />} />
+            <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
+            <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
           </Route>
 
           <Route element={<ProtectedRoute />}>

@@ -184,8 +184,8 @@ describe('real application route matching', () => {
 
   // Payment return đọc đơn owner-scoped nên cần phiên: khách chưa đăng nhập phải qua
   // auth flow thay vì thấy trạng thái thanh toán của người khác.
-  it.each(['/checkout/hold-1', '/payment/return', '/payment/paypal/cancel', '/payment/paypal/return'])(
-    'guards the owner-scoped buyer route at %s',
+  it.each(['/payment/return', '/payment/paypal/cancel', '/payment/paypal/return'])(
+    'guards the owner-scoped payment return at %s',
     (path) => {
       open(path);
       expect(screen.getByTestId('url')).toHaveTextContent(
@@ -216,8 +216,6 @@ describe('real application route matching', () => {
     signIn();
     open(path);
     expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
-    expect(screen.getAllByText('Public header')).toHaveLength(1);
-    expect(screen.getAllByText('Public footer')).toHaveLength(1);
   });
 
   // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn

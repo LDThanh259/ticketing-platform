@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, CircleUserRound } from 'lucide-react';
 import { useAuth } from '../../shared/auth';
 import { SidebarProvider, useSidebar } from '../../components/contexts/SidebarContext';
 import { Sidebar } from '../../components/sidebar/Sidebar';
 import { NavbarAdmin } from '../../components/navbar/NavbarAdmin';
 import { FooterAdmin } from '../../components/footer/FooterAdmin';
+import { HSeparator } from '../../components/separator/Separator';
+import { UI_ICONS } from '../../components/sidebar/routeIcons';
 import { adminRoutes } from '../../routes';
 import { useAccountDisplayName } from '../../organizer/useAccountDisplayName';
 import '../../components/components.css';
@@ -14,7 +15,6 @@ import '../../admin/tbx-admin.css';
 // Nạp sau cùng: các component dùng chung (admin/ui) ghi đè có chủ đích
 // (modal size, .btn-sm, khung xương bảng).
 import '../../admin/ui/ui.css';
-import '../../admin/pen-admin.css';
 
 /** Feature flag: new --tbx-* (dark/green) admin theme.
  *  On by default; roll back with VITE_ADMIN_THEME=legacy in .env or
@@ -46,7 +46,7 @@ export function AdminLayout() {
 }
 
 function AdminShell() {
-  const { rateLimited, hasPermission, hasRole } = useAuth();
+  const { session, logout, rateLimited, hasPermission, hasRole } = useAuth();
   const displayName = useAccountDisplayName();
   const { toggleSidebar, setToggleSidebar } = useSidebar();
   const tbxTheme = useTbxTheme();
@@ -82,11 +82,7 @@ function AdminShell() {
   const avatarText = initials(displayName);
 
   return (
-    <div
-      className={['admin-layout', tbxTheme ? 'admin-theme-tbx admin-pen' : '']
-        .filter(Boolean)
-        .join(' ')}
-    >
+    <div className={['admin-layout', tbxTheme ? 'admin-theme-tbx' : ''].filter(Boolean).join(' ')}>
       <Sidebar
         routes={visibleRoutes}
         activePath={activeRoute?.path}
@@ -98,13 +94,16 @@ function AdminShell() {
         onClose={() => setToggleSidebar(false)}
         footer={
           <div className="admin-sidebar-card t-rail-f">
+            <div className="t-lab" style={{ marginBottom: 6 }}>
+              Phiên đăng nhập
+            </div>
             <div className="t-rail-user">
               <span className="t-rail-avatar" aria-hidden="true">
                 {avatarText}
               </span>
               <span className="t-nav-t">
                 <span className="t-rail-name">{displayName}</span>
-                <span className="t-rail-role">Quản trị viên</span>
+                <span className="t-rail-role">{session?.authStrength ?? 'guest'}</span>
               </span>
             </div>
           </div>
@@ -113,33 +112,34 @@ function AdminShell() {
 
       <main className="admin-main">
         <NavbarAdmin
-          brandText="Quản trị hệ thống"
+          brandText={activeRoute?.name ?? 'Identity Admin'}
           onOpen={() => setToggleSidebar(true)}
+          searchPlaceholder="Tìm sự kiện, quyền, hành động…"
           rightContent={
-            <div className="admin-top-actions">
-              <button className="admin-return-button" type="button" onClick={() => navigate('/')}>
-                Về trang người dùng
-              </button>
-              <button
-                className="admin-icon-button admin-notifications-button"
-                type="button"
-                aria-label="Mở trung tâm thông báo"
-                onClick={() => navigate('/admin/notifications')}
-              >
-                <Bell aria-hidden="true" />
-              </button>
-              <button
-                className="admin-profile-button"
-                type="button"
-                aria-label={`Mở hồ sơ ${displayName}`}
-                onClick={() => navigate('/admin/profile')}
-              >
-                <span className="admin-profile-avatar" aria-hidden="true">
+            <>
+              <span className="ui-navbar-env">Env: {import.meta.env.MODE}</span>
+              <div className="user-badge t-user-badge">
+                <div className="user-avatar" aria-hidden="true">
                   {avatarText}
-                </span>
-                <CircleUserRound className="admin-profile-mobile-icon" aria-hidden="true" />
-              </button>
-            </div>
+                </div>
+                <div className="t-user-name">
+                  {displayName}
+                  <span>Strength: {session?.authStrength ?? 'guest'}</span>
+                </div>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  onClick={() => {
+                    void logout().then((success) => {
+                      if (success) navigate('/');
+                    });
+                  }}
+                >
+                  <UI_ICONS.logout className="t-ic t-ic-s" aria-hidden="true" />
+                  Logout
+                </button>
+              </div>
+            </>
           }
         />
 
@@ -152,6 +152,7 @@ function AdminShell() {
 
         <div className="admin-content">
           <Outlet />
+          <HSeparator style={{ margin: '1.5rem 0 0' }} />
           <FooterAdmin />
         </div>
       </main>

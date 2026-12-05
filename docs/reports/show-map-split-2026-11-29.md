@@ -2,6 +2,16 @@
 
 Ngày: 2026-11-29. Nhánh: `feat/checkout-wallet-v2`.
 
+Đây là báo cáo lịch sử của lần triển khai ngày 2026-11-29. Số liệu test, trạng thái Git và thay đổi frontend bên dưới thuộc nhánh/lần chạy đó, không phải kết quả kiểm chứng của nhánh backend/VPS ngày 2026-12-05.
+
+## Cập nhật phạm vi backend/VPS ngày 2026-12-05
+
+Nhánh `feat/backend-vps-deploy` giữ toàn bộ backend và cấu hình VPS, đồng thời giữ frontend, thiết kế, CI và Compose cơ sở theo `origin/main`. Để frontend này tiếp tục hoạt động, backend cung cấp snapshot bất biến thật qua `mapVersionId` trong editor/lưu cấu hình và giữ endpoint gán map-version trả 200. Endpoint đó chép snapshot đã chọn vào map riêng của show sau các kiểm tra quyền, trạng thái và inventory/order. `show_maps` vẫn là nguồn dữ liệu; không fallback sang mẫu venue. Chi tiết hiện hành nằm trong [ADR map riêng của show](../adr/2026-11-29-show-owned-maps.md).
+
+Phần mô tả endpoint 410 và client frontend mới bên dưới được giữ để giải thích lần triển khai cũ; đã được thay thế bởi phương án tương thích nêu trên trong nhánh backend/VPS. Contract API show map nằm trong `docs/api/openapi-show-maps.yaml`; OpenAPI hiện dùng để sinh client và mã client frontend giữ nguyên theo `main`.
+
+Migration dữ liệu mới `20261205140000_ProjectShowMapLegacySnapshots` sửa các pointer tương thích bị thiếu hoặc lệch trong database từng chạy refactor cũ. Nguồn sao chép là JSON của map show hiện có; không ghi đè snapshot lịch sử, không sửa map show và không fallback sang mẫu venue. Migration này bổ sung cho năm migration lịch sử được báo cáo bên dưới.
+
 ## Phạm vi và trạng thái
 
 Đã tiếp tục phần thay đổi đang dở trong working tree theo kế hoạch tách map mẫu venue và map riêng của show. Phạm vi lần này là hoàn thiện code, migration mở rộng/backfill, kiểm tra integrity, API/frontend và test. Đã áp dụng migration và cutover database ứng dụng `ticketing_dev` ngày 2026-11-29; chưa xóa schema legacy (pha F). Xem [báo cáo áp dụng migration](show-map-migration-2026-11-29.md).

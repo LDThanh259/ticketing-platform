@@ -148,7 +148,7 @@ Quy ước trạng thái:
 | 7.4 | Health: `/health/live`, `/health/ready`, `/health/version` (qua `HealthController`) | `Ticketing.Api/Controllers/HealthController.cs` |
 | 7.5 | Frontend dev server: **5173** (`strictPort: true`) | `production/frontend/vite.config.ts` |
 | 7.6 | Migration: `dotnet ef database update --project src/Ticketing.Infrastructure --startup-project src/Ticketing.Api` | `DATN-BaoCaoMau.docx` Phụ lục B + `production/tests/README.md` |
-| 7.7 | CI có **12 job**: build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation, build-frontend, security-scans, verify-integration, publish-api-image, deploy-vps-compose | `.github/workflows/ci.yml` |
+| 7.7 | CI có **11 job**: build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation, build-frontend, security-scans, verify-integration, publish-images, deploy-vps-compose | `.github/workflows/ci.yml` |
 | 7.8 | Có **2 workflow**: `ci.yml`, `pr.yml` | `.github/workflows/` |
 | 7.9 | Observability: Serilog + correlation ID, OTel → Prometheus → Alertmanager, có alert rules | `kien-truc-tong-the.md:103`, `production/observability/` |
 | 7.10 | QR signing key: file-only, có startup guard; `qr-key-init` sinh key | `docker-compose.yml`, `kien-truc-tong-the.md:102` |

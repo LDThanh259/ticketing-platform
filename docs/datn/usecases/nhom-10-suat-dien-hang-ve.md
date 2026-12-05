@@ -36,19 +36,85 @@ Use case cho phép Ban tổ chức tạo một suất diễn (show) mới cho s�
 
 ### 3. Sequence diagram
 
-Luồng bắt đầu khi Ban tổ chức gửi `POST /api/catalog/events/{eventId}/shows` kèm `StartAt`, `EndAt`, `ClientId`. `ShowsController.CreateShow` đọc `userId` và `organizationId` từ ngữ cảnh phiên rồi chuyển cho `CreateShowCommandHandler.HandleAsync`. Handler đọc aggregate, mở transaction, khoá `venues` rồi `events` bằng `FOR UPDATE`, kiểm tra lại quyền sở hữu, lệch thì dừng với `403 EventNotOwned`. Handler tìm `ClientId` trong `Shows` của aggregate: đã có thì trả lại suất diễn đó và không ghi mới; chưa có thì gọi `current.AddShow(StartAt, EndAt, id: ClientId)`, thời gian ngoài khoảng sự kiện dẫn tới `400 ShowTimeOutOfEventRange` và sự kiện không còn `Draft` dẫn tới `409 EventNotEditable`. Kết thúc bằng `CommitAsync` và trả `200 OK` với `ShowDto`.
-
 ![Sequence UC10-01 — Tạo suất diễn](../../diagrams/sequence/by-usecase/seq-UC10-01.png)
 
 *File nguồn: [seq-UC10-01.drawio](../../diagrams/sequence/by-usecase/seq-UC10-01.drawio).*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-Use case ghi vào một bảng duy nhất là `shows`, đồng thời đọc `events` để kiểm tra phạm vi và khoảng thời gian, đọc `venues` để lấy khóa khi sự kiện offline, và chỉ ghi `outbox` qua một callback no-op nên không phát sinh sự kiện tích hợp. Trên `shows`, khóa chính là `Id` (`uuid`) và cũng là `ClientId` do client cấp nên đóng vai trò khóa idempotency trong phạm vi một sự kiện. `EventId` (`uuid`, `NOT NULL`, FK tới `events(Id)` với `ON DELETE CASCADE`, index `IX_shows_EventId`) gắn suất diễn vào sự kiện; `StartAt` và `EndAt` (`timestamptz`, `NOT NULL`) là thời gian biểu diễn; `Status` (`varchar(32)`, `NOT NULL`) là trạng thái khởi tạo; `CreatedAt` và `UpdatedAt` (`timestamptz`, `NOT NULL`) là mốc thời gian; `MapVersionId` (`uuid`, `NULL`, index `IX_shows_MapVersionId`) được gán ở UC10-03; `ConfigRevision` (`integer`, `NOT NULL`, DEFAULT `1`) là số phiên bản cấu hình. Các index liên quan còn có `IX_shows_EventId_StartAt` và khóa chính `PK_shows`. Trên `events`, use case đọc `Id`, `OrganizerId`, `OrganizationId`, `StartAt`, `EndAt`, `Status`, `VenueId` và khoá bằng `FOR UPDATE`; bảng này không bị ghi trong use case. Trên `venues`, use case chỉ đọc khóa chính `Id` (`uuid`) để lấy khóa khi sự kiện offline. Về bất biến, database bảo đảm `shows.EventId → events(Id)` là FK thật với `ON DELETE CASCADE`, nên xoá sự kiện sẽ xoá toàn bộ suất diễn; `shows.MapVersionId` chỉ là tham chiếu mềm tới `map_versions.Id`. Các quy tắc chỉ thêm suất diễn khi sự kiện còn `Draft`, thời gian suất diễn phải nằm trong khoảng `Event.StartAt..Event.EndAt`, và thứ tự khoá `venues` trước `events` để tránh deadlock đều do aggregate và mã nguồn cưỡng chế.
+**`shows`** — suất diễn.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc / mặc định |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `EventId` | `uuid` | NOT NULL, FK → `events(Id)` ON DELETE CASCADE, index `IX_shows_EventId` |
+| `StartAt` / `EndAt` | `timestamptz` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL |
+| `CreatedAt` / `UpdatedAt` | `timestamptz` | NOT NULL |
+| `MapVersionId` | `uuid` | NULL — gán ở UC10-03, index `IX_shows_MapVersionId` |
+| `ConfigRevision` | `integer` | NOT NULL, DEFAULT `1` |
 
-Use case có một endpoint duy nhất: `POST /api/catalog/events/{eventId}/shows`, do `ShowsController.CreateShow` tiếp nhận rồi chuyển cho `CreateShowCommandHandler.HandleAsync`. Quyền truy cập được kiểm bằng `RequirePermission("catalog.shows.manage")`, kèm yêu cầu đăng nhập và ngữ cảnh tổ chức. Body là `CreateShowRequest` gồm `StartAt`, `EndAt`, `ClientId`. Thành công trả `200 OK` với `ApiResponse<ShowDto>` (đã kèm `currency` của sự kiện) và thông điệp `Show created.`. Các lỗi có thể xảy ra: `401` khi chưa đăng nhập; `403` `Forbidden` khi thiếu ngữ cảnh tổ chức hoặc `OrganizationId` rỗng; `403` `EventNotOwned` khi sự kiện không thuộc actor; `404` `EventNotFound` khi không thấy sự kiện trong phạm vi; `400` `ShowTimeOutOfEventRange` khi `StartAt`/`EndAt` nằm ngoài khoảng thời gian sự kiện; `409` `EventNotEditable` khi sự kiện không còn `Draft`; `404` `ShowNotFound` khi không tạo được suất diễn sau khi ghi. Về idempotency, nếu `ClientId` khác rỗng và đã có trong `Shows` của aggregate thì handler trả về suất diễn đó và kết thúc mà không ghi mới; nếu client không gửi `ClientId` thì hệ thống sinh `Guid` mới. Về đồng thời, handler dùng khoá bi quan bằng `FOR UPDATE` trên `venues` trước rồi `events`, theo thứ tự id tăng dần để tránh deadlock với luồng lưu sơ đồ; khi PostgreSQL trả `40001` hoặc `40P01` thì hệ thống thử lại tối đa 2 lần, còn mọi ngoại lệ khác gọi `RollbackAsync`.
+Index liên quan: `IX_shows_EventId`, `IX_shows_EventId_StartAt`, `IX_shows_MapVersionId`, `PK_shows`.
+
+**`events`** — đọc để kiểm tra phạm vi và khoảng thời gian; khoá `FOR UPDATE`. Các cột liên quan: `Id`, `OrganizerId`, `OrganizationId`, `StartAt`, `EndAt`, `Status`, `VenueId`.
+
+**`venues`** — chỉ đọc để lấy khoá khi sự kiện offline (`Id` PK).
+
+Quan hệ: `shows.EventId → events(Id)` (FK thật, cascade). `shows.MapVersionId` là tham chiếu mềm tới `map_versions.Id`.
+
+Bản ghi minh hoạ (tổng hợp, không phải dữ liệu thật):
+
+| Id | EventId | StartAt | EndAt | Status | MapVersionId |
+|---|---|---|---|---|---|
+| `44444444-4444-4444-4444-444444444444` | `11111111-1111-1111-1111-111111111111` | 2026-06-01 19:00Z | 2026-06-01 21:00Z | Scheduled | NULL |
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. POST /api/catalog/events/{eventId}/shows
+
+- **Method/đường dẫn:** `POST /api/catalog/events/{eventId}/shows`
+- **Handler:** `ShowsController.CreateShow` → `CreateShowCommandHandler.HandleAsync`
+- **Quyền truy cập:** `RequirePermission("catalog.shows.manage")`; yêu cầu đăng nhập và có ngữ cảnh tổ chức.
+- **Request:** `CreateShowRequest` gồm `StartAt`, `EndAt`, `ClientId`.
+- **Response:** `200 OK` với `ApiResponse<ShowDto>` (đã kèm `currency` của sự kiện), thông điệp `Show created.`
+- **Lỗi:** 401, 403 `Forbidden` / `EventNotOwned`, 404 `EventNotFound`, 400 `ShowTimeOutOfEventRange`, 409 `EventNotEditable`, 404 `ShowNotFound`.
+
+Các bước theo thứ tự:
+
+1. **Đọc ngữ cảnh.** `userId` từ `ICurrentUserContext`; `organizationId` từ `OrganizationContext.TryRead(HttpContext)`; thiếu lần lượt 401 và 403.
+2. **Kiểm tra tham số.** `OrganizationId == Guid.Empty` → 403.
+3. **Đọc aggregate (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 3
+SELECT "Id", "OrganizerId", "OrganizationId", "Status", "StartAt", "EndAt", "VenueId"
+FROM events
+WHERE "Id" = @eventId;
+```
+
+Không thấy → 404 `EventNotFound`.
+
+4. **Mở transaction và khoá.**
+
+```sql
+-- Tương đương: bước 4
+SELECT * FROM venues WHERE "Id" = @venueId FOR UPDATE;   -- nếu sự kiện offline
+SELECT * FROM events  WHERE "Id" = @eventId FOR UPDATE;
+```
+
+5. **Kiểm tra lại quyền sở hữu trong transaction.** `OrganizerId`/`OrganizationId` lệch → 403 `EventNotOwned`.
+6. **Kiểm tra idempotency.** Nếu `ClientId` khác rỗng và đã có trong `Shows` của aggregate → trả về suất diễn đó, kết thúc (không ghi).
+7. **Thêm suất diễn.** `current.AddShow(StartAt, EndAt, id: ClientId)`. `ArgumentException` (thời gian ngoài khoảng sự kiện) → 400 `ShowTimeOutOfEventRange`; `InvalidOperationException` (sự kiện không còn `Draft`) → 409 `EventNotEditable`.
+8. **Ghi `shows`.**
+
+```sql
+-- Tương đương: bước 8
+INSERT INTO shows ("Id", "EventId", "StartAt", "EndAt", "Status", "CreatedAt", "UpdatedAt", "ConfigRevision")
+VALUES (@id, @eventId, @startAt, @endAt, @initialStatus, @now, @now, 1);
+```
+
+9. **Commit.** `SaveChangesAsync` → `CommitAsync`; callback ghi outbox là no-op (không phát sự kiện ở use case này). Mọi ngoại lệ → `RollbackAsync`, thử lại tối đa 2 lần với `40001`/`40P01`.
+10. **Đọc lại và trả kết quả.** Nếu không tạo được show → 404 `ShowNotFound`.
 
 ---
 
@@ -77,19 +143,94 @@ Use case gắn một snapshot sơ đồ đã tạo (map version) vào một su�
 
 ### 3. Sequence diagram
 
-Luồng bắt đầu khi Ban tổ chức gửi `POST /api/catalog/shows/{showId}/map-version` kèm `MapVersionId`. `ShowsController.AssignMapVersion` chuyển cho `AssignMapVersionCommandHandler.HandleAsync`, handler đọc aggregate theo `ShowId`, mở transaction và khoá `venues` trước `events` bằng `FOR UPDATE`. Handler kiểm tra quyền sở hữu, yêu cầu `Status` thuộc `Draft`/`PendingReview` (ngược lại trả `409 ShowNotEditable`) và yêu cầu có `VenueId` (thiếu thì trả `400 SeatMapSectionNotFound`). Handler đọc map version qua `IMapVersionReader`, so `map.Version` với live revision và dừng với `409 MapVersionConflict` khi lệch. Nếu suất diễn chưa gán map, handler kiểm tra từng hạng vé chưa đóng và tổng phân bổ ghế, sai thì trả `400`; cuối cùng gọi `show.AssignMapVersion(MapVersionId)`, `CommitAsync` và trả `200 OK`.
-
 ![Sequence UC10-03 — Gán phiên bản sơ đồ cho suất diễn](../../diagrams/sequence/by-usecase/seq-UC10-03.png)
 
 *File nguồn: [seq-UC10-03.drawio](../../diagrams/sequence/by-usecase/seq-UC10-03.drawio).*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-Use case đọc và cập nhật `shows`, đọc và khoá `events`, chỉ đọc `venues` để lấy khóa, và chỉ đọc `map_versions`, `map_venue_revisions`, `ticket_types`, `ticket_type_seat_allocations` qua `IMapVersionReader` và aggregate. Trên `shows`, cột được cập nhật là `MapVersionId` (`uuid`, `NULL`, index `IX_shows_MapVersionId`), tức suất diễn tham chiếu tới snapshot sơ đồ; khóa chính `Id` (`uuid`) là điều kiện xác định bản ghi; `EventId` (`uuid`, `NOT NULL`, FK tới `events(Id)`) là điều kiện nối với sự kiện; `Status` (`varchar(32)`, `NOT NULL`) phải khác `Cancelled` và `Completed` để nhận map mới; `ConfigRevision` (`integer`, `NOT NULL`, DEFAULT `1`) có thể tăng theo thay đổi cấu hình, nhưng việc cột này có tăng khi gán map hay không **Cần xác nhận**. Trên `events`, use case đọc và khoá `FOR UPDATE` với các cột `Id`, `OrganizerId`, `OrganizationId`, `Status`, `VenueId`; bảng này không bị ghi. Trên `venues`, use case chỉ đọc khóa chính `Id` (`uuid`) để lấy khóa. Các bảng chỉ đọc khác gồm `map_versions` (snapshot, `VersionNumber`, `SnapshotJson`), `map_venue_revisions` (version live), `ticket_types` (kiểm tra `SeatMapSectionId`, `Capacity`, `Status`) và `ticket_type_seat_allocations` (ghế đã phân bổ). Về bất biến, database bảo đảm `shows.EventId → events(Id)` là FK thật với `ON DELETE CASCADE` và `ticket_type_seat_allocations` có UNIQUE `(ShowId, SeatDefinitionId)` nên một ghế không thể được phân bổ cho hai hạng vé trong cùng suất diễn; `shows.MapVersionId` chỉ là tham chiếu mềm tới `map_versions.Id`. Các quy tắc chỉ gán map khi sự kiện còn `Draft` hoặc `PendingReview`, map version phải thuộc đúng venue và phải trùng version live, hạng vé chưa đóng phải dùng ghế riêng biệt và không vượt section đều do mã nguồn cưỡng chế.
+**`shows`** — đọc và cập nhật `MapVersionId`.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc / thay đổi |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `EventId` | `uuid` | NOT NULL, FK → `events(Id)` |
+| `Status` | `varchar(32)` | NOT NULL — phải khác `Cancelled`/`Completed` |
+| `MapVersionId` | `uuid` | NULL — **cột được cập nhật**, index `IX_shows_MapVersionId` |
+| `ConfigRevision` | `integer` | NOT NULL, DEFAULT `1` — **Cần xác nhận** có tăng khi gán map hay không |
 
-Use case có một endpoint duy nhất: `POST /api/catalog/shows/{showId}/map-version`, do `ShowsController.AssignMapVersion` tiếp nhận rồi chuyển cho `AssignMapVersionCommandHandler.HandleAsync`. Quyền truy cập được kiểm bằng `RequirePermission("catalog.shows.manage")`, kèm yêu cầu đăng nhập và ngữ cảnh tổ chức. Body là `AssignMapVersionRequest` gồm `MapVersionId`. Thành công trả `200 OK` với `ApiResponse<ShowDto>` và thông điệp `Map version assigned.`. Các lỗi có thể xảy ra: `401` khi chưa đăng nhập; `403` `EventNotOwned` khi ngoài phạm vi tổ chức hoặc `OrganizationId` rỗng; `404` `ShowNotFound` khi không thấy suất diễn; `409` `ShowNotEditable` khi sự kiện không ở `Draft`/`PendingReview` hoặc suất diễn đã `Cancelled`/`Completed`; `400` `SeatMapSectionNotFound` khi sự kiện online (không có `VenueId`), map version không tồn tại, khác venue, hoặc hạng vé trỏ tới section ngoài snapshot; `409` `MapVersionConflict` khi snapshot không phải bản live mới nhất; `400` `SeatMapSectionCapacityExceeded` khi capacity vượt section hoặc ghế trùng nhau. Về đồng thời, use case dùng khoá bi quan: khoá `venues` rồi `events` bằng `FOR UPDATE` nhằm giảm đua với luồng publish, đọc map qua `IMapVersionReader` thay vì truy vấn trực tiếp bảng của module MapDefinition, và kiểm tra `map.Version` khớp live revision để chặn snapshot cũ; khi PostgreSQL trả `40001` hoặc `40P01` thì hệ thống thử lại tối đa 2 lần. Việc gán lại đúng version đang dùng được coi là idempotent và vẫn chạy kiểm tra phân bổ.
+**`events`** — đọc và khoá `FOR UPDATE`; dùng `Id`, `OrganizerId`, `OrganizationId`, `Status`, `VenueId`.
+
+**`venues`** — chỉ đọc để lấy khoá (`Id` PK).
+
+**Bảng chỉ đọc (qua `IMapVersionReader` / aggregate):** `map_versions` (snapshot, `VersionNumber`, `SnapshotJson`), `map_venue_revisions` (version live), `ticket_types` (kiểm tra `SeatMapSectionId`, `Capacity`, `Status`), `ticket_type_seat_allocations` (ghế đã phân bổ).
+
+Bản ghi minh hoạ (tổng hợp):
+
+| Id | EventId | MapVersionId | Status |
+|---|---|---|---|
+| `44444444-4444-4444-4444-444444444444` | `11111111-1111-1111-1111-111111111111` | `33333333-3333-3333-3333-333333333333` | Scheduled |
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. POST /api/catalog/shows/{showId}/map-version
+
+- **Method/đường dẫn:** `POST /api/catalog/shows/{showId}/map-version`
+- **Handler:** `ShowsController.AssignMapVersion` → `AssignMapVersionCommandHandler.HandleAsync`
+- **Quyền truy cập:** `RequirePermission("catalog.shows.manage")`; yêu cầu đăng nhập và ngữ cảnh tổ chức.
+- **Request:** `AssignMapVersionRequest` gồm `MapVersionId`.
+- **Response:** `200 OK` với `ApiResponse<ShowDto>`, thông điệp `Map version assigned.`
+- **Lỗi:** 401, 403, 404 `ShowNotFound`, 409 `ShowNotEditable` / `MapVersionConflict`, 400 `SeatMapSectionNotFound` / `SeatMapSectionCapacityExceeded`.
+
+Các bước theo thứ tự:
+
+1. **Kiểm tra ngữ cảnh.** `OrganizationId == Guid.Empty` → 403.
+2. **Đọc aggregate theo show (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 2
+SELECT e.*, s.*
+FROM events e
+JOIN shows s ON s."EventId" = e."Id"
+WHERE s."Id" = @showId;
+```
+
+Không thấy → 404 `ShowNotFound`; sai chủ sở hữu → 403 `EventNotOwned`.
+
+3. **Mở transaction và khoá.**
+
+```sql
+-- Tương đương: bước 3
+SELECT * FROM venues WHERE "Id" = @venueId FOR UPDATE;
+SELECT * FROM events  WHERE "Id" = @eventId FOR UPDATE;
+```
+
+4. **Kiểm tra trạng thái sự kiện.**
+
+```sql
+-- Tương đương: bước 4 (đọc)
+SELECT "Status", "VenueId", "OrganizerId", "OrganizationId"
+FROM events
+WHERE "Id" = @eventId;
+```
+
+`Status` không thuộc `{Draft, PendingReview}` → 409 `ShowNotEditable`; `VenueId` rỗng → 400 `SeatMapSectionNotFound`.
+
+5. **Đọc map version và version live (chỉ đọc, qua `IMapVersionReader`).** Map không tồn tại hoặc `VenueId` khác → 400 `SeatMapSectionNotFound`; `map.Version != liveRevision` → 409 `MapVersionConflict`.
+6. **Kiểm tra trạng thái suất diễn.** `Cancelled`/`Completed` → 409 `ShowNotEditable`.
+7. **Kiểm tra phân bổ ghế khi suất diễn chưa gán map.** Với mỗi hạng vé chưa đóng có `SeatMapSectionId`: section phải tồn tại trong snapshot (không → 400 `SeatMapSectionNotFound`); `Capacity` phải khớp số ghế đã phân bổ và không vượt sức chứa section (không → 400 `SeatMapSectionCapacityExceeded`); tổng phân bổ của cả suất diễn phải dùng ghế riêng biệt và không vượt section (không → 400 `SeatMapSectionCapacityExceeded`).
+8. **Cập nhật `MapVersionId`.**
+
+```sql
+-- Tương đương: bước 8
+UPDATE shows
+SET "MapVersionId" = @mapVersionId,
+    "UpdatedAt" = @now
+WHERE "Id" = @showId;
+```
+
+9. **Commit hoặc rollback.** `SaveChangesAsync` → `CommitAsync`; ngoại lệ → `RollbackAsync`, thử lại tối đa 2 lần với `40001`/`40P01`. Callback ghi outbox là no-op.
+10. **Đọc lại và trả kết quả.** Đọc lại aggregate theo `ShowId` và lấy `Shows` có `Id = showId`; không thấy → 404 `ShowNotFound`.
 
 ---
 
@@ -118,19 +259,130 @@ Use case cho phép Ban tổ chức tạo hạng vé cho một suất diễn, thu
 
 ### 3. Sequence diagram
 
-Luồng bắt đầu khi Ban tổ chức gửi `POST /api/catalog/shows/{showId}/ticket-types` kèm `Name`, `Price`, `Capacity` và tuỳ chọn `SeatMapSectionId`, `SeatDefinitionIds`, `SalesMode`, `PlannedCapacity`, `ClientId`, `ImageMediaId`. `TicketTypesController.CreateTicketType` chuyển cho `CreateTicketTypeCommandHandler.HandleAsync`, handler đọc aggregate theo `ShowId`, mở transaction và khoá `venues` trước `events` bằng `FOR UPDATE`. Handler kiểm tra quyền sở hữu và trạng thái, xử lý idempotency bằng `MatchesCreateRequestAsync` (khác nội dung thì trả `409 EventNotEditable`, trùng thì trả lại hạng vé cũ), rồi kiểm tra `Status = Draft` của sự kiện và giá theo `CurrencyCatalog.MinorUnitDigits(Currency)`. Khi có `SeatMapSectionId`, handler đọc snapshot qua `IMapVersionReader`, phân biệt nhánh `Seated`/`Ga`, kiểm tra sức chứa; cuối cùng ghi hai bảng, `CommitAsync` và trả `200 OK`.
-
 ![Sequence UC10-04 — Tạo hạng vé](../../diagrams/sequence/by-usecase/seq-UC10-04.png)
 
 *File nguồn: [seq-UC10-04.drawio](../../diagrams/sequence/by-usecase/seq-UC10-04.drawio).*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-Use case ghi vào `ticket_types` và `ticket_type_seat_allocations`, đồng thời đọc `events`, `venues`, `shows`, `map_versions`, `map_sections`, `map_rows`, `map_seat_definitions` và `media_assets`. `ticket_types` có khóa chính `Id` (`uuid`) và UNIQUE `(Id, ShowId)` qua `AK_ticket_types_Id_ShowId`; `ShowId` (`uuid`, `NOT NULL`, FK tới `shows(Id)` với `ON DELETE CASCADE`, index `IX_ticket_types_ShowId`) gắn hạng vé vào suất diễn; `SeatMapSectionId` (`uuid`, `NULL` cho hạng vé GA, index `IX_ticket_types_SeatMapSectionId`) trỏ tới section trong snapshot. Các cột `NOT NULL` gồm `Name`, `Price` (`numeric(18,2)`), `Capacity`, `MinPerOrder`, `MaxPerOrder`, `SaleStartAt`, `SaleEndAt`, `Status`, `CreatedAt`, `UpdatedAt`, `Revision` (DEFAULT `1`) và `SalesMode` (DEFAULT `'Unconfigured'`); `Description`, `ImageMediaId` và `PlannedCapacity` đều `NULL`. Ràng buộc UNIQUE partial `(ShowId, SeatMapSectionId)` khi `SeatMapSectionId IS NOT NULL` và `Status <> 'Closed'`, qua index `IX_ticket_types_ShowId_SeatMapSectionId`, bảo đảm mỗi section chỉ có một hạng vé đang mở. `ticket_type_seat_allocations` có khóa chính là cặp `(ShowId, SeatDefinitionId)` gồm hai cột `uuid` `NOT NULL` nên một ghế không thể được phân bổ cho hai hạng vé trong cùng suất diễn; `TicketTypeId` (`uuid`, `NOT NULL`, FK tới `ticket_types(Id, ShowId)` với `ON DELETE CASCADE`) trỏ về hạng vé sở hữu. Các bảng chỉ đọc gồm `events` (kiểm tra `Status`, `VenueId`, `Currency`), `venues`, `shows` (kiểm tra `MapVersionId`), `map_versions`, `map_sections`, `map_rows`, `map_seat_definitions` qua `IMapVersionReader` và `media_assets` qua `IMediaReader`. Về tham chiếu, `ticket_types.ShowId → shows(Id)` và `ticket_type_seat_allocations.(TicketTypeId, ShowId) → ticket_types(Id, ShowId)` là FK thật, còn `SeatMapSectionId` và `SeatDefinitionId` là tham chiếu mềm. Các quy tắc `Capacity > 0`, `PlannedCapacity >= 0`, giá không âm và không dư chữ số thập phân so với tiền tệ, hạng vé GA không phân bổ ghế lẻ, cùng tổng phân bổ không vượt section đều do mã nguồn cưỡng chế.
+**`ticket_types`** — hạng vé.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc / mặc định |
+|---|---|---|
+| `Id` | `uuid` | PK, UNIQUE `(Id, ShowId)` |
+| `ShowId` | `uuid` | NOT NULL, FK → `shows(Id)` ON DELETE CASCADE, index `IX_ticket_types_ShowId` |
+| `SeatMapSectionId` | `uuid` | NULL (GA), index `IX_ticket_types_SeatMapSectionId` |
+| `Name` | `varchar(200)` | NOT NULL |
+| `Price` | `numeric(18,2)` | NOT NULL |
+| `Capacity` | `integer` | NOT NULL |
+| `MinPerOrder` / `MaxPerOrder` | `integer` | NOT NULL |
+| `SaleStartAt` / `SaleEndAt` | `timestamptz` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL |
+| `CreatedAt` / `UpdatedAt` | `timestamptz` | NOT NULL |
+| `Description` | `varchar(1000)` | NULL |
+| `ImageMediaId` | `uuid` | NULL |
+| `Revision` | `integer` | NOT NULL, DEFAULT `1` |
+| `PlannedCapacity` | `integer` | NULL |
+| `SalesMode` | `varchar(32)` | NOT NULL, DEFAULT `'Unconfigured'` |
 
-Use case có một endpoint duy nhất: `POST /api/catalog/shows/{showId}/ticket-types`, do `TicketTypesController.CreateTicketType` tiếp nhận rồi chuyển cho `CreateTicketTypeCommandHandler.HandleAsync`. Quyền truy cập được kiểm bằng `RequirePermission("catalog.tickettypes.manage")`, kèm yêu cầu đăng nhập và ngữ cảnh tổ chức. Body là `CreateTicketTypeRequest` với các trường đã liệt kê ở mục 2. Thành công trả `200 OK` với `ApiResponse<TicketTypeDto>` (kèm `currency` lấy từ sự kiện) và thông điệp `Ticket type created.`. Các lỗi: `401` khi chưa đăng nhập; `403` khi thiếu ngữ cảnh tổ chức hoặc `EventNotOwned`; `404` `ShowNotFound` hoặc `EventNotFound`; `409` `ShowNotEditable` hoặc `EventNotEditable` khi suất diễn đã đóng, sự kiện không còn `Draft`, hoặc `ClientId` trùng nhưng nội dung khác; `400` `ValidationError` khi `SalesMode` không xác định, `PlannedCapacity` âm, `Capacity <= 0`, giá âm hoặc sai số chữ số thập phân, và khi có `SeatDefinitionIds` mà thiếu `SeatMapSectionId`; `400` `MediaBannerNotFound` khi ảnh không tồn tại hoặc chưa sẵn sàng; `400` `SeatMapSectionNotFound` khi sự kiện online dùng section, suất diễn chưa gán map, map không hợp lệ, hoặc section không có trong map; `400` `SeatMapSectionCapacityExceeded` khi capacity không khớp ghế hoặc vượt section. Về idempotency, nếu `ClientId` đã có trong `TicketTypes` của suất diễn thì `MatchesCreateRequestAsync` so khớp giá, capacity, thời gian bán và section: khác thì trả `409 EventNotEditable`, trùng thì kiểm tra ảnh rồi trả lại hạng vé cũ. Về đồng thời, handler dùng khoá bi quan `FOR UPDATE` trên `venues` trước rồi `events`, và vi phạm UNIQUE của `ticket_types` hoặc `ticket_type_seat_allocations` được chuyển thành `409` với thông điệp "A ticket type with the same id or seat-map section already exists for this show."; PostgreSQL trả `40001`/`40P01` thì hệ thống thử lại tối đa 2 lần. Ảnh gắn qua `AttachOwnerAsync` nằm ngoài transaction chính.
+UNIQUE `(Id, ShowId)` — `AK_ticket_types_Id_ShowId`; UNIQUE partial `(ShowId, SeatMapSectionId)` khi `SeatMapSectionId IS NOT NULL` và `Status <> 'Closed'` — `IX_ticket_types_ShowId_SeatMapSectionId` (mỗi section chỉ có một hạng vé đang mở).
+
+**`ticket_type_seat_allocations`** — phân bổ ghế cho hạng vé.
+
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `ShowId` | `uuid` | NOT NULL, một phần PK |
+| `SeatDefinitionId` | `uuid` | NOT NULL, một phần PK |
+| `TicketTypeId` | `uuid` | NOT NULL, FK → `ticket_types(Id, ShowId)` ON DELETE CASCADE, index |
+
+PK `(ShowId, SeatDefinitionId)` — đảm bảo một ghế không bị phân bổ cho hai hạng vé trong cùng suất diễn.
+
+**Bảng đọc thêm:** `events` (khoá, kiểm tra `Status`, `VenueId`, `Currency`), `venues` (khoá), `shows` (kiểm tra `MapVersionId`), `map_versions`/`map_sections`/`map_rows`/`map_seat_definitions` (qua `IMapVersionReader`), `media_assets` (qua `IMediaReader`).
+
+Quan hệ: `ticket_types.ShowId → shows(Id)`; `ticket_type_seat_allocations.(TicketTypeId, ShowId) → ticket_types(Id, ShowId)`; `ticket_type_seat_allocations.SeatDefinitionId` tham chiếu mềm tới `map_seat_definitions.Id`.
+
+Bản ghi minh hoạ (tổng hợp):
+
+| Id | ShowId | SeatMapSectionId | Name | Price | Capacity | SalesMode |
+|---|---|---|---|---|---|---|
+| `55555555-5555-5555-5555-555555555555` | `44444444-4444-4444-4444-444444444444` | NULL | Vé thường | 500000.00 | 100 | Unconfigured |
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. POST /api/catalog/shows/{showId}/ticket-types
+
+- **Method/đường dẫn:** `POST /api/catalog/shows/{showId}/ticket-types`
+- **Handler:** `TicketTypesController.CreateTicketType` → `CreateTicketTypeCommandHandler.HandleAsync`
+- **Quyền truy cập:** `RequirePermission("catalog.tickettypes.manage")`; yêu cầu đăng nhập và ngữ cảnh tổ chức.
+- **Request:** `CreateTicketTypeRequest` gồm `SeatMapSectionId?`, `Name`, `Price`, `Capacity`, `MinPerOrder`, `MaxPerOrder`, `Description?`, `ImageMediaId?`, `SaleStartAt`, `SaleEndAt`, `ClientId?`, `SeatDefinitionIds?`, `SalesMode?`, `PlannedCapacity?`.
+- **Response:** `200 OK` với `ApiResponse<TicketTypeDto>` (kèm `currency` lấy từ sự kiện), thông điệp `Ticket type created.`
+- **Lỗi:** 401, 403, 404 `ShowNotFound` / `EventNotFound`, 409 `ShowNotEditable` / `EventNotEditable`, 400 `ValidationError` / `MediaBannerNotFound` / `SeatMapSectionNotFound` / `SeatMapSectionCapacityExceeded`.
+
+Các bước theo thứ tự:
+
+1. **Đọc ngữ cảnh.** `userId`, `organizationId`; thiếu lần lượt 401 và 403.
+2. **Đọc aggregate ban đầu (chỉ đọc).**
+
+```sql
+-- Tương đương: bước 2
+SELECT e.*, s.*
+FROM events e
+JOIN shows s ON s."EventId" = e."Id"
+WHERE s."Id" = @showId;
+```
+
+3. **Mở transaction và khoá.**
+
+```sql
+-- Tương đương: bước 3
+SELECT * FROM venues WHERE "Id" = @venueId FOR UPDATE;
+SELECT * FROM events  WHERE "Id" = @eventId FOR UPDATE;
+```
+
+4. **Kiểm tra quyền sở hữu và tồn tại suất diễn.** Lệch chủ → 403 `EventNotOwned`; không thấy show → 404 `ShowNotFound`; show `Cancelled`/`Completed` → 409 `ShowNotEditable`.
+5. **Xử lý idempotency.** Nếu `ClientId` đã có trong `TicketTypes` của show: `MatchesCreateRequestAsync` kiểm tra giá, capacity, thời gian bán, section…; khác → 409 `EventNotEditable`; trùng → kiểm tra ảnh rồi trả lại hạng vé cũ.
+6. **Kiểm tra trạng thái sự kiện.** `Status != Draft` → 409 `ShowNotEditable`.
+7. **Kiểm tra tham số.** `SalesMode` không xác định → 400; `PlannedCapacity < 0` → 400; `Capacity <= 0` → 400; `Price < 0` hoặc dư chữ số thập phân so với `CurrencyCatalog.MinorUnitDigits(Currency)` → 400.
+8. **Kiểm tra ảnh (nếu có).** `ExistsImageAsync(imageId, "Catalog", OrganizerId, OrganizationId, ownerEntityId: EventId)`; sai → 400 `MediaBannerNotFound`.
+9. **Kiểm tra sơ đồ ghế (nếu có `SeatMapSectionId`).**
+
+```sql
+-- Tương đương: bước 9 (đọc)
+SELECT v."Id", v."VersionNumber", v."SnapshotJson"
+FROM map_versions v
+WHERE v."Id" = @showMapVersionId;
+```
+
+Sự kiện online → 400 `SeatMapSectionNotFound`; show chưa gán map → 400 `SeatMapSectionNotFound`; map không hợp lệ hoặc khác venue → 400 `SeatMapSectionNotFound`; section không có trong snapshot → 400 `SeatMapSectionNotFound`; section `Seated` → lấy `SeatDefinitionIds` (mặc định toàn bộ ghế); section `Ga` mà có `SeatDefinitionIds` → 400; capacity không khớp ghế hoặc vượt section → 400 `SeatMapSectionCapacityExceeded`; tổng phân bổ của show không hợp lệ → 400 `SeatMapSectionCapacityExceeded`.
+10. **Kiểm tra `SeatDefinitionIds` khi không có section.** Có `SeatDefinitionIds` mà thiếu `SeatMapSectionId` → 400 `ValidationError`.
+11. **Ghi `ticket_types`.**
+
+```sql
+-- Tương đương: bước 11
+INSERT INTO ticket_types (
+    "Id", "ShowId", "SeatMapSectionId", "Name", "Price", "Capacity",
+    "MinPerOrder", "MaxPerOrder", "SaleStartAt", "SaleEndAt", "Status",
+    "CreatedAt", "UpdatedAt", "Description", "ImageMediaId", "Revision",
+    "PlannedCapacity", "SalesMode"
+) VALUES (
+    @id, @showId, @seatMapSectionId, @name, @price, @capacity,
+    @minPerOrder, @maxPerOrder, @saleStartAt, @saleEndAt, @status,
+    @now, @now, @description, @imageMediaId, 1,
+    @plannedCapacity, @salesMode
+);
+```
+
+12. **Ghi phân bổ ghế (nếu có).**
+
+```sql
+-- Tương đương: bước 12
+INSERT INTO ticket_type_seat_allocations ("ShowId", "SeatDefinitionId", "TicketTypeId")
+VALUES (@showId, @seatDefinitionId, @ticketTypeId);
+```
+
+13. **Gắn ảnh (nếu có).** `AttachOwnerAsync(imageId, "Catalog", EventId, OrganizerId, OrganizationId)` — nằm ngoài transaction chính.
+14. **Commit hoặc rollback.** `SaveChangesAsync` → `CommitAsync`; vi phạm UNIQUE của `ticket_types`/`ticket_type_seat_allocations` → 409 `ShowNotEditable` ("A ticket type with the same id or seat-map section already exists for this show."); `40001`/`40P01` → thử lại tối đa 2 lần.
+15. **Đọc lại và trả kết quả.** Đọc aggregate theo `ShowId`, lấy hạng vé vừa tạo; không thấy → 404.
 
 ---
 

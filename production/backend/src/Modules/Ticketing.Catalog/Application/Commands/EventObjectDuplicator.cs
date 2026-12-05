@@ -42,6 +42,8 @@ public sealed class EventObjectDuplicator : IObjectDuplicator
                     : await _showMapService.GetAsync(sourceShow.Id, cancellationToken);
                 if (map is null) continue;
                 _showMapService!.CopyForDuplicate(map, targetShow.Id, venueId);
+                await _showMapService.EnsureLegacySnapshotAsync(targetShow, duplicate.Id, map.Map,
+                    actorId, organizationId, cancellationToken);
             }
         }
         await _repository.AddEventAsync(duplicate, cancellationToken);

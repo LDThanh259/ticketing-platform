@@ -77,25 +77,140 @@ Use case cho phép người mua xem danh sách vé của chính mình kèm trạ
 
 ### 3. Sequence diagram
 
-Luồng bắt đầu từ người mua đã đăng nhập khi trang ví vé gọi `GET /api/v1/me/tickets`; endpoint lấy actor từ `ICurrentUserContext`, rồi `TicketQueries.ListMyTicketsAsync` chuẩn hoá `limit`, giải mã `cursor`, tra `CreatedAt` của vé mốc trong phạm vi actor và nạp trang bằng điều kiện keyset trên `(CreatedAt, Id)`. Với các `OrderItemId` trong trang, endpoint gọi `IBookingTicketDataReader.GetDetailsByOrderItemIdsAsync` để lấy metadata đơn từ `order_items` và `orders`, rồi ghép `TicketView`. Nhánh lệch gồm `cursor` sai định dạng, cursor thuộc actor khác hoặc vé đã xoá — cả ba đều trả trang rỗng thay vì 404. Kết thúc, `TicketPageResponse` mang `nextCursor` chỉ khi `hasMore`; không có lệnh ghi nào.
-
 ![Sequence UC13-01 — Xem ví vé và chi tiết vé đã mua](../../diagrams/sequence/by-usecase/seq-UC13-01.png)
 
 *File nguồn: [seq-UC13-01.drawio](../../diagrams/sequence/by-usecase/seq-UC13-01.drawio) — 38 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-**`tickets`** là bảng duy nhất được đọc trực tiếp và chỉ ở chế độ chỉ đọc. Khoá chính `Id` đóng vai trò tie-break xác định cho keyset, còn `CreatedAt` là mốc sắp xếp chính, nên thứ tự `CreatedAt` giảm dần rồi `Id` giảm dần được suy ra hoàn toàn từ hai cột này. Điều kiện chủ sở hữu `ActorId` nằm trong mệnh đề `WHERE` chứ không lọc sau khi đọc, và được index `IX_tickets_ActorId_CreatedAt` hỗ trợ; `ShowId` có index riêng `IX_tickets_ShowId`. Ràng buộc `CHECK` trên `Status` chỉ cho `Issued` hoặc `Revoked`, `TokenVersion` bắt buộc `>= 1`, còn `Ordinal` phải `> 0` và duy nhất theo `(OrderItemId, Ordinal)`. `OrderItemId` là khoá ngoại thật tới `order_items(Id)` với hành vi `ON DELETE RESTRICT`, nên vé không thể tồn tại khi dòng đơn hàng tương ứng đã bị xoá; `InventoryUnitId` nullable mang UNIQUE partial `ux_tickets_ShowId_InventoryUnitId` theo từng suất diễn. Nhóm cột snapshot gồm `SeatLabel`, `SectionId`, `MapVersionId`, `EventName`, `ShowStartAt` và `VenueName` được sao lại lúc mua, trong đó `SeatLabel` null không được suy diễn thành vé GA. Cuối cùng, `QrIssueCount`, `LastQrIssuedAt`, `RevokedAt` và `RevokeReason` chỉ được đọc để trả về và phản ánh lịch sử thu hồi; không cột nào lưu token QR.
+**`tickets`** — chỉ đọc.
 
-**`order_items`** và **`orders`** chỉ được đọc gián tiếp qua `IBookingTicketDataReader`. `order_items` cung cấp `Id` — đầu mối của `tickets.OrderItemId` — và `OrderId` trỏ sang `orders`; `orders` cung cấp `OrderId` cùng `EventName`, `ShowStartAt`, `VenueName` làm nguồn bù khi vé chưa có snapshot. Quan hệ `tickets.OrderItemId → order_items.Id` là khoá ngoại thật với hành vi RESTRICT, còn `tickets.ShowId` chỉ là tham chiếu mềm tới `shows.Id` và không có ràng buộc tương ứng ở mức cơ sở dữ liệu.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `OrderItemId` | `uuid` | NOT NULL, FK → `order_items(Id)` ON DELETE RESTRICT |
+| `Ordinal` | `integer` | NOT NULL, CHECK `> 0`; UNIQUE `(OrderItemId, Ordinal)` |
+| `ShowId` | `uuid` | NOT NULL, index `IX_tickets_ShowId` |
+| `ActorId` | `uuid` | NOT NULL, index `IX_tickets_ActorId_CreatedAt` |
+| `Status` | `varchar(32)` | NOT NULL, CHECK ∈ {`Issued`,`Revoked`} |
+| `TokenVersion` | `integer` | NOT NULL, CHECK `>= 1` |
+| `CreatedAt` | `timestamptz` | NOT NULL — khoá keyset |
+| `InventoryUnitId` | `uuid` | NULL, UNIQUE partial `ux_tickets_ShowId_InventoryUnitId` |
+| `SeatLabel` / `SectionId` | `text` / `uuid` | NULL — ghế nếu vé reserved |
+| `MapVersionId` | `uuid` | NULL — snapshot sơ đồ lúc mua |
+| `EventName` / `ShowStartAt` / `VenueName` | `varchar(300)` / `timestamptz` / `varchar(200)` | NULL — snapshot trên vé |
+| `QrIssueCount` / `LastQrIssuedAt` | `bigint` / `timestamptz` | NOT NULL DEFAULT 0 / NULL |
+| `RevokedAt` / `RevokeReason` | `timestamptz` / `varchar(64)` | NULL |
 
-### 5. API và phân quyền
+**`order_items`** — đọc gián tiếp qua `IBookingTicketDataReader` để lấy metadata đơn.
 
-`GET /api/v1/me/tickets` do `TicketingEndpoints.ListMyTickets` tiếp nhận và chuyển sang `TicketQueries.ListMyTicketsAsync`. Route chỉ yêu cầu đăng nhập qua `RequireAuthorization()`: không có permission constant nào được kiểm tra thêm, không có rate limit riêng cho đường dẫn này, và chủ vé luôn được resolve từ `ICurrentUserContext` nên không tham số nào của client có thể chỉ định actor khác. Query gồm `limit` — mặc định 20, kẹp về 100 khi vượt trần hoặc nhỏ hơn 1 — và `cursor` không bắt buộc; phản hồi thành công là `200 OK` với `{ items, nextCursor, hasMore }`, trong đó `nextCursor` chỉ xuất hiện khi còn trang.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `OrderId` | `uuid` | NOT NULL, FK → `orders(Id)` |
 
-Về lỗi, chỉ có `401` khi session không resolve được actor. `cursor` sai định dạng, cursor trỏ tới vé đã bị xoá hoặc thuộc actor khác đều dẫn tới trang rỗng thay vì `404`, nhờ đó sự tồn tại của vé người khác không bị tiết lộ; danh sách không có vé cũng cho `items = []` chứ không phải lỗi.
+**`orders`** — đọc gián tiếp, cung cấp `OrderId`, `EventName`, `ShowStartAt`, `VenueName` khi vé chưa có snapshot.
 
-Use case không ghi dữ liệu nào nên không có idempotency key và không cần concurrency control ở tầng ghi. Tính ổn định của phân trang đến từ keyset `(CreatedAt, Id)` thay cho `OFFSET`, nhờ đó vé chèn thêm giữa hai lần tải không làm lệch trang; truy vấn chạy `AsNoTracking` nên không giữ khoá và không mở transaction. Vé chỉ được tạo bởi consumer `payment.confirmed` (TICKETING-001), không có endpoint phát hành vé nào trong module này.
+Quan hệ: `tickets.OrderItemId → order_items.Id` (FK thật, RESTRICT); `tickets.ShowId` là tham chiếu mềm.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. GET /api/v1/me/tickets
+
+- **Method/đường dẫn:** `GET /api/v1/me/tickets`
+- **Handler:** `TicketingEndpoints.ListMyTickets` → `TicketQueries.ListMyTicketsAsync`
+- **Quyền truy cập:** `RequireAuthorization()`; actor từ `ICurrentUserContext`.
+- **Request (query):** `limit` (mặc định 20, tối đa 100), `cursor`.
+- **Response:** `200 OK` với `{ items, nextCursor, hasMore }`.
+- **Lỗi:** 401.
+
+Các bước theo thứ tự:
+
+1. **Actor và chuẩn hoá limit.**
+
+```csharp
+// Tương đương: bước 1
+if (user.UserId is not Guid actor) return Results.Unauthorized();
+var page = await queries.ListMyTicketsAsync(actor, limit, cursor, ct);
+
+// trong TicketQueries
+var effectiveLimit = limit is null or < 1 ? 20 : Math.Min(limit.Value, 100);
+```
+
+2. **Giải mã cursor và tra mốc (owner-scoped).**
+
+```csharp
+// Tương đương: bước 2
+Guid? cursorId = null;
+DateTime? cursorCreatedAt = null;
+if (!string.IsNullOrWhiteSpace(cursor))
+{
+    if (!TryDecodeCursor(cursor, out var ticketId, out var createdAt)) return Empty();
+    var anchor = await db.Tickets.AsNoTracking()
+        .Where(x => x.ActorId == actorId && x.Id == ticketId)
+        .Select(x => (DateTime?)x.CreatedAt)
+        .SingleOrDefaultAsync(ct);
+    if (anchor is null) return Empty();
+    cursorId = ticketId;
+    cursorCreatedAt = anchor;
+}
+```
+
+3. **Nạp trang bằng keyset.**
+
+```csharp
+// Tương đương: bước 3
+var scoped = db.Tickets.AsNoTracking().Where(x => x.ActorId == actorId);
+if (cursorId is Guid id && cursorCreatedAt is DateTime created)
+{
+    scoped = scoped.Where(x => x.CreatedAt < created || (x.CreatedAt == created && x.Id < id));
+}
+// OrderByDescending(CreatedAt).ThenByDescending(Id).Take(effectiveLimit + 1)
+```
+
+4. **Cắt trang dư và tính `hasMore`.**
+
+```csharp
+// Tương đương: bước 4
+var page = await LoadPageAsync(actorId, effectiveLimit + 1, cursorId, cursorCreatedAt, ct);
+var hasMore = page.Count > effectiveLimit;
+if (hasMore) page.RemoveAt(page.Count - 1);
+if (page.Count == 0) return Empty();
+```
+
+5. **Bổ sung metadata đơn.**
+
+```csharp
+// Tương đương: bước 5
+var itemIds = page.Select(p => p.OrderItemId).ToArray();
+var orderDetails = await orderReader.GetDetailsByOrderItemIdsAsync(itemIds, ct);
+```
+
+6. **Ghép `TicketView`.**
+
+```csharp
+// Tương đương: bước 6
+var items = page.Select(x =>
+{
+    orderDetails.TryGetValue(x.OrderItemId, out var order);
+    return new TicketView(
+        x.TicketId, order?.OrderId ?? Guid.Empty, x.OrderItemId, x.Ordinal, x.ShowId,
+        x.Status.ToString(), x.TokenVersion, x.SeatLabel, x.SectionId, Utc(x.CreatedAt),
+        x.EventName ?? order?.EventName,
+        UtcNullable(x.ShowStartAt ?? order?.ShowStartAt),
+        x.VenueName ?? order?.VenueName);
+}).ToList();
+```
+
+7. **Sinh cursor cho trang sau.**
+
+```csharp
+// Tương đương: bước 7
+var last = page[^1];
+return new TicketPageResponse(items, hasMore ? EncodeCursor(last.TicketId, last.CreatedAt) : null, hasMore);
+```
+
+8. **Đóng gói phản hồi.** `{ items, nextCursor, hasMore }`. Không có lệnh ghi nào.
 
 ---
 
@@ -124,27 +239,194 @@ Use case cấp một token QR đã ký cho một vé thuộc actor, dùng để 
 
 ### 3. Sequence diagram
 
-Người mua mở chi tiết vé và client gọi `GET /api/v1/me/tickets/{ticketId}/qr`. Endpoint lấy actor từ session, `TicketQrQueries.IssueAsync` tra vé theo cặp `(Id, ActorId)`, loại vé `Revoked` và kiểm tra `keyRing.IsConfigured` trước khi đọc lịch show qua `ICatalogShowScheduleReader` để loại show đã huỷ và tính `expiresAt = show.EndAt + 24 giờ`. Trong một transaction, câu `UPDATE "tickets" ... RETURNING` tăng `TokenVersion` và `QrIssueCount` với điều kiện `Status = 'Issued'`; nếu không dòng nào khớp thì kết quả là `Revoked`. `TicketQrSigner.Sign` ký compact JWS `ES256` bằng đúng một key `Active`, sau đó một dòng `ticket_qr_issue_audits` được ghi và transaction commit. Response kèm `Cache-Control: no-store`.
-
 ![Sequence UC13-02 — Xem mã QR của vé thuộc sở hữu](../../diagrams/sequence/by-usecase/seq-UC13-02.png)
 
 *File nguồn: [seq-UC13-02.drawio](../../diagrams/sequence/by-usecase/seq-UC13-02.drawio) — 62 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-**`tickets`** được đọc rồi cập nhật trong cùng một transaction. `Id` là khoá chính và cùng `ActorId` tạo thành điều kiện owner scope của câu lệnh ghi; `ShowId` là giá trị được đưa vào payload token; `Status` bị ràng buộc `CHECK` ở `Issued` hoặc `Revoked`, và câu `UPDATE` đòi đúng `Issued` để một vé đã thu hồi không thể được cấp token; `TokenVersion` có `CHECK >= 1` và tăng thêm một đơn vị mỗi lần cấp; `QrIssueCount` (NOT NULL, DEFAULT 0) tăng song song, còn `LastQrIssuedAt` được đặt bằng `CURRENT_TIMESTAMP`. `SeatLabel` và `SectionId` chỉ được đọc để trả vào response, và cặp này null khi vé là vé GA. Không cột nào lưu token hay chữ ký: payload chỉ gồm `ticketId`, `showId` và `tokenVersion`, nên việc vô hiệu token cũ hoàn toàn dựa vào so sánh `tokenVersion` giữa payload và cơ sở dữ liệu.
+**`tickets`** — đọc + cập nhật (trong transaction).
 
-**`ticket_qr_issue_audits`** là bảng duy nhất được ghi mới. `Id` là khoá chính, `TicketId` là khoá ngoại thật tới `tickets(Id)` với hành vi `ON DELETE RESTRICT`, `ActorId` lưu chủ vé, `TokenVersion` lưu đúng version vừa ký và `IssuedAt` là mốc cấp. Hai index `IX_ticket_qr_issue_audits_TicketId_IssuedAt` và `IX_ticket_qr_issue_audits_ActorId_IssuedAt` phục vụ truy vết theo vé và theo người dùng. Vì lệnh `UPDATE` và lần ghi audit nằm trong cùng transaction, không tồn tại trạng thái đã tăng version mà thiếu bản ghi audit tương ứng.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `ActorId` | `uuid` | NOT NULL — owner scope |
+| `ShowId` | `uuid` | NOT NULL — đưa vào payload token |
+| `Status` | `varchar(32)` | NOT NULL, CHECK ∈ {`Issued`,`Revoked`}; `UPDATE` yêu cầu `Issued` |
+| `TokenVersion` | `integer` | NOT NULL, CHECK `>= 1`; tăng mỗi lần cấp |
+| `QrIssueCount` | `bigint` | NOT NULL DEFAULT 0; tăng mỗi lần cấp |
+| `LastQrIssuedAt` | `timestamptz` | NULL; đặt `CURRENT_TIMESTAMP` |
+| `SeatLabel` / `SectionId` | `text` / `uuid` | NULL — trả vào response |
 
-**`shows`** chỉ được đọc gián tiếp qua `ICatalogShowScheduleReader` để lấy `EndAt` và cờ huỷ; `tickets.ShowId` là tham chiếu mềm tới `shows.Id` nên không có ràng buộc khoá ngoại tương ứng. Quan hệ `ticket_qr_issue_audits.TicketId → tickets.Id` là khoá ngoại thật với hành vi RESTRICT.
+**`ticket_qr_issue_audits`** — ghi mới mỗi lần cấp thành công.
 
-### 5. API và phân quyền
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `TicketId` | `uuid` | NOT NULL, FK → `tickets(Id)` ON DELETE RESTRICT |
+| `ActorId` | `uuid` | NOT NULL |
+| `TokenVersion` | `integer` | NOT NULL — version đã ký |
+| `IssuedAt` | `timestamptz` | NOT NULL |
 
-`GET /api/v1/me/tickets/{ticketId}/qr` do `TicketingEndpoints.GetMyTicketQr` tiếp nhận, chuyển sang `TicketQrQueries.IssueAsync` rồi `TicketQrSigner.Sign`. Route yêu cầu đăng nhập qua `RequireAuthorization()` và chịu rate limit `RequireRateLimiting("ticket-qr")`; `ticketId` là `Guid` lấy từ route, còn actor luôn resolve từ session nên không thể truy vấn vé của người khác bằng cách đoán id. Phản hồi thành công là `200 OK` với `{ ticketId, showId, token, kid, expiresAt, seatLabel, sectionId }`, kèm `Cache-Control: no-store` và `Pragma: no-cache` vì token là bí mật của chủ vé; token và chữ ký không được ghi log ở bất kỳ đâu trong `TicketQrSigner`.
+Index: `IX_ticket_qr_issue_audits_TicketId_IssuedAt`, `IX_ticket_qr_issue_audits_ActorId_IssuedAt`.
 
-Các lỗi chính gồm `401` khi thiếu session, `404 NOT_FOUND` khi vé không tồn tại hoặc thuộc người khác, `409 TICKET_REVOKED`, `409 TICKET_SHOW_UNAVAILABLE` khi show không còn, `409 SHOW_CANCELLED` khi show đã huỷ, `503 QR_NOT_CONFIGURED` khi key ring không cấu hình, thiếu hoặc có nhiều hơn một key `Active`, hoặc PEM hỏng, `500 INTERNAL_ERROR` cho giá trị rơi vào nhánh mặc định, và `429` khi vượt rate limit `ticket-qr`.
+**`shows`** — đọc qua `ICatalogShowScheduleReader` để lấy `EndAt` và trạng thái huỷ.
 
-Về concurrency, mỗi lần cấp là một transaction với câu `UPDATE "tickets" ... WHERE "Id" = @ticket_id AND "ActorId" = @actor_id AND "Status" = 'Issued' RETURNING "TokenVersion", "LastQrIssuedAt"`: hai request đồng thời trên cùng vé được tuần tự hoá và mỗi lần tăng `TokenVersion` thêm một đơn vị, nên token phát trước đó lập tức lệch version và bị cổng từ chối. Use case không dùng idempotency key — cơ chế chống lặp ở đây chính là việc tăng `TokenVersion`, không phải chống phát lại — và các nhánh từ chối 404/409/503 đều rollback nên không đổi dữ liệu nào. Transaction cũng bảo đảm audit chỉ tồn tại khi token đã thực sự được cấp.
+Quan hệ: `ticket_qr_issue_audits.TicketId → tickets.Id` (FK thật, RESTRICT).
+`tickets.ShowId` là tham chiếu mềm tới `shows.Id`.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. GET /api/v1/me/tickets/{ticketId}/qr
+
+- **Method/đường dẫn:** `GET /api/v1/me/tickets/{ticketId}/qr`
+- **Handler:** `TicketingEndpoints.GetMyTicketQr` → `TicketQrQueries.IssueAsync` → `TicketQrSigner.Sign`
+- **Quyền truy cập:** `RequireAuthorization()` + `RequireRateLimiting("ticket-qr")`.
+- **Request (route):** `ticketId` kiểu `Guid`.
+- **Response:** `200 OK` với `{ ticketId, showId, token, kid, expiresAt, seatLabel, sectionId }` và header `Cache-Control: no-store`, `Pragma: no-cache`.
+- **Lỗi:** 401, 404 `NOT_FOUND`, 409 `TICKET_REVOKED` / `TICKET_SHOW_UNAVAILABLE` / `SHOW_CANCELLED`, 503 `QR_NOT_CONFIGURED`, 500 `INTERNAL_ERROR`.
+
+Các bước theo thứ tự:
+
+1. **Actor.**
+
+```csharp
+// Tương đương: bước 1
+if (user.UserId is not Guid actor) return Results.Unauthorized();
+var (outcome, view) = await queries.IssueAsync(actor, ticketId, ct);
+if (outcome != QrIssueOutcome.Ok) return TicketingProblem.Result(http, outcome);
+```
+
+2. **Tra vé theo owner.**
+
+```csharp
+// Tương đương: bước 2
+var ticket = await db.Tickets.AsNoTracking()
+    .Where(t => t.Id == ticketId && t.ActorId == actorId)
+    .Select(t => new { t.Id, t.ShowId, t.Status, t.TokenVersion, t.SeatLabel, t.SectionId })
+    .SingleOrDefaultAsync(ct);
+
+if (ticket is null) return (QrIssueOutcome.NotFound, null);
+if (ticket.Status == TicketStatus.Revoked) return (QrIssueOutcome.Revoked, null);
+```
+
+3. **Kiểm tra cấu hình khoá ký.**
+
+```csharp
+// Tương đương: bước 3
+if (!keyRing.IsConfigured) return (QrIssueOutcome.NotConfigured, null);
+```
+
+```csharp
+// Tương đương: bước 3b — QrKeyRing.Load
+if (string.IsNullOrWhiteSpace(_options.Issuer)) throw ...("Ticketing:Qr:Issuer is required.");
+if (string.IsNullOrWhiteSpace(_options.Audience)) throw ...("Ticketing:Qr:Audience is required.");
+if (_options.Keys.Count == 0) throw ...("No QR signing key configured. ...");
+// mỗi key: Kid khác rỗng, không trùng Kid, NotAfter > NotBefore
+// key không Active bắt buộc có NotAfter
+var active = loaded.Count(k => k.Status == QrKeyStatus.Active);
+if (active != 1) throw ...($"Exactly one QR key must be Active; found {active}. ...");
+```
+
+4. **Đọc lịch show và tính hạn token.**
+
+```csharp
+// Tương đương: bước 4
+var show = await schedule.GetScheduleAsync(ticket.ShowId, ct);
+if (show is null) return (QrIssueOutcome.ShowUnavailable, null);
+if (show.IsCancelled) return (QrIssueOutcome.ShowCancelled, null);
+
+var expiresAt = new DateTimeOffset(DateTime.SpecifyKind(show.EndAt, DateTimeKind.Utc))
+    .Add(_options.ExpiryBuffer);   // mặc định 24 giờ
+```
+
+5. **Tăng version trong transaction.**
+
+```csharp
+// Tương đương: bước 5
+await using var transaction = await db.Database.BeginTransactionAsync(ct);
+await using var command = new NpgsqlCommand(
+    """
+    UPDATE "tickets"
+    SET "TokenVersion" = "TokenVersion" + 1,
+        "QrIssueCount" = "QrIssueCount" + 1,
+        "LastQrIssuedAt" = CURRENT_TIMESTAMP
+    WHERE "Id" = @ticket_id AND "ActorId" = @actor_id AND "Status" = 'Issued'
+    RETURNING "TokenVersion", "LastQrIssuedAt"
+    """, (NpgsqlConnection)db.Database.GetDbConnection(),
+       (NpgsqlTransaction)transaction.GetDbTransaction());
+```
+
+6. **Không cập nhật được → coi như đã thu hồi.**
+
+```csharp
+// Tương đương: bước 6
+if (!await reader.ReadAsync(ct))
+{
+    await reader.DisposeAsync();
+    await transaction.RollbackAsync(ct);
+    return (QrIssueOutcome.Revoked, null);
+}
+tokenVersion = reader.GetInt32(0);
+issuedAt = DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc);
+```
+
+7. **Ký token.**
+
+```csharp
+// Tương đương: bước 7 — TicketQrSigner.Sign
+var key = keyRing.Active;
+var issuedAt = DateTimeOffset.UtcNow;
+var payload = new TicketQrPayload(
+    ticketId.ToString("D"), showId.ToString("D"), tokenVersion, key.Kid,
+    _options.Issuer, _options.Audience,
+    issuedAt.ToUnixTimeSeconds(), expiresAt.ToUnixTimeSeconds());
+
+var header = new QrHeader("ES256", "JWT", key.Kid);
+var headerSegment = Encode(JsonSerializer.SerializeToUtf8Bytes(header, TicketQrVerifier.JsonOptions));
+var payloadSegment = Encode(JsonSerializer.SerializeToUtf8Bytes(payload, TicketQrVerifier.JsonOptions));
+var signingInput = $"{headerSegment}.{payloadSegment}";
+
+var signature = key.PrivateKey.SignData(
+    Encoding.ASCII.GetBytes(signingInput), HashAlgorithmName.SHA256,
+    DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+
+return new SignedTicketQr($"{signingInput}.{Encode(signature)}", key.Kid, expiresAt);
+```
+
+8. **Ghi audit và commit.**
+
+```csharp
+// Tương đương: bước 8
+db.TicketQrIssueAudits.Add(new TicketQrIssueAudit
+{
+    Id = Guid.NewGuid(), TicketId = ticket.Id, ActorId = actorId,
+    TokenVersion = tokenVersion, IssuedAt = issuedAt
+});
+await db.SaveChangesAsync(ct);
+await transaction.CommitAsync(ct);
+```
+
+9. **Đóng gói phản hồi.**
+
+```csharp
+// Tương đương: bước 9
+http.Response.Headers.CacheControl = "no-store";
+http.Response.Headers.Pragma = "no-cache";
+return Results.Ok(view);   // TicketQrView
+```
+
+10. **Ánh xạ lỗi sang HTTP.**
+
+| `QrIssueOutcome` | HTTP | `errorCode` |
+|---|---|---|
+| `Ok` | 200 | — |
+| `NotFound` | 404 | `NOT_FOUND` |
+| `Revoked` | 409 | `TICKET_REVOKED` |
+| `ShowUnavailable` | 409 | `TICKET_SHOW_UNAVAILABLE` |
+| `ShowCancelled` | 409 | `SHOW_CANCELLED` |
+| `NotConfigured` | 503 | `QR_NOT_CONFIGURED` |
+| khác | 500 | `INTERNAL_ERROR` |
 
 ---
 
@@ -173,27 +455,126 @@ Use case cho phép ban tổ chức tạo một cổng soát vé thuộc một su
 
 ### 3. Sequence diagram
 
-Quy trình bắt đầu từ ban tổ chức có quyền, sau khi client gửi `POST /api/admission/internal/shows/{showId}/gates` kèm header `X-Organization-Id`. `AdmissionEndpoints.CreateGateAsync` gọi `DenyProvisioningAsync` để kiểm tra policy `PrivilegedMfa` cùng quyền `admission.gate.manage` theo phạm vi tổ chức, rồi `AuthorizeShowAsync` xác nhận show thuộc tổ chức suy ra từ header. `code` và `name` được kiểm tra rỗng, chuẩn hoá bằng `GateStore.NormalizeCode` và giới hạn độ dài trước khi mở transaction. `gates.CreateAsync` ghi dòng cổng mới với `Status = Active`; nhánh trùng mã ở tầng ứng dụng hoặc SQLSTATE `23505` đều rollback và trả `GATE_CODE_DUPLICATE`, còn nhánh thành công ghi audit `admission.gate.created` rồi commit trong cùng transaction.
-
 ![Sequence UC14-05 — Tạo cổng soát vé](../../diagrams/sequence/by-usecase/seq-UC14-05.png)
 
 *File nguồn: [seq-UC14-05.drawio](../../diagrams/sequence/by-usecase/seq-UC14-05.drawio) — 60 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-**`gates`** là bảng duy nhất được ghi mới. `Id` là khoá chính; `ShowId` tham chiếu suất diễn và cùng `Code` tạo thành UNIQUE `ux_gates_ShowId_Code` trên `(ShowId, Code)`, nên cùng một suất diễn không thể có hai cổng trùng mã sau khi chuẩn hoá; `Name` bị giới hạn ở `varchar(128)`; `Status` tại thời điểm tạo luôn là `Active`; `CreatedBy` là actor lấy từ session chứ không từ body; `CreatedAt` và `UpdatedAt` được đặt cùng lúc tạo. `AK_gates_Id_ShowId` là UNIQUE `(Id, ShowId)` và chính là khoá để `check_ins` cùng `check_in_assignments` tham chiếu bằng khoá ngoại composite; index `IX_gates_ShowId_Status` phục vụ truy vấn cổng theo suất diễn và trạng thái. Không có endpoint xoá cổng, nên các dòng này chỉ chuyển giữa trạng thái kích hoạt và vô hiệu hoá, còn `Code` giữ nguyên để đối soát lịch sử.
+**`gates`** — ghi mới.
 
-**`shows`** chỉ được đọc qua `IShowOrganizationResolver` và `ICatalogShowScheduleReader`: `Id` định danh suất diễn, `EventId` gắn suất diễn với sự kiện và `Status` cho biết suất diễn còn hiệu lực. Việc xác minh tổ chức dựa trên suất diễn chứ không dựa vào `organizationId` trong body; `gates.ShowId` là tham chiếu mềm tới `shows.Id`, không có ràng buộc khoá ngoại.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `ShowId` | `uuid` | NOT NULL; UNIQUE `(Id, ShowId)` qua `AK_gates_Id_ShowId` |
+| `Code` | `varchar(64)` | NOT NULL; UNIQUE `(ShowId, Code)` qua `ux_gates_ShowId_Code` |
+| `Name` | `varchar(128)` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL — `Active` khi tạo |
+| `CreatedBy` | `uuid` | NOT NULL — actor |
+| `CreatedAt` / `UpdatedAt` | `timestamptz` | NOT NULL |
 
-Audit được ghi qua `IAuditLogWriter` với loại `admission.gate.created` và entity `admission_gate`, chứa id cổng vừa tạo cùng `showId`, `code`, `name`, `status`; bảng audit vật lý chưa được xác định nên không đọc trực tiếp trong use case này. Quan hệ hướng xuống gồm `check_ins."GateId"` + `"ShowId"` và `check_in_assignments."GateId"` + `"ShowId"` đều trỏ tới `gates("Id","ShowId")` với hành vi RESTRICT, nhờ đó một cổng đã có lịch sử check-in không thể bị xoá.
+Index: `IX_gates_ShowId_Status`, `ux_gates_ShowId_Code`, `AK_gates_Id_ShowId`.
 
-### 5. API và phân quyền
+**`shows`** — đọc qua `IShowOrganizationResolver` và `ICatalogShowScheduleReader` để xác minh tổ chức.
 
-`POST /api/admission/internal/shows/{showId}/gates` do `AdmissionEndpoints.CreateGateAsync` xử lý. Route được bảo vệ bởi `RequireAuthorization("PrivilegedMfa")`, và trong `DenyProvisioningAsync` còn kiểm tra quyền `admission.gate.manage` theo phạm vi tổ chức; tổ chức được suy ra từ show qua `X-Organization-Id`, không tin `organizationId` trong body, và actor ghi vào `CreatedBy` cũng lấy từ session. Không có rate limit riêng cho route này. Body gồm `code` và `name`; phản hồi thành công là `200 OK` với `GateView`, không gọi provider bên ngoài.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `EventId` | `uuid` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL |
 
-Các lỗi gồm `400` khi thiếu `code` hoặc `name`, `400` khi `code` dài quá 64 hoặc `name` dài quá 128 ký tự, `403 GATE_FORBIDDEN` khi chưa đăng nhập, thiếu MFA hoặc thiếu quyền, và `409 GATE_CODE_DUPLICATE` khi trùng mã. `code` được chuẩn hoá bằng `GateStore.NormalizeCode` trước khi so trùng, nên hai cách viết khác nhau của cùng một mã vẫn bị phát hiện ngay ở tầng ứng dụng.
+**Audit** — ghi qua `IAuditLogWriter` với loại `admission.gate.created`, entity `admission_gate`.
+Bảng audit cụ thể **Cần xác nhận** (không đọc trực tiếp trong use case này).
 
-Về concurrency, hai request đồng thời cùng `(ShowId, Code)` được phân xử bởi UNIQUE `ux_gates_ShowId_Code`: một request thắng ở tầng ứng dụng, request còn lại nhận `DbUpdateException` với SQLSTATE `23505` và được ánh xạ thành `409 GATE_CODE_DUPLICATE`. Chỉ SQLSTATE `23505` mới được coi là trùng mã; các lỗi cơ sở dữ liệu khác được ném lên để không báo nhầm. Việc ghi audit nằm trong cùng transaction với lệnh tạo cổng nên không tồn tại trạng thái cổng đã tạo mà thiếu audit, và mọi lỗi giữa transaction đều rollback.
+Quan hệ: `check_ins."GateId"` + `"ShowId"` → `gates("Id","ShowId")` (FK composite, RESTRICT);
+`check_in_assignments."GateId"` + `"ShowId"` → `gates("Id","ShowId")` (FK composite, RESTRICT).
+`gates.ShowId` là tham chiếu mềm tới `shows.Id`.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. POST /api/admission/internal/shows/{showId}/gates
+
+- **Method/đường dẫn:** `POST /api/admission/internal/shows/{showId}/gates`
+- **Handler:** `AdmissionEndpoints.CreateGateAsync`
+- **Quyền truy cập:** `RequireAuthorization("PrivilegedMfa")` + kiểm tra quyền `admission.gate.manage` (org-scoped) trong `DenyProvisioningAsync`.
+- **Request (route + body):** `showId` (route); `{ code, name }`.
+- **Response:** `200 OK` với `GateView`.
+- **Lỗi:** 400, 403 `GATE_FORBIDDEN`, 409 `GATE_CODE_DUPLICATE`.
+
+Các bước theo thứ tự:
+
+1. **Kiểm tra MFA + quyền.**
+
+```csharp
+// Tương đương: bước 1
+var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+if (allowed is not var (actor, org)) return Forbidden("GATE_FORBIDDEN");
+```
+
+2. **Xác minh show thuộc tổ chức.**
+
+```csharp
+// Tương đương: bước 2
+if (await AuthorizeShowAsync(showId, showOrganizations, org, ct) is { } denied) return denied;
+```
+
+3. **Kiểm tra và chuẩn hoá dữ liệu.**
+
+```csharp
+// Tương đương: bước 3
+if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Name))
+    return BadRequestRequest("code and name are required.");
+
+var code = GateStore.NormalizeCode(request.Code);
+var name = request.Name.Trim();
+if (code.Length > 64) return BadRequestRequest("code must be at most 64 characters.");
+if (name.Length > 128) return BadRequestRequest("name must be at most 128 characters.");
+```
+
+4. **Mở transaction trước khi ghi.**
+
+```csharp
+// Tương đương: bước 4
+var transaction = await BeginAtomicAsync(db, ct);
+```
+
+5. **Tạo cổng.**
+
+```csharp
+// Tương đương: bước 5
+var (outcome, gate) = await gates.CreateAsync(showId, code, name, actor, DateTime.UtcNow, ct);
+if (outcome != GateCreateOutcome.Created || gate is null)
+{
+    await RollbackAsync(db, transaction, http);
+    return Results.Json(new { error = "Conflict", errorCode = "GATE_CODE_DUPLICATE" },
+        statusCode: StatusCodes.Status409Conflict);
+}
+```
+
+6. **Ghi audit rồi commit.**
+
+```csharp
+// Tương đương: bước 6
+await WriteAuditAndCommitAsync(
+    db, transaction, audit, "admission.gate.created", "admission_gate", actor, gate.Id, new
+    {
+        showId = gate.ShowId, code = gate.Code, name = gate.Name, status = gate.Status.ToString()
+    }, http, ct);
+```
+
+7. **Xử lý race ở tầng DB.**
+
+```csharp
+// Tương đương: bước 7
+catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
+{
+    await RollbackAsync(db, transaction, http);
+    return Results.Json(new { error = "Conflict", errorCode = "GATE_CODE_DUPLICATE" },
+        statusCode: StatusCodes.Status409Conflict);
+}
+```
+
+8. **Trả kết quả.** `200 OK` với `GateView(gate)`. Không gọi provider ngoài.
 
 ---
 
@@ -222,27 +603,221 @@ Use case cấp cho một nhân viên đã là thành viên tổ chức quyền q
 
 ### 3. Sequence diagram
 
-Luồng bắt đầu từ ban tổ chức khi client gửi `POST /api/admission/internal/assignments` kèm header `X-Organization-Id`. `AdmissionEndpoints.GrantAssignmentAsync` gọi `DenyProvisioningAsync` để kiểm tra `PrivilegedMfa` và quyền `admission.assignment.manage`, rồi xác minh nhân viên là thành viên đang hoạt động, show thuộc tổ chức, và cổng tồn tại, `Active`, đúng show qua `gates.ResolveAsync`. Lịch suất diễn được đọc để tính cửa sổ `[StartAt − 4 giờ, EndAt + 24 giờ]`; nếu vượt khung thì phải có quyền `AssignmentScheduleOverride` kèm `overrideReason` dài 10..512 ký tự. Dưới transaction, `GateRowLock.LockAsync` khoá cổng, kiểm tra lại `Active`, rồi `assignments.GrantAsync` ghi phân công với `Permission = CheckInExecute` và audit `admission.assignment.granted` được commit cùng transaction.
-
 ![Sequence UC14-02 — Phân công nhân viên cho suất và cổng](../../diagrams/sequence/by-usecase/seq-UC14-02.png)
 
 *File nguồn: [seq-UC14-02.drawio](../../diagrams/sequence/by-usecase/seq-UC14-02.drawio) — 96 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-**`check_in_assignments`** là bảng duy nhất được ghi mới hoặc cập nhật. `Id` là khoá chính; `StaffUserId`, `ShowId`, `GateId`, `OrganizationId` đều NOT NULL, trong đó `OrganizationId` lấy từ header và `Permission` luôn được ghi là `CheckInExecute` chứ không lấy từ body; `ValidFrom` là NOT NULL và `ValidUntil` nullable cùng xác định cửa sổ hiệu lực; `RevokedAt` null nghĩa là còn hiệu lực; `GrantedBy` là actor, còn `CreatedAt` và `UpdatedAt` được cập nhật theo lần ghi. Ràng buộc quyết định là UNIQUE partial `ux_check_in_assignments_active_staff_show_gate (StaffUserId, ShowId, GateId) WHERE RevokedAt IS NULL`: mỗi bộ ba nhân viên – suất diễn – cổng chỉ có một phân công hiệu lực, nên cấp lại là cập nhật chứ không phải chèn dòng thứ hai. Index `IX_check_in_assignments_GateId_ShowId` và `IX_check_in_assignments_OrganizationId_ShowId` phục vụ truy vấn theo cổng và theo tổ chức.
+**`check_in_assignments`** — ghi mới/cập nhật.
 
-**`gates`** được đọc và khoá dưới transaction: `Id` cùng `ShowId` là điều kiện tra cứu duy nhất theo `AK_gates_Id_ShowId`, `Status` phải là `Active`, còn `Code` và `Name` chỉ dùng để hiển thị. Vì cổng bị khoá qua `GateRowLock` (`FOR SHARE` hoặc `FOR UPDATE` tuỳ ngữ cảnh), trạng thái `Active` được kiểm tra lại sau khi đã có khoá, nên một lệnh vô hiệu hoá cổng không thể commit xen vào giữa. `check_in_assignments."GateId"` + `"ShowId"` trỏ tới `gates("Id","ShowId")` bằng khoá ngoại composite với hành vi RESTRICT.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `StaffUserId` | `uuid` | NOT NULL |
+| `ShowId` | `uuid` | NOT NULL |
+| `GateId` | `uuid` | NOT NULL |
+| `OrganizationId` | `uuid` | NOT NULL — lấy từ header |
+| `Permission` | `varchar(64)` | NOT NULL — `CheckInExecute` |
+| `ValidFrom` | `timestamptz` | NOT NULL |
+| `ValidUntil` | `timestamptz` | NULL |
+| `RevokedAt` | `timestamptz` | NULL — `NULL` nghĩa là còn hiệu lực |
+| `GrantedBy` | `uuid` | NOT NULL — actor |
+| `CreatedAt` / `UpdatedAt` | `timestamptz` | NOT NULL |
 
-**`shows`** được đọc để lấy `StartAt`, `EndAt`, cờ huỷ và xác minh tổ chức. Audit ghi qua `IAuditLogWriter` với loại `admission.assignment.granted` và entity `admission_assignment`, chỉ chứa id và scope, kèm `scheduleOverride` cùng `overrideReason` khi dùng quyền vượt khung; bảng audit vật lý chưa xác định. `check_in_assignments.StaffUserId` và `OrganizationId` là tham chiếu mềm sang hệ thống định danh, không có khoá ngoại.
+UNIQUE partial `ux_check_in_assignments_active_staff_show_gate (StaffUserId, ShowId, GateId) WHERE RevokedAt IS NULL`;
+index `IX_check_in_assignments_GateId_ShowId`, `IX_check_in_assignments_OrganizationId_ShowId`.
 
-### 5. API và phân quyền
+**`gates`** — đọc + khoá dưới transaction.
 
-`POST /api/admission/internal/assignments` do `AdmissionEndpoints.GrantAssignmentAsync` xử lý, bảo vệ bởi `RequireAuthorization("PrivilegedMfa")` và kiểm tra quyền `admission.assignment.manage` theo tổ chức trong `DenyProvisioningAsync`; quyền vượt khung cửa sổ là `AssignmentScheduleOverride`. Tổ chức được lấy từ header `X-Organization-Id`, không tin `organizationId` trong body. Không có rate limit riêng cho route này. Body gồm `staffUserId`, `showId`, `gateId`, `validFrom?`, `validUntil?`, `organizationId?` và `overrideReason?`; phản hồi là `200 OK` hoặc `201` với `AssignmentView`.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` / `ShowId` | `uuid` | UNIQUE `(Id, ShowId)` — điều kiện tra cứu |
+| `Status` | `varchar(32)` | NOT NULL — phải `Active` |
+| `Code` / `Name` | `varchar(64)` / `varchar(128)` | NOT NULL |
 
-Các lỗi gồm `400` khi thiếu `staffUserId`, `showId` hoặc `gateId`, `400` khi `organizationId` lệch header hoặc khi `validUntil` không lớn hơn `validFrom`, `422 STAFF_NOT_ACTIVE_ORG_MEMBER` khi nhân viên không phải thành viên đang hoạt động, `403` khi thiếu đăng nhập, MFA hoặc quyền, `403 ASSIGNMENT_WINDOW_OVERRIDE_REQUIRED` kèm `allowedFrom` và `allowedUntil` khi cửa sổ vượt khung mà không có quyền, `403 ASSIGNMENT_OWNED_BY_ANOTHER_ORGANIZATION` khi đã tồn tại phân công hiệu lực của tổ chức khác, `404 SHOW_NOT_FOUND` khi không có lịch show, `409 SHOW_CANCELLED` khi show đã huỷ, cùng các mã từ chối theo `GateLookup` khi cổng không dùng được.
+**`shows`** — đọc lịch (`StartAt`, `EndAt`, huỷ) và xác minh tổ chức.
 
-Về concurrency, `GateRowLock.LockAsync` được gọi trước khi ghi để tuần tự hoá theo từng cổng, và `assignments.GrantAsync` trả `null` nếu phát hiện phân công hiệu lực thuộc tổ chức khác — khi đó transaction rollback và trả 403, vì `IsAssignedAsync` không lọc tổ chức nên hai dòng hiệu lực sẽ mở quyền cho cả hai tổ chức. Use case không dùng idempotency key: request lặp lại cập nhật chính phân công hiệu lực theo UNIQUE partial trên. Phân công và audit `admission.assignment.granted` nằm trong cùng transaction nên audit lỗi thì phân công không tồn tại, và không có lệnh ghi nào ngoài `check_in_assignments` cùng audit.
+**Audit** — `admission.assignment.granted`, entity `admission_assignment`. Bảng audit cụ thể **Cần xác nhận**.
+
+Quan hệ: `check_in_assignments."GateId"` + `"ShowId"` → `gates("Id","ShowId")` (FK composite, RESTRICT).
+`check_in_assignments.StaffUserId` và `OrganizationId` là tham chiếu mềm sang identity.
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. POST /api/admission/internal/assignments
+
+- **Method/đường dẫn:** `POST /api/admission/internal/assignments`
+- **Handler:** `AdmissionEndpoints.GrantAssignmentAsync`
+- **Quyền truy cập:** `RequireAuthorization("PrivilegedMfa")` + `admission.assignment.manage` (org-scoped).
+- **Request (header + body):** `X-Organization-Id`; `{ staffUserId, showId, gateId, validFrom?, validUntil?, organizationId?, overrideReason? }`.
+- **Response:** `200 OK`/`201` với `AssignmentView`; xem `WriteAuditAndCommitAsync` trả về.
+- **Lỗi:** 400, 403, 404 `SHOW_NOT_FOUND`, 409 `SHOW_CANCELLED`, 422 `STAFF_NOT_ACTIVE_ORG_MEMBER`.
+
+Các bước theo thứ tự:
+
+1. **Kiểm tra MFA + quyền.**
+
+```csharp
+// Tương đương: bước 1
+var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+if (allowed is not var (grantedBy, org)) return Forbidden();
+```
+
+2. **Kiểm tra dữ liệu bắt buộc.**
+
+```csharp
+// Tương đương: bước 2
+if (request.StaffUserId == Guid.Empty || request.ShowId == Guid.Empty || request.GateId == Guid.Empty)
+    return BadRequestRequest("staffUserId, showId and gateId are required.");
+```
+
+3. **Xác minh thành viên tổ chức.**
+
+```csharp
+// Tương đương: bước 3
+if (!await staffDirectory.IsActiveAsync(org, request.StaffUserId, ct))
+    return Results.Json(new { error = "ValidationError", errorCode = "STAFF_NOT_ACTIVE_ORG_MEMBER" },
+        statusCode: StatusCodes.Status422UnprocessableEntity);
+```
+
+4. **Chặn `organizationId` lệch header.**
+
+```csharp
+// Tương đương: bước 4
+if (request.OrganizationId != Guid.Empty && request.OrganizationId != org)
+    return BadRequestRequest("organizationId must match the X-Organization-Id header, or be omitted.");
+```
+
+5. **Xác minh show và cổng.**
+
+```csharp
+// Tương đương: bước 5
+if (await AuthorizeShowAsync(request.ShowId, showOrganizations, org, ct) is { } denied) return denied;
+
+var gateLookup = await gates.ResolveAsync(request.ShowId, request.GateId, ct);
+if (gateLookup != GateLookup.Usable) return GateDenied(gateLookup);
+```
+
+6. **Đọc lịch show.**
+
+```csharp
+// Tương đương: bước 6
+var schedule = await showSchedule.GetScheduleAsync(request.ShowId, ct);
+if (schedule is null) return Results.NotFound(new { errorCode = "SHOW_NOT_FOUND" });
+if (schedule.IsCancelled) return Results.Conflict(new { errorCode = "SHOW_CANCELLED" });
+```
+
+7. **Tính cửa sổ hiệu lực.**
+
+```csharp
+// Tương đương: bước 7
+var now = await ReadDatabaseNowAsync(db, ct);
+var earliest = AsUtc(schedule.StartAt).AddHours(-4);
+var latest = AsUtc(schedule.EndAt).AddHours(24);
+var validFrom = request.ValidFrom == default
+    ? (now > earliest ? now : earliest)
+    : AsUtc(request.ValidFrom);
+var validUntil = request.ValidUntil is null ? latest : AsUtc(request.ValidUntil.Value);
+if (validUntil <= validFrom)
+    return BadRequestRequest("validUntil must be later than validFrom.");
+```
+
+8. **Kiểm tra quyền override nếu vượt khung.**
+
+```csharp
+// Tương đương: bước 8
+var outsideScheduleWindow = validFrom < earliest || validUntil > latest;
+var overrideGranted = false;
+if (outsideScheduleWindow)
+{
+    overrideGranted = user.UserId is Guid actor &&
+        await permissions.HasPermissionAsync(actor, AdmissionPermissions.AssignmentScheduleOverride, org, ct);
+    if (!overrideGranted)
+        return Results.Json(new { errorCode = "ASSIGNMENT_WINDOW_OVERRIDE_REQUIRED",
+                                  allowedFrom = earliest, allowedUntil = latest },
+            statusCode: StatusCodes.Status403Forbidden);
+    if (string.IsNullOrWhiteSpace(request.OverrideReason) ||
+        request.OverrideReason.Trim().Length is < 10 or > 512)
+        return BadRequestRequest("overrideReason must be 10 to 512 characters and explain the extended window.");
+}
+```
+
+9. **Mở transaction trước khi ghi.**
+
+```csharp
+// Tương đương: bước 9
+var transaction = await BeginAtomicAsync(db, ct);
+```
+
+10. **Khoá cổng và kiểm tra lại trạng thái.**
+
+```csharp
+// Tương đương: bước 10
+if (transaction is not null && db.Database.IsRelational())
+{
+    var locked = await GateRowLock.LockAsync(
+        (NpgsqlConnection)db.Database.GetDbConnection(),
+        (NpgsqlTransaction)transaction.GetDbTransaction(),
+        request.ShowId, request.GateId, http.RequestAborted);
+
+    if (locked is null || !string.Equals(locked.Status, GateStatus.Active.ToString(), StringComparison.Ordinal))
+    {
+        await RollbackAsync(db, transaction, http);
+        return GateDenied(await gates.ResolveAsync(request.ShowId, request.GateId, http.RequestAborted));
+    }
+}
+```
+
+11. **Ghi phân công.**
+
+```csharp
+// Tương đương: bước 11
+var assignment = await assignments.GrantAsync(
+    request with
+    {
+        OrganizationId = org,
+        GrantedBy = grantedBy,
+        Permission = AdmissionPermissions.CheckInExecute,
+        ValidFrom = validFrom,
+        ValidUntil = validUntil
+    },
+    now, ct);
+```
+
+12. **Xử lý phân công của tổ chức khác.**
+
+```csharp
+// Tương đương: bước 12
+if (assignment is null)
+{
+    await RollbackAsync(db, transaction, http);
+    return Results.Json(
+        new { error = "Forbidden", errorCode = "ASSIGNMENT_OWNED_BY_ANOTHER_ORGANIZATION" },
+        statusCode: StatusCodes.Status403Forbidden);
+}
+```
+
+13. **Ghi audit và commit.**
+
+```csharp
+// Tương đương: bước 13
+await WriteAuditAndCommitAsync(db, transaction, audit, "admission.assignment.granted",
+    "admission_assignment", grantedBy, assignment.Id, new
+    {
+        staffUserId = assignment.StaffUserId,
+        showId = assignment.ShowId,
+        gateId = assignment.GateId,
+        organizationId = assignment.OrganizationId,
+        permission = assignment.Permission,
+        validFrom = assignment.ValidFrom,
+        validUntil = assignment.ValidUntil,
+        scheduleOverride = overrideGranted,
+        overrideReason = overrideGranted ? request.OverrideReason!.Trim() : null
+    }, ...);
+```
+
+14. **Không có lệnh ghi nào ngoài `check_in_assignments` và audit.**
 
 ---
 
@@ -271,27 +846,357 @@ Use case tiếp nhận một lần quét QR tại cổng, xác minh token, đố
 
 ### 3. Sequence diagram
 
-Luồng bắt đầu khi nhân viên soát vé gửi `POST /api/admission/check-ins` với `{ showId, gateId, qrToken }` và header `Idempotency-Key`. `CheckInService.ExecuteAsync` mở unit of work và enlist `AdmissionDbContext`; `GateRowLock` khoá cổng, `CheckInAuthorizationService.AuthorizeAsync` kiểm tra phân công, lịch show loại show huỷ, `idempotency.TryBeginAsync` xử lý nhánh replay hoặc in-progress. `TicketQrVerifier.Verify` kiểm tra chữ ký `ES256` với issuer, audience, clock skew 60 giây. Dưới khoá vé qua `ITicketStateGuard`, `ShowId` được đối chiếu, `Status != Revoked` và `TokenVersion` phải khớp payload; vé đã vào cổng trước đó trả `AlreadyUsed` kèm mốc gốc. Hợp lệ thì `check_ins` được ghi, idempotency chuyển `Completed` rồi commit; `scan_attempts` và metric ghi sau.
-
 ![Sequence UC15-01 — Quét QR và ghi nhận check-in trực tuyến](../../diagrams/sequence/by-usecase/seq-UC15-01.png)
 
 *File nguồn: [seq-UC15-01.drawio](../../diagrams/sequence/by-usecase/seq-UC15-01.drawio) — 139 message.*
 
-### 4. Dữ liệu sử dụng
+### 4. Bảng dữ liệu liên quan
 
-**`check_ins`** là bảng được ghi mới khi kết quả là `Accepted`. `Id` là khoá chính; `TicketId` mang UNIQUE `IX_check_ins_TicketId` và là khoá ngoại thật tới `tickets(Id)` với `ON DELETE RESTRICT`, đóng vai trò hàng rào cuối chống quét lặp; `GateId` cùng `ShowId` tạo khoá ngoại composite tới `gates(Id, ShowId)` cũng với RESTRICT; `StaffUserId` là nhân viên thực hiện; `SeatLabel` và `SectionId` được chép từ snapshot của vé; `Outcome` nhận `Accepted`, `CheckedInAt` là `dbNow`, `CorrelationId` và `SourceEventId` nullable. Ba index `IX_check_ins_GateId_ShowId`, `IX_check_ins_ShowId_GateId_CheckedInAt` và `IX_check_ins_StaffUserId_CheckedInAt` phục vụ tra soát theo cổng, suất diễn, nhân viên.
+**`check_ins`** — ghi mới khi Accepted.
 
-**`check_in_idempotency_records`** ghi và cập nhật trong cùng transaction với `check_ins`. `Id` là khoá chính, còn khoá nghiệp vụ là `Scope` cùng `StaffUserId`, `ShowId` và `KeyHash` với UNIQUE `ux_check_in_idempotency_Scope_Staff_Show_Key`; `Fingerprint` là hash của `(showId, gateId, qrToken)`; `Status` đi từ `Processing` sang `Completed`; `StatusCode` và `ResponseBody` lưu status HTTP cùng body JSON để replay; `CreatedAt` NOT NULL, `CompletedAt` nullable. Vì bản ghi idempotency commit cả trong nhánh từ chối, lỗi nghiệp vụ là kết quả của request chứ không phải sự cố.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `TicketId` | `uuid` | NOT NULL, **UNIQUE** `IX_check_ins_TicketId`, FK → `tickets(Id)` ON DELETE RESTRICT |
+| `ShowId` | `uuid` | NOT NULL |
+| `GateId` | `uuid` | NOT NULL; FK composite `(GateId, ShowId)` → `gates(Id, ShowId)` |
+| `StaffUserId` | `uuid` | NOT NULL |
+| `SeatLabel` | `varchar(32)` | NULL — chép từ snapshot vé |
+| `SectionId` | `uuid` | NULL |
+| `Outcome` | `varchar(32)` | NOT NULL — `Accepted` |
+| `CheckedInAt` | `timestamptz` | NOT NULL — `dbNow` |
+| `CorrelationId` | `varchar(64)` | NULL |
+| `SourceEventId` | `uuid` | NULL |
 
-**`check_in_assignments`** chỉ đọc theo `StaffUserId`, `ShowId`, `GateId` với `Permission = CheckInExecute`, `ValidFrom`, `ValidUntil`, `RevokedAt` và UNIQUE partial `ux_check_in_assignments_active_staff_show_gate ... WHERE RevokedAt IS NULL`; **`gates`** đọc và khoá chia sẻ qua `Id`/`ShowId` với `Status` phải là `Active`; **`tickets`** được khoá qua `ITicketStateGuard` và đọc `Id`, `ShowId`, `ActorId`, `Status`, `TokenVersion` cùng snapshot `SeatLabel`, `SectionId`, `EventName`, `ShowStartAt`, `VenueName`. **`scan_attempts`** ghi sau mỗi lần quét với `Id` là khoá chính, `ShowId`, `GateId`, `StaffUserId`, `Outcome` là mã `CheckInResultCode`, `TokenFingerprint` NOT NULL, `TicketId` nullable và chỉ có khi token hợp lệ, `DeviceId` từ header `X-Scanner-Device-Id`, cùng `ClientIp`, `CorrelationId`, `AttemptedAt`. `check_in_assignments.(GateId, ShowId) → gates.(Id, ShowId)` cũng là khoá ngoại thật, RESTRICT.
+Index: UNIQUE `IX_check_ins_TicketId`; `IX_check_ins_GateId_ShowId`,
+`IX_check_ins_ShowId_GateId_CheckedInAt`, `IX_check_ins_StaffUserId_CheckedInAt`.
 
-### 5. API và phân quyền
+**`check_in_assignments`** — đọc để kiểm tra quyền.
 
-`POST /api/admission/check-ins` do `AdmissionEndpoints.CheckInAsync` tiếp nhận và chuyển sang `CheckInService.ExecuteAsync`. Route yêu cầu đăng nhập qua `RequireAuthorization()` và chịu rate limit `RequireRateLimiting(AdmissionRateLimitPolicies.CheckIn)`; `staffId` luôn lấy từ session, không tin `staffId` do client gửi. Request gồm header `Idempotency-Key` bắt buộc, tối đa 200 ký tự, header tuỳ chọn `X-Scanner-Device-Id` để audit, và body `{ showId, gateId, qrToken }`. Phản hồi là `200 OK` với `{ ticketId, showId, gateId, seatLabel, sectionId, checkedInAt, outcome, eventName, showStartAt, venueName }`; nhánh `Replayed` trả lại đúng status và body gốc.
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `StaffUserId` / `ShowId` / `GateId` | `uuid` | NOT NULL |
+| `Permission` | `varchar(64)` | NOT NULL — `CheckInExecute` |
+| `ValidFrom` / `ValidUntil` / `RevokedAt` | `timestamptz` | NOT NULL / NULL / NULL |
 
-Các lỗi gồm `400 VALIDATION_ERROR` khi thiếu `showId`, `gateId`, `qrToken` hoặc idempotency key rỗng hay quá dài, `401 UNAUTHENTICATED`, `403 CHECKIN_FORBIDDEN` khi cổng không dùng được hoặc chưa có phân công, `409 IDEMPOTENCY_KEY_REUSED`, `409 IDEMPOTENCY_IN_PROGRESS` kèm `Retry-After: 2`, `409 TICKET_ALREADY_USED` kèm `firstCheckedInAt`, `409 TICKET_REVOKED`, `409 SHOW_CANCELLED`, `422 INVALID_TOKEN` (có `reason`, gồm `BadSignature` khi lệch `TokenVersion`), `422 EXPIRED_TOKEN`, `422 WRONG_SHOW` kèm `verifiedTicketId`, `503 QR_KEYS_UNAVAILABLE`, và `429` khi vượt rate limit `CheckIn`.
+UNIQUE partial `ux_check_in_assignments_active_staff_show_gate ... WHERE RevokedAt IS NULL`.
 
-Về concurrency, mọi bước kiểm tra và ghi nằm trong cùng một transaction: cổng được khoá chia sẻ bằng `FOR SHARE` để lệnh vô hiệu hoá cổng không commit xen vào, vé được khoá qua `ITicketStateGuard` cùng điểm serialize với lệnh thu hồi của Ticketing, và idempotency theo `(Scope, StaffUserId, ShowId, KeyHash)` với `Fingerprint` xác định request. Hai request cùng key và cùng fingerprint được tuần tự hoá nên request sau nhận lại `ResponseBody` đã lưu; cùng key khác fingerprint trả `IDEMPOTENCY_KEY_REUSED`; key đang `Processing` trả `IDEMPOTENCY_IN_PROGRESS` kèm `Retry-After: 2`. Lỗi key ring rollback để nhả reservation; nhánh từ chối nghiệp vụ ghi kết quả vào idempotency rồi commit. `scan_attempts` và metric ghi sau commit.
+**`gates`** — đọc + khoá chia sẻ.
+
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` / `ShowId` | `uuid` | UNIQUE `(Id, ShowId)` |
+| `Status` | `varchar(32)` | NOT NULL — phải `Active` |
+
+**`tickets`** — khoá qua `ITicketStateGuard` và đọc snapshot.
+
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` / `ShowId` / `ActorId` | `uuid` | NOT NULL |
+| `Status` | `varchar(32)` | NOT NULL — `Revoked` chặn |
+| `TokenVersion` | `integer` | NOT NULL — phải khớp payload |
+| `SeatLabel` / `SectionId` | `text` / `uuid` | NULL — chép vào `check_ins` |
+| `EventName` / `ShowStartAt` / `VenueName` | | NULL — trả trong response |
+
+**`check_in_idempotency_records`** — ghi/cập nhật trong cùng transaction.
+
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `Scope` | `varchar(64)` | NOT NULL |
+| `StaffUserId` / `ShowId` | `uuid` | NOT NULL |
+| `KeyHash` | `varchar(64)` | NOT NULL |
+| `Fingerprint` | `varchar(64)` | NOT NULL — hash của `(showId, gateId, qrToken)` |
+| `Status` | `varchar(32)` | NOT NULL — `Processing` → `Completed` |
+| `StatusCode` | `integer` | NULL — status HTTP đã lưu |
+| `ResponseBody` | `text` | NULL — body JSON đã lưu |
+| `CreatedAt` / `CompletedAt` | `timestamptz` | NOT NULL / NULL |
+
+UNIQUE `ux_check_in_idempotency_Scope_Staff_Show_Key (Scope, StaffUserId, ShowId, KeyHash)`;
+index `IX_check_in_idempotency_records_Status_CompletedAt`.
+
+**`scan_attempts`** — ghi sau mỗi lần quét (audit).
+
+| Cột | Kiểu | Ràng buộc / phục vụ |
+|---|---|---|
+| `Id` | `uuid` | PK |
+| `ShowId` / `GateId` / `StaffUserId` | `uuid` | NOT NULL |
+| `TicketId` | `uuid` | NULL — chỉ có khi token hợp lệ |
+| `Outcome` | `varchar(40)` | NOT NULL — mã `CheckInResultCode` |
+| `TokenFingerprint` | `varchar(64)` | NOT NULL |
+| `DeviceId` | `varchar(128)` | NULL — header `X-Scanner-Device-Id` |
+| `ClientIp` | `varchar(64)` | NULL |
+| `CorrelationId` | `varchar(64)` | NULL |
+| `AttemptedAt` | `timestamptz` | NOT NULL |
+
+Quan hệ: `check_ins.TicketId → tickets.Id` (FK thật, RESTRICT);
+`check_ins.(GateId, ShowId) → gates.(Id, ShowId)` (FK composite, RESTRICT);
+`check_in_assignments.(GateId, ShowId) → gates.(Id, ShowId)` (FK composite, RESTRICT).
+
+### 5. Mapping hành động người dùng và database
+
+#### 5.1. POST /api/admission/check-ins
+
+- **Method/đường dẫn:** `POST /api/admission/check-ins`
+- **Handler:** `AdmissionEndpoints.CheckInAsync` → `CheckInService.ExecuteAsync`
+- **Quyền truy cập:** `RequireAuthorization()` + `RequireRateLimiting(AdmissionRateLimitPolicies.CheckIn)`.
+- **Request (header + body):** `Idempotency-Key` (bắt buộc, ≤ 200 ký tự); `X-Scanner-Device-Id` (tuỳ chọn, để audit); `{ showId, gateId, qrToken }`.
+- **Response:** `200 OK` với `{ ticketId, showId, gateId, seatLabel, sectionId, checkedInAt, outcome, eventName, showStartAt, venueName }`; `Replayed` trả lại status/body gốc.
+- **Lỗi:** 400 `VALIDATION_ERROR`, 401 `UNAUTHENTICATED`, 403 `CHECKIN_FORBIDDEN`, 409 `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_IN_PROGRESS` / `TICKET_ALREADY_USED` / `TICKET_REVOKED` / `SHOW_CANCELLED`, 422 `INVALID_TOKEN` / `EXPIRED_TOKEN` / `WRONG_SHOW`, 503 `QR_KEYS_UNAVAILABLE`.
+
+Các bước theo thứ tự:
+
+1. **Actor.**
+
+```csharp
+// Tương đương: bước 1
+if (user.UserId is not Guid staffId)
+    return Results.Json(new { error = "ValidationError", errorCode = "UNAUTHENTICATED" },
+        statusCode: StatusCodes.Status401Unauthorized);
+```
+
+2. **Đọc idempotency key và gọi service.**
+
+```csharp
+// Tương đương: bước 2
+var idempotencyKey = http.Request.Headers.TryGetValue("Idempotency-Key", out var raw)
+    ? raw.FirstOrDefault() : null;
+
+var started = Stopwatch.GetTimestamp();
+var result = await service.ExecuteAsync(request, idempotencyKey, staffId, http.TraceIdentifier, ct);
+```
+
+3. **Kiểm tra request và idempotency key.**
+
+```csharp
+// Tương đương: bước 3
+if (request.ShowId == Guid.Empty || request.GateId == Guid.Empty || string.IsNullOrWhiteSpace(request.QrToken))
+    return CheckInOutcomeResult.Validation("showId, gateId and qrToken are required.");
+
+if (string.IsNullOrWhiteSpace(idempotencyKey))
+    return CheckInOutcomeResult.Validation("Idempotency-Key header is required.");
+if (idempotencyKey.Length > 200)
+    return CheckInOutcomeResult.Validation("Idempotency-Key is too long.");
+
+var fingerprint = CheckInIdempotencyStore.Fingerprint(request.ShowId, request.GateId, request.QrToken);
+```
+
+4. **Mở unit of work và enlist.**
+
+```csharp
+// Tương đương: bước 4
+await using var unit = uow;
+var dbNow = await unit.BeginAsync(ct);
+unit.Enlist(db);
+```
+
+5. **Khoá cổng và kiểm tra trạng thái.**
+
+```csharp
+// Tương đương: bước 5
+var lockedGate = await GateRowLock.LockAsync(unit, request.ShowId, request.GateId, ct);
+if (lockedGate is null) { await unit.RollbackAsync(ct); return CheckInOutcomeResult.Forbidden(); }
+if (!string.Equals(lockedGate.Status, GateStatus.Active.ToString(), StringComparison.Ordinal))
+{ await unit.RollbackAsync(ct); return CheckInOutcomeResult.Forbidden(); }
+```
+
+6. **Kiểm tra phân công.**
+
+```csharp
+// Tương đương: bước 6
+if (await authorization.AuthorizeAsync(request.ShowId, request.GateId, dbNow, ct)
+    != CheckInAuthorization.Allowed)
+{
+    await unit.RollbackAsync(ct);
+    return CheckInOutcomeResult.Forbidden();
+}
+```
+
+7. **Kiểm tra lịch show.**
+
+```csharp
+// Tương đương: bước 7
+var schedule = await showSchedule.GetScheduleAsync(request.ShowId, ct);
+if (schedule is null) { await unit.RollbackAsync(ct); return CheckInOutcomeResult.Forbidden(); }
+if (schedule.IsCancelled) { await unit.RollbackAsync(ct); return CheckInOutcomeResult.ShowCancelled(); }
+```
+
+8. **Bắt đầu idempotency.**
+
+```csharp
+// Tương đương: bước 8
+var reservation = await idempotency.TryBeginAsync(staffUserId, request.ShowId, idempotencyKey, fingerprint, dbNow, ct);
+
+switch (reservation.Outcome)
+{
+    case IdempotencyOutcome.Replay when !reservation.FingerprintMatches:
+        await unit.RollbackAsync(ct);
+        return CheckInOutcomeResult.IdempotencyKeyReused();
+
+    case IdempotencyOutcome.Replay:
+        await unit.RollbackAsync(ct);
+        return CheckInOutcomeResult.Replay(reservation.StatusCode ?? StatusCodes.Status200OK, reservation.ResponseBody!);
+
+    case IdempotencyOutcome.InProgress:
+        await unit.RollbackAsync(ct);
+        return CheckInOutcomeResult.IdempotencyInProgress();
+}
+```
+
+9. **Lấy public key (fail-closed, phục hồi được).**
+
+```csharp
+// Tương đương: bước 9
+IReadOnlyList<TicketQrPublicKey> verificationKeys;
+try
+{
+    verificationKeys = await keys.GetVerificationKeysAsync(ct);
+}
+catch (Exception ex) when (ex is TicketQrKeyUnavailableException or InvalidOperationException)
+{
+    await unit.RollbackAsync(ct);
+    logger.LogError(ex, "QR verification keys unavailable for check-in ...");
+    return CheckInOutcomeResult.QrKeysUnavailable();
+}
+```
+
+10. **Xác minh token.**
+
+```csharp
+// Tương đương: bước 10
+var verification = TicketQrVerifier.Verify(
+    request.QrToken, verificationKeys,
+    qrOptions.Value.Issuer, qrOptions.Value.Audience,
+    timeProvider.GetUtcNow(), TimeSpan.FromSeconds(qrOptions.Value.ClockSkewSeconds));
+
+if (verification.Outcome != TicketQrVerificationOutcome.Valid)
+{
+    var result = verification.Outcome == TicketQrVerificationOutcome.Expired
+        ? CheckInOutcomeResult.ExpiredToken()
+        : CheckInOutcomeResult.InvalidToken(verification.Outcome);
+    await CompleteAsync(unit, reservation.RecordId, result, dbNow, ct);
+    await unit.CommitAsync(ct);
+    LogDenied(staffUserId, request, result.Code, correlationId);
+    return result;
+}
+```
+
+11. **Khoá vé và kiểm tra trạng thái dưới khoá.**
+
+```csharp
+// Tương đương: bước 11
+var payload = verification.Payload!;
+if (!Guid.TryParse(payload.TicketId, out var ticketId))
+    return await DenyAsync(unit, reservation.RecordId, staffUserId, request, correlationId, dbNow,
+        CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.Malformed), ct);
+
+var snapshot = await ticketGuard.LockAsync(unit, ticketId, ct);
+if (snapshot is null)
+    return await DenyAsync(..., CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.Malformed)
+        with { VerifiedTicketId = ticketId }, ct);
+
+if (snapshot.ShowId != request.ShowId)
+    return await DenyAsync(..., CheckInOutcomeResult.WrongShow() with { VerifiedTicketId = ticketId }, ct);
+
+if (snapshot.State == TicketState.Revoked)
+    return await DenyAsync(..., CheckInOutcomeResult.Revoked() with { VerifiedTicketId = ticketId }, ct);
+
+if (snapshot.TokenVersion != payload.TokenVersion)
+    return await DenyAsync(..., CheckInOutcomeResult.InvalidToken(TicketQrVerificationOutcome.BadSignature)
+        with { VerifiedTicketId = ticketId }, ct);
+```
+
+12. **Chống quét lặp.**
+
+```csharp
+// Tương đương: bước 12
+var firstCheckedInAt = await db.CheckIns.AsNoTracking()
+    .Where(c => c.TicketId == ticketId)
+    .Select(c => (DateTime?)c.CheckedInAt)
+    .SingleOrDefaultAsync(ct);
+
+if (firstCheckedInAt is DateTime usedAt)
+    return await DenyAsync(..., CheckInOutcomeResult.AlreadyUsed(usedAt) with { VerifiedTicketId = ticketId }, ct);
+```
+
+13. **Ghi check-in.**
+
+```csharp
+// Tương đương: bước 13
+var checkIn = new CheckIn
+{
+    Id = Guid.NewGuid(),
+    TicketId = ticketId,
+    ShowId = request.ShowId,
+    GateId = request.GateId,
+    StaffUserId = staffUserId,
+    SeatLabel = snapshot.SeatLabel,
+    SectionId = snapshot.SectionId,
+    Outcome = CheckInOutcome.Accepted,
+    CheckedInAt = dbNow,
+    CorrelationId = correlationId
+};
+db.CheckIns.Add(checkIn);
+await db.SaveChangesAsync(ct);
+```
+
+14. **Hoàn tất idempotency và commit.**
+
+```csharp
+// Tương đương: bước 14
+var accepted = CheckInOutcomeResult.Accepted(new CheckInResponse(
+    ticketId, request.ShowId, request.GateId,
+    snapshot.SeatLabel, snapshot.SectionId, dbNow, "accepted",
+    snapshot.EventName, snapshot.ShowStartAt, snapshot.VenueName));
+await CompleteAsync(unit, reservation.RecordId, accepted, dbNow, ct);
+await unit.CommitAsync(ct);
+```
+
+```csharp
+// Tương đương: bước 14b — CompleteAsync
+var (status, body) = result.ToStatusAndBody();
+return idempotency.CompleteAsync(recordId, status, body, dbNow, ct);
+```
+
+15. **Ghi audit scan và metric (ngoài transaction nghiệp vụ).**
+
+```csharp
+// Tương đương: bước 15
+await attempts.RecordAsync(request, result, staffId,
+    http.Request.Headers["X-Scanner-Device-Id"].FirstOrDefault(),
+    http.Connection.RemoteIpAddress?.ToString(),
+    http.TraceIdentifier, ct);
+
+metrics.RecordScan(result.Code);
+metrics.RecordDuration(result.Code, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+if (result.Code is not (CheckInResultCode.ValidationError or CheckInResultCode.Unauthenticated
+    or CheckInResultCode.Forbidden))
+    metrics.RecordScanByGate(result.Code, request.GateId);
+
+if (result.Code == CheckInResultCode.IdempotencyInProgress)
+    http.Response.Headers.RetryAfter = "2";
+
+return Results.Json(result.Body, statusCode: result.Status);
+```
+
+16. **Bảng mã kết quả.**
+
+| `CheckInResultCode` | HTTP | `errorCode` |
+|---|---|---|
+| `Accepted` | 200 | — |
+| `Replayed` | status gốc | body gốc |
+| `AlreadyUsed` | 409 | `TICKET_ALREADY_USED` |
+| `Revoked` | 409 | `TICKET_REVOKED` |
+| `ShowCancelled` | 409 | `SHOW_CANCELLED` |
+| `IdempotencyKeyReused` | 409 | `IDEMPOTENCY_KEY_REUSED` |
+| `IdempotencyInProgress` | 409 | `IDEMPOTENCY_IN_PROGRESS` (+ `Retry-After: 2`) |
+| `Forbidden` | 403 | `CHECKIN_FORBIDDEN` |
+| `ValidationError` | 400 | `VALIDATION_ERROR` |
+| `InvalidToken` | 422 | `INVALID_TOKEN` (+ `reason`) |
+| `ExpiredToken` | 422 | `EXPIRED_TOKEN` |
+| `WrongShow` | 422 | `WRONG_SHOW` |
+| `QrKeysUnavailable` | 503 | `QR_KEYS_UNAVAILABLE` |
+| `Unauthenticated` | 401 | `UNAUTHENTICATED` |
 
 ---
 
@@ -309,8 +1214,8 @@ Về concurrency, mọi bước kiểm tra và ghi nằm trong cùng một trans
 - **Side effects thực tế**: `check_ins` (khi Accepted), `check_in_idempotency_records` (mọi nhánh),
   `scan_attempts` (mọi lần quét), `tickets` (khi cấp QR), `ticket_qr_issue_audits` (khi cấp QR),
   `gates` và `check_in_assignments` (khi provisioning), audit qua `IAuditLogWriter`.
-- Các truy vấn được mô tả bằng lời; project dùng EF Core nên báo cáo không trích lại câu lệnh SQL
-  do framework sinh ra.
+- Các câu SQL là **tương đương/minh hoạ** lấy từ mã nguồn, không phải SQL ghi lại từ runtime.
+  Phần EF Core được diễn đạt bằng LINQ/lambda tương ứng.
 - Ràng buộc FK thật đã kiểm tra trên database:
   `check_ins.TicketId → tickets.Id` (RESTRICT); `check_ins.(GateId, ShowId) → gates.(Id, ShowId)`
   (RESTRICT); `check_in_assignments.(GateId, ShowId) → gates.(Id, ShowId)` (RESTRICT);

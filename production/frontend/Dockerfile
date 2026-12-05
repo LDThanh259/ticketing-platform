@@ -32,7 +32,17 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage runtime — Nginx serve static + reverse proxy
 # ---------------------------------------------------------------------------
-FROM nginx:1.27-alpine AS final
+FROM nginx:1.30-alpine AS final
+# 1.30 là nhánh STABLE hiện tại (nginx 1.30.8, Alpine 3.24) — 1.29 là mainline,
+# không dùng cho production. Base Alpine nhúng sẵn openssl/brotli/c-ares bản cũ:
+# 1.27-alpine mang 70 CVE (67 HIGH, 3 CRITICAL), 1.29-alpine còn 58 — trivy gate
+# ở CI fail. `apk upgrade` kéo bản vá mới nhất trong repo, đã kiểm về 0 finding.
+RUN apk upgrade --no-cache
+# Cùng hợp đồng với image .NET: label + env GIT_SHA để CI/deploy xác minh đúng
+# commit đang chạy (docker inspect ... .Config.Labels / .Config.Env).
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.revision=$GIT_SHA
+ENV GIT_SHA=$GIT_SHA
 COPY production/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80

@@ -186,6 +186,48 @@ public sealed class ShowMapPostgresTests
     }
 
     [CatalogPostgresFact]
+    public async Task CompatibilityMigration_RepairsMissingAndStalePointers_WithoutChangingShowMapsOrHistory()
+    {
+        await using var fixture = await Fixture.CreateAsync("20261129000223_HardenShowMapIntegrity");
+        var ev = await fixture.SeedAsync(includeTicket: false, offline: true);
+        await using var db = fixture.CreateContext();
+        var aggregate = await db.Events.Include(e => e.Shows).SingleAsync(e => e.Id == ev.Id);
+        var second = aggregate.AddShow(aggregate.StartAt.AddMinutes(10), aggregate.EndAt.AddMinutes(-10));
+        await db.SaveChangesAsync();
+        var snapshot = Snapshot(fixture.VenueId);
+        var service = new ShowMapService(db, new StubMapVersionReader());
+        await service.SaveAsync(ev.Shows[0].Id, 0, snapshot, ev.OrganizerId, ev.OrganizationId);
+        await service.SaveAsync(second.Id, 0, snapshot with { MapImageRotation = 180 }, ev.OrganizerId, ev.OrganizationId);
+        var staleId = Guid.NewGuid();
+        await using var maps = fixture.CreateMapContext();
+        maps.MapVersions.Add(MapVersion.Create(staleId, fixture.VenueId, 1, 1,
+            JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web)), DateTime.UtcNow));
+        await maps.SaveChangesAsync();
+        second.AssignMapVersion(staleId);
+        await db.SaveChangesAsync();
+        var configRevision = second.ConfigRevision;
+
+        await db.Database.MigrateAsync();
+        db.ChangeTracker.Clear();
+        var reader = new Ticketing.MapDefinition.Infrastructure.Services.DbMapVersionReader(maps);
+        var shows = await db.Shows.ToListAsync();
+        Assert.Equal(2, shows.Count);
+        Assert.All(shows, s => Assert.NotNull(s.MapVersionId));
+        Assert.DoesNotContain(shows, s => s.MapVersionId == staleId);
+        foreach (var show in shows)
+            Assert.True(MapSnapshotEquivalence.AreEquivalent(await service.GetMapAsync(show.Id),
+                await reader.GetMapAsync(show.MapVersionId!.Value)));
+        Assert.All(await db.ShowMaps.ToListAsync(), m => Assert.Equal(1, m.Revision));
+        Assert.Equal(configRevision, shows.Single(s => s.Id == second.Id).ConfigRevision);
+        Assert.Equal(3, await maps.MapVersions.CountAsync());
+        Assert.Equal(90, (await reader.GetMapAsync(staleId))!.MapImageRotation);
+
+        await db.Database.MigrateAsync("20261129000223_HardenShowMapIntegrity");
+        await db.Database.MigrateAsync();
+        Assert.Equal(3, await maps.MapVersions.CountAsync());
+    }
+
+    [CatalogPostgresFact]
     public async Task Migration_MissingAssignedSnapshot_FailsWithoutCreatingAMapFromTheVenue()
     {
         await using var fixture = await Fixture.CreateAsync("20261107120000_AddMapShowTicketDraftAndConstraints");

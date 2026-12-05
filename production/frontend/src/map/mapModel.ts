@@ -475,7 +475,6 @@ export function editorZonesToSnapshot(
       venueId,
       mapImageUrl,
       mapImageRotation,
-      version: 0,
       sections,
     },
     updatedZones,

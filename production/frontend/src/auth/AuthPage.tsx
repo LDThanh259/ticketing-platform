@@ -26,7 +26,7 @@ export function AuthPage({ redirectContext, onContinue = () => undefined }: Auth
   );
   const redirect = searchParams.get('redirect');
 
-  const continueLabel = redirectContext === 'map' ? 'Xem sơ đồ ghế' : redirectContext === 'admin' ? 'Vào trang quản trị' : 'Tiếp tục';
+  const continueLabel = redirectContext === 'map' ? 'Xem sơ đồ ghế' : 'Vào trang quản trị';
   const contextNote =
     redirectContext === 'map'
       ? 'Bạn cần đăng nhập để truy cập khu vực sơ đồ ghế.'
@@ -116,7 +116,7 @@ export function AuthPage({ redirectContext, onContinue = () => undefined }: Auth
   return (
     <main className="auth-page">
       <section className="auth-shell auth-shell--login" aria-labelledby="auth-title">
-        <AuthBrandPanel context={redirectContext} mode={tab} />
+        <AuthBrandPanel context={redirectContext} />
         <Card className="auth-card">
           {redirectContext ? <p className="auth-context-note">{contextNote}</p> : null}
           {panel}

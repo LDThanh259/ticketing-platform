@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Ban,
+  Check,
+  Eye,
+  Info,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { LoadingState } from '../../components/ui/LoadingState';
 import { AppLink } from '../../components/common/AppLink';
 import { EventDetailView } from './EventDetailView';
 import { catalogApi, type CatalogEventDto, type EventStatusNumber } from '../../shared/catalogApi';
 import { useAuth } from '../../shared/auth';
 import { ApiError } from '../../shared/apiTypes';
 import { EVENT_STATUS_LABELS, eventModeLabel, formatDateTime } from '../catalogLabels';
-import { DataState, KpiCard, KpiRow, PageHeader, Pagination, StatusBadge } from '../ui';
+import { PageHeader, Pagination, StatusBadge, TableSkeleton } from '../ui';
 
 type ReviewAction = 'approve' | 'reject';
-type StatusFilter = 'pending' | 'all' | 'published' | 'draft';
+type StatusFilter = 'pending' | 'all' | 'published';
 type ReviewDialog = { event: CatalogEventDto; action: ReviewAction };
 type SortKey = 'title' | 'startAt' | 'status' | 'organizer';
 type SortDir = 'asc' | 'desc';
@@ -27,6 +38,13 @@ const STATUS_TONES: Record<EventStatusNumber, 'neutral' | 'warning' | 'success' 
 };
 
 const PAGE_SIZES = [10, 20, 50] as const;
+
+const SORTABLE: { key: SortKey; label: string; className?: string }[] = [
+  { key: 'title', label: 'Sự kiện · ban tổ chức' },
+  { key: 'organizer', label: 'Ban tổ chức' },
+  { key: 'startAt', label: 'Ngày diễn ra', className: 'num' },
+  { key: 'status', label: 'Trạng thái' },
+];
 
 function errorMessage(reason: unknown, fallback: string): string {
   if (reason instanceof ApiError) return `${reason.message} (${reason.status})`;
@@ -49,8 +67,7 @@ export function EventReviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending');
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
   const [reason, setReason] = useState('');
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -96,9 +113,6 @@ export function EventReviewPage() {
     return events.filter((event) => {
       if (statusFilter === 'pending' && event.status !== 1) return false;
       if (statusFilter === 'published' && event.status !== 2) return false;
-      if (statusFilter === 'draft' && event.status !== 0) return false;
-      if (category && !(event.categoryNames ?? [event.categoryName]).includes(category))
-        return false;
       if (!term) return true;
       return [
         event.title,
@@ -109,7 +123,7 @@ export function EventReviewPage() {
         ...(event.categoryNames ?? []),
       ].some((value) => value?.toLocaleLowerCase('vi-VN').includes(term));
     });
-  }, [events, query, statusFilter, category]);
+  }, [events, query, statusFilter]);
 
   const sortedEvents = useMemo(() => {
     const direction = sortDir === 'asc' ? 1 : -1;
@@ -138,6 +152,16 @@ export function EventReviewPage() {
   const totalPages = Math.max(1, Math.ceil(sortedEvents.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageEvents = sortedEvents.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((current) => (current === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'startAt' || key === 'title' ? 'asc' : 'desc');
+    }
+    setPage(1);
+  };
 
   const openDialog = (event: CatalogEventDto, action: ReviewAction) => {
     if (!canReview) return;
@@ -228,9 +252,9 @@ export function EventReviewPage() {
   return (
     <section className="t-stack">
       <PageHeader
-        eyebrow="Tổng quan & sự kiện"
+        eyebrow="Vận hành"
         title="Duyệt sự kiện"
-        description="Tra cứu sự kiện và kiểm tra nội dung trước khi phát hành."
+        description="Phê duyệt hoặc từ chối sự kiện trước khi xuất bản."
         actions={
           <>
             <button
@@ -287,181 +311,310 @@ export function EventReviewPage() {
         </div>
       )}
 
-      <KpiRow>
-        <KpiCard label="Tất cả" value={loading ? '…' : error ? '—' : events.length} />
-        <KpiCard label="Chờ duyệt" value={loading ? '…' : error ? '—' : pendingCount} />
-        <KpiCard label="Đã xuất bản" value={loading ? '…' : error ? '—' : publishedCount} />
-        <KpiCard
-          label="Nháp"
-          value={loading ? '…' : error ? '—' : events.filter((event) => event.status === 0).length}
-        />
-      </KpiRow>
+      <div className="t-kpis">
+        <div className="t-kpi acc">
+          <span className="t-kpi-l">Chờ duyệt</span>
+          <strong className="t-kpi-v">{pendingCount}</strong>
+          <span className="t-kpi-d">{mfaRequired ? 'Cần MFA để phê duyệt' : 'Có thể phê duyệt không cần MFA'}</span>
+        </div>
+        <div className="t-kpi">
+          <span className="t-kpi-l">Đã xuất bản</span>
+          <strong className="t-kpi-v">{publishedCount}</strong>
+          <span className="t-kpi-d">Đang bán vé</span>
+        </div>
+        <div className="t-kpi">
+          <span className="t-kpi-l">Tổng sự kiện</span>
+          <strong className="t-kpi-v">{events.length}</strong>
+          <span className="t-kpi-d">Toàn bộ trạng thái</span>
+        </div>
+      </div>
 
       <div className="t-filters">
-        <label className="t-fcell">
-          Tìm kiếm
+        <div className="t-fcell">
+          <label className="t-lab" htmlFor="event-review-query">
+            Tìm kiếm
+          </label>
           <input
             className="form-input"
             id="event-review-query"
             type="search"
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Tìm sự kiện hoặc ban tổ chức"
-          />
-        </label>
-        <label className="t-fcell">
-          Trạng thái
-          <select
-            className="form-select"
-            value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value as StatusFilter);
-              setPage(1);
-            }}
-          >
-            <option value="all">Tất cả trạng thái</option>
-            <option value="pending">Chờ duyệt {pendingCount}</option>
-            <option value="published">Đã xuất bản {publishedCount}</option>
-            <option value="draft">Nháp</option>
-          </select>
-        </label>
-        <label className="t-fcell">
-          Danh mục
-          <select
-            className="form-select"
-            value={category}
-            onChange={(event) => {
-              setCategory(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Tất cả danh mục</option>
-            {[
-              ...new Set(
-                events
-                  .flatMap((event) => event.categoryNames ?? [event.categoryName])
-                  .filter((name): name is string => Boolean(name))
-              ),
-            ].map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <details className="pen-sort-options">
-        <summary>Sắp xếp và tùy chọn</summary>
-        <label className="pen-muted">
-          Sắp xếp
-          <select
-            className="form-select"
-            value={`${sortKey}:${sortDir}`}
-            onChange={(event) => {
-              const [key, dir] = event.target.value.split(':');
-              setSortKey(key as SortKey);
-              setSortDir(dir as SortDir);
-              setPage(1);
-            }}
-          >
-            <option value="startAt:asc">Ngày diễn ra: sớm nhất</option>
-            <option value="startAt:desc">Ngày diễn ra: muộn nhất</option>
-            <option value="title:asc">Tên sự kiện: A → Z</option>
-            <option value="organizer:asc">Ban tổ chức: A → Z</option>
-            <option value="status:asc">Trạng thái</option>
-          </select>
-        </label>
-      </details>
-      {loading ? (
-        <DataState tone="loading" title="Đang tải sự kiện cần duyệt…" />
-      ) : error ? null : pageEvents.length === 0 ? (
-        <div className="t-panel">
-          <DataState
-            tone="empty"
-            title={query ? 'Không tìm thấy sự kiện' : 'Không có sự kiện phù hợp'}
-            description="Thử xóa từ khóa hoặc chọn bộ lọc khác."
-            action={
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setQuery('');
-                  setCategory('');
-                  setStatusFilter('all');
-                }}
-              >
-                Xóa bộ lọc
-              </button>
-            }
+            onChange={(inputEvent) => setQuery(inputEvent.target.value)}
+            placeholder="Tên sự kiện, ban tổ chức hoặc danh mục…"
+            autoComplete="off"
           />
         </div>
-      ) : (
-        <>
-          <section className="t-panel pen-event-list" aria-label="Danh sách sự kiện">
-            <div className="t-panel-hd">
-              <div>
-                <h2 className="t-panel-t">Danh sách sự kiện</h2>
-                <p className="t-panel-x">{sortedEvents.length} sự kiện</p>
-              </div>
-            </div>
-            <table className="t-tbl pen-responsive-table" id="event-review-table">
-              <thead>
-                <tr>
-                  <th>Sự kiện · ban tổ chức</th>
-                  <th>Lịch diễn</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageEvents.map((event) => (
-                  <tr key={event.id}>
-                    <td>
-                      <span className="t-cell-main">{event.title}</span>
-                      <div className="t-cell-sub">
-                        {event.organizerName || 'Chưa có tên ban tổ chức'}
-                      </div>
-                    </td>
-                    <td>
-                      {formatDateTime(event.startAt)}
-                      <div className="t-cell-sub">{event.shows?.length ?? 0} suất diễn</div>
-                    </td>
-                    <td>
-                      <StatusBadge tone={STATUS_TONES[event.status]}>
-                        {statusLabel(event.status)}
-                      </StatusBadge>
-                    </td>
-                    <td>
-                      <button className="pen-detail-link" onClick={() => setDetailId(event.id)}>
-                        Chi tiết <ArrowRight size={16} />
+        <div className="t-fcell">
+          <span className="t-lab" id="event-review-filter-label">
+            Trạng thái
+          </span>
+          <div className="t-seg" role="group" aria-labelledby="event-review-filter-label">
+            {(
+              [
+                ['pending', 'Chờ duyệt', pendingCount],
+                ['published', 'Đã xuất bản', publishedCount],
+                ['all', 'Tất cả', events.length],
+              ] as const
+            ).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={statusFilter === value}
+                onClick={() => {
+                  setStatusFilter(value);
+                  setPage(1);
+                }}
+              >
+                {label} <span className="t-num">{count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="t-fcell">
+          <span className="t-lab">Kết quả</span>
+          <p className="t-hint t-num" style={{ margin: 0, lineHeight: '26px' }}>
+            {sortedEvents.length} / {events.length} sự kiện
+          </p>
+        </div>
+        <div className="t-fcell t-fcell-act">
+          <button
+            className="btn btn-sm"
+            type="button"
+            disabled={!query && statusFilter === 'pending'}
+            onClick={() => {
+              setQuery('');
+              setStatusFilter('all');
+              setPage(1);
+            }}
+          >
+            Xoá lọc
+          </button>
+        </div>
+      </div>
+
+      <div className="t-panel">
+        <div className="t-tbl-wrap">
+          <table className="t-tbl" id="event-review-table">
+            <caption className="t-sr">Danh sách sự kiện cần duyệt</caption>
+            <thead>
+              <tr>
+                <th style={{ width: 96 }} scope="col">
+                  Mã
+                </th>
+                {SORTABLE.map((column) => {
+                  // aria-sort chỉ đặt trên cột đang sắp xếp: `th[aria-sort]` trong
+                  // tbx-admin.css tô đậm cả nút lẫn icon, nên đặt "none" cho mọi
+                  // cột sẽ làm mọi tiêu đề trông như đang active.
+                  const active = sortKey === column.key;
+                  return (
+                    <th
+                      key={column.key}
+                      className={column.className}
+                      aria-sort={
+                        active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
+                      }
+                      scope="col"
+                    >
+                      <button
+                        className="t-tbl-sort"
+                        type="button"
+                        onClick={() => toggleSort(column.key)}
+                      >
+                        {column.label}
+                        {active ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp size={13} aria-hidden="true" />
+                          ) : (
+                            <ArrowDown size={13} aria-hidden="true" />
+                          )
+                        ) : null}
                       </button>
-                    </td>
-                  </tr>
+                    </th>
+                  );
+                })}
+                {/* Ô chế độ (Offline/Trực tuyến) là một ô riêng trong thân bảng —
+                    phải có tiêu đề tương ứng, nếu không số <th> lệch với số <td>
+                    và trình đọc màn hình gán cột sai. */}
+                <th style={{ width: 96 }} scope="col">
+                  Chế độ
+                </th>
+                <th style={{ width: 120 }} className="num" scope="col">
+                  Lịch &amp; vé
+                </th>
+                {/* HEAD hiện "Cập nhật" trên mỗi thẻ. Hàng duyệt cần biết
+                    sự kiện thay đổi lúc nào, nên giữ lại thành cột riêng. */}
+                <th style={{ width: 132 }} className="num" scope="col">
+                  Cập nhật
+                </th>
+                <th style={{ width: 250 }} scope="col">
+                  Thao tác
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                // 9 cột: Mã + 4 cột sắp xếp + Chế độ + Lịch & vé + Cập nhật + Thao tác.
+                <TableSkeleton cols={9} />
+              ) : (
+                pageEvents.map((event) => {
+                    const showCount = event.shows?.length ?? 0;
+                    const ticketCount =
+                      event.shows?.reduce(
+                        (total, show) => total + (show.ticketTypes?.length ?? 0),
+                        0
+                      ) ?? 0;
+                    const isPending = event.status === 1;
+                    const isBusy = busyId === event.id;
+                    return (
+                      <tr key={event.id}>
+                        <td className="t-idc">
+                          {event.id.length > 12 ? `${event.id.slice(0, 12)}…` : event.id}
+                        </td>
+                        <td>
+                          {/* Tên sự kiện là dữ liệu trong một ô bảng, không phải
+                              mục trong dàn ý tài liệu: tối đa 50 <h2>/trang sẽ
+                              xoá sạch outline của trang. */}
+                          <span
+                            className="t-ev-t"
+                            style={{ display: 'block', fontSize: 'var(--t-fs-0)' }}
+                          >
+                            {event.title}
+                          </span>
+                          <div className="t-ev-s">
+                            {event.organizerName || 'Ban tổ chức chưa cung cấp tên'}
+                            {event.categoryName ? ` · ${event.categoryName}` : ''}
+                          </div>
+                          {/* HEAD hiện mô tả trên mỗi thẻ. Ở dạng bảng phải
+                              kẹp một dòng, nội dung đầy đủ nằm ở màn Chi tiết. */}
+                          {event.description && (
+                            <div className="t-ev-s t-ev-d">{event.description}</div>
+                          )}
+                          {event.status === 0 && event.cancelReason && (
+                            <div className="t-ev-s">
+                              <strong>Lý do trả lại:</strong> {event.cancelReason}
+                            </div>
+                          )}
+                          {event.status === 2 && event.approvedAt && (
+                            <div className="t-ev-s">
+                              Đã phê duyệt lúc {formatDateTime(event.approvedAt)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="t-ev-s" style={{ maxWidth: '18ch' }}>
+                          {event.organizerName || event.organizerId}
+                        </td>
+                        <td className="t-num t-idc">
+                          {formatDateTime(event.startAt)}
+                          {event.endAt ? ` – ${formatDateTime(event.endAt)}` : ''}
+                        </td>
+                        <td>
+                          <StatusBadge tone={STATUS_TONES[event.status]}>
+                            {statusLabel(event.status)}
+                          </StatusBadge>
+                        </td>
+                        <td>
+                          <span className="t-bd bd-plain" data-kind="mode" data-st={event.mode}>
+                            {eventModeLabel(event.mode)}
+                          </span>
+                        </td>
+                        <td className="num t-idc">
+                          {showCount} · {ticketCount}
+                        </td>
+                        <td className="t-num t-idc">{formatDateTime(event.updatedAt)}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              className="btn btn-sm"
+                              type="button"
+                              onClick={() => setDetailId(event.id)}
+                            >
+                              <Eye className="t-ic t-ic-s" aria-hidden="true" />
+                              Chi tiết
+                            </button>
+                            {isPending && canReview ? (
+                              <>
+                                <button
+                                  className="btn btn-sm btn-accent"
+                                  type="button"
+                                  onClick={() => openDialog(event, 'approve')}
+                                  disabled={busyId !== null}
+                                >
+                                  <Check className="t-ic t-ic-s" aria-hidden="true" />
+                                  Phê duyệt
+                                </button>
+                                <button
+                                  className="btn btn-sm btn-danger"
+                                  type="button"
+                                  onClick={() => openDialog(event, 'reject')}
+                                  disabled={busyId !== null}
+                                >
+                                  <Ban className="t-ic t-ic-s" aria-hidden="true" />
+                                  {isBusy ? 'Đang xử lý…' : 'Từ chối'}
+                                </button>
+                              </>
+                            ) : isPending && mfaBlocked ? (
+                              <span className="t-hint">Cần MFA</span>
+                            ) : isPending && !canApprove ? (
+                              <span className="t-hint">Chưa có quyền</span>
+                            ) : (
+                              <span className="t-hint">—</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+              )}
+            </tbody>
+          </table>
+
+          {!loading && !error && pageEvents.length === 0 && (
+            <div className="t-empty">
+              <Info className="t-ic" aria-hidden="true" />
+              <h2>{query ? 'Không tìm thấy sự kiện' : 'Không có sự kiện phù hợp'}</h2>
+              <p>
+                {query
+                  ? 'Thử xóa từ khóa hoặc chọn bộ lọc khác.'
+                  : 'Tất cả sự kiện hiện tại đã được xử lý.'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {sortedEvents.length > 0 && (
+          <div className="t-pager">
+            <Pagination
+              page={page}
+              pageCount={totalPages}
+              onChange={setPage}
+              summary={`${sortedEvents.length} sự kiện · Trang ${currentPage}/${totalPages}`}
+            />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="t-lab">Mỗi trang</span>
+              <select
+                className="form-select"
+                style={{ width: 72, height: 26, fontSize: 'var(--t-fs-m1)' }}
+                value={pageSize}
+                onChange={(inputEvent) => {
+                  setPageSize(Number(inputEvent.target.value));
+                  setPage(1);
+                }}
+              >
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </section>
-          <Pagination
-            page={currentPage}
-            pageCount={totalPages}
-            onChange={setPage}
-            summary={`${sortedEvents.length} sự kiện · Trang ${currentPage}/${totalPages}`}
-          />
-          <label className="pen-muted">
-            Mỗi trang{' '}
-            <select
-              value={pageSize}
-              onChange={(event) => {
-                setPageSize(Number(event.target.value));
-                setPage(1);
-              }}
-            >
-              {PAGE_SIZES.map((size) => (
-                <option key={size}>{size}</option>
-              ))}
-            </select>
-          </label>
-        </>
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
+
+      {loading && (
+        <div aria-busy="true">
+          <LoadingState label="Đang tải sự kiện cần duyệt…" />
+        </div>
       )}
 
       {dialog && renderReviewDialog()}

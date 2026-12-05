@@ -71,23 +71,24 @@ export function OrderStatusCard({ orderId }: { orderId: string }) {
 
       {order && isAwaitingVerification(order.status) && (
         <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-          Đang chờ xác nhận thanh toán. Bạn có thể kiểm tra lại trạng thái; vui lòng chưa thanh toán thêm lần nữa.
+          Đang xác minh thanh toán. Hệ thống chỉ ghi nhận khi nhà cung cấp xác nhận ở phía máy chủ — trạng thái trên
+          đây được đọc lại từ máy chủ sau mỗi lần tải.
         </p>
       )}
 
       {order?.status === 'Paid' && (
         <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
-          Thanh toán đã được xác nhận. Vé sẽ xuất hiện trong ví vé sau khi phát hành.
+          Thanh toán đã được xác nhận. Việc phát hành vé là bước riêng của hệ thống và chưa có dữ liệu phát hành
+          trong phản hồi này — vui lòng theo dõi thông báo hoặc lịch sử đơn để nhận vé.
         </p>
       )}
 
       {order && (
-        <button type="button" disabled={phase === 'loading'} onClick={() => refresh()} className="min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60">
+        <button type="button" onClick={() => refresh()} className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink">
           {phase === 'loading' ? 'Đang tải...' : 'Tải lại trạng thái'}
         </button>
       )}
 
-      <Link to="/account/tickets" className="block text-sm text-accent">Mở ví vé của tôi</Link>
       <Link to="/catalog" className="block text-sm text-accent">Về danh sách sự kiện</Link>
     </div>
   );

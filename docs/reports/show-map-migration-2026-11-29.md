@@ -2,6 +2,8 @@
 
 Thời điểm xác nhận: 2026-11-29T10:47:45.012696+07:00 (UTC+07:00, Asia/Saigon).
 
+Đây là bằng chứng lịch sử cho database local và release ngày 2026-11-29. Việc đưa báo cáo vào nhánh backend/VPS ngày 2026-12-05 không có nghĩa migration đã chạy trên PostgreSQL server riêng hoặc database production của release mới.
+
 ## Kết quả
 
 Đã áp dụng đủ 5 migration vào database ứng dụng local Docker `ticketing_dev` trong container `ticketing-postgres`. API và ticket issuance worker cùng trỏ vào database này. API, worker và frontend đã được chạy bằng image build từ working tree chứa phần refactor.
@@ -73,3 +75,11 @@ JSON snapshot của các map khởi tạo khớp snapshot version cũ được g
 Chi tiết được lưu ở `state.json`, `*-live.log`, `live-audit.csv`, `constraints-and-indexes.json`, `health-and-smoke-checks.json` và startup logs trong thư mục backup/log nêu trên. Không ghi connection string/password vào báo cáo.
 
 Các bảng/cột `map_versions`/`MapVersionId` vẫn được giữ. Chỉ lập migration contract sau khi đối soát và theo dõi vận hành ổn định; báo cáo này không thực hiện thao tác xóa schema legacy.
+
+## Lưu ý cho lần nâng cấp tiếp theo
+
+Nhánh backend/VPS ngày 2026-12-05 có thêm migration dữ liệu `20261205140000_ProjectShowMapLegacySnapshots`. Migration này tạo snapshot tương thích thật cho map show có pointer thiếu hoặc lệch nội dung, dựa trên JSON map show đang có; giữ nguyên snapshot lịch sử và map show, không dựng lại từ mẫu venue. Pointer tương đương được giữ lại. Chạy MapDefinition trước Catalog, dừng writer và đối soát trên bản sao trước khi áp dụng vào database cần giữ dữ liệu. Báo cáo lịch sử này không xác nhận migration mới đã chạy trên server của release mới.
+
+Database còn ở trước `20260925153000_GatePublishedMapBackfill` cần diễn tập và backfill snapshot lịch sử đã xác minh cho các show offline đã công bố trước khi nâng cấp. Startup hiện không tự dựng dữ liệu lịch sử từ map venue; không bỏ gate để tiếp tục khi thiếu snapshot. Migration cũng dừng nếu gặp dữ liệu không thể đối soát; xử lý xung đột trên bản sao đã sao lưu trước khi chạy lại.
+
+Sau khi writer mới ghi allocation không có `MapVersionId`, migration Booking không cho hạ schema về ràng buộc cũ. Binary cũ cũng không được mặc định là tương thích chỉ vì schema vẫn giữ bảng/cột legacy. Dừng writer và backup đã diễn tập trước cutover; sau khi mở ghi, ưu tiên sửa tiếp bằng release tương thích, hoặc dùng kế hoạch phục hồi backup có đánh giá dữ liệu phát sinh sau cutover.

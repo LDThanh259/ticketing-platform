@@ -7,7 +7,7 @@ import { useConfirm } from '../../components/ui/ConfirmDialog';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { formatDateTime } from '../../admin/catalogLabels';
 import { DEVICE_TYPES, type DeviceTokenDto } from './types';
-import { DataState, Modal, PageHeader, StatusBadge } from '../ui';
+import { Modal, PageHeader, StatusBadge } from '../ui';
 import './notifications.css';
 
 /** Nhãn loại thiết bị: chữ thuần, icon là SVG bên cạnh. */
@@ -255,7 +255,6 @@ export function DeviceTokensPage() {
       )}
 
       <DataTable
-        responsive
         title="Danh sách thiết bị đang hoạt động"
         subtitle="Token đã vô hiệu hóa sẽ không hiển thị ở đây"
         actions={
@@ -268,13 +267,7 @@ export function DeviceTokensPage() {
         rowKey={(t) => t.id}
         loading={loading}
         loadingText="Đang tải thiết bị..."
-        emptyMessage={
-          <DataState
-            tone="empty"
-            title="Chưa có thiết bị nhận tin"
-            description="Đăng nhập trên ứng dụng hoặc bật nhận push trong trình duyệt để đăng ký thiết bị."
-          />
-        }
+        emptyMessage="Chưa có thiết bị nào"
       />
 
       <Modal

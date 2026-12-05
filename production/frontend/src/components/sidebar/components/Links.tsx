@@ -11,7 +11,11 @@ export interface LinksProps {
 
 type GroupedRoute = { group?: string; routes: AppRoute[] };
 
-/** Gom route theo nhóm và thứ tự điều hướng hiển thị của thiết kế admin. */
+/**
+ * Gom route theo `group` nhưng GIỮ nguyên thứ tự gốc của mảng `routes`
+ * (thứ tự đó quyết định route nào `/admin` điều hướng tới khi đăng nhập).
+ * Các nhóm rỗng bị bỏ qua; route không khai báo group gom vào cuối.
+ */
 function groupRoutes(routes: AppRoute[]): GroupedRoute[] {
   const buckets = new Map<string, AppRoute[]>();
   const order: string[] = [];
@@ -23,39 +27,7 @@ function groupRoutes(routes: AppRoute[]): GroupedRoute[] {
     }
     buckets.get(key)!.push(route);
   }
-  const groupOrder = ['Tổng quan', 'Tài chính', 'Danh tính', 'Thông báo', 'Hệ thống'];
-  const routeOrder = new Map(
-    [
-      'dashboard',
-      'event-review',
-      'orders',
-      'payment-review',
-      'payouts',
-      'fee-policies',
-      'users',
-      'roles',
-      'permissions',
-      'organizations',
-      'orgs',
-      'notifications',
-      'notification-config',
-      'notification-preferences',
-      'device-tokens',
-      'outbox',
-      'audit',
-      'profile',
-    ].map((path, index) => [path, index])
-  );
-  return order
-    .map((key) => ({
-      group: key || undefined,
-      routes: [...buckets.get(key)!].sort(
-        (a, b) =>
-          (routeOrder.get(a.path) ?? Number.MAX_SAFE_INTEGER) -
-          (routeOrder.get(b.path) ?? Number.MAX_SAFE_INTEGER)
-      ),
-    }))
-    .sort((a, b) => groupOrder.indexOf(a.group ?? '') - groupOrder.indexOf(b.group ?? ''));
+  return order.map((key) => ({ group: key || undefined, routes: buckets.get(key)! }));
 }
 
 export function Links({ routes, activePath, onNavigate, badgeFor }: LinksProps) {

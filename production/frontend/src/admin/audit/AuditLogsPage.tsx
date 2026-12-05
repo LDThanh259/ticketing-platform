@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { DataState, Modal, PageHeader, Pagination, StatusBadge } from '../ui';
-import { formatDateTime } from '../catalogLabels';
+import { InputField } from '../../components/fields/InputField';
+import { DataTable } from '../../components/dataDisplay/DataTable';
+import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { RefreshCw } from 'lucide-react';
 
 export interface AuditLogEntryDto {
@@ -27,7 +28,6 @@ export interface PagedResult<T> {
 }
 
 export function AuditLogsPage() {
-  const [detail, setDetail] = useState<AuditLogEntryDto | null>(null);
   const [logs, setLogs] = useState<AuditLogEntryDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -68,172 +68,160 @@ export function AuditLogsPage() {
     loadAuditLogs();
   }, [loadAuditLogs]);
 
+  const columns: DataTableColumn<AuditLogEntryDto>[] = [
+    {
+      key: 'timestamp',
+      header: 'Thời điểm',
+      render: (log) => (
+        <span style={{ whiteSpace: 'nowrap' }}>
+          {new Date(log.createdAt).toLocaleString('vi-VN')}
+        </span>
+      ),
+    },
+    {
+      key: 'action',
+      header: 'Thao tác',
+      render: (log) => <span className="badge badge-active">{log.action}</span>,
+    },
+    {
+      key: 'actor',
+      header: 'Người thực hiện',
+      render: (log) => (
+        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+          {log.actorUserId ?? 'Hệ thống / Ẩn danh'}
+        </span>
+      ),
+    },
+    {
+      key: 'target',
+      header: 'Đối tượng',
+      render: (log) =>
+        log.targetType ? (
+          <div>
+            <span style={{ fontWeight: 600 }}>{log.targetType}</span>: {log.targetId ?? '—'}
+          </div>
+        ) : null,
+    },
+    {
+      key: 'metadata',
+      header: 'Chi tiết',
+      render: (log) => (
+        <code
+          style={{
+            display: 'block',
+            maxWidth: '420px',
+            overflowWrap: 'anywhere',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {log.metadataJson ?? '{}'}
+        </code>
+      ),
+    },
+  ];
+
   return (
     <section className="t-stack" aria-labelledby="audit-title">
-      <PageHeader
-        eyebrow="Hệ thống"
-        title={<span id="audit-title">Nhật ký kiểm toán</span>}
-        description="Tra cứu hoạt động quản trị và thay đổi quyền truy cập."
-        actions={
-          <button className="btn btn-secondary" onClick={loadAuditLogs}>
-            <RefreshCw size={16} /> Làm mới
-          </button>
-        }
-      />
-      <div className="pen-toolbar">
-        <label>
-          Loại thao tác
-          <input
-            className="form-input"
-            value={actionFilter}
-            onChange={(e) => {
-              setActionFilter(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Tìm loại thao tác"
-          />
-        </label>
-        <label>
-          Loại đối tượng
-          <input
-            className="form-input"
-            value={targetTypeFilter}
-            onChange={(e) => {
-              setTargetTypeFilter(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Mọi đối tượng"
-          />
-        </label>
+      <div className="page-header">
+        <div>
+          <h2 id="audit-title" className="page-title">
+            Nhật ký kiểm toán
+          </h2>
+          <p className="page-subtitle">Theo dõi các thao tác và thay đổi trong hệ thống.</p>
+        </div>
       </div>
-      {error && <div className="ui-error-banner">{error}</div>}
 
-      <section className="t-panel">
+      <div className="t-kpis">
+        <div className="t-kpi">
+          <span className="t-kpi-l">Tổng bản ghi</span>
+          <strong className="t-kpi-v">{totalCount.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Theo bộ lọc hiện tại</span>
+        </div>
+        <div className="t-kpi">
+          <span className="t-kpi-l">Tổng số trang</span>
+          <strong className="t-kpi-v">{totalPages.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Kích thước trang {pageSize}</span>
+        </div>
+        <div className="t-kpi">
+          <span className="t-kpi-l">Trang hiện tại</span>
+          <strong className="t-kpi-v">{page.toLocaleString('vi-VN')}</strong>
+          <span className="t-kpi-d">Trong {totalPages} trang</span>
+        </div>
+      </div>
+
+      <div className="t-panel">
         <div className="t-panel-hd">
           <div>
-            <h2 className="t-panel-t">Nhật ký hệ thống</h2>
-            <p className="t-panel-x">
-              {totalCount.toLocaleString('vi-VN')} bản ghi · Nhật ký chỉ đọc
-            </p>
+            <div className="t-panel-t">Lọc nhật ký</div>
+            <div className="t-panel-x">Tìm theo loại thao tác hoặc đối tượng.</div>
           </div>
         </div>
-        {loading ? (
-          <DataState tone="loading" title="Đang tải nhật ký…" />
-        ) : logs.length === 0 ? (
-          <DataState tone="empty" title="Chưa có bản ghi phù hợp" />
-        ) : (
-          <table className="t-tbl pen-responsive-table">
-            <thead>
-              <tr>
-                <th>Hành động · người thực hiện</th>
-                <th>Thời điểm</th>
-                <th>Đối tượng</th>
-                <th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((log) => (
-                <tr key={log.id}>
-                  <td data-label="Hành động">
-                    <strong>{auditLabel(log.action)}</strong>
-                    <div className="t-cell-sub">
-                      {log.action} · {log.actorUserId ? log.actorUserId.slice(0, 8) : 'Hệ thống'}
-                    </div>
-                  </td>
-                  <td data-label="Thời điểm">{formatDateTime(log.createdAt)}</td>
-                  <td data-label="Đối tượng">
-                    <StatusBadge tone="info">{targetLabel(log.targetType)}</StatusBadge>
-                  </td>
-                  <td data-label="Thao tác">
-                    <button className="pen-detail-link" onClick={() => setDetail(log)}>
-                      Chi tiết →
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-      <Pagination
-        page={page}
-        pageCount={totalPages}
-        onChange={setPage}
-        summary={`${totalCount.toLocaleString('vi-VN')} bản ghi · Trang ${page}`}
-      />
-      <div className="pen-info">
-        Bản ghi không chỉnh sửa. Giữ mã hành động gốc để đối chiếu và mở chi tiết khi cần.
+        <div className="t-panel-bd">
+          <div className="filter-row">
+            <InputField
+              label="Loại thao tác"
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+              placeholder="Ví dụ: user.lock, role.assign"
+            />
+            <InputField
+              label="Loại đối tượng"
+              value={targetTypeFilter}
+              onChange={(e) => setTargetTypeFilter(e.target.value)}
+              placeholder="Ví dụ: user, role"
+            />
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setPage(1);
+                loadAuditLogs();
+              }}
+            >
+              Tìm kiếm
+            </button>
+          </div>
+        </div>
       </div>
-      <Modal
-        open={detail !== null}
-        onClose={() => setDetail(null)}
-        title="Chi tiết nhật ký"
-        size="wide"
-      >
-        {detail && (
-          <dl className="pen-detail grid gap-4">
-            {Object.entries({
-              'Hành động': detail.action,
-              'Người thực hiện': detail.actorUserId ?? 'Hệ thống',
-              'Thời điểm': formatDateTime(detail.createdAt),
-              'Loại đối tượng': detail.targetType ?? '—',
-              'Mã đối tượng': detail.targetId ?? '—',
-              'Địa chỉ IP': detail.ipAddress ?? '—',
-              'Trình duyệt': detail.userAgent ?? '—',
-            }).map(([label, value]) => (
-              <div key={label}>
-                <dt className="pen-muted">{label}</dt>
-                <dd className="break-all">{value}</dd>
-              </div>
-            ))}
-            <div>
-              <dt className="pen-muted">Dữ liệu bổ sung</dt>
-              <dd>
-                <pre className="whitespace-pre-wrap break-all text-sm">
-                  {formatMetadata(detail.metadataJson)}
-                </pre>
-              </dd>
-            </div>
-          </dl>
-        )}
-      </Modal>
+
+      {error && <div className="ui-error-banner">{error}</div>}
+
+      <DataTable
+        title="Nhật ký hệ thống"
+        subtitle={`${totalCount.toLocaleString('vi-VN')} bản ghi · trang ${page} / ${totalPages}`}
+        actions={
+          <button className="btn btn-secondary" onClick={loadAuditLogs}>
+            <RefreshCw className="t-ic t-ic-s" aria-hidden="true" /> Làm mới
+          </button>
+        }
+        columns={columns}
+        rows={logs}
+        rowKey={(log) => log.id}
+        loading={loading}
+        loadingText="Đang tải nhật ký…"
+        emptyMessage="Chưa có bản ghi nhật ký phù hợp"
+      />
+
+      <div className="pagination-footer">
+        <span>
+          Trang {page} / {totalPages} · {totalCount.toLocaleString('vi-VN')} bản ghi
+        </span>
+        <div className="pagination-actions">
+          <button
+            className="btn btn-secondary"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Trước
+          </button>
+          <button
+            className="btn btn-secondary"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Sau
+          </button>
+        </div>
+      </div>
     </section>
   );
-}
-
-function auditLabel(action: string): string {
-  const labels: Record<string, string> = {
-    'password.reset': 'Đặt lại mật khẩu',
-    'mfa.login': 'Đăng nhập bằng MFA',
-    'mfa.enable': 'Bật MFA',
-    'mfa.disable': 'Tắt MFA',
-    'user.lock': 'Khóa tài khoản',
-    'user.unlock': 'Mở khóa tài khoản',
-    'role.assign': 'Gán vai trò',
-    'permission.assign': 'Gán quyền',
-  };
-  return labels[action] ?? action;
-}
-function targetLabel(type?: string): string {
-  return (
-    (
-      {
-        user: 'Tài khoản',
-        role: 'Vai trò',
-        permission: 'Quyền',
-        organization: 'Tổ chức',
-        event: 'Sự kiện',
-      } as Record<string, string>
-    )[type ?? ''] ??
-    type ??
-    'Hệ thống'
-  );
-}
-function formatMetadata(value?: string): string {
-  if (!value || value === '{}') return 'Không có dữ liệu bổ sung';
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
 }

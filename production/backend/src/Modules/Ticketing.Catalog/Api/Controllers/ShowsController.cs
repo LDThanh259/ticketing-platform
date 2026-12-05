@@ -128,9 +128,20 @@ public class ShowsController : ControllerBase
 
     [RequirePermission("catalog.shows.manage")]
     [HttpPost("shows/{showId:guid}/map-version")]
-    public IActionResult AssignMapVersion(Guid showId, [FromBody] AssignMapVersionRequest request)
-        => StatusCode(StatusCodes.Status410Gone, ApiResponse<object?>.Fail(
-            BusinessErrorCodes.MapVersionConflict, "Chọn mẫu qua /map/from-template với ExpectedRevision của map show."));
+    public async Task<ActionResult<ApiResponse<ShowDto>>> AssignMapVersion(
+        Guid showId,
+        [FromBody] AssignMapVersionRequest request,
+        [FromServices] AssignMapVersionCommandHandler handler,
+        CancellationToken ct)
+    {
+        if (_currentUser.UserId is not { } actorId) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not { } organizationId) return Forbid();
+
+        var show = await handler.HandleAsync(new AssignMapVersionCommand(
+            showId, actorId, request.MapVersionId, organizationId), ct);
+        return Ok(ApiResponse<ShowDto>.Ok(
+            show.ToDto(await ResolveCurrencyAsync(show.Id, ct)), "Show map assigned."));
+    }
 
     public sealed record InitializeShowMapRequest(int ExpectedRevision);
 

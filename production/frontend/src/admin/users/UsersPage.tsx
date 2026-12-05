@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ban,
@@ -17,10 +17,7 @@ import { ApiError } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { PageHeader, Modal, Pagination, StatusBadge, type Tone } from '../ui';
-
-import { displayText } from '../displayText';
-import { formatDateTime } from '../catalogLabels';
+import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
 
 const USER_PAGE_SIZE = 20;
 type UserSortKey = 'name' | 'failed' | 'lastLogin' | 'created';
@@ -112,8 +109,6 @@ export function UsersPage() {
     top: number;
     right: number;
   } | null>(null);
-  const actionMenuRef = useRef<HTMLDivElement>(null);
-  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Action Modals
   const [activeModal, setActiveModal] = useState<ActionModal | null>(null);
@@ -243,41 +238,11 @@ export function UsersPage() {
     [resetActionForm]
   );
 
-  // The menu is portalled outside the shell: clamp its measured size before paint.
-  useLayoutEffect(() => {
-    const menu = actionMenuRef.current;
-    if (!actionMenu || !menu) return;
-    const bounds = menu.getBoundingClientRect();
-    menu.style.top = `${Math.max(16, Math.min(actionMenu.top, window.innerHeight - bounds.height - 16))}px`;
-    menu.style.right = `${Math.max(16, Math.min(actionMenu.right, window.innerWidth - bounds.width - 16))}px`;
-    menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-    const close = () => setActionMenu(null);
-    window.addEventListener('resize', close);
-    return () => window.removeEventListener('resize', close);
-  }, [actionMenu]);
-
-  // Popover row-action: Escape returns focus; arrow keys navigate its actions.
+  // Popover row-action: Esc đóng được như một menu thật.
   useEffect(() => {
     if (!actionMenu) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setActionMenu(null);
-        actionTriggerRef.current?.focus();
-      }
-      const buttons = Array.from(
-        actionMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
-      );
-      const index = buttons.findIndex((button) => button === document.activeElement);
-      if (index < 0 || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const next =
-        event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? buttons.length - 1
-            : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
-      buttons[next]?.focus();
+      if (event.key === 'Escape') setActionMenu(null);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -503,7 +468,7 @@ export function UsersPage() {
       header: 'Người dùng',
       render: (u) => (
         <div>
-          <div className="t-cell-main">{displayText(u.displayName) || 'Chưa có tên'}</div>
+          <div className="t-cell-main">{u.displayName || 'Chưa có tên'}</div>
           <div className="t-cell-sub">{u.email}</div>
         </div>
       ),
@@ -515,7 +480,7 @@ export function UsersPage() {
         <div>
           {getStatusBadge(u)}
           {u.lockedUntil ? (
-            <div className="t-cell-dim">Đến {formatDateTime(u.lockedUntil)}</div>
+            <div className="t-cell-dim">Đến {new Date(u.lockedUntil).toLocaleTimeString()}</div>
           ) : null}
         </div>
       ),
@@ -528,12 +493,12 @@ export function UsersPage() {
     {
       key: 'lastLogin',
       header: 'Đăng nhập gần nhất',
-      render: (u) => (u.lastLoginAt ? formatDateTime(u.lastLoginAt) : 'Chưa từng'),
+      render: (u) => (u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Chưa từng'),
     },
     {
       key: 'created',
       header: 'Ngày tạo',
-      render: (u) => new Date(u.createdAt).toLocaleDateString('vi-VN'),
+      render: (u) => new Date(u.createdAt).toLocaleDateString(),
     },
     {
       key: 'actions',
@@ -542,12 +507,11 @@ export function UsersPage() {
         <button
           className="t-user-action-trigger"
           type="button"
-          aria-label={`Thao tác với ${displayText(u.displayName)}`}
+          aria-label={`Thao tác với ${u.displayName}`}
           title="Thao tác"
           aria-haspopup="menu"
           aria-expanded={actionMenu?.user.id === u.id}
           onClick={(event) => {
-            actionTriggerRef.current = event.currentTarget;
             const rect = event.currentTarget.getBoundingClientRect();
             const menuHeight = 270;
             const top =
@@ -569,21 +533,18 @@ export function UsersPage() {
 
   return (
     <section className="t-stack" aria-labelledby="users-title">
-      <PageHeader
-        eyebrow="Danh tính"
-        title={<span id="users-title">Người dùng</span>}
-        description="Quản lý tài khoản, trạng thái và quyền truy cập."
-        actions={
-          <button
-            className="btn btn-secondary"
-            type="button"
-            onClick={loadUsers}
-            disabled={loading}
-          >
-            <RefreshCw size={16} /> Làm mới
-          </button>
-        }
-      />
+      <div className="page-header">
+        <div>
+          <h2 className="page-title" id="users-title">
+            Người dùng
+          </h2>
+          <p className="page-subtitle">Quản lý tài khoản, trạng thái và quyền truy cập.</p>
+        </div>
+        <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
+          <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
+          {loading ? 'Đang tải…' : 'Làm mới'}
+        </button>
+      </div>
 
       <div className="t-kpis">
         <div className="t-kpi acc">
@@ -620,86 +581,6 @@ export function UsersPage() {
         </div>
       ) : null}
 
-      <div className="t-filters">
-        <div className="t-fcell">
-          <label className="t-lab" htmlFor="users-search">
-            Tìm người dùng
-          </label>
-          <input
-            id="users-search"
-            className="form-input"
-            type="search"
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            placeholder="Nhập email hoặc tên hiển thị…"
-            autoComplete="off"
-          />
-        </div>
-        <div className="t-fcell">
-          <label className="t-lab" htmlFor="users-status-filter">
-            Trạng thái
-          </label>
-          <select
-            id="users-status-filter"
-            className="form-select"
-            value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Mọi trạng thái</option>
-            {Object.entries(STATUS_META).map(([value, meta]) =>
-              meta ? (
-                <option key={value} value={value}>
-                  {meta.label}
-                </option>
-              ) : null
-            )}
-          </select>
-        </div>
-        <div className="t-fcell">
-          <label className="t-lab" htmlFor="users-sort-order">
-            Sắp xếp
-          </label>
-          <select
-            id="users-sort-order"
-            className="form-select"
-            value={`${sortBy}:${descending ? 'desc' : 'asc'}`}
-            onChange={(event) => {
-              const [key, direction] = event.target.value.split(':') as [
-                UserSortKey,
-                'asc' | 'desc',
-              ];
-              setSortBy(key);
-              setDescending(direction === 'desc');
-              setPage(1);
-            }}
-          >
-            <option value="created:desc">Ngày tạo: mới nhất</option>
-            <option value="created:asc">Ngày tạo: cũ nhất</option>
-            <option value="name:asc">Tên: A → Z</option>
-            <option value="name:desc">Tên: Z → A</option>
-            <option value="failed:desc">Đăng nhập lỗi: nhiều nhất</option>
-            <option value="lastLogin:desc">Đăng nhập gần nhất</option>
-          </select>
-        </div>
-        <div className="t-fcell t-fcell-act">
-          <button
-            className="btn btn-sm"
-            type="button"
-            disabled={!searchDraft && !statusFilter}
-            onClick={() => {
-              setSearchDraft('');
-              setQuery('');
-              setStatusFilter('');
-              setPage(1);
-            }}
-          >
-            Xóa bộ lọc
-          </button>
-        </div>
-      </div>
       <div className="t-panel">
         <div className="t-panel-hd">
           <div>
@@ -709,22 +590,113 @@ export function UsersPage() {
               khoản
             </div>
           </div>
+          <button
+            className="btn btn-secondary"
+            type="button"
+            onClick={loadUsers}
+            disabled={loading}
+          >
+            <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
+            {loading ? 'Đang tải…' : 'Làm mới'}
+          </button>
+        </div>
+        <div className="t-filters">
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="users-search">
+              Tìm người dùng
+            </label>
+            <input
+              id="users-search"
+              className="form-input"
+              type="search"
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              placeholder="Nhập email hoặc tên hiển thị…"
+              autoComplete="off"
+            />
+          </div>
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="users-status-filter">
+              Trạng thái
+            </label>
+            <select
+              id="users-status-filter"
+              className="form-select"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Mọi trạng thái</option>
+              {Object.entries(STATUS_META).map(([value, meta]) =>
+                meta ? (
+                  <option key={value} value={value}>
+                    {meta.label}
+                  </option>
+                ) : null
+              )}
+            </select>
+          </div>
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="users-sort-order">
+              Sắp xếp
+            </label>
+            <select
+              id="users-sort-order"
+              className="form-select"
+              value={`${sortBy}:${descending ? 'desc' : 'asc'}`}
+              onChange={(event) => {
+                const [key, direction] = event.target.value.split(':') as [
+                  UserSortKey,
+                  'asc' | 'desc',
+                ];
+                setSortBy(key);
+                setDescending(direction === 'desc');
+                setPage(1);
+              }}
+            >
+              <option value="created:desc">Ngày tạo: mới nhất</option>
+              <option value="created:asc">Ngày tạo: cũ nhất</option>
+              <option value="name:asc">Tên: A → Z</option>
+              <option value="name:desc">Tên: Z → A</option>
+              <option value="failed:desc">Đăng nhập lỗi: nhiều nhất</option>
+              <option value="lastLogin:desc">Đăng nhập gần nhất</option>
+            </select>
+          </div>
+          <div className="t-fcell t-fcell-act">
+            <button
+              className="btn btn-sm"
+              type="button"
+              disabled={!searchDraft && !statusFilter}
+              onClick={() => {
+                setSearchDraft('');
+                setQuery('');
+                setStatusFilter('');
+                setPage(1);
+              }}
+            >
+              Xóa bộ lọc
+            </button>
+          </div>
         </div>
         <div className="t-tbl-wrap">
-          <table className="t-tbl t-users-table pen-responsive-table">
+          <table className="t-tbl t-users-table">
             <caption className="t-sr">Danh sách tài khoản người dùng</caption>
             <thead>
               <tr>
                 {sortHeader('name', 'Người dùng')}
-                {sortHeader('lastLogin', 'Đăng nhập gần nhất')}
                 <th scope="col">Trạng thái</th>
+                {sortHeader('failed', 'Đăng nhập lỗi')}
+                {sortHeader('lastLogin', 'Đăng nhập gần nhất')}
+                {sortHeader('created', 'Ngày tạo')}
                 <th scope="col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={columns.length}>
                     <div className="t-loading" role="status">
                       Đang tải người dùng…
                     </div>
@@ -732,7 +704,7 @@ export function UsersPage() {
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={columns.length}>
                     <div className="t-empty">
                       <UserRound className="t-ic" aria-hidden="true" />
                       <p className="t-empty-t">
@@ -754,10 +726,12 @@ export function UsersPage() {
               ) : (
                 users.map((user) => (
                   <tr key={user.id}>
-                    <td data-label="Người dùng">{columns[0].render(user)}</td>
-                    <td data-label="Đăng nhập gần nhất">{columns[3].render(user)}</td>
-                    <td data-label="Trạng thái">{columns[1].render(user)}</td>
-                    <td data-label="Thao tác">{columns[5].render(user)}</td>
+                    <td>{columns[0].render(user)}</td>
+                    <td>{columns[1].render(user)}</td>
+                    <td>{columns[2].render(user)}</td>
+                    <td>{columns[3].render(user)}</td>
+                    <td>{columns[4].render(user)}</td>
+                    <td>{columns[5].render(user)}</td>
                   </tr>
                 ))
               )}
@@ -1006,28 +980,14 @@ export function UsersPage() {
 
       {actionMenu &&
         createPortal(
-          <div
-            className="t-user-action-layer pen-user-action-layer"
-            onMouseDown={() => setActionMenu(null)}
-          >
+          <div className="t-user-action-layer" onMouseDown={() => setActionMenu(null)}>
             <div
-              ref={actionMenuRef}
               className="t-user-action-popover"
               style={{ top: actionMenu.top, right: actionMenu.right }}
               role="menu"
-              aria-label={`Thao tác với ${displayText(actionMenu.user.displayName)}`}
+              aria-label={`Thao tác với ${actionMenu.user.displayName}`}
               onMouseDown={(event) => event.stopPropagation()}
             >
-              <div className="t-user-menu-identity">
-                <strong>{displayText(actionMenu.user.displayName)}</strong>
-                <br />
-                {actionMenu.user.email}
-                <div className="pen-muted">
-                  Đăng nhập lỗi: {actionMenu.user.failedLoginCount}
-                  <br />
-                  Ngày tạo: {new Date(actionMenu.user.createdAt).toLocaleDateString('vi-VN')}
-                </div>
-              </div>
               <button
                 className="btn btn-secondary btn-sm"
                 type="button"

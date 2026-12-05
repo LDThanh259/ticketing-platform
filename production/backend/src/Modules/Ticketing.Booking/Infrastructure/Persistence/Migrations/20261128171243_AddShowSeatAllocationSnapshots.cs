@@ -111,7 +111,7 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
             migrationBuilder.Sql("""
                 DO $$ BEGIN
                     IF EXISTS (SELECT 1 FROM "order_item_seat_allocations" WHERE "MapVersionId" IS NULL) THEN
-                        RAISE EXCEPTION 'Cannot restore required legacy MapVersionId after show-map allocations were written. Roll back the binary without contracting the expanded schema.';
+                        RAISE EXCEPTION 'Cannot restore required legacy MapVersionId after show-map allocations were written. Roll forward or restore a pre-upgrade backup; binary rollback requires verified data compatibility.';
                     END IF;
                 END $$;
                 """);

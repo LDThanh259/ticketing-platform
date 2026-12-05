@@ -210,6 +210,35 @@ public sealed class ShowMapServiceTests
     }
 
     [Fact]
+    public async Task Save_KeepsLegacySnapshotReadable_ReusesEquivalentContent_AndReplacesChangedContent()
+    {
+        await using var db = NewDb();
+        var ev = NewDraft(VenueId);
+        db.Events.Add(ev);
+        await db.SaveChangesAsync();
+        var reader = new StubMapVersionReader();
+        var creator = new StubMapSnapshotCreator { MapReader = reader };
+        var service = new ShowMapService(db, reader, snapshots: creator);
+        var show = ev.Shows.Single();
+        var first = await service.SaveAsync(show.Id, 0, Snapshot(VenueId), OrganizerId, OrganizationId);
+        var firstVersionId = Assert.IsType<Guid>(show.MapVersionId);
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(first.Map, await reader.GetMapAsync(firstVersionId)));
+        await service.SaveAsync(show.Id, first.Revision, first.Map, OrganizerId, OrganizationId);
+        Assert.Equal(firstVersionId, show.MapVersionId);
+        Assert.Single(creator.Calls);
+        var changed = await service.SaveAsync(show.Id, 2,
+            first.Map with { MapImageRotation = 90 }, OrganizerId, OrganizationId);
+        Assert.NotEqual(firstVersionId, show.MapVersionId);
+        Assert.Equal(2, creator.Calls.Count);
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(changed.Map, await reader.GetMapAsync(show.MapVersionId!.Value)));
+        Assert.Equal(0, (await reader.GetMapAsync(firstVersionId))!.MapImageRotation);
+        var calls = creator.Calls.Count;
+        await Assert.ThrowsAsync<ConflictException>(() => service.SaveAsync(show.Id, 1,
+            first.Map, OrganizerId, OrganizationId));
+        Assert.Equal(calls, creator.Calls.Count);
+    }
+
+    [Fact]
     public async Task DuplicateEvent_CopiesMapsToNewShowIds_InOneSave()
     {
         await using var db = NewDb();
@@ -217,7 +246,8 @@ public sealed class ShowMapServiceTests
         db.Events.Add(ev);
         await db.SaveChangesAsync();
         var reader = new StubMapVersionReader();
-        var service = new ShowMapService(db, reader);
+        var creator = new StubMapSnapshotCreator { MapReader = reader };
+        var service = new ShowMapService(db, reader, snapshots: creator);
         var map = await service.SaveAsync(ev.Shows[0].Id, 0, Snapshot(VenueId), OrganizerId, OrganizationId);
         var repository = new CatalogRepository(db);
         var duplicateId = await new Ticketing.Catalog.Application.Commands.EventObjectDuplicator(repository, service)
@@ -227,6 +257,9 @@ public sealed class ShowMapServiceTests
         var copy = await service.GetAsync(duplicate.Shows[0].Id);
         Assert.NotNull(copy);
         Assert.True(MapSnapshotEquivalence.AreEquivalent(map.Map, copy.Map));
+        var copyVersionId = Assert.IsType<Guid>(duplicate.Shows[0].MapVersionId);
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(copy.Map, await reader.GetMapAsync(copyVersionId)));
+        Assert.Equal(duplicate.Id, creator.ExistingSnapshots[copyVersionId].SourceEventId);
         Assert.Equal(2, await db.ShowMaps.CountAsync());
     }
 }

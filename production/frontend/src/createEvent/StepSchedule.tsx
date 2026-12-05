@@ -82,7 +82,7 @@ export interface ShowData {
   /** ShowStatus: 0 Scheduled, 1 Ongoing, 2 Completed, 3 Cancelled. */
   status?: number;
   /** Snapshot map bất biến đã được gán cho show. */
-  showMapRevision?: number;
+  mapVersionId?: string;
   startAt: string; // yyyy-MM-ddTHH:mm
   endAt: string;
   ticketTypes: TicketTypeData[];

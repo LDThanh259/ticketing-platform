@@ -3,7 +3,6 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { organizationHeaders } from '../../shared/organizationContext';
 import { ApiError } from '../../shared/apiTypes';
 import { useAuth } from '../../shared/auth';
-import { DataState, PageHeader } from '../ui';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { EmailHtmlEditor, EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
@@ -136,7 +135,6 @@ export function NotificationConfigPage() {
   const selectedKeyRef = useRef(selectedKey);
   /** Từ khoá lọc danh sách key bên trái — N key thì N hàng là quá dài để cuộn tay. */
   const [keyQuery, setKeyQuery] = useState('');
-  const [channel, setChannel] = useState<'push' | 'email' | 'sms'>('push');
 
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
@@ -159,7 +157,10 @@ export function NotificationConfigPage() {
   // Quyền ghi của NGƯỜI GỌI trên một phạm vi, đọc từ `capabilities` mà backend trả kèm
   // danh sách key. Dùng chung cho cả `canManageScope` lẫn bộ lọc phạm vi — tách riêng hai
   // chỗ dễ lệch nhau và sinh ra nút bấm được rồi mới 403/400.
-  function capabilityFor(caps: NotificationConfigCapabilities | null, value: number): boolean {
+  function capabilityFor(
+    caps: NotificationConfigCapabilities | null,
+    value: number
+  ): boolean {
     if (value === SCOPE_SYSTEM) return caps?.canManageSystem ?? false;
     if (value === SCOPE_EVENT_DEFAULT) return caps?.canManageEventDefaults ?? false;
     return caps?.canManageEvent ?? false;
@@ -226,9 +227,7 @@ export function NotificationConfigPage() {
         setCapabilities(data.capabilities);
 
         if (data.capabilities.canManageEvent) {
-          const orgEvents = await configFetch<NotificationConfigEventDto[]>(
-            '/api/notification-config/events'
-          );
+          const orgEvents = await configFetch<NotificationConfigEventDto[]>('/api/notification-config/events');
           if (cancelled) return;
           setEvents(orgEvents);
           setEventId((current) => current || orgEvents[0]?.eventId || '');
@@ -251,8 +250,7 @@ export function NotificationConfigPage() {
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : 'Không tải được danh sách thông báo.');
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Không tải được danh sách thông báo.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -294,9 +292,7 @@ export function NotificationConfigPage() {
     if (scope === SCOPE_EVENT_SPECIFIC && eventId) params.set('eventId', eventId);
 
     try {
-      const data = await configFetch<NotificationConfig>(
-        `/api/notification-config/config?${params}`
-      );
+      const data = await configFetch<NotificationConfig>(`/api/notification-config/config?${params}`);
       if (seq !== loadSeqRef.current) return;
       const next = draftFrom(data.config);
       setConfig(data);
@@ -362,10 +358,7 @@ export function NotificationConfigPage() {
     setSaved(false);
   };
 
-  const updateFlag = (
-    field: 'enabled' | 'pushEnabled' | 'emailEnabled' | 'smsEnabled',
-    value: boolean
-  ) => {
+  const updateFlag = (field: 'enabled' | 'pushEnabled' | 'emailEnabled' | 'smsEnabled', value: boolean) => {
     setDraft((current) => ({ ...current, [field]: value }));
     setDirty(true);
     setSaved(false);
@@ -385,15 +378,14 @@ export function NotificationConfigPage() {
   // tải lại/đóng tab). Vì vậy banner "có thay đổi chưa lưu" luôn hiện trong lúc
   // dirty, và copy dưới đây nói đúng những gì thực sự được chặn.
   const confirmLeaveDraft = async (): Promise<boolean> =>
-    !dirty ||
-    (await confirm({
+    !dirty || await confirm({
       title: 'Bỏ bản nháp chưa lưu?',
       description:
         'Đổi thông báo, phạm vi hoặc sự kiện sẽ làm mất các thay đổi hiện tại. Bạn có muốn tiếp tục?',
       confirmLabel: 'Bỏ thay đổi',
       cancelLabel: 'Tiếp tục chỉnh sửa',
       tone: 'danger',
-    }));
+    });
 
   const selectKey = async (key: string) => {
     if (key === selectedKey) return;
@@ -493,82 +485,90 @@ export function NotificationConfigPage() {
   if (loading) {
     return (
       <section className="t-stack" aria-labelledby="ntf-config-title">
-        <PageHeader
-          eyebrow="Thông báo"
-          title={<span id="ntf-config-title">Cấu hình nội dung</span>}
-        />
-        <DataState tone="loading" title="Đang tải cấu hình…" />
+        <div className="page-header">
+          <div>
+            <h2 id="ntf-config-title" className="page-title">
+              Cấu hình thông báo dùng chung
+            </h2>
+            <p className="page-subtitle">Đang tải danh sách thông báo…</p>
+          </div>
+        </div>
       </section>
     );
   }
 
   return (
     <section className="t-stack" aria-labelledby="ntf-config-title">
-      <PageHeader
-        eyebrow="Thông báo"
-        title={<span id="ntf-config-title">Cấu hình nội dung</span>}
-        description="Quản lý phạm vi, kênh gửi và mẫu nội dung tiếng Việt."
-      />
+      <div className="page-header">
+        <div>
+          <h2 id="ntf-config-title" className="page-title">
+            Cấu hình thông báo dùng chung
+          </h2>
+          <p className="page-subtitle">
+            Quản lý nội dung và kênh gửi cho thông báo hệ thống, mặc định sự kiện và cấu hình riêng từng sự kiện. Tắt gửi ở phạm vi
+            riêng là lựa chọn có chủ ý — hệ thống sẽ không gửi thông báo đó.
+          </p>
+        </div>
+      </div>
+
       {error && (
         <div className="ui-error-banner" role="alert">
           {error}
         </div>
       )}
 
-      {!hasPermission(PERMISSION_SYSTEM) &&
-        !hasPermission(PERMISSION_EVENT_DEFAULTS) &&
-        !hasPermission(PERMISSION_EVENT) && (
-          <div className="ntfc-readonly" role="status">
-            Bạn chưa được cấp quyền cấu hình thông báo nào.
-          </div>
-        )}
+      {!hasPermission(PERMISSION_SYSTEM) && !hasPermission(PERMISSION_EVENT_DEFAULTS) && !hasPermission(PERMISSION_EVENT) && (
+        <div className="ntfc-readonly" role="status">
+          Bạn chưa được cấp quyền cấu hình thông báo nào.
+        </div>
+      )}
 
-      <div className="t-stack pen-config-layout">
-        <div className="pen-toolbar">
-          <label>
-            Tìm thông báo
+      <div className="t-grid12">
+        {/* ---------------- Danh sách key ---------------- */}
+        <div className="t-panel t-c4">
+          <div className="t-panel-hd">
+            <div>
+              <div className="t-panel-t">Danh sách thông báo</div>
+              <div className="t-panel-x">Chọn một thông báo để cấu hình.</div>
+            </div>
+          </div>
+          <div className="ntfc-key-filter">
+            <label className="t-lab" htmlFor="ntfc-key-search">
+              Tìm thông báo
+            </label>
             <input
-              className="form-input"
               id="ntfc-key-search"
+              className="form-input"
               type="search"
               value={keyQuery}
               onChange={(event) => setKeyQuery(event.target.value)}
               placeholder="Nhập tên hoặc mã thông báo…"
+              autoComplete="off"
             />
-          </label>
-          <label>
-            Loại thông báo
-            <select
-              className="form-select"
-              value={selectedKey}
-              onChange={(event) => {
-                void selectKey(event.target.value);
-              }}
-            >
-              {[...eventKeys, ...systemKeys].some((key) => key.key === selectedKey) ? null : (
-                <option value={selectedKey}>
-                  {config?.displayName || selectedKey || 'Chọn thông báo'}
-                </option>
-              )}
-              <optgroup label="Thông báo sự kiện">
-                {eventKeys.map((key) => (
-                  <option key={key.key} value={key.key}>
-                    {key.displayName} · {key.key}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Thông báo hệ thống">
-                {systemKeys.map((key) => (
-                  <option key={key.key} value={key.key}>
-                    {key.displayName} · {key.key}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </label>
+          </div>
+          <div className="t-panel-bd t-panel-bd-tight ntfc-key-scroll">
+            <KeyGroup
+              title="Thông báo sự kiện"
+              items={eventKeys}
+              selectedKey={selectedKey}
+              onSelect={selectKey}
+            />
+            <KeyGroup
+              title="Thông báo hệ thống"
+              items={systemKeys}
+              selectedKey={selectedKey}
+              onSelect={selectKey}
+            />
+            {keyTerm && eventKeys.length === 0 && systemKeys.length === 0 ? (
+              <p className="ntfc-key-empty" role="status">
+                Không có thông báo nào khớp “{keyQuery.trim()}”.
+              </p>
+            ) : null}
+          </div>
         </div>
+
         {/* ---------------- Cấu hình ---------------- */}
-        <div className="t-panel">
+        <div className="t-panel t-c8">
           <div className="t-panel-hd">
             <div>
               <div className="t-panel-t">{config?.displayName ?? 'Cấu hình'}</div>
@@ -589,8 +589,8 @@ export function NotificationConfigPage() {
                 người dùng thấy được là mình còn thay đổi chưa lưu. */}
             {dirty && (
               <div className="ui-warning-banner" role="status">
-                Có thay đổi chưa lưu. Tải lại trang hoặc rời màn hình bây giờ sẽ mất các thay đổi
-                này.
+                Có thay đổi chưa lưu. Tải lại trang hoặc rời màn hình bây giờ sẽ mất các
+                thay đổi này.
               </div>
             )}
 
@@ -624,9 +624,9 @@ export function NotificationConfigPage() {
             {/* Chọn event — bắt buộc với phạm vi riêng sự kiện */}
             {scope === SCOPE_EVENT_SPECIFIC && !eventSelected && (
               <div className="ntfc-readonly" role="status">
-                Chưa chọn được sự kiện nào để cấu hình. Phạm vi riêng sự kiện cần một sự kiện cụ thể
-                — chọn sự kiện ở danh sách bên trái, hoặc liên hệ quản trị viên tổ chức nếu tổ chức
-                chưa có sự kiện nào.
+                Chưa chọn được sự kiện nào để cấu hình. Phạm vi riêng sự kiện cần một sự
+                kiện cụ thể — chọn sự kiện ở danh sách bên trái, hoặc liên hệ quản trị viên
+                tổ chức nếu tổ chức chưa có sự kiện nào.
               </div>
             )}
 
@@ -684,30 +684,19 @@ export function NotificationConfigPage() {
                 {validationIssues.length > 0 && (
                   <div className="ui-error-banner" role="alert" tabIndex={-1} id="ntfc-issues">
                     <ul className="ntfc-issues">
-                      {DRAFT_FIELDS.filter(({ field }) => fieldIssues.has(field)).map(
-                        ({ field }) => (
-                          <li key={field}>
-                            <a
-                              href={`#ntfc-${field}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                setChannel(
-                                  field.startsWith('email')
-                                    ? 'email'
-                                    : field.startsWith('sms')
-                                      ? 'sms'
-                                      : 'push'
-                                );
-                                requestAnimationFrame(() =>
-                                  document.getElementById(`ntfc-${field}`)?.focus()
-                                );
-                              }}
-                            >
-                              {fieldIssues.get(field)}
-                            </a>
-                          </li>
-                        )
-                      )}
+                      {DRAFT_FIELDS.filter(({ field }) => fieldIssues.has(field)).map(({ field }) => (
+                        <li key={field}>
+                          <a
+                            href={`#ntfc-${field}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              document.getElementById(`ntfc-${field}`)?.focus();
+                            }}
+                          >
+                            {fieldIssues.get(field)}
+                          </a>
+                        </li>
+                      ))}
                     </ul>
                   </div>
                 )}
@@ -724,8 +713,8 @@ export function NotificationConfigPage() {
                     <span>
                       Gửi thông báo này
                       <span className="form-hint">
-                        Tắt ở phạm vi riêng sự kiện nghĩa là không gửi và không dùng template mặc
-                        định.
+                        Tắt ở phạm vi riêng sự kiện nghĩa là không gửi và không dùng template
+                        mặc định.
                       </span>
                     </span>
                   </label>
@@ -752,7 +741,9 @@ export function NotificationConfigPage() {
                           <option value="vi">Tiếng Việt</option>
                           <option value="en">English</option>
                         </select>
-                        <span className="form-hint">Ngôn ngữ của nội dung soạn dưới đây.</span>
+                        <span className="form-hint">
+                          Ngôn ngữ của nội dung soạn dưới đây.
+                        </span>
                       </div>
                     </div>
                     <div className="t-c6">
@@ -786,83 +777,61 @@ export function NotificationConfigPage() {
                     </div>
                   </div>
 
-                  <div className="pen-channel-tabs" role="tablist" aria-label="Nội dung theo kênh">
-                    {(['push', 'email', 'sms'] as const).map((value) => (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        role="tab"
-                        aria-selected={channel === value}
-                        aria-controls={`ntfc-channel-${value}`}
-                        key={value}
-                        onClick={() => setChannel(value)}
-                      >
-                        {value === 'push' ? 'Push' : value === 'email' ? 'Email' : 'SMS'}
-                      </button>
-                    ))}
-                  </div>
-                  <div
-                    role="tabpanel"
-                    id={`ntfc-channel-${channel}`}
-                    aria-label={`Nội dung ${channel}`}
-                  >
-                    {DRAFT_FIELDS.filter(({ field }) => field.startsWith(channel)).map(
-                      ({ field, label }) => {
-                        const issue = fieldIssues.get(field);
-                        if (field === 'emailHtmlContent') {
-                          return (
-                            <div key={field}>
-                              <EmailHtmlEditor
-                                id={`ntfc-${field}`}
-                                label={label}
-                                value={draft.emailHtmlContent}
-                                onChange={(value) => updateText(field, value)}
-                                errorId={issue ? `ntfc-${field}-error` : undefined}
-                                invalid={Boolean(issue)}
-                              />
-                              {issue ? (
-                                <span id={`ntfc-${field}-error`} className="ntfc-field-error">
-                                  {issue}
-                                </span>
-                              ) : null}
-                            </div>
-                          );
-                        }
-                        return (
-                          <div key={field} className="form-group">
-                            <label className="form-label" htmlFor={`ntfc-${field}`}>
-                              {label}
-                            </label>
-                            {field === 'pushContent' ? (
-                              <textarea
-                                id={`ntfc-${field}`}
-                                className={issue ? 'form-input ntfc-invalid' : 'form-input'}
-                                rows={4}
-                                value={draft[field]}
-                                aria-invalid={issue ? true : undefined}
-                                aria-describedby={issue ? `ntfc-${field}-error` : undefined}
-                                onChange={(e) => updateText(field, e.target.value)}
-                              />
-                            ) : (
-                              <input
-                                id={`ntfc-${field}`}
-                                className={issue ? 'form-input ntfc-invalid' : 'form-input'}
-                                value={draft[field]}
-                                aria-invalid={issue ? true : undefined}
-                                aria-describedby={issue ? `ntfc-${field}-error` : undefined}
-                                onChange={(e) => updateText(field, e.target.value)}
-                              />
-                            )}
-                            {issue ? (
-                              <span id={`ntfc-${field}-error`} className="ntfc-field-error">
-                                {issue}
-                              </span>
-                            ) : null}
-                          </div>
-                        );
-                      }
-                    )}
-                  </div>
+                  {DRAFT_FIELDS.map(({ field, label }) => {
+                    const issue = fieldIssues.get(field);
+                    if (field === 'emailHtmlContent') {
+                      return (
+                        <div key={field}>
+                          <EmailHtmlEditor
+                            id={`ntfc-${field}`}
+                            label={label}
+                            value={draft.emailHtmlContent}
+                            onChange={(value) => updateText(field, value)}
+                            errorId={issue ? `ntfc-${field}-error` : undefined}
+                            invalid={Boolean(issue)}
+                          />
+                          {issue ? (
+                            <span id={`ntfc-${field}-error`} className="ntfc-field-error">
+                              {issue}
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={field} className="form-group">
+                        <label className="form-label" htmlFor={`ntfc-${field}`}>
+                          {label}
+                        </label>
+                        {field === 'pushContent' ? (
+                          <textarea
+                            id={`ntfc-${field}`}
+                            className={issue ? 'form-input ntfc-invalid' : 'form-input'}
+                            rows={4}
+                            value={draft[field]}
+                            aria-invalid={issue ? true : undefined}
+                            aria-describedby={issue ? `ntfc-${field}-error` : undefined}
+                            onChange={(e) => updateText(field, e.target.value)}
+                          />
+                        ) : (
+                          <input
+                            id={`ntfc-${field}`}
+                            className={issue ? 'form-input ntfc-invalid' : 'form-input'}
+                            value={draft[field]}
+                            aria-invalid={issue ? true : undefined}
+                            aria-describedby={issue ? `ntfc-${field}-error` : undefined}
+                            onChange={(e) => updateText(field, e.target.value)}
+                          />
+                        )}
+                        {issue ? (
+                          <span id={`ntfc-${field}-error`} className="ntfc-field-error">
+                            {issue}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+
                   <div className="form-group">
                     <span className="form-label">Biến hợp lệ</span>
                     <div className="ntfc-vars">
@@ -881,18 +850,10 @@ export function NotificationConfigPage() {
 
                 {config?.preview && (
                   <section className="ntfc-preview" aria-labelledby="ntfc-preview-title">
-                    <h3 id="ntfc-preview-title" className="t-lab">
-                      Xem trước theo cấu hình hiệu lực
-                    </h3>
-                    {config.preview.pushTitle && (
-                      <p className="ntfc-preview-title">{config.preview.pushTitle}</p>
-                    )}
+                    <h3 id="ntfc-preview-title" className="t-lab">Xem trước theo cấu hình hiệu lực</h3>
+                    {config.preview.pushTitle && <p className="ntfc-preview-title">{config.preview.pushTitle}</p>}
                     {config.preview.pushContent && <p>{config.preview.pushContent}</p>}
-                    {config.preview.emailSubject && (
-                      <p>
-                        <strong>Email:</strong> {config.preview.emailSubject}
-                      </p>
-                    )}
+                    {config.preview.emailSubject && <p><strong>Email:</strong> {config.preview.emailSubject}</p>}
                     {/* HTML không đổ thẳng vào <pre>: bản xem trước chạy trong iframe
                         sandbox, script trong nội dung không thực thi. */}
                     {config.preview.emailBody && (
@@ -902,11 +863,7 @@ export function NotificationConfigPage() {
                         title="Email theo cấu hình hiệu lực"
                       />
                     )}
-                    {config.preview.smsContent && (
-                      <p>
-                        <strong>SMS:</strong> {config.preview.smsContent}
-                      </p>
-                    )}
+                    {config.preview.smsContent && <p><strong>SMS:</strong> {config.preview.smsContent}</p>}
                   </section>
                 )}
 
@@ -956,6 +913,40 @@ export function NotificationConfigPage() {
         </div>
       </div>
     </section>
+  );
+}
+
+function KeyGroup({
+  title,
+  items,
+  selectedKey,
+  onSelect,
+}: {
+  title: string;
+  items: NotificationKeyDto[];
+  selectedKey: string;
+  onSelect: (key: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="ntfc-group">
+      <div className="ntfc-group-h">{title}</div>
+      <ul className="ntfc-keys">
+        {items.map((k) => (
+          <li key={k.key}>
+            <button
+              type="button"
+              className="ntfc-key"
+              aria-current={selectedKey === k.key ? 'true' : undefined}
+              onClick={() => onSelect(k.key)}
+            >
+              <span className="ntfc-key-name">{k.displayName}</span>
+              <code className="ntfc-key-code">{k.key}</code>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

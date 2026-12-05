@@ -8,7 +8,7 @@ import { useAuth } from '../shared/auth';
 import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
 import { formatDateTime } from '../admin/catalogLabels';
-import { DataState, KpiCard, KpiRow, PageHeader, Pagination, StatusBadge } from '../admin/ui';
+import { DataState, PageHeader, Pagination } from '../admin/ui';
 import EventWorkspace from '../organizer/EventWorkspace';
 import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from '../organizer/OrganizerLayout';
 import { ClipboardList } from 'lucide-react';
@@ -57,21 +57,13 @@ function reconciliationNotice(outcome?: string, providerStatus?: string): string
   return `Cổng trả kết quả ${status}. Chưa ghi nhận thanh toán mới cho đơn này.`;
 }
 
-export function OrdersPage({
-  eventId,
-  organizerManagement = false,
-}: {
-  eventId?: string;
-  organizerManagement?: boolean;
-}) {
+export function OrdersPage({ eventId, organizerManagement = false }: { eventId?: string; organizerManagement?: boolean }) {
   const { hasPermission } = useAuth();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') ?? '');
   const q = params.get('q') ?? '';
   const status = params.get('status') ?? '';
   const page = Math.max(1, Number(params.get('page')) || 1);
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [eventFilter, setEventFilter] = useState('');
   const [data, setData] = useState<OrderPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -90,15 +82,9 @@ export function OrdersPage({
   }, [selection]);
   const base = eventId
     ? `/api/catalog/events/mine/${encodeURIComponent(eventId)}/orders`
-    : organizerManagement
-      ? '/api/catalog/events/mine/orders'
-      : '/api/admin/orders';
-  const headers = useCallback(
-    () => (eventId || organizerManagement ? requireOrganizationHeaders() : {}),
-    [eventId, organizerManagement]
-  );
-  const can = (global: string, org: string) =>
-    hasPermission(eventId || organizerManagement ? org : global);
+    : organizerManagement ? '/api/catalog/events/mine/orders' : '/api/admin/orders';
+  const headers = useCallback(() => (eventId || organizerManagement ? requireOrganizationHeaders() : {}), [eventId, organizerManagement]);
+  const can = (global: string, org: string) => hasPermission(eventId || organizerManagement ? org : global);
   const canManual = can(
     'financial.payments.confirm.manual.global',
     'financial.payments.confirm.manual.org'
@@ -135,18 +121,13 @@ export function OrdersPage({
     return () => controller.abort();
   }, [load]);
   useEffect(() => {
-    setDetailId(null);
-    setEventFilter('');
-  }, [base, page, q, status]);
-  useEffect(() => {
     if (!organizerManagement) return;
     const refreshForOrganization = () => {
       setSelection(null);
       void load();
     };
     window.addEventListener('ticketing:organization-changed', refreshForOrganization);
-    return () =>
-      window.removeEventListener('ticketing:organization-changed', refreshForOrganization);
+    return () => window.removeEventListener('ticketing:organization-changed', refreshForOrganization);
   }, [load, organizerManagement]);
   const filter = (values: Record<string, string>) => {
     setSelection(null);
@@ -233,11 +214,11 @@ export function OrdersPage({
   const selected = selection?.row;
   const pageCount = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   return (
-    <section className="t-stack text-ink" aria-label="Đơn hàng & phát hành vé">
+    <section className="space-y-5 text-ink" aria-label="Đơn hàng & phát hành vé">
       <PageHeader
-        eyebrow="Tài chính"
-        title="Đơn hàng và vé"
-        description="Theo dõi thanh toán, phát hành vé và xử lý từng đơn."
+        eyebrow="Vận hành"
+        title="Đơn hàng & phát hành vé"
+        description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
         actions={
           <button
             className="btn btn-secondary"
@@ -253,27 +234,12 @@ export function OrdersPage({
         }
       />
       {!eventId && !organizerManagement && (
-        <KpiRow>
-          <KpiCard label="Tổng kết quả" value={loading ? '…' : (data?.total ?? '—')} />
-          <KpiCard label="Đã tải" value={loading ? '…' : (data?.items.length ?? '—')} />
-          <KpiCard
-            label="Vé còn thiếu · trang này"
-            value={
-              loading
-                ? '…'
-                : (data?.items
-                    .filter((row) => row.status === 'Paid')
-                    .reduce(
-                      (sum, row) => sum + Math.max(0, row.ticketQuantity - row.issuedTickets),
-                      0
-                    ) ?? '—')
-            }
-          />
-          <KpiCard
-            label="Tiền tệ · trang này"
-            value={[...new Set(data?.items.map((row) => row.currency) ?? [])].join(' · ') || '—'}
-          />
-        </KpiRow>
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline"
+          to="/admin/payment-review"
+        >
+          Mở hàng chờ ngoại lệ & hoàn tiền
+        </Link>
       )}
       {error && (
         <p role="alert" className="ui-error-banner">
@@ -286,7 +252,7 @@ export function OrdersPage({
         </p>
       )}
       <form
-        className="pen-toolbar"
+        className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-[1fr_15rem_auto]"
         onSubmit={(e) => {
           e.preventDefault();
           filter({ q: search.trim() });
@@ -318,125 +284,10 @@ export function OrdersPage({
             ))}
           </select>
         </label>
-        {!eventId && !organizerManagement && (
-          <label className="grid gap-1 text-sm">
-            Sự kiện trong trang
-            <select
-              className={field}
-              value={eventFilter}
-              onChange={(e) => setEventFilter(e.target.value)}
-            >
-              <option value="">Tất cả sự kiện</option>
-              {[...new Set(data?.items.map((row) => row.eventName ?? 'Đơn mua vé') ?? [])].map(
-                (name) => (
-                  <option key={name}>{name}</option>
-                )
-              )}
-            </select>
-          </label>
-        )}
         <button className={button + ' self-end'} disabled={busy}>
           Tìm kiếm
         </button>
       </form>
-      {!eventId && !organizerManagement && (
-        <Link className="pen-detail-link" to="/admin/payment-review">
-          Mở hàng chờ ngoại lệ và hoàn tiền →
-        </Link>
-      )}
-      {!eventId && !organizerManagement && data && data.items.length > 0 && !detailId && (
-        <>
-          <section className="t-panel pen-desktop-table">
-            <div className="t-panel-hd">
-              <div>
-                <h2 className="t-panel-t">Danh sách đơn hàng</h2>
-                <p className="t-panel-x">Không gộp tổng tiền khác loại tiền tệ</p>
-              </div>
-            </div>
-            <table className="t-tbl">
-              <thead>
-                <tr>
-                  <th>Đơn hàng · sự kiện</th>
-                  <th>Giá trị</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items
-                  .filter((row) => !eventFilter || (row.eventName ?? 'Đơn mua vé') === eventFilter)
-                  .map((row) => (
-                    <tr key={row.orderId}>
-                      <td>
-                        <strong>{row.eventName ?? 'Đơn mua vé'}</strong>
-                        <div className="t-cell-sub">
-                          {row.orderId.slice(0, 8)} · {row.issuedTickets}/{row.ticketQuantity} vé
-                        </div>
-                      </td>
-                      <td>{formatMinor(row.amountMinor, row.currency)}</td>
-                      <td>
-                        <StatusBadge
-                          tone={
-                            row.status === 'Paid'
-                              ? 'success'
-                              : row.status === 'PendingPayment'
-                                ? 'warning'
-                                : 'neutral'
-                          }
-                        >
-                          {statuses[row.status] ?? row.status}
-                        </StatusBadge>
-                      </td>
-                      <td>
-                        <button
-                          className="pen-detail-link"
-                          onClick={() => setDetailId(row.orderId)}
-                        >
-                          Chi tiết →
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </section>
-          <div className="pen-mobile-list">
-            {data.items
-              .filter((row) => !eventFilter || (row.eventName ?? 'Đơn mua vé') === eventFilter)
-              .map((row) => (
-                <article className="pen-mobile-card" key={row.orderId}>
-                  <h2>{row.eventName ?? 'Đơn mua vé'}</h2>
-                  <span className="pen-muted">
-                    {row.orderId.slice(0, 8)} · {row.issuedTickets}/{row.ticketQuantity} vé
-                  </span>
-                  <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
-                  <StatusBadge tone={row.status === 'Paid' ? 'success' : 'neutral'}>
-                    {statuses[row.status] ?? row.status}
-                  </StatusBadge>
-                  <button className="pen-detail-link" onClick={() => setDetailId(row.orderId)}>
-                    Chi tiết →
-                  </button>
-                </article>
-              ))}
-          </div>
-          {eventFilter && !data.items.some((row) => row.eventName === eventFilter) && (
-            <DataState tone="empty" title="Không có đơn trong sự kiện này ở trang hiện tại" />
-          )}
-        </>
-      )}
-      {detailId && (
-        <div className="pen-actions">
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              setDetailId(null);
-              setSelection(null);
-            }}
-          >
-            ← Về danh sách đơn hàng
-          </button>
-        </div>
-      )}
       {selection && selected && (
         <form
           onSubmit={(e) => void submit(e)}
@@ -549,102 +400,94 @@ export function OrdersPage({
             />
           ) : (
             <div className="space-y-3">
-              {data.items
-                .filter((row) => eventId || organizerManagement || row.orderId === detailId)
-                .map((row) => (
-                  <article
-                    className="rounded-xl border border-border bg-surface p-4 sm:p-5"
-                    key={row.orderId}
-                  >
-                    <div className="flex flex-wrap justify-between gap-3">
-                      <div>
-                        <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
-                        <p className="mt-1 break-all text-[13px] text-muted" title={row.orderId}>
-                          {row.orderId}
-                        </p>
-                      </div>
-                      <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
+              {data.items.map((row) => (
+                <article
+                  className="rounded-xl border border-border bg-surface p-4 sm:p-5"
+                  key={row.orderId}
+                >
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <div>
+                      <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
+                      <p className="mt-1 break-all text-[13px] text-muted" title={row.orderId}>
+                        {row.orderId}
+                      </p>
                     </div>
-                    <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                      <div>
-                        <dt className="text-muted">Trạng thái đơn</dt>
-                        <dd className="mt-1 font-semibold">{statuses[row.status] ?? row.status}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Thanh toán</dt>
-                        <dd className="mt-1">
-                          {row.paymentProvider === 'Cash'
-                            ? 'Tiền mặt'
-                            : row.paymentProvider === 'BankTransfer'
-                              ? 'Chuyển khoản'
-                              : (row.paymentProvider ?? 'Chưa tạo phiên')}
-                          {row.paymentStatus &&
-                            ` · ${paymentStatuses[row.paymentStatus] ?? 'Cần kiểm tra'}`}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Vé đã phát hành</dt>
-                        <dd className="mt-1">
-                          {row.issuedTickets} / {row.ticketQuantity}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Hạn thanh toán</dt>
-                        <dd className="mt-1">{formatDateTime(row.expiresAt)}</dd>
-                      </div>
-                    </dl>
-                    <div className="flex flex-wrap gap-2">
-                      {(!organizerManagement || !!eventId) &&
-                        canManual &&
-                        row.status === 'PendingPayment' &&
-                        !row.hasPaymentAttempt && (
-                          <button
-                            className="btn btn-primary"
-                            disabled={busy}
-                            onClick={() => select(row, 'manual-payment')}
-                          >
-                            <Wallet size={16} aria-hidden="true" />
-                            Xác nhận tiền đã nhận
-                          </button>
-                        )}
-                      {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
+                    <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
+                  </div>
+                  <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                    <div>
+                      <dt className="text-muted">Trạng thái đơn</dt>
+                      <dd className="mt-1 font-semibold">{statuses[row.status] ?? row.status}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Thanh toán</dt>
+                      <dd className="mt-1">
+                        {row.paymentProvider === 'Cash'
+                          ? 'Tiền mặt'
+                          : row.paymentProvider === 'BankTransfer'
+                            ? 'Chuyển khoản'
+                            : (row.paymentProvider ?? 'Chưa tạo phiên')}
+                        {row.paymentStatus &&
+                          ` · ${paymentStatuses[row.paymentStatus] ?? 'Cần kiểm tra'}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Vé đã phát hành</dt>
+                      <dd className="mt-1">
+                        {row.issuedTickets} / {row.ticketQuantity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Hạn thanh toán</dt>
+                      <dd className="mt-1">{formatDateTime(row.expiresAt)}</dd>
+                    </div>
+                  </dl>
+                  <div className="flex flex-wrap gap-2">
+                    {(!organizerManagement || !!eventId) && canManual && row.status === 'PendingPayment' && !row.hasPaymentAttempt && (
+                      <button
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={() => select(row, 'manual-payment')}
+                      >
+                        <Wallet size={16} aria-hidden="true" />
+                        Xác nhận tiền đã nhận
+                      </button>
+                    )}
+                    {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
+                      <button
+                        className={button}
+                        disabled={busy}
+                        onClick={() => select(row, 'issue-tickets')}
+                      >
+                        <Ticket size={16} aria-hidden="true" />
+                        {row.issuedTickets < row.ticketQuantity
+                          ? 'Phát hành vé còn thiếu'
+                          : 'Kiểm tra / phát hành lại'}
+                      </button>
+                    )}
+                    {(!organizerManagement || !!eventId) && canReconcile &&
+                      row.paymentProvider === 'PayPal' &&
+                      !['Refunded', 'RefundPending'].includes(row.status) && (
                         <button
                           className={button}
                           disabled={busy}
-                          onClick={() => select(row, 'issue-tickets')}
+                          onClick={() => select(row, 'reconcile-payment')}
                         >
-                          <Ticket size={16} aria-hidden="true" />
-                          {row.issuedTickets < row.ticketQuantity
-                            ? 'Phát hành vé còn thiếu'
-                            : 'Kiểm tra / phát hành lại'}
+                          <RefreshCw size={16} aria-hidden="true" />
+                          Đối soát cổng thanh toán
                         </button>
                       )}
-                      {(!organizerManagement || !!eventId) &&
-                        canReconcile &&
-                        row.paymentProvider === 'PayPal' &&
-                        !['Refunded', 'RefundPending'].includes(row.status) && (
-                          <button
-                            className={button}
-                            disabled={busy}
-                            onClick={() => select(row, 'reconcile-payment')}
-                          >
-                            <RefreshCw size={16} aria-hidden="true" />
-                            Đối soát cổng thanh toán
-                          </button>
-                        )}
-                      {!eventId &&
-                        !organizerManagement &&
-                        hasPermission('financial.payouts.manage.global') && (
-                          <Link
-                            className={button}
-                            to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}
-                          >
-                            Chi trả ban tổ chức
-                          </Link>
-                        )}
-                    </div>
-                  </article>
-                ))}
+                    {!eventId && !organizerManagement && hasPermission('financial.payouts.manage.global') && (
+                      <Link
+                        className={button}
+                        to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}
+                      >
+                        Chi trả ban tổ chức
+                      </Link>
+                    )}
+                  </div>
+                </article>
+              ))}
             </div>
           )}
           {data.items.length > 0 && (
