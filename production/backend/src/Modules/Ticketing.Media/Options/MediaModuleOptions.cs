@@ -80,6 +80,8 @@ public class MinioOptions
 public class MediaTranscodeOptions
 {
     public string FfmpegPath { get; set; } = "ffmpeg";
+    /// <summary>0 keeps ffmpeg defaults; a positive value caps codec/filter threads per process.</summary>
+    public int Threads { get; set; }
     public int TimeoutSeconds { get; set; } = 300;
     public int MaxAttempts { get; set; } = 5;
 }

@@ -1,0 +1,5 @@
+# Install Caddy on the HOST and point this domain at the VPS.
+# Caddy owns public ports 80/443; Compose frontend listens on 127.0.0.1:3000.
+tickets.example.com {
+    reverse_proxy 127.0.0.1:3000
+}

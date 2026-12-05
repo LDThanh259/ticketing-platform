@@ -63,8 +63,9 @@ public class Program
         ValidateRuntimeConfiguration(builder.Configuration, builder.Environment);
 
         builder.Services.AddOpenTelemetry()
-            .WithMetrics(metrics => metrics
-                .AddMeter("Ticketing.Infrastructure.Outbox")
+            .WithMetrics(metrics =>
+            {
+                metrics.AddMeter("Ticketing.Infrastructure.Outbox")
                 .AddMeter("Ticketing.Infrastructure.Cache")
                 .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
@@ -72,8 +73,10 @@ public class Program
                 .AddMeter("Ticketing.Ticketing.Issuance")
                 .AddMeter(CheckInMetrics.MeterName)
                 .AddMeter("Ticketing.Inventory")
-                .AddMeter("Ticketing.Booking")
-                .AddOtlpExporter());
+                .AddMeter("Ticketing.Booking");
+                if (builder.Configuration.GetValue("Observability:Otlp:Enabled", true))
+                    metrics.AddOtlpExporter();
+            });
 
         builder.Host.UseSerilog((context, services, loggerConfiguration) =>
             loggerConfiguration
