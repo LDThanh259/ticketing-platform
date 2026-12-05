@@ -54,6 +54,7 @@ public static class CatalogModuleExtensions
         });
 
         services.AddScoped<ICatalogRepository, CatalogRepository>();
+        services.AddScoped<ShowMapService>();
         services.AddScoped<IPublicCatalogEventReader, PublicCatalogEventReader>();
         services.AddScoped<IMapDefinitionVenueScope, CatalogMapDefinitionVenueScope>();
 
@@ -71,7 +72,6 @@ public static class CatalogModuleExtensions
         services.AddScoped<CreateVenueCommandHandler>();
         services.AddScoped<UpdateVenueCommandHandler>();
         services.AddScoped<UpdateTicketTypeCommandHandler>();
-        services.AddScoped<AssignMapVersionCommandHandler>();
         services.AddScoped<SaveEventDraftCommandHandler>();
         services.AddScoped<SaveShowConfigurationCommandHandler>();
         services.AddScoped<UpdateShowScheduleCommandHandler>();

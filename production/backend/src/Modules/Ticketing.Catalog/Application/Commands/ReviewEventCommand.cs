@@ -89,7 +89,7 @@ public sealed class ReviewEventCommandHandler
                                 .Where(t => t.Status is not TicketTypeStatus.Closed)
                                 .Select(t => new TicketTypePayload(
                                     t.Id, t.ShowId, t.Name, t.Price, t.Capacity, t.MinPerOrder, t.MaxPerOrder,
-                                    t.SeatMapSectionId, s.MapVersionId, t.SaleStartAt, t.SaleEndAt,
+                                    t.SeatMapSectionId, null, t.SaleStartAt, t.SaleEndAt,
                                     t.SeatAllocations.Count == 0
                                         ? null
                                         : t.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToList()))).ToList(), DateTimeOffset.UtcNow)
@@ -145,9 +145,7 @@ public sealed class ReviewEventCommandHandler
                 || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
                     && ticket.Status is not TicketTypeStatus.Closed);
             if (!needsSnapshot) continue;
-            if (show.MapVersionId is not { } versionId)
-                throw new InvalidOperationException("Mọi suất có reserved seating cần map version trước khi publish.");
-            var map = await _mapVersions.GetMapAsync(versionId, ct);
+            var map = await _repository.GetShowMapAsync(show.Id, ct);
             if (map is null || map.VenueId != aggregate.VenueId)
                 throw new InvalidOperationException("Map version không hợp lệ hoặc không thuộc venue của event.");
             foreach (var ticket in show.TicketTypes.Where(t =>
@@ -157,7 +155,9 @@ public sealed class ReviewEventCommandHandler
                 var sectionId = ticket.SeatMapSectionId!.Value;
                 var capacity = map.GetSectionCapacity(sectionId);
                 var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
-                if (capacity is null || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds.Length == 0 ? null : seatIds))
+                if (capacity is null
+                    || (map.GetSectionLayout(sectionId)?.Type == MapSectionType.Seated && seatIds.Length != ticket.Capacity)
+                    || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds))
                     throw new InvalidOperationException($"Hạng vé {ticket.Id} không còn hợp lệ với map version.");
             }
 

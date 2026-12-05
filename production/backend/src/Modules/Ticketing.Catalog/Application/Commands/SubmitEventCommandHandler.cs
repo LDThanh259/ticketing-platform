@@ -116,11 +116,9 @@ public sealed class SubmitEventCommandHandler
                 || show.TicketTypes.Any(ticket => ticket.SeatMapSectionId is not null
                     && ticket.Status is not Domain.Enums.TicketTypeStatus.Closed);
             if (!needsSnapshot) continue;
-            if (show.MapVersionId is not { } versionId)
-                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Mọi suất có reserved seating cần map version trước khi publish.");
-            var map = await _mapVersions.GetMapAsync(versionId, ct);
+            var map = await _repository.GetShowMapAsync(show.Id, ct);
             if (map is null || map.VenueId != eventAggregate.VenueId)
-                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Map version không hợp lệ hoặc không thuộc venue của event.");
+                throw new ConflictException(BusinessErrorCodes.EventNotPublishable, "Show chưa có map riêng hợp lệ trước khi gửi duyệt.");
             foreach (var ticket in show.TicketTypes.Where(t =>
                          t.SeatMapSectionId is not null
                          && t.Status is not Domain.Enums.TicketTypeStatus.Closed))
@@ -128,7 +126,9 @@ public sealed class SubmitEventCommandHandler
                 var sectionId = ticket.SeatMapSectionId!.Value;
                 var capacity = map.GetSectionCapacity(sectionId);
                 var seatIds = ticket.SeatAllocations.Select(allocation => allocation.SeatDefinitionId).ToArray();
-                if (capacity is null || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds.Length == 0 ? null : seatIds))
+                if (capacity is null
+                    || (map.GetSectionLayout(sectionId)?.Type == MapSectionType.Seated && seatIds.Length != ticket.Capacity)
+                    || !map.IsTicketCapacityValid(sectionId, ticket.Capacity, seatIds))
                     throw new ConflictException(BusinessErrorCodes.EventNotPublishable,
                         $"Hạng vé {ticket.Id} không còn hợp lệ với section trong map version.");
             }
@@ -172,7 +172,7 @@ public sealed class SubmitEventCommandHandler
                         t.MinPerOrder,
                         t.MaxPerOrder,
                         t.SeatMapSectionId,
-                        s.MapVersionId,
+                        null,
                         t.SaleStartAt,
                         t.SaleEndAt,
                         t.SeatAllocations.Count == 0

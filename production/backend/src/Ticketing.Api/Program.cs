@@ -63,8 +63,9 @@ public class Program
         ValidateRuntimeConfiguration(builder.Configuration, builder.Environment);
 
         builder.Services.AddOpenTelemetry()
-            .WithMetrics(metrics => metrics
-                .AddMeter("Ticketing.Infrastructure.Outbox")
+            .WithMetrics(metrics =>
+            {
+                metrics.AddMeter("Ticketing.Infrastructure.Outbox")
                 .AddMeter("Ticketing.Infrastructure.Cache")
                 .AddMeter("Ticketing.Transactions")
                 .AddMeter("Ticketing.Payment.Reconciliation")
@@ -72,8 +73,10 @@ public class Program
                 .AddMeter("Ticketing.Ticketing.Issuance")
                 .AddMeter(CheckInMetrics.MeterName)
                 .AddMeter("Ticketing.Inventory")
-                .AddMeter("Ticketing.Booking")
-                .AddOtlpExporter());
+                .AddMeter("Ticketing.Booking");
+                if (builder.Configuration.GetValue("Observability:Otlp:Enabled", true))
+                    metrics.AddOtlpExporter();
+            });
 
         builder.Host.UseSerilog((context, services, loggerConfiguration) =>
             loggerConfiguration
@@ -848,40 +851,8 @@ public class Program
         var catalogDb = scope.ServiceProvider.GetService<CatalogDbContext>();
         if (catalogDb is not null)
         {
-            var developmentBackfill = IsDevelopmentDeployment(app.Configuration, app.Environment)
-                && app.Configuration.GetValue<bool>("Catalog:BackfillPublishedShowMapsOnStartup");
-            // Backfill đọc e."VenueAddressDetail" — cột này do migration AddEventVenueSnapshot
-            // thêm về sau. Trên database trắng, cột chưa tồn tại tại thời điểm này, nên phải
-            // bỏ qua backfill (không có dữ liệu cũ để backfill) rồi migrate hết.
-            var venueSnapshotColumnReady = await catalogDb.Database
-                .SqlQueryRaw<int>("""
-                    SELECT 1 AS "Value" FROM information_schema.columns
-                    WHERE table_schema = 'public' AND table_name = 'events' AND column_name = 'VenueAddressDetail'
-                    """)
-                .AnyAsync(cancellationToken);
-            if (developmentBackfill
-                && venueSnapshotColumnReady
-                && (await catalogDb.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
-            {
-                var pendingCatalogMigrations = catalogDb.Database.GetPendingMigrations().ToList();
-                var rolloutGateIndex = pendingCatalogMigrations.FindIndex(
-                    migration => migration.EndsWith("_GatePublishedMapBackfill", StringComparison.Ordinal));
-                if (rolloutGateIndex > 0)
-                {
-                    await MigrateDatabaseAsync(
-                        catalogDb,
-                        cancellationToken,
-                        pendingCatalogMigrations[rolloutGateIndex - 1]);
-                }
-
-                await PublishedShowMapBackfill.RunAsync(
-                    catalogDb,
-                    scope.ServiceProvider.GetRequiredService<global::Ticketing.MapDefinition.Application.VenueMapService>(),
-                    scope.ServiceProvider.GetRequiredService<global::Ticketing.Core.Contracts.MapDefinition.IMapVersionReader>(),
-                    app.Logger,
-                    cancellationToken);
-            }
-
+            // Show-map migrations preflight and copy the exact assigned historical snapshot.
+            // Never recreate missing historical maps from a mutable venue during startup.
             await MigrateDatabaseAsync(catalogDb, cancellationToken);
         }
 

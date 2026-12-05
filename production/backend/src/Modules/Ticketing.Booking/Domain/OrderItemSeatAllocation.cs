@@ -44,12 +44,14 @@ public sealed class OrderItemSeatAllocation
     /// <summary>Section của ghế lúc tạo order, chụp từ <c>TicketType.SeatMapSectionId</c>.</summary>
     public Guid SectionId { get; set; }
 
-    /// <summary>
-    /// Map version của show LÚC MUA. Cố ý không đọc <c>Show.MapVersionId</c> ở thời điểm phát
-    /// hành: show có thể đã bỏ/gán lại map sau đó, và vé sẽ mang map version không còn áp
-    /// dụng cho ghế đó.
-    /// </summary>
-    public Guid MapVersionId { get; set; }
+    /// <summary>Show that owns this seat. Copied from the hold at order creation.</summary>
+    public Guid ShowId { get; set; }
+
+    /// <summary>Legacy map version; new allocations leave it null.</summary>
+    public Guid? MapVersionId { get; set; }
+
+    /// <summary>When the seat was released for resale; null while active.</summary>
+    public DateTime? ReleasedAt { get; set; }
 
     public OrderItem? OrderItem { get; set; }
 }

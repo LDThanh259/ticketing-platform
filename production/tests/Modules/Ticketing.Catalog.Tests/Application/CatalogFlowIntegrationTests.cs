@@ -829,9 +829,9 @@ public class CatalogFlowIntegrationTests
         Assert.Contains(payload.TicketTypes, t => t.TicketTypeId == gaId && t.SeatMapSectionId is null);
         Assert.Contains(payload.TicketTypes, t => t.TicketTypeId == reservedId && t.SeatMapSectionId == SectionA1);
         var show = await h.Repository.GetEventByIdAsync(eventId, default);
-        var versionId = show!.Shows.Single().MapVersionId;
-        Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == gaId).MapVersionId);
-        Assert.Equal(versionId, payload.TicketTypes.Single(t => t.TicketTypeId == reservedId).MapVersionId);
+        Assert.NotNull(show!.Shows.Single().MapVersionId);
+        Assert.Null(payload.TicketTypes.Single(t => t.TicketTypeId == gaId).MapVersionId);
+        Assert.Null(payload.TicketTypes.Single(t => t.TicketTypeId == reservedId).MapVersionId);
     }
 
     [Fact]
@@ -1006,7 +1006,7 @@ public class CatalogFlowIntegrationTests
         Assert.Equal(EventStatus.Published, ev.Status);
         var publishedMsg = Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished);
         var payload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMsg.Payload);
-        Assert.All(payload.TicketTypes, ticket => Assert.Equal(assignedMapVersionId, ticket.MapVersionId));
+        Assert.All(payload.TicketTypes, ticket => Assert.Null(ticket.MapVersionId));
 
         var current = await h.Repository.GetEventByIdAsync(eventId);
         Assert.Equal(EventStatus.Published, current!.Status);
@@ -1014,7 +1014,7 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentAssignBeforePublish_UsesLockedAggregateForOutbox()
+    public async Task Submit_DoesNotReadLegacyMapVersions()
     {
         var h = NewHarness();
         var firstVersionId = Guid.NewGuid();
@@ -1058,9 +1058,9 @@ public class CatalogFlowIntegrationTests
         var payload = Assert.IsType<EventPublishedIntegrationEvent>(Assert.Single(h.Outbox.Written).Payload);
 
         Assert.Equal(EventStatus.Published, submitted.Status);
-        Assert.True(assignmentRan);
-        Assert.Equal(secondVersionId, current!.Shows.Single(s => s.Id == show.Id).MapVersionId);
-        Assert.All(payload.TicketTypes, ticket => Assert.Equal(secondVersionId, ticket.MapVersionId));
+        Assert.False(assignmentRan);
+        Assert.Equal(firstVersionId, current!.Shows.Single(s => s.Id == show.Id).MapVersionId);
+        Assert.All(payload.TicketTypes, ticket => Assert.Null(ticket.MapVersionId));
     }
 
     [Fact]
@@ -1084,7 +1084,7 @@ public class CatalogFlowIntegrationTests
         Assert.Equal(EventStatus.Published, ev.Status);
         var publishedMsg = Assert.Single(h.Outbox.Written, x => x.EventType == CatalogEventTypes.EventPublished);
         var payload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMsg.Payload);
-        Assert.All(payload.TicketTypes, ticket => Assert.Equal(assignedMapVersionId, ticket.MapVersionId));
+        Assert.All(payload.TicketTypes, ticket => Assert.Null(ticket.MapVersionId));
 
         var current = await h.Repository.GetEventByIdAsync(eventId);
         Assert.Equal(EventStatus.Published, current!.Status);
@@ -1092,7 +1092,7 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentAssignBeforeReviewApproval_UsesLockedAggregateForOutbox()
+    public async Task Review_DoesNotReadLegacyMapVersions()
     {
         var h = NewHarness();
         var firstVersionId = Guid.NewGuid();
@@ -1134,9 +1134,9 @@ public class CatalogFlowIntegrationTests
         var current = await h.Repository.GetEventByShowIdAsync(show.Id);
         var payload = Assert.IsType<EventPublishedIntegrationEvent>(Assert.Single(h.Outbox.Written).Payload);
 
-        Assert.True(assignmentRan);
-        Assert.Equal(secondVersionId, current!.Shows.Single(s => s.Id == show.Id).MapVersionId);
-        Assert.All(payload.TicketTypes, ticket => Assert.Equal(secondVersionId, ticket.MapVersionId));
+        Assert.False(assignmentRan);
+        Assert.Equal(firstVersionId, current!.Shows.Single(s => s.Id == show.Id).MapVersionId);
+        Assert.All(payload.TicketTypes, ticket => Assert.Null(ticket.MapVersionId));
     }
 
     [Fact]
@@ -1169,7 +1169,7 @@ public class CatalogFlowIntegrationTests
         var publishedPayload = Assert.IsType<EventPublishedIntegrationEvent>(publishedMessage.Payload);
         var publishedEvent = await h.Repository.GetEventByIdAsync(eventId, default);
         var publishedVersionId = publishedEvent!.Shows.Single().MapVersionId;
-        Assert.All(publishedPayload.TicketTypes, ticket => Assert.Equal(publishedVersionId, ticket.MapVersionId));
+        Assert.All(publishedPayload.TicketTypes, ticket => Assert.Null(ticket.MapVersionId));
         Assert.Contains(h.Audit.Entries, x => x.Action == "catalog.event.approve" && x.ActorUserId == OrganizerB);
 
         var (h2, eventId2, _, _, _) = await BuildPublishableEventAsync();

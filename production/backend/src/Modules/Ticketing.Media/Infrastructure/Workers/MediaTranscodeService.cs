@@ -67,11 +67,14 @@ public sealed class MediaTranscodeService
                 await source.CopyToAsync(file, ct);
             }
 
+            var threadOptions = _options.Transcode.Threads > 0
+                ? $"-threads {Math.Clamp(_options.Transcode.Threads, 1, 64)} -filter_threads {Math.Clamp(_options.Transcode.Threads, 1, 64)} "
+                : string.Empty;
             await RunFfmpegAsync(
-                $"-y -i {Quote(inputPath)} -vf scale=-2:720 -c:v libx264 -preset veryfast -crf 23 -c:a aac -movflags +faststart {Quote(videoPath)}",
+                $"-y {threadOptions}-i {Quote(inputPath)} -vf scale=-2:720 -c:v libx264 -preset veryfast -crf 23 -c:a aac -movflags +faststart {threadOptions}{Quote(videoPath)}",
                 ct);
             await RunFfmpegAsync(
-                $"-y -i {Quote(inputPath)} -ss 00:00:01 -vframes 1 -vf scale=200:-1 {Quote(thumbnailPath)}",
+                $"-y {threadOptions}-i {Quote(inputPath)} -ss 00:00:01 -vframes 1 -vf scale=200:-1 {threadOptions}{Quote(thumbnailPath)}",
                 ct);
 
             var videoKey = $"{asset.StorageKey}.720p.mp4";

@@ -14,7 +14,8 @@ public sealed record OrderSeatAllocationSnapshot(
     Guid InventoryUnitId,
     string SeatLabel,
     Guid SectionId,
-    Guid MapVersionId);
+    Guid ShowId,
+    Guid? MapVersionId);
 
 /// <summary>
 /// Contract Booking → Ticketing: đọc allocation của một order đã thanh toán.
@@ -29,4 +30,5 @@ public interface IOrderSeatAllocationReader
     /// <summary>Allocation của một order, sắp theo (order_item_id, ticket_ordinal). Order không tồn tại trả rỗng.</summary>
     Task<IReadOnlyList<OrderSeatAllocationSnapshot>> GetByOrderAsync(
         Guid orderId, CancellationToken cancellationToken = default);
+
 }

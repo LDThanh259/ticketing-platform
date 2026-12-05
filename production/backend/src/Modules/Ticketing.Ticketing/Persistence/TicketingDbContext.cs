@@ -73,9 +73,10 @@ public sealed class TicketingDbContext(DbContextOptions<TicketingDbContext> opti
             // D9 (chốt 2026-09-30): một ghế chỉ được bán cho một vé. Lọc IS NOT NULL để mọi vé GA
             // (cùng giá trị null) không bị coi là trùng nhau. Snapshot được Booking chụp lúc tạo
             // order rồi TicketIssuer chép sang đây — không suy ghế bằng cách sắp xếp id.
+            // Revoked tickets no longer own the seat so a refunded seat can be resold.
             e.HasIndex(x => new { x.ShowId, x.InventoryUnitId })
                 .IsUnique()
-                .HasFilter("\"InventoryUnitId\" IS NOT NULL")
+                .HasFilter("\"InventoryUnitId\" IS NOT NULL AND \"Status\" <> 'Revoked'")
                 .HasDatabaseName("ux_tickets_ShowId_InventoryUnitId");
 
             // TICKETING-003: thống kê vé theo show và trạng thái (summary check-in, đối soát

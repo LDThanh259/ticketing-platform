@@ -9,7 +9,8 @@ namespace Ticketing.Inventory.Application;
 /// <param name="SeatNumber">Số ghế, denormalize lúc Provision và bất biến sau đó.</param>
 /// <param name="ShowId">Suất diễn sở hữu ghế.</param>
 public sealed record InventorySeatMetadata(
-    Guid InventoryUnitId, Guid ShowId, Guid TicketTypeId, string RowLabel, string SeatNumber)
+    Guid InventoryUnitId, Guid ShowId, Guid TicketTypeId, string RowLabel, string SeatNumber,
+    Guid SeatDefinitionId = default)
 {
     /// <summary>
     /// Nhãn ghế dạng hiển thị, ví dụ "A-12". Không suy ra lại từ SeatDefinition ở thời điểm đọc

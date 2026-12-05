@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
@@ -10,6 +11,7 @@ using Ticketing.Core.Money;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Resources;
+using Ticketing.Core.Exceptions;
 using Ticketing.Infrastructure.Auth;
 using Ticketing.Infrastructure.Middleware;
 
@@ -26,14 +28,17 @@ public class ShowsController : ControllerBase
     private readonly ICurrentUserContext _currentUser;
     private readonly ICatalogRepository _repository;
     private readonly ILogger<ShowsController> _logger;
+    private readonly ShowMapService _showMapService;
 
     public ShowsController(
         ICurrentUserContext currentUser,
         ICatalogRepository repository,
+        ShowMapService showMapService,
         ILogger<ShowsController> logger)
     {
         _currentUser = currentUser;
         _repository = repository;
+        _showMapService = showMapService;
         _logger = logger;
     }
 
@@ -48,10 +53,10 @@ public class ShowsController : ControllerBase
     public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicShowMap(
         Guid showId,
         [FromServices] PublicEventQueries queries,
-        [FromServices] IMapVersionReader mapVersions,
+        [FromServices] ShowMapService showMaps,
         CancellationToken ct)
     {
-        var map = await queries.GetPublicShowMapAsync(showId, mapVersions, ct);
+        var map = await queries.GetPublicShowMapAsync(showId, showMaps, ct);
         if (map is null)
         {
             return NotFound(ApiResponse<VenueMapDto>.Fail(
@@ -124,15 +129,32 @@ public class ShowsController : ControllerBase
     [RequirePermission("catalog.shows.manage")]
     [HttpPost("shows/{showId:guid}/map-version")]
     public async Task<ActionResult<ApiResponse<ShowDto>>> AssignMapVersion(
-        Guid showId, [FromBody] AssignMapVersionRequest request,
-        [FromServices] AssignMapVersionCommandHandler handler, CancellationToken ct)
+        Guid showId,
+        [FromBody] AssignMapVersionRequest request,
+        [FromServices] AssignMapVersionCommandHandler handler,
+        CancellationToken ct)
     {
-        var userId = _currentUser.UserId;
-        if (userId is null) return Unauthorized();
-        var organizationId = OrganizationContext.TryRead(HttpContext);
-        if (organizationId is null) return Forbid();
-        var show = await handler.HandleAsync(new AssignMapVersionCommand(showId, userId.Value, request.MapVersionId, organizationId.Value), ct);
-        return Ok(ApiResponse<ShowDto>.Ok(show.ToDto(await ResolveCurrencyAsync(show.Id, ct)), "Map version assigned."));
+        if (_currentUser.UserId is not { } actorId) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not { } organizationId) return Forbid();
+
+        var show = await handler.HandleAsync(new AssignMapVersionCommand(
+            showId, actorId, request.MapVersionId, organizationId), ct);
+        return Ok(ApiResponse<ShowDto>.Ok(
+            show.ToDto(await ResolveCurrencyAsync(show.Id, ct)), "Show map assigned."));
+    }
+
+    public sealed record InitializeShowMapRequest(int ExpectedRevision);
+
+    [RequirePermission("catalog.shows.manage")]
+    [HttpPost("shows/{showId:guid}/map/from-template")]
+    public async Task<ActionResult<ApiResponse<ShowMapReadModel>>> InitializeShowMap(
+        Guid showId, [FromBody] InitializeShowMapRequest request, CancellationToken ct)
+    {
+        if (_currentUser.UserId is not { } actorId) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not { } organizationId) return Forbid();
+        var map = await _showMapService.InitializeFromVenueTemplateAsync(
+            showId, actorId, organizationId, ct, request.ExpectedRevision);
+        return Ok(ApiResponse<ShowMapReadModel>.Ok(map, "Đã sao chép map mẫu vào suất diễn."));
     }
 
     /// <summary>
@@ -217,6 +239,43 @@ public class ShowsController : ControllerBase
 
         await handler.HandleAsync(new DeleteShowCommand(showId, userId.Value, organizationId.Value), ct);
         return Ok(ApiResponse<object?>.Ok(null, "Show deleted."));
+    }
+
+    /// <summary>GET /api/catalog/shows/{showId}/map/edit — organizer map editor read.</summary>
+    [RequirePermission("catalog.shows.manage")]
+    [HttpGet("shows/{showId:guid}/map/edit")]
+    public async Task<ActionResult<ApiResponse<ShowMapReadModel>>> GetEditableShowMap(
+        Guid showId, CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var aggregate = await _repository.GetEventByShowIdAsync(showId, ct)
+            ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
+        if (aggregate.OrganizerId != userId.Value || aggregate.OrganizationId != organizationId.Value)
+            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Show is outside the actor scope.");
+        var map = await _showMapService.GetAsync(showId, ct);
+        return map is null
+            ? NotFound(ApiResponse<ShowMapReadModel>.Fail(BusinessErrorCodes.NotFound, "Show chưa có map riêng."))
+            : Ok(ApiResponse<ShowMapReadModel>.Ok(map));
+    }
+
+    public sealed record SaveShowMapRequest(int ExpectedRevision, VenueMapDto Snapshot);
+
+    /// <summary>PUT /api/catalog/shows/{showId}/map — save a show-owned map under optimistic concurrency.</summary>
+    [RequirePermission("catalog.shows.manage")]
+    [HttpPut("shows/{showId:guid}/map")]
+    public async Task<ActionResult<ApiResponse<ShowMapReadModel>>> SaveShowMap(
+        Guid showId, [FromBody] SaveShowMapRequest request, CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (userId is null) return Unauthorized();
+        var organizationId = OrganizationContext.TryRead(HttpContext);
+        if (organizationId is null) return Forbid();
+        var map = await _showMapService.SaveAsync(
+            showId, request.ExpectedRevision, request.Snapshot, userId.Value, organizationId.Value, ct);
+        return Ok(ApiResponse<ShowMapReadModel>.Ok(map, "Show map saved."));
     }
 
     /// <summary>

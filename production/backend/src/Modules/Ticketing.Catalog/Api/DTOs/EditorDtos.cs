@@ -22,6 +22,8 @@ public sealed record ShowEditorDto(
     ShowStatus Status,
     Guid? MapVersionId,
     int ConfigRevision,
+    VenueMapDto? ShowMap,
+    int? ShowMapRevision,
     IReadOnlyList<TicketTypeDto> TicketTypes);
 
 public sealed record ServerDraftDto(
@@ -54,10 +56,11 @@ public sealed record TicketAssignmentRequest(
 
 public sealed record SaveShowConfigurationResponse(
     Guid ShowId,
-    Guid? MapVersionId,
+    int? ShowMapRevision,
     int ConfigRevision,
     DateTime UpdatedAt,
-    IReadOnlyList<TicketConfigurationResultDto> Tickets);
+    IReadOnlyList<TicketConfigurationResultDto> Tickets,
+    Guid? MapVersionId = null);
 
 public sealed record TicketConfigurationResultDto(
     Guid TicketTypeId,
@@ -79,6 +82,7 @@ public sealed record ShowPreviewDto(
     Guid? MapVersionId,
     int ConfigRevision,
     VenueMapDto? Map,
+    int? ShowMapRevision,
     IReadOnlyList<TicketPreviewDto> Tickets,
     bool IsReadyForSale,
     IReadOnlyList<string> ValidationIssues);

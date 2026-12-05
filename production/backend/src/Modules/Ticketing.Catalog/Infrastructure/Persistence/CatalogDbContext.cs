@@ -20,6 +20,10 @@ public sealed class CatalogDbContext : DbContext
     public DbSet<EventCategory> EventCategories => Set<EventCategory>();
     public DbSet<EventCategoryAssignment> EventCategoryAssignments => Set<EventCategoryAssignment>();
     public DbSet<EventDraft> EventDrafts => Set<EventDraft>();
+    public DbSet<ShowMap> ShowMaps => Set<ShowMap>();
+    public DbSet<ShowMapImage> ShowMapImages => Set<ShowMapImage>();
+    public DbSet<ShowMapSection> ShowMapSections => Set<ShowMapSection>();
+    public DbSet<ShowMapSeat> ShowMapSeats => Set<ShowMapSeat>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -141,9 +145,21 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.Revision).HasDefaultValue(1);
             e.HasIndex(x => x.ShowId);
             e.HasIndex(x => x.SeatMapSectionId);
+            // Nullable principal columns cannot be EF alternate keys. The migration adds
+            // the allocation -> ticket/section FK against this unique index explicitly.
+            e.HasIndex(x => new { x.ShowId, x.Id, x.SeatMapSectionId })
+                .HasDatabaseName("AK_ticket_types_ShowId_Id_SeatMapSectionId").IsUnique();
+            e.HasOne<ShowMapSection>()
+                .WithMany()
+                .HasForeignKey(x => new { x.ShowId, x.SeatMapSectionId })
+                .HasPrincipalKey(x => new { x.ShowId, x.SectionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.ShowId, x.SeatMapSectionId })
                 .HasFilter("\"SeatMapSectionId\" IS NOT NULL AND \"Status\" <> 'Closed'")
                 .IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("chk_ticket_type_sales_mode",
+                "(\"SalesMode\" = 'Mapped' AND \"SeatMapSectionId\" IS NOT NULL) OR " +
+                "(\"SalesMode\" <> 'Mapped' AND \"SeatMapSectionId\" IS NULL)"));
 
             e.HasOne<Show>()
                 .WithMany(s => s.TicketTypes)
@@ -170,7 +186,14 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.ShowId).IsRequired();
             e.Property(x => x.TicketTypeId).IsRequired();
             e.Property(x => x.SeatDefinitionId).IsRequired();
+            e.Property(x => x.SectionId).IsRequired();
             e.HasIndex(x => x.TicketTypeId);
+            e.HasIndex(x => new { x.ShowId, x.SeatDefinitionId, x.SectionId }).IsUnique();
+            e.HasOne<ShowMapSeat>()
+                .WithMany()
+                .HasForeignKey(x => new { x.ShowId, x.SeatDefinitionId, x.SectionId })
+                .HasPrincipalKey(x => new { x.ShowId, x.SeatId, x.SectionId })
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<EventDraft>(e =>
@@ -189,6 +212,96 @@ public sealed class CatalogDbContext : DbContext
             e.HasOne<Event>()
                 .WithOne()
                 .HasForeignKey<EventDraft>(x => x.EventId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ShowMap>(e =>
+        {
+            e.ToTable("show_maps");
+            e.HasKey(x => x.ShowId);
+            e.Property(x => x.ShowId).ValueGeneratedNever();
+            e.Property(x => x.SourceVenueMapRevision);
+            e.Property(x => x.SchemaVersion).IsRequired().HasDefaultValue(1);
+            e.Property(x => x.SnapshotJson).IsRequired().HasColumnType("jsonb");
+            e.Property(x => x.Revision).IsRequired().HasDefaultValue(1).IsConcurrencyToken();
+            e.Property(x => x.CreatedAt).IsRequired();
+            e.Property(x => x.UpdatedAt).IsRequired();
+
+            e.HasOne<Show>()
+                .WithOne()
+                .HasForeignKey<ShowMap>(x => x.ShowId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.Navigation(x => x.Images)
+                .HasField("_images")
+                .UsePropertyAccessMode(PropertyAccessMode.Field)
+                .AutoInclude();
+            e.Navigation(x => x.Sections)
+                .HasField("_sections")
+                .UsePropertyAccessMode(PropertyAccessMode.Field)
+                .AutoInclude();
+            e.Navigation(x => x.Seats)
+                .HasField("_seats")
+                .UsePropertyAccessMode(PropertyAccessMode.Field)
+                .AutoInclude();
+        });
+
+        modelBuilder.Entity<ShowMapImage>(e =>
+        {
+            e.ToTable("show_map_images");
+            e.HasKey(x => new { x.ShowId, x.ImageId });
+            e.Property(x => x.ShowId).ValueGeneratedNever();
+            e.Property(x => x.ImageId).ValueGeneratedNever();
+            e.Property(x => x.ImageUrl).IsRequired().HasMaxLength(1000);
+            e.Property(x => x.Rotation).IsRequired();
+            e.Property(x => x.DisplayOrder).IsRequired();
+            e.HasOne<ShowMap>()
+                .WithMany(x => x.Images)
+                .HasForeignKey(x => x.ShowId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ShowMapSection>(e =>
+        {
+            e.ToTable("show_map_sections");
+            e.HasKey(x => new { x.ShowId, x.SectionId });
+            e.Property(x => x.ShowId).ValueGeneratedNever();
+            e.Property(x => x.SectionId).ValueGeneratedNever();
+            e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+            e.Property(x => x.Type).IsRequired().HasMaxLength(16);
+            e.Property(x => x.GaCapacity);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("chk_show_map_section_type",
+                    "(\"Type\" = 'Ga' AND \"GaCapacity\" IS NOT NULL AND \"GaCapacity\" >= 0 AND \"GaCapacity\" <= 100000) OR " +
+                    "(\"Type\" = 'Seated' AND \"GaCapacity\" IS NULL)");
+            });
+            e.HasOne<ShowMap>()
+                .WithMany(x => x.Sections)
+                .HasForeignKey(x => x.ShowId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ShowMapSeat>(e =>
+        {
+            e.ToTable("show_map_seats");
+            e.HasKey(x => new { x.ShowId, x.SeatId });
+            e.Property(x => x.ShowId).ValueGeneratedNever();
+            e.Property(x => x.SeatId).ValueGeneratedNever();
+            e.Property(x => x.SectionId).IsRequired();
+            e.Property(x => x.RowLabel).IsRequired().HasMaxLength(50);
+            e.Property(x => x.SeatNumber).IsRequired().HasMaxLength(50);
+            e.Property(x => x.IsActive).IsRequired();
+            e.HasIndex(x => new { x.ShowId, x.SectionId, x.RowLabel, x.SeatNumber }).IsUnique();
+            e.HasIndex(x => new { x.ShowId, x.SeatId, x.SectionId }).IsUnique();
+            e.HasAlternateKey(x => new { x.ShowId, x.SeatId, x.SectionId });
+            e.HasOne<ShowMap>()
+                .WithMany(x => x.Seats)
+                .HasForeignKey(x => x.ShowId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ShowMapSection>()
+                .WithMany()
+                .HasForeignKey(x => new { x.ShowId, x.SectionId })
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

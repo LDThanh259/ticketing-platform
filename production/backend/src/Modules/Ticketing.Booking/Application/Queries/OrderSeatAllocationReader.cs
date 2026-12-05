@@ -17,6 +17,7 @@ public sealed class OrderSeatAllocationReader(BookingDbContext db) : IOrderSeatA
                where i.OrderId == orderId
                orderby a.OrderItemId, a.TicketOrdinal
                select new OrderSeatAllocationSnapshot(
-                   a.OrderItemId, a.TicketOrdinal, a.InventoryUnitId, a.SeatLabel, a.SectionId, a.MapVersionId))
+                   a.OrderItemId, a.TicketOrdinal, a.InventoryUnitId, a.SeatLabel, a.SectionId, a.ShowId, a.MapVersionId))
             .ToListAsync(cancellationToken);
+
 }

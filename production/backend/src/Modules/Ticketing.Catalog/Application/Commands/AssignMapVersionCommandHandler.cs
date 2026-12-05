@@ -9,10 +9,17 @@ public sealed record AssignMapVersionCommand(Guid ShowId, Guid OrganizerId, Guid
 
 public sealed class AssignMapVersionCommandHandler(
     ICatalogRepository repository,
-    IMapVersionReader mapVersions)
+    IMapVersionReader mapVersions,
+    ShowMapService? showMaps = null)
 {
     public async Task<Domain.Entities.Show> HandleAsync(AssignMapVersionCommand command, CancellationToken ct = default)
     {
+        // Production resolves ShowMapService so legacy callers use the same guards,
+        // map replacement and lock order as the show-owned editor endpoints.
+        if (showMaps is not null)
+            return await showMaps.AssignLegacySnapshotAsync(command.ShowId, command.MapVersionId,
+                command.OrganizerId, command.OrganizationId, ct);
+
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var aggregate = await repository.GetEventByShowIdAsync(command.ShowId, ct)
@@ -42,7 +49,7 @@ public sealed class AssignMapVersionCommandHandler(
             throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
         if (aggregate.OrganizerId != command.OrganizerId || aggregate.OrganizationId != command.OrganizationId)
             throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
-        if (aggregate.Status is not (Domain.Enums.EventStatus.Draft or Domain.Enums.EventStatus.PendingReview))
+        if (aggregate.Status != Domain.Enums.EventStatus.Draft)
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Map version can only be assigned before publish.");
         if (aggregate.VenueId is null)
             throw new ValidationException(BusinessErrorCodes.SeatMapSectionNotFound, "Online events cannot use a venue map.");
@@ -96,5 +103,6 @@ public sealed class AssignMapVersionCommandHandler(
         }
 
         show.AssignMapVersion(command.MapVersionId);
+        await repository.MaterializeLegacyShowMapAsync(show.Id, map, ct);
     }
 }

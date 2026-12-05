@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Core.Contracts;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Core.Contracts.MapDefinition;
@@ -12,20 +13,35 @@ namespace Ticketing.Inventory.Application;
 
 /// <summary>
 /// Consumer cho "catalog.event.published" — Instantiate (ADR-010):
-/// nhận EventPublishedIntegrationEvent, đọc layout từng Section qua IMapVersionReader,
+/// nhận EventPublishedIntegrationEvent, đọc map riêng của show qua ICatalogShowMapReader,
 /// sinh InventoryUnit (Seated) / InventoryBucket (GA) cho từng Show.
 /// Dedup qua IInboxRepository với messageId = OutboxMessage.Id.ToString("n") (B.2).
 /// LƯU Ý replay: payload không mang trạng thái show/ticket, nên message đã phát từ trước
 /// không lọc được suất đã hủy hay vé đã đóng. Muốn replay phải dựng lại payload từ dữ liệu
 /// Catalog hiện hành — không reprocess thẳng message cũ.
 /// </summary>
-public sealed class EventPublishedConsumer(
-    IMapVersionReader mapVersions,
-    IInventoryProvisioningService provisioning,
-    IInboxRepository inbox,
-    ILogger<EventPublishedConsumer> logger,
-    InventoryDbContext database) : IOutboxMessageConsumer
+public sealed class EventPublishedConsumer : IOutboxMessageConsumer
 {
+    private readonly ICatalogShowMapReader? _showMaps;
+    private readonly IInventoryProvisioningService _provisioning;
+    private readonly IInboxRepository _inbox;
+    private readonly ILogger<EventPublishedConsumer> _logger;
+    private readonly InventoryDbContext _database;
+
+    public EventPublishedConsumer(
+        ICatalogShowMapReader? showMaps,
+        IInventoryProvisioningService provisioning,
+        IInboxRepository inbox,
+        ILogger<EventPublishedConsumer> logger,
+        InventoryDbContext database,
+        IMapVersionReader? mapVersions = null)
+    {
+        _showMaps = showMaps;
+        _provisioning = provisioning;
+        _inbox = inbox;
+        _logger = logger;
+        _database = database;
+    }
     /// <summary>Tên consumer cho inbox dedup — unique theo module + event.</summary>
     public const string ConsumerName = "inventory:event-published";
 
@@ -37,9 +53,9 @@ public sealed class EventPublishedConsumer(
     {
         var messageId = message.Id.ToString("n");
 
-        if (await inbox.IsProcessedAsync(ConsumerName, messageId, ct))
+        if (await _inbox.IsProcessedAsync(ConsumerName, messageId, ct))
         {
-            logger.LogInformation("EventPublished message {MessageId} already processed; skipping.", message.Id);
+            _logger.LogInformation("EventPublished message {MessageId} already processed; skipping.", message.Id);
             return;
         }
 
@@ -85,22 +101,18 @@ public sealed class EventPublishedConsumer(
                 continue;
             }
 
-            if (tt.MapVersionId is not { } mapVersionId || mapVersionId == Guid.Empty)
+            if (!mapCache.TryGetValue(tt.ShowId, out var map))
             {
-                throw new OutboxPermanentException(
-                    $"TicketType {tt.TicketTypeId} has a seat map but no immutable map version.");
-            }
-
-            if (!mapCache.TryGetValue(mapVersionId, out var map))
-            {
-                map = await mapVersions.GetMapAsync(mapVersionId, ct);
-                mapCache[mapVersionId] = map;
+                map = _showMaps?.GetShowMapAsync(tt.ShowId, ct) is { } showMapTask
+                    ? await showMapTask
+                    : null;
+                mapCache[tt.ShowId] = map;
             }
 
             if (map is null)
             {
                 throw new OutboxPermanentException(
-                    $"Map version {mapVersionId} for TicketType {tt.TicketTypeId} was not found or is invalid.");
+                    $"Show {tt.ShowId} has no show map for TicketType {tt.TicketTypeId}.");
             }
 
             var layout = map.GetSectionLayout(tt.SeatMapSectionId.Value);
@@ -146,7 +158,7 @@ public sealed class EventPublishedConsumer(
             }
             else if (tt.SeatDefinitionIds is { Count: > 0 }
                 || tt.Capacity <= 0
-                || (layout.GaCapacity is { } singleGaLimit && singleGaLimit > 0 && tt.Capacity > singleGaLimit))
+                || (layout.GaCapacity is { } singleGaLimit && tt.Capacity > singleGaLimit))
             {
                 throw new OutboxPermanentException(
                     $"Section {tt.SeatMapSectionId.Value} for TicketType {tt.TicketTypeId} has invalid GA capacity.");
@@ -156,7 +168,7 @@ public sealed class EventPublishedConsumer(
                 var key = (tt.ShowId, tt.SeatMapSectionId.Value);
                 allocatedGaCapacityBySection.TryGetValue(key, out var allocatedCapacity);
                 allocatedCapacity += tt.Capacity;
-                if (layout.GaCapacity is { } totalGaLimit && totalGaLimit > 0 && allocatedCapacity > totalGaLimit)
+                if (layout.GaCapacity is { } totalGaLimit && allocatedCapacity > totalGaLimit)
                     throw new OutboxPermanentException(
                         $"GA ticket types exceed section {tt.SeatMapSectionId.Value} capacity for show {tt.ShowId}.");
                 allocatedGaCapacityBySection[key] = allocatedCapacity;
@@ -168,8 +180,8 @@ public sealed class EventPublishedConsumer(
         // PostgreSQL provisioning is one transaction: a failed later ticket
         // cannot leave half a show sellable.
         IDbContextTransaction? transaction = null;
-        if (database.Database.IsRelational())
-            transaction = await database.Database.BeginTransactionAsync(ct);
+        if (_database.Database.IsRelational())
+            transaction = await _database.Database.BeginTransactionAsync(ct);
         try
         {
             foreach (var (tt, layout) in validated)
@@ -181,9 +193,9 @@ public sealed class EventPublishedConsumer(
                 // không đi qua MapDefinition ở nhánh này.
                 if (!tt.SeatMapSectionId.HasValue)
                 {
-                    var gaBucketId = await provisioning.ProvisionGaBucketAsync(
+                    var gaBucketId = await _provisioning.ProvisionGaBucketAsync(
                         tt.ShowId, tt.TicketTypeId, tt.Capacity, ct);
-                    logger.LogInformation(
+                    _logger.LogInformation(
                         "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity} (no seat map).",
                         gaBucketId, tt.ShowId, tt.TicketTypeId, tt.Capacity);
                     continue;
@@ -191,8 +203,8 @@ public sealed class EventPublishedConsumer(
 
                 if (layout!.Type == MapSectionType.Seated)
                 {
-                    var count = await provisioning.ProvisionSeatsAsync(tt.ShowId, tt.TicketTypeId, layout.Seats, ct);
-                    logger.LogInformation(
+                    var count = await _provisioning.ProvisionSeatsAsync(tt.ShowId, tt.TicketTypeId, layout.Seats, ct);
+                    _logger.LogInformation(
                         "Provisioned {Count} InventoryUnits for Show {ShowId} TicketType {TicketTypeId}",
                         count, tt.ShowId, tt.TicketTypeId);
                 }
@@ -200,9 +212,9 @@ public sealed class EventPublishedConsumer(
                 {
                     // The ticket capacity is the sellable allocation. The snapshot
                     // section capacity is only the upper bound for this validation.
-                    var bucketId = await provisioning.ProvisionGaBucketAsync(
+                    var bucketId = await _provisioning.ProvisionGaBucketAsync(
                         tt.ShowId, tt.TicketTypeId, tt.Capacity, ct);
-                    logger.LogInformation(
+                    _logger.LogInformation(
                         "Provisioned GA bucket {BucketId} for Show {ShowId} TicketType {TicketTypeId} capacity {Capacity}",
                         bucketId, tt.ShowId, tt.TicketTypeId, tt.Capacity);
                 }
@@ -212,14 +224,14 @@ public sealed class EventPublishedConsumer(
             // cannot leave provisioned inventory without a processed inbox row (or vice versa).
             if (transaction is not null)
             {
-                await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson,
-                    (NpgsqlConnection)database.Database.GetDbConnection(),
+                await _inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson,
+                    (NpgsqlConnection)_database.Database.GetDbConnection(),
                     (NpgsqlTransaction)transaction.GetDbTransaction(), ct);
                 await transaction.CommitAsync(ct);
             }
             else
             {
-                await inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson, ct);
+                await _inbox.MarkProcessedAsync(ConsumerName, messageId, message.PayloadJson, ct);
             }
         }
         catch
@@ -241,17 +253,11 @@ public sealed class EventPublishedConsumer(
         if (evt.TicketTypes is null)
             throw new OutboxPermanentException("EventPublished payload has no ticketTypes collection.");
 
+        // Legacy payloads may omit MapVersionId; the consumer resolves the show map by ShowId.
         foreach (var ticketType in evt.TicketTypes)
         {
             if (ticketType is null)
                 throw new OutboxPermanentException("EventPublished payload contains a null ticket type.");
-
-            if (ticketType.SeatMapSectionId is { } sectionId
-                && (ticketType.MapVersionId is not { } mapVersionId || mapVersionId == Guid.Empty))
-            {
-                throw new OutboxPermanentException(
-                    $"Legacy EventPublished payload has section {sectionId} but no immutable map version; republish or backfill the payload before replay.");
-            }
         }
     }
 }

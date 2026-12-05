@@ -28,6 +28,7 @@ namespace Ticketing.Catalog.Tests.Infrastructure;
 /// lock. They are the release evidence for Catalog mutation races; they skip
 /// only when the test database is not configured.
 /// </summary>
+[Collection("CatalogPostgresSchemas")]
 public sealed class CatalogPostgresRaceTests
 {
     private static readonly Guid Organizer = Guid.NewGuid();
@@ -103,7 +104,7 @@ public sealed class CatalogPostgresRaceTests
         var aggregate = await fixture.SeedAsync(includeTicket: true, offline: true);
         var mapReader = new StubMapVersionReader();
         var versionId = Guid.NewGuid();
-        mapReader.Seed(versionId, new VenueMapDto(fixture.VenueId, null, 0, null, 1, []));
+        mapReader.Seed(versionId, new VenueMapDto(fixture.VenueId, null, 0, null, 1, [new MapSectionDto(Guid.NewGuid(), "GA", 0, null, null, 100, 0, [])]));
         await using (var setupDb = fixture.CreateContext())
         {
             await new AssignMapVersionCommandHandler(new CatalogRepository(setupDb), mapReader)
@@ -121,8 +122,10 @@ public sealed class CatalogPostgresRaceTests
             publishEntered.TrySetResult();
             return releasePublish.Task;
         };
+        var publishRepo = new CatalogRepository(publishDb);
+        publishRepo.LegacyMapVersions = mapReader;
         var submit = new SubmitEventCommandHandler(
-            new CatalogRepository(publishDb), outbox, new CatalogOptions { AutoApproveEvents = true },
+            publishRepo, outbox, new CatalogOptions { AutoApproveEvents = true },
             mapReader, StubEventPaymentCurrencySupport.All,
             NullLogger<SubmitEventCommandHandler>.Instance);
         var update = new UpdateVenueCommandHandler(
@@ -156,8 +159,10 @@ public sealed class CatalogPostgresRaceTests
         var mapReader = new StubMapVersionReader();
         await using var firstDb = fixture.CreateContext();
         await using var secondDb = fixture.CreateContext();
+        var updateRepo = new CatalogRepository(firstDb);
+        updateRepo.LegacyMapVersions = mapReader;
         var update = new UpdateTicketTypeCommandHandler(
-            new CatalogRepository(firstDb), mapReader,
+            updateRepo, mapReader,
             NullLogger<UpdateTicketTypeCommandHandler>.Instance);
         var assign = new AssignMapVersionCommandHandler(
             new CatalogRepository(secondDb), mapReader);
@@ -191,8 +196,10 @@ public sealed class CatalogPostgresRaceTests
         var aggregate = await fixture.SeedAsync(includeTicket: true);
         await using var firstDb = fixture.CreateContext();
         await using var secondDb = fixture.CreateContext();
+        var updateRepo = new CatalogRepository(firstDb);
+        updateRepo.LegacyMapVersions = new StubMapVersionReader();
         var update = new UpdateTicketTypeCommandHandler(
-            new CatalogRepository(firstDb), new StubMapVersionReader(),
+            updateRepo, new StubMapVersionReader(),
             NullLogger<UpdateTicketTypeCommandHandler>.Instance);
         var submitOutbox = new FakeOutboxRepository();
         var submitEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -301,11 +308,15 @@ public sealed class CatalogPostgresRaceTests
 
         await using var firstDb = fixture.CreateContext();
         await using var secondDb = fixture.CreateContext();
+        var firstRepo = new CatalogRepository(firstDb);
+        var secondRepo = new CatalogRepository(secondDb);
+        firstRepo.LegacyMapVersions = mapReader;
+        secondRepo.LegacyMapVersions = mapReader;
         var first = new CreateTicketTypeCommandHandler(
-            new CatalogRepository(firstDb), mapReader, new StubMediaReader(),
+            firstRepo, mapReader, new StubMediaReader(),
             NullLogger<CreateTicketTypeCommandHandler>.Instance);
         var second = new CreateTicketTypeCommandHandler(
-            new CatalogRepository(secondDb), mapReader, new StubMediaReader(),
+            secondRepo, mapReader, new StubMediaReader(),
             NullLogger<CreateTicketTypeCommandHandler>.Instance);
         var clientId = Guid.NewGuid();
         var firstCommand = new CreateTicketTypeCommand(
@@ -314,16 +325,13 @@ public sealed class CatalogPostgresRaceTests
         var secondCommand = firstCommand;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        mapReader.BeforeRead = _ =>
-        {
-            entered.TrySetResult();
-            return release.Task;
-        };
-
+        await using var blocker = fixture.CreateContext();
+        await using var blockingTransaction = await blocker.Database.BeginTransactionAsync();
+        await blocker.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM events WHERE "Id" = {aggregate.Id} FOR UPDATE""");
         var firstTask = first.HandleAsync(firstCommand);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var secondTask = second.HandleAsync(secondCommand);
-        release.TrySetResult();
+        await blockingTransaction.CommitAsync();
         var results = await CaptureAsync(firstTask, secondTask);
 
         Assert.All(results, result => Assert.True(result.Succeeded, result.FailedWith?.ToString()));
@@ -364,8 +372,10 @@ public sealed class CatalogPostgresRaceTests
 
         await using var firstDb = fixture.CreateContext();
         await using var secondDb = fixture.CreateContext();
+        var firstRepo = new CatalogRepository(firstDb);
+        firstRepo.LegacyMapVersions = mapReader;
         var first = new CreateTicketTypeCommandHandler(
-            new CatalogRepository(firstDb), mapReader, new StubMediaReader(),
+            firstRepo, mapReader, new StubMediaReader(),
             NullLogger<CreateTicketTypeCommandHandler>.Instance);
         var second = new CreateTicketTypeCommandHandler(
             new CatalogRepository(secondDb), new StubMapVersionReader(), new StubMediaReader(),
@@ -379,16 +389,13 @@ public sealed class CatalogPostgresRaceTests
             null, null, firstCommand.SaleStartAt, firstCommand.SaleEndAt, Organization, clientId);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        mapReader.BeforeRead = _ =>
-        {
-            entered.TrySetResult();
-            return release.Task;
-        };
-
+        await using var blocker = fixture.CreateContext();
+        await using var blockingTransaction = await blocker.Database.BeginTransactionAsync();
+        await blocker.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM events WHERE "Id" = {aggregate.Id} FOR UPDATE""");
         var firstTask = first.HandleAsync(firstCommand);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var secondTask = second.HandleAsync(secondCommand);
-        release.TrySetResult();
+        await blockingTransaction.CommitAsync();
         var results = await CaptureAsync(firstTask, secondTask);
 
         Assert.Single(results, result => result.Succeeded);
@@ -417,11 +424,15 @@ public sealed class CatalogPostgresRaceTests
 
         await using var firstDb = fixture.CreateContext();
         await using var secondDb = fixture.CreateContext();
+        var firstRepo = new CatalogRepository(firstDb);
+        var secondRepo = new CatalogRepository(secondDb);
+        firstRepo.LegacyMapVersions = mapReader;
+        secondRepo.LegacyMapVersions = mapReader;
         var first = new CreateTicketTypeCommandHandler(
-            new CatalogRepository(firstDb), mapReader, new StubMediaReader(),
+            firstRepo, mapReader, new StubMediaReader(),
             NullLogger<CreateTicketTypeCommandHandler>.Instance);
         var second = new CreateTicketTypeCommandHandler(
-            new CatalogRepository(secondDb), mapReader, new StubMediaReader(),
+            secondRepo, mapReader, new StubMediaReader(),
             NullLogger<CreateTicketTypeCommandHandler>.Instance);
         var firstCommand = new CreateTicketTypeCommand(
             aggregate.Shows[0].Id, Organizer, sectionId, "A", 10m, 1, 1, 1,
@@ -429,16 +440,13 @@ public sealed class CatalogPostgresRaceTests
         var secondCommand = firstCommand with { Name = "B", ClientId = Guid.NewGuid() };
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        mapReader.BeforeRead = _ =>
-        {
-            entered.TrySetResult();
-            return release.Task;
-        };
-
+        await using var blocker = fixture.CreateContext();
+        await using var blockingTransaction = await blocker.Database.BeginTransactionAsync();
+        await blocker.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM events WHERE "Id" = {aggregate.Id} FOR UPDATE""");
         var firstTask = first.HandleAsync(firstCommand);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var secondTask = second.HandleAsync(secondCommand);
-        release.TrySetResult();
+        await blockingTransaction.CommitAsync();
         var results = await CaptureAsync(firstTask, secondTask);
 
         Assert.Single(results, result => result.Succeeded);
@@ -508,8 +516,10 @@ public sealed class CatalogPostgresRaceTests
 
         await using var updateDb = fixture.CreateContext();
         await using var reviewDb = fixture.CreateContext();
+        var updateRepo = new CatalogRepository(updateDb);
+        updateRepo.LegacyMapVersions = new StubMapVersionReader();
         var update = new UpdateTicketTypeCommandHandler(
-            new CatalogRepository(updateDb), new StubMapVersionReader(),
+            updateRepo, new StubMapVersionReader(),
             NullLogger<UpdateTicketTypeCommandHandler>.Instance);
         var reviewOutbox = new FakeOutboxRepository();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -584,8 +594,10 @@ public sealed class CatalogPostgresRaceTests
             entered.TrySetResult();
             return release.Task;
         };
+        var submitRepo = new CatalogRepository(submitCatalogDb);
+        submitRepo.LegacyMapVersions = new DbMapVersionReader(submitMapDb);
         var submit = new SubmitEventCommandHandler(
-            new CatalogRepository(submitCatalogDb), submitOutbox,
+            submitRepo, submitOutbox,
             new CatalogOptions { AutoApproveEvents = true }, new DbMapVersionReader(submitMapDb),
             StubEventPaymentCurrencySupport.All,
             NullLogger<SubmitEventCommandHandler>.Instance);
@@ -646,6 +658,7 @@ public sealed class CatalogPostgresRaceTests
                 var firstSnapshot = await mapService.CreateMapVersionAsync(
                     aggregate.VenueId.Value, actor, Guid.NewGuid(), Organization, firstPut.Version);
                 var repository = new CatalogRepository(catalogDb);
+                repository.LegacyMapVersions = new DbMapVersionReader(mapDb);
                 await new AssignMapVersionCommandHandler(repository, new DbMapVersionReader(mapDb))
                     .HandleAsync(new AssignMapVersionCommand(aggregate.Shows[0].Id, actor, firstSnapshot.VersionId, Organization));
 
@@ -693,7 +706,7 @@ public sealed class CatalogPostgresRaceTests
 
     private sealed record Attempt(bool Succeeded, Exception? FailedWith);
 
-    private sealed class PostgresCatalogFixture : IAsyncDisposable
+    internal sealed class PostgresCatalogFixture : IAsyncDisposable
     {
         private readonly string _adminConnectionString;
         private readonly string _schema;

@@ -35,6 +35,11 @@ public interface ICatalogRepository
     /// <summary>Checks for a public offline show with an assigned map at the venue.</summary>
     Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default);
     Task<IReadOnlyList<Guid>> GetPublicAssignedMapVersionIdsAsync(Guid venueId, CancellationToken ct = default);
+    Task<IReadOnlyList<string>> GetPublicShowMapImageUrlsAsync(Guid venueId, CancellationToken ct = default);
+    /// <summary>Show-owned map snapshot; null when the show has not initialized one.</summary>
+    Task<Ticketing.Core.Contracts.MapDefinition.VenueMapDto?> GetShowMapAsync(Guid showId, CancellationToken ct = default);
+    /// <summary>Legacy import utility; the old assignment handler is not registered in the running application.</summary>
+    Task MaterializeLegacyShowMapAsync(Guid showId, Ticketing.Core.Contracts.MapDefinition.VenueMapDto snapshot, CancellationToken ct = default);
     Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default);
     Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);

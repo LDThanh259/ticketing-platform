@@ -28,9 +28,12 @@ builder.Services.AddHealthChecks()
     .AddCheck<PostgresReadinessCheck>("worker-postgres", tags: ["worker-readiness"])
     .AddCheck("ticket-issuance-consumer", workerStatus, tags: ["worker-readiness"]);
 builder.Services.AddOpenTelemetry()
-    .WithMetrics(metrics => metrics
-        .AddMeter("Ticketing.Ticketing.Issuance")
-        .AddOtlpExporter());
+    .WithMetrics(metrics =>
+    {
+        metrics.AddMeter("Ticketing.Ticketing.Issuance");
+        if (builder.Configuration.GetValue("Observability:Otlp:Enabled", true))
+            metrics.AddOtlpExporter();
+    });
 
 var app = builder.Build();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));

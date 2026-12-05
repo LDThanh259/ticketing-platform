@@ -1,10 +1,10 @@
-﻿using Ticketing.Inventory.Domain.Enums;
+using Ticketing.Inventory.Domain.Enums;
 
 namespace Ticketing.Inventory.Domain;
 
 /// <summary>
 /// Một ghế cụ thể (InventoryUnit) cho một Show — snapshot trạng thái Available/Held/Sold
-/// tại thời điểm publish. Sinh ra từ SeatDefinition (MapDefinition) qua IInventoryProvisioningService.
+/// tại thời điểm publish. Sinh ra từ show_map_seats qua IInventoryProvisioningService.
 /// RowLabel/SeatNumber denormalize từ SeatDefinition lúc Provision và bất biến sau đó.
 /// </summary>
 public class InventoryUnit
@@ -13,7 +13,7 @@ public class InventoryUnit
     public Guid ShowId { get; set; }
     public Guid TicketTypeId { get; set; }
 
-    /// <summary>MapDefinition-owned seat identifier; no cross-module FK constraint.</summary>
+    /// <summary>Show-owned map seat identifier (legacy column name retained); no cross-module FK constraint.</summary>
     public Guid SeatDefinitionId { get; set; }
 
     /// <summary>Denormalized từ SeatDefinition lúc Provision — bất biến sau đó.</summary>

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Core.Contracts.MapDefinition;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Infrastructure.Inbox;
 using Ticketing.Infrastructure.Outbox;
@@ -39,6 +40,17 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         LeaseUntil: null,
         LastError: null);
 
+    private Guid _fixtureSnapshotId = Guid.Parse(MapDefinitionTestFixture.MapVersionId);
+
+    private sealed class FixtureShowMaps(MapDefinitionTestFixture fixture, Func<Guid> version) : ICatalogShowMapReader
+    {
+        public async Task<VenueMapDto?> GetShowMapAsync(Guid showId, CancellationToken cancellationToken = default)
+        {
+            await using var maps = fixture.CreateMapDb();
+            return await new DbMapVersionReader(maps).GetMapAsync(version(), cancellationToken);
+        }
+    }
+
     private EventPublishedConsumer CreateConsumer(
         InMemoryInboxRepository inbox,
         InventoryDbContext? database = null,
@@ -46,11 +58,12 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     {
         var inventoryDb = database ?? db.CreateInventoryDb();
         return new EventPublishedConsumer(
-            new DbMapVersionReader(db.CreateMapDb()),
+            new FixtureShowMaps(db, () => _fixtureSnapshotId),
             provisioning ?? new InventoryProvisioningService(inventoryDb),
             inbox,
             output.BuildLoggerFor<EventPublishedConsumer>(),
-            inventoryDb);
+            inventoryDb,
+            new DbMapVersionReader(db.CreateMapDb()));
     }
 
     private static EventPublishedIntegrationEvent CreateEvent() => new(
@@ -335,12 +348,13 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
     }
 
     [Fact]
-    public async Task Handle_UnknownMapVersion_IsPermanentAndDoesNotMarkProcessed()
+    public async Task Handle_MissingShowMap_IsPermanentAndDoesNotMarkProcessed()
     {
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
         var messageId = Guid.NewGuid();
         var missingMapVersionId = Guid.NewGuid();
+        _fixtureSnapshotId = missingMapVersionId;
 
         var evt = CreateEvent() with
         {
@@ -364,16 +378,17 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         var error = await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(
             CreateMessage(messageId, evt), CancellationToken.None));
 
-        Assert.Contains(missingMapVersionId.ToString(), error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(MapDefinitionTestFixture.ShowId, error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
         Assert.False(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
     [Fact]
-    public async Task Handle_InvalidMapVersionSchema_IsPermanentAndDoesNotMarkProcessed()
+    public async Task Handle_InvalidShowMap_IsPermanentAndDoesNotMarkProcessed()
     {
         var invalidMapVersionId = Guid.NewGuid();
+        _fixtureSnapshotId = invalidMapVersionId;
         await using (var mapDb = db.CreateMapDb())
         {
             mapDb.MapVersions.Add(MapVersion.Create(
@@ -396,7 +411,7 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
         var error = await Assert.ThrowsAsync<OutboxPermanentException>(() => CreateConsumer(inbox).HandleAsync(
             CreateMessage(messageId, evt), CancellationToken.None));
 
-        Assert.Contains("not found or is invalid", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no show map", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0, await db.CountInventoryUnitsAsync(Guid.Parse(MapDefinitionTestFixture.ShowId)));
         Assert.False(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));

@@ -22,7 +22,7 @@ public sealed class InventoryItemMetadataReader(
         EnlistWhenTransactionIsActive();
         var rows = await db.InventoryUnits.AsNoTracking()
             .Where(u => ids.Contains(u.Id))
-            .Select(u => new InventorySeatMetadata(u.Id, u.ShowId, u.TicketTypeId, u.RowLabel, u.SeatNumber))
+            .Select(u => new InventorySeatMetadata(u.Id, u.ShowId, u.TicketTypeId, u.RowLabel, u.SeatNumber, u.SeatDefinitionId))
             .ToListAsync(cancellationToken);
 
         return rows.ToDictionary(r => r.InventoryUnitId);

@@ -21,7 +21,8 @@ public sealed class EventPublishedCompatibilityTests
             inbox,
             NullLogger<EventPublishedConsumer>.Instance,
             new InventoryDbContext(new DbContextOptionsBuilder<InventoryDbContext>()
-                .UseNpgsql("Host=127.0.0.1;Port=5433;Database=postgres;Username=postgres;Password=postgres").Options));
+                .UseNpgsql("Host=127.0.0.1;Port=5433;Database=postgres;Username=postgres;Password=postgres").Options),
+            null!);
         var messageId = Guid.NewGuid();
         var payload = new EventPublishedIntegrationEvent(
             Guid.NewGuid(),
@@ -61,7 +62,7 @@ public sealed class EventPublishedCompatibilityTests
         var exception = await Assert.ThrowsAsync<OutboxPermanentException>(() =>
             consumer.HandleAsync(message, CancellationToken.None));
 
-        Assert.Contains("no immutable map version", exception.Message);
+        Assert.Contains("no show map", exception.Message);
         Assert.False(await inbox.IsProcessedAsync(
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }

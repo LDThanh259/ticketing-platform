@@ -62,10 +62,21 @@ internal sealed class OrderExpiryWorker(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             updated = await db.Database.ExecuteSqlRawAsync(
                 ExpireBatchSql,
                 [new NpgsqlParameter("batch_size", _batchSize)],
                 ct);
+            await db.Database.ExecuteSqlRawAsync("""
+                UPDATE "order_item_seat_allocations" a
+                SET "ReleasedAt" = now()
+                FROM "order_items" oi
+                JOIN "orders" o ON o."Id" = oi."OrderId"
+                WHERE oi."Id" = a."OrderItemId"
+                  AND o."Status" = 'Expired'
+                  AND a."ReleasedAt" IS NULL
+                """, ct);
+            await transaction.CommitAsync(ct);
             total += updated;
         } while (updated == _batchSize);
 

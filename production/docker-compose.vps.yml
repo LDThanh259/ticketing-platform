@@ -1,0 +1,224 @@
+# VPS override for 2 vCPU / 4 GiB. Requires Compose >= 2.24.4.
+# Use WITH docker-compose.yml, never on its own. See production/vps/README.md.
+# Keep the normal development stack unchanged and use a separate project/volumes.
+
+x-vps-logging: &vps-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  redisinsight:
+    profiles: ["extras"]
+  minio:
+    profiles: ["extras"]
+  minio-init:
+    profiles: ["extras"]
+  otel-collector:
+    profiles: ["extras"]
+  prometheus:
+    profiles: ["extras"]
+  alertmanager:
+    profiles: ["extras"]
+
+  postgres:
+    container_name: !reset null
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ticketing}
+      POSTGRES_USER: ${POSTGRES_USER:-ticketing_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    ports: !reset []
+    mem_limit: 1024m
+    mem_reservation: 256m
+    shm_size: 128m
+    cpus: 1.0
+    cpu_shares: 1024
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=80
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_maintenance_workers=1
+    healthcheck:
+      interval: 15s
+    logging: *vps-logging
+
+  rabbitmq:
+    container_name: !reset null
+    ports: !reset []
+    # Retain the pinned base image; management/prometheus/shovel plugins do not run.
+    volumes: !override
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./vps/rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: >-
+        +S 1:1 +A 4 -rabbit vm_memory_high_watermark 0.5
+    mem_limit: 512m
+    mem_reservation: 128m
+    cpus: 0.5
+    cpu_shares: 512
+    healthcheck:
+      interval: 30s
+    logging: *vps-logging
+
+  redis:
+    command: ["sh", "-ec", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 96mb --maxmemory-policy allkeys-lru --save "" --appendonly no']
+    mem_limit: 160m
+    mem_reservation: 32m
+    cpus: 0.25
+    cpu_shares: 128
+    healthcheck:
+      interval: 30s
+    logging: *vps-logging
+
+  qr-key-init:
+    image: ${QR_KEY_INIT_IMAGE:-ticketing-qr-key-init:local}
+    mem_limit: 64m
+    cpus: 0.25
+    logging: *vps-logging
+  data-protection-keys-init:
+    mem_limit: 32m
+    cpus: 0.25
+    logging: *vps-logging
+  auth-certificate-store-init:
+    mem_limit: 32m
+    cpus: 0.25
+    logging: *vps-logging
+
+  backend:
+    container_name: !reset null
+    restart: unless-stopped
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      data-protection-keys-init:
+        condition: service_completed_successfully
+      auth-certificate-store-init:
+        condition: service_completed_successfully
+      qr-key-init:
+        condition: service_completed_successfully
+    ports: !reset []
+    mem_limit: 1024m
+    mem_reservation: 384m
+    cpus: 1.25
+    cpu_shares: 1024
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      Deployment__Tier: ${DEPLOYMENT_TIER:-production}
+      # Environment GC numbers are HEX: 0x46 = 70% of this container's memory.
+      DOTNET_GCHeapHardLimitPercent: "0x46"
+      DOTNET_gcServer: "0"
+      Observability__Otlp__Enabled: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ""
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing};Username=${POSTGRES_USER:-ticketing_app};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD};Maximum Pool Size=20;Minimum Pool Size=0;Timeout=15;Command Timeout=30;Include Error Detail=false;Options=-c search_path=public,identity,auth"
+      Migrations__ApplyOnStartup: "false"
+      Outbox__Enabled: "true"
+      Outbox__DemoEvents__Enabled: "false"
+      Outbox__RabbitCopyEnabled: "false"
+      Swagger__Enabled: "false"
+      Identity__Mfa__Enabled: "true"
+      Booking__RateLimit__Enabled: "true"
+      Booking__RateLimit__WritePermitPerActor: "${BOOKING_RATE_WRITE_ACTOR:-20}"
+      Booking__RateLimit__WritePermitPerIp: "${BOOKING_RATE_WRITE_IP:-60}"
+      Booking__RateLimit__ReadPermitPerActor: "${BOOKING_RATE_READ_ACTOR:-120}"
+      Booking__RateLimit__ReadPermitPerIp: "${BOOKING_RATE_READ_IP:-240}"
+      Catalog__BackfillPublishedShowMapsOnStartup: "false"
+      Ticketing__PaidTicketReconciliation__IntervalSeconds: "180"
+      Ticketing__PaidTicketReconciliation__BatchSize: "20"
+      Payment__Reconciliation__BatchSize: "5"
+      # Preserve the existing financial policy; resource tuning never enables refunds.
+      Payment__Reconciliation__AutoRefundPayPalLateSuccess: "${PAYMENT_AUTO_REFUND_PAYPAL_LATE_SUCCESS:-false}"
+      Payment__SimulateWebhook__Enabled: "false"
+      ReverseProxy__KnownProxies__0: "172.31.253.2"
+      Jwt__RequireHttpsMetadata: "true"
+      Jwt__Authority: "${PUBLIC_URL:?Set PUBLIC_URL}/"
+      AuthServer__Issuer: "${PUBLIC_URL:?Set PUBLIC_URL}/"
+      AuthServer__AllowedRedirectUris__0: "${PUBLIC_URL}/auth/callback"
+      AuthServer__AllowedRedirectUris__1: "${PUBLIC_URL}/auth/callback"
+      AuthServer__AllowedRedirectUris__2: "${PUBLIC_URL}/auth/callback"
+      Cors__AllowedOrigins__0: "${PUBLIC_URL}"
+      Cors__AllowedOrigins__1: "${PUBLIC_URL}"
+      Cors__AllowedOrigins__2: "${PUBLIC_URL}"
+      Cors__AllowedOrigins__3: "${PUBLIC_URL}"
+      Frontend__BaseUrl: "${PUBLIC_URL}"
+      PayPal__BaseUrl: "${PAYPAL_BASE_URL:-https://api-m.paypal.com}"
+      PayPal__ReturnUrl: "${PUBLIC_URL}/payment/paypal/return"
+      PayPal__CancelUrl: "${PUBLIC_URL}/payment/paypal/cancel"
+      Media__StorageProvider: Local
+      Media__Local__RootPath: /app/App_Data/media
+      Media__MaxImagePixels: "12000000"
+      Media__MaxImageBytes: "8388608"
+      Media__MaxFileSizeGb: "1"
+      Media__Transcode__Threads: "1"
+      Serilog__WriteTo__1__Args__fileSizeLimitBytes: "10485760"
+      Serilog__WriteTo__1__Args__rollOnFileSizeLimit: "true"
+      Serilog__WriteTo__1__Args__retainedFileCountLimit: "3"
+    networks:
+      admission-proxy:
+        ipv4_address: 172.31.253.3
+    healthcheck:
+      interval: 30s
+    logging: *vps-logging
+
+  ticket-issuance-worker:
+    container_name: !reset null
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    mem_limit: 384m
+    mem_reservation: 96m
+    cpus: 0.5
+    cpu_shares: 512
+    environment:
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      DOTNET_GCHeapHardLimitPercent: "0x46"
+      DOTNET_gcServer: "0"
+      Observability__Otlp__Enabled: "false"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ""
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-ticketing};Username=${POSTGRES_USER:-ticketing_app};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD};Maximum Pool Size=8;Minimum Pool Size=0;Timeout=15;Command Timeout=30;Include Error Detail=false;Options=-c search_path=public,identity,auth"
+      RabbitMq__TicketIssuance__Prefetch: "4"
+      RabbitMq__TicketIssuance__Concurrency: "1"
+    healthcheck:
+      interval: 30s
+    logging: *vps-logging
+
+  frontend:
+    container_name: !reset null
+    image: ${FRONTEND_IMAGE:-ticketing-frontend:local}
+    restart: unless-stopped
+    mem_limit: 96m
+    mem_reservation: 16m
+    cpus: 0.25
+    cpu_shares: 128
+    # Terminate public HTTPS on a host reverse proxy; this remains loopback-only.
+    volumes:
+      - ./vps/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: !override
+      admission-proxy:
+        ipv4_address: 172.31.253.2
+    logging: *vps-logging
+
+networks:
+  admission-proxy:
+    ipam:
+      config: !override
+        - subnet: 172.31.253.0/29

@@ -30,6 +30,7 @@ desktop.ini
 # Mẫu production/.env.example được commit — chỉ chứa giá trị local development.
 .env
 .env.local
+production/.env.vps
 .env.*.local
 *.pem
 *.pfx

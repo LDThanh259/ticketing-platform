@@ -188,6 +188,9 @@ public sealed class BookingDbContext : DbContext
             e.Property(x => x.OrderItemId).IsRequired();
             e.Property(x => x.TicketOrdinal).IsRequired();
             e.Property(x => x.InventoryUnitId).IsRequired();
+            e.Property(x => x.ShowId).IsRequired();
+            e.Property(x => x.MapVersionId);
+            e.Property(x => x.ReleasedAt);
 
             e.HasOne(x => x.OrderItem)
                 .WithMany(i => i.SeatAllocations)
@@ -199,6 +202,10 @@ public sealed class BookingDbContext : DbContext
             e.HasIndex(x => new { x.OrderItemId, x.TicketOrdinal }).IsUnique();
             e.HasIndex(x => new { x.OrderItemId, x.InventoryUnitId }).IsUnique();
             e.HasIndex(x => x.InventoryUnitId);
+            e.HasIndex(x => new { x.ShowId, x.InventoryUnitId })
+                .IsUnique()
+                .HasFilter("\"ReleasedAt\" IS NULL")
+                .HasDatabaseName("ux_order_item_seat_allocations_active_show_seat");
         });
 
         modelBuilder.Entity<IdempotencyRecord>(e =>

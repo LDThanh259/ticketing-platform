@@ -20,8 +20,21 @@ namespace Ticketing.Catalog.Infrastructure.Persistence;
 public sealed class CatalogRepository : ICatalogRepository
 {
     private readonly CatalogDbContext _db;
+    private Core.Contracts.MapDefinition.IMapVersionReader? _legacyMapVersions;
 
-    public CatalogRepository(CatalogDbContext db) => _db = db;
+    public Core.Contracts.MapDefinition.IMapVersionReader? LegacyMapVersions
+    {
+        get => _legacyMapVersions;
+        set => _legacyMapVersions = value;
+    }
+
+    public CatalogRepository(
+        CatalogDbContext db,
+        Core.Contracts.MapDefinition.IMapVersionReader? legacyMapVersions = null)
+    {
+        _db = db;
+        _legacyMapVersions = legacyMapVersions;
+    }
 
     public async Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Venues.FirstOrDefaultAsync(v => v.Id == id, ct);
@@ -235,7 +248,7 @@ public sealed class CatalogRepository : ICatalogRepository
         => _db.Events.AsNoTracking().AnyAsync(e => e.VenueId == venueId
             && e.Mode == EventMode.Offline
             && (e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
-            && e.Shows.Any(show => show.MapVersionId != null
+            && e.Shows.Any(show => _db.ShowMaps.Any(map => map.ShowId == show.Id)
                 && show.Status != ShowStatus.Cancelled), ct);
 
     public async Task<IReadOnlyList<Guid>> GetPublicAssignedMapVersionIdsAsync(
@@ -254,6 +267,42 @@ public sealed class CatalogRepository : ICatalogRepository
                     select show.MapVersionId!.Value;
         return await query.Distinct().ToListAsync(ct);
     }
+
+    public async Task<Ticketing.Core.Contracts.MapDefinition.VenueMapDto?> GetShowMapAsync(
+        Guid showId, CancellationToken ct = default)
+    {
+        var map = await _db.ShowMaps.AsNoTracking().AsSplitQuery()
+            .FirstOrDefaultAsync(x => x.ShowId == showId, ct);
+        return map is null ? null : ShowMapService.ReadValidated(map);
+    }
+
+    public async Task MaterializeLegacyShowMapAsync(Guid showId,
+        Ticketing.Core.Contracts.MapDefinition.VenueMapDto snapshot, CancellationToken ct = default)
+    {
+        Ticketing.Core.Contracts.MapDefinition.MapSnapshotValidator.Validate(snapshot);
+        var map = await _db.ShowMaps.AsSplitQuery().FirstOrDefaultAsync(m => m.ShowId == showId, ct);
+        if (map is null)
+        {
+            map = ShowMap.Create(showId, null, "{}");
+            _db.ShowMaps.Add(map);
+        }
+        ShowMapService.ReplaceContent(map, snapshot, null);
+    }
+
+    public async Task<IReadOnlyList<string>> GetPublicShowMapImageUrlsAsync(
+        Guid venueId, CancellationToken ct = default)
+        => await (from image in _db.ShowMapImages.AsNoTracking()
+                  join map in _db.ShowMaps.AsNoTracking() on image.ShowId equals map.ShowId
+                  join show in _db.Shows.AsNoTracking() on map.ShowId equals show.Id
+                  join e in _db.Events.AsNoTracking() on show.EventId equals e.Id
+                  where e.VenueId == venueId
+                      && e.Mode == Domain.Enums.EventMode.Offline
+                      && (e.Status == Domain.Enums.EventStatus.Published
+                          || e.Status == Domain.Enums.EventStatus.Completed)
+                      && show.Status != Domain.Enums.ShowStatus.Cancelled
+                  select image.ImageUrl)
+            .Distinct()
+            .ToListAsync(ct);
 
     public async Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default)
         => await _db.Events

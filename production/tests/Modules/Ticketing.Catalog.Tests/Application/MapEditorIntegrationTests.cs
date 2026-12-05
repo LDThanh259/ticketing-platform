@@ -457,7 +457,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var t1 = show.AddTicketType(secA, "Ticket A", 100, 2, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.Mapped);
         var t2 = show.AddTicketType(secB, "Ticket B", 100, 50, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.Mapped);
@@ -496,7 +497,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(null, "VIP Seated", 100, 999, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1));
         await db.SaveChangesAsync();
@@ -532,7 +534,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(null, "GA Regular", 100, 50, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1));
         await db.SaveChangesAsync();
@@ -568,7 +571,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(null, "GA Regular", 100, 50, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1));
         await db.SaveChangesAsync();
@@ -622,11 +626,11 @@ public sealed class MapEditorIntegrationTests
             ActorId: OrganizerId,
             OrganizationId: OrganizationId));
 
+        Assert.NotNull(response.ShowMapRevision);
         Assert.Equal(expectedSnapshotId, response.MapVersionId);
-        Assert.Single(snapshotCreator.Calls);
-        var call = snapshotCreator.Calls[0];
+        var call = Assert.Single(snapshotCreator.Calls);
         Assert.Equal(ev.Id, call.SourceEventId);
-        Assert.Equal(VenueId, call.VenueId);
+        Assert.True(MapSnapshotEquivalence.AreEquivalent(map, await mapReader.GetMapAsync(expectedSnapshotId)));
     }
 
     [Fact]
@@ -797,7 +801,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         show.AddTicketType(null, "Unconfigured Ticket", 100, 10, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.Unconfigured);
         await db.SaveChangesAsync();
@@ -822,7 +827,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(null, "GA Regular", 100, 10, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.GeneralAdmission);
         ticket.ConfigureSalesMode(TicketSalesMode.GeneralAdmission, null);
@@ -1050,7 +1056,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(secA, "VIP Seated", 100, 10, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.Mapped);
         ticket.ConfigureSalesMode(TicketSalesMode.Mapped, secA);
@@ -1075,7 +1082,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(secB, "GA Extra", 100, 150, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.Mapped);
         ticket.ConfigureSalesMode(TicketSalesMode.Mapped, secB);
@@ -1199,7 +1207,8 @@ public sealed class MapEditorIntegrationTests
         var map = CreateSampleVenueMap(VenueId, secA, secB);
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
-        show.AssignMapVersion(mapId);
+        await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
+
 
         var ticket = show.AddTicketType(secA, "VIP Seated", 100, 2, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1), salesMode: TicketSalesMode.Mapped);
         ticket.ConfigureSalesMode(TicketSalesMode.Mapped, secA);

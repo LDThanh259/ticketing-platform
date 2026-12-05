@@ -34,6 +34,12 @@ public static class MapSnapshotValidator
         if (map.Sections.Count > MaxTotalSections)
             throw new ValidationException(BusinessErrorCodes.ValidationError, $"Số khu vực vượt giới hạn tối đa {MaxTotalSections}.");
 
+        if (map.MapImageRotation is not (0 or 90 or 180 or 270)
+            || map.MapImageUrl is { Length: > 1000 })
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Ảnh sơ đồ hoặc góc xoay không hợp lệ.");
+        if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(map).Length > 10 * 1024 * 1024)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Sơ đồ vượt giới hạn 10 MB.");
+
         var sectionIds = new HashSet<Guid>();
         var sectionNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rowIds = new HashSet<Guid>();
