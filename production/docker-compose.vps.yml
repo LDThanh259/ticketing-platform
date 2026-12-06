@@ -151,6 +151,15 @@ services:
       AuthServer__AllowedRedirectUris__0: "${PUBLIC_URL}/auth/callback"
       AuthServer__AllowedRedirectUris__1: "${PUBLIC_URL}/auth/callback"
       AuthServer__AllowedRedirectUris__2: "${PUBLIC_URL}/auth/callback"
+      # The BFF validates the frontend's absolute return URL separately from OIDC.
+      # .NET merges arrays by index: replace all six inherited localhost entries.
+      # The remaining appsettings entries (6 and 7) are safe relative paths.
+      Auth__AllowedReturnUrls__0: "${PUBLIC_URL}"
+      Auth__AllowedReturnUrls__1: "${PUBLIC_URL}/"
+      Auth__AllowedReturnUrls__2: "${PUBLIC_URL}"
+      Auth__AllowedReturnUrls__3: "${PUBLIC_URL}/"
+      Auth__AllowedReturnUrls__4: "${PUBLIC_URL}"
+      Auth__AllowedReturnUrls__5: "${PUBLIC_URL}/"
       Cors__AllowedOrigins__0: "${PUBLIC_URL}"
       Cors__AllowedOrigins__1: "${PUBLIC_URL}"
       Cors__AllowedOrigins__2: "${PUBLIC_URL}"
@@ -159,6 +168,13 @@ services:
       PayPal__BaseUrl: "${PAYPAL_BASE_URL:-https://api-m.paypal.com}"
       PayPal__ReturnUrl: "${PUBLIC_URL}/payment/paypal/return"
       PayPal__CancelUrl: "${PUBLIC_URL}/payment/paypal/cancel"
+      # VNPay is opt-in; never inherit localhost callbacks or the sandbox gateway.
+      # Leave the gateway empty while disabled; enabling VNPay requires an explicit URL.
+      VNPay__BaseUrl: "${VNPAY_BASE_URL:-}"
+      VNPay__ReturnUrl: "${PUBLIC_URL}/payment/return"
+      VNPay__IpnUrl: "${PUBLIC_URL}/api/payments/webhooks/vnpay/ipn"
+      # Use an explicit key-validity default instead of relying on empty-date conversion.
+      Ticketing__Qr__Keys__0__NotBefore: "${TICKETING_QR_NOTBEFORE:-1970-01-01T00:00:00Z}"
       Media__StorageProvider: Local
       Media__Local__RootPath: /app/App_Data/media
       Media__MaxImagePixels: "12000000"

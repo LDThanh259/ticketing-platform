@@ -60,14 +60,40 @@ Luôn dùng cả hai file Compose và cùng project name/env file cho mọi lệ
 ```bash
 cp production/.env.vps.example production/.env.vps
 # Điền domain, secret, email và PayPal; GIT_SHA là git rev-parse HEAD của release.
+# VNPay mặc định tắt; nếu bật, dùng credentials live và URL gateway HTTPS production.
 # PUBLIC_URL không có dấu / cuối. Không commit production/.env.vps.
 ```
 
-Cần domain HTTPS, cặp thông tin PayPal live và webhook, Brevo, mật khẩu mạnh cho
+Cần domain HTTPS, PayPal live Client ID/Secret và Webhook ID, Brevo, mật khẩu mạnh cho
 PostgreSQL/Redis/RabbitMQ và `AuthServer:MachineClientSecret`. Giữ các production
 startup guard hiện có, MFA bật, Swagger/demo/simulated webhook tắt. Nếu chỉ nghiệm
 thu PayPal sandbox, dùng cấu hình staging được kiểm thử riêng; không bỏ production
 guard để chạy sandbox với tên môi trường Production.
+
+### Phân biệt hai mẫu env
+
+`production/.env.example` dành cho Compose local; `production/.env.vps.example`
+dành cho VPS và không cần có cùng toàn bộ biến. Không ghép `.env` local vào file
+VPS. Compose không tự chuyển mọi biến trong env file vào container: chỉ biến được
+khai báo trong `environment`, `image`, `volumes` hoặc build args mới có tác dụng.
+Luôn truyền `--env-file production/.env.vps` khi chạy lệnh trên VPS.
+
+| Nhóm | Cách cấu hình VPS |
+| --- | --- |
+| DB ngoài | Điền `POSTGRES_HOST`, `POSTGRES_PORT`, DB/user/password và thêm override external-db; xem `external-postgres.md`. |
+| Domain/auth/payment callback | Chỉ đặt `PUBLIC_URL`; override suy ra issuer, CORS, BFF return allowlist, PayPal return/cancel và VNPay return/IPN. Biến URL local không ghi đè các giá trị này. |
+| Bảo mật/chế độ chạy | Override cố định MFA, HTTPS metadata, outbox và booking rate limit bật; Swagger, demo, simulated webhook, startup migration/backfill và OTLP tắt. Không cần sao chép các cờ local. |
+| VNPay | `PAYMENT_VNPAY_ENABLED=false` mặc định. Điền TMN/HashSecret và gateway live trước khi bật `true`; chỉ điền credentials không tự bật provider. |
+| QR | Khóa nằm trong volume `qr-signing-key`; biến cũ `TICKETING_QR_PRIVATEKEYPEM` không được Compose đọc. `NotBefore` phải là ngày ISO hợp lệ; `NotAfter` để trống với khóa Active không hết hạn. `TICKETING_QR_EXPIRY_BUFFER=1.00:00:00` là 24 giờ; giá trị cũ `24:00:00` được .NET hiểu là 24 ngày nên cần sửa nếu env đang dùng. |
+| RabbitMQ | Giữ `RABBITMQ_HOSTNAME`/`RABBITMQ_NODE_NAME` khớp nhau và đúng node identity đã dùng với volume; không đổi tên theo ID container mới. |
+| Media/giám sát | VPS cố định Local storage; MinIO và bộ giám sát không khởi chạy mặc định. Không cần các biến MinIO/port dashboard của local. |
+| Notification client | `NOTIFICATION_SERVICE_CLIENT_SECRET` tùy chọn, chỉ dành cho dịch vụ gửi thông báo riêng; Brevo API key vẫn bắt buộc ở production. |
+
+Các ô bắt buộc phải điền gồm `GIT_SHA`, DB/Redis/RabbitMQ password, machine client
+secret, PFX/password, Brevo key/sender, PayPal live credentials/Webhook ID và email
+admin thật. Các tag image cũng phải tồn tại trên VPS hoặc registry của bạn. Mẫu có
+giá trị ví dụ không có nghĩa là đã sẵn sàng chạy production. Không in toàn bộ
+`docker compose config` khi dùng env thật vì nó chứa secret; dùng `config -q`.
 
 Tạo chứng thư OpenIddict một lần bằng OpenSSL trên máy quản trị, bảo quản PFX và
 mật khẩu. Thư mục bind phải tồn tại và user UID 1654 trong container phải đọc được

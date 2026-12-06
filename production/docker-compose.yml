@@ -293,11 +293,11 @@ services:
       Booking__RateLimit__ReadPermitPerIp: ${BOOKING_RATE_READ_IP:-1200}
       Catalog__BackfillPublishedShowMapsOnStartup: ${CATALOG_BACKFILL_PUBLISHED_SHOW_MAPS:-true}
 
-      # Khóa ký QR chỉ dùng local, được tạo và giữ trong named volume qr-signing-key.
-      # Môi trường triển khai thật phải inject khóa từ secret manager.
+      # Khóa ký QR được tạo và giữ trong named volume qr-signing-key.
+      # VPS dùng volume riêng: sao lưu khóa và xoay vòng có kế hoạch, không đặt PEM trong env.
       Ticketing__Qr__Issuer: ${TICKETING_QR_ISSUER:-urn:ticketing-platform:qr:local}
       Ticketing__Qr__Audience: ${TICKETING_QR_AUDIENCE:-urn:ticketing-platform:admission:local}
-      Ticketing__Qr__ExpiryBuffer: ${TICKETING_QR_EXPIRY_BUFFER:-24:00:00}
+      Ticketing__Qr__ExpiryBuffer: ${TICKETING_QR_EXPIRY_BUFFER:-1.00:00:00}
       Ticketing__Qr__ClockSkewSeconds: ${TICKETING_QR_CLOCK_SKEW_SECONDS:-60}
       Ticketing__Qr__Keys__0__Kid: ${TICKETING_QR_KID:-local-compose}
       Ticketing__Qr__Keys__0__PrivateKeyFile: /run/secrets/ticketing_qr_private_key
