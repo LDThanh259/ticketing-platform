@@ -2,12 +2,10 @@ namespace Ticketing.Identity;
 
 public sealed class AuthOptions
 {
-    public string[] AllowedReturnUrls { get; init; } =
-    [
-        "http://localhost:5173",
-        "http://localhost:5173/",
-        "/"
-    ];
+    // Configuration binding appends to initialized arrays. Keep this empty so
+    // configured production URLs cannot retain development origins by default.
+    // Local origins come from appsettings; relative return URLs work without a list.
+    public string[] AllowedReturnUrls { get; init; } = [];
 
     public string CallbackPath { get; init; } = "/auth/callback";
 
