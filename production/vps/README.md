@@ -117,15 +117,46 @@ TICKET_ISSUANCE_WORKER_IMAGE, FRONTEND_IMAGE và QR_KEY_INIT_IMAGE theo cùng re
 chuyển ba image runtime và image init QR nhỏ tới VPS bằng registry hoặc docker
 save/load. Các secret env là runtime, không đưa vào build arg/image.
 
-CI hiện tại trên main publish ba image runtime; image QR init cần được build và
-chuyển riêng theo bước dưới. Job deploy hiện có chỉ dùng `docker-compose.yml`, chưa
-áp dụng hai override VPS/DB ngoài. Quy trình trong thư mục này là lựa chọn deploy
-riêng; merge cấu hình không tự chuyển server đang chạy sang cấu hình VPS mới.
+CI trên main/master build, scan và publish cả ba image runtime lẫn QR init theo
+cùng commit. Job production dùng đủ ba file Compose, tức cấu hình VPS với DB ngoài;
+quy trình hai file bên dưới vẫn dành cho deploy thủ công với PostgreSQL local.
 
 ```bash
 docker compose --env-file production/.env.vps -p ticketing-vps \
   -f production/docker-compose.yml -f production/docker-compose.vps.yml build
 ```
+
+### Deploy CI với PostgreSQL external
+
+Đặt repository variable `DEPLOY_PRODUCTION=true`. GitHub environment `production`
+cần variables `VPS_HOST`, `VPS_USER`, `VPS_DEPLOY_PATH`, `GHCR_USERNAME`;
+secrets `VPS_SSH_PRIVATE_KEY`, `VPS_SSH_KNOWN_HOSTS`, `GHCR_PULL_TOKEN`.
+Token pull cần quyền đọc cả bốn package
+`backend`, `ticket-issuance-worker`, `frontend`, `qr-key-init`. VPS user phải dùng
+Docker không cần sudo. Không cần Telegram token cho cấu hình VPS này.
+
+Chuẩn bị sẵn `$VPS_DEPLOY_PATH/production/.env.vps` với DB ngoài và production
+secrets, cùng PFX ở thư mục cấu hình bởi
+`AUTH_SERVER_SIGNING_CERTIFICATE_DIRECTORY`. CI chỉ copy ba file Compose, script
+và hai file cấu hình Nginx/RabbitMQ; không ghi đè env, PFX hay Caddy trên server.
+Thiếu env/PFX hoặc cấu hình sai thì job thất bại, không quay về env local.
+
+`vps/deploy.sh` dùng project name **`ticketing-platform`** để giữ nguyên volume của
+deployment hiện có. Khi chuyển từ project khác, phải đối chiếu volume khóa/media/
+broker trước, không đổi project name tùy tiện. Script dùng khóa `flock`, chạy bằng
+file đã upload với stdin đóng; mọi Compose run/exec đều tắt interactive stdin.
+
+Script pull image trước, dừng API/worker cũ, backup **database external** bằng client
+PostgreSQL 16 với TLS `verify-full`, kiểm tra archive rồi mới migrate và khởi động
+ứng dụng. Có khoảng downtime trong bước backup/migrate. Backup được tạo với quyền
+`600` trong `$VPS_DEPLOY_PATH/backups`; file `.partial` được giữ nếu backup lỗi.
+Lỗi không tự khởi động lại binary cũ sau thay đổi schema. Khóa QR và các volume
+được giữ qua release, không dùng `down -v` hay tự xóa PostgreSQL local cũ.
+
+Job chỉ báo `Production smoke passed` sau khi xác minh digest/SHA của ba runtime
+container, health API/worker và `/health/version`, `/health/live`, `/health/ready`,
+SPA qua cổng loopback Nginx. Kiểm tra này không đi qua Caddy; chỉ đổi Caddy từ trang
+HTTPS tạm sang reverse proxy khi ứng dụng đã sẵn sàng, rồi kiểm tra lại HTTPS public.
 
 ## Khởi động và migration
 

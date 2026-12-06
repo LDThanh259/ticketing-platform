@@ -1,6 +1,25 @@
 # Apply AFTER docker-compose.yml and docker-compose.vps.yml.
 # See vps/external-postgres.md. The external database must already exist.
 services:
+  # One-shot client for pre-migration backups, never a local database server.
+  # Explicitly target this service; normal `up` leaves the profile disabled.
+  db-backup:
+    image: postgres:16-alpine
+    profiles: ["maintenance"]
+    environment:
+      PGHOST: ${POSTGRES_HOST:?Set POSTGRES_HOST to the external database hostname}
+      PGPORT: ${POSTGRES_PORT:-5432}
+      PGDATABASE: ${POSTGRES_DB:-ticketing}
+      PGUSER: ${POSTGRES_USER:-ticketing_app}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+      PGCONNECT_TIMEOUT: "15"
+    command: ["pg_dump", "--format=custom", "--no-password"]
+    restart: "no"
+    mem_limit: 256m
+    cpus: 0.5
+
   postgres:
     # Retain local data/volumes, but do not start a database in this deployment.
     profiles: ["local-db"]

@@ -364,6 +364,23 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Verify VPS deploy failure handling
+        shell: bash
+        run: |
+          bash -n production/vps/deploy.sh
+          bash production/vps/tests/test-deploy.sh
+
+      - name: Validate external PostgreSQL VPS Compose
+        env:
+          PUBLIC_URL: https://tickets.example.com
+          POSTGRES_HOST: database.example.com
+          POSTGRES_PASSWORD: ci-config-validation-only
+          REDIS_PASSWORD: ci-config-validation-only
+        run: >-
+          docker compose --env-file production/.env.vps.example -p ticketing-platform
+          -f production/docker-compose.yml -f production/docker-compose.vps.yml
+          -f production/docker-compose.vps.external-db.yml config -q
+
       - name: Set up Node
         uses: actions/setup-node@v5
         with:
@@ -405,10 +422,11 @@ jobs:
       api_image_digest: ${{ steps.publish-api.outputs.digest }}
       worker_image_digest: ${{ steps.publish-worker.outputs.digest }}
       frontend_image_digest: ${{ steps.publish-frontend.outputs.digest }}
+      qr_key_init_image_digest: ${{ steps.publish-qr-key-init.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
 
-      # Cả ba image đều đến từ repo này nhưng là ba đơn vị triển khai riêng:
+      # Ba runtime image và một QR init image đều được build từ cùng release:
       #   api     — host HTTP (target mặc định `final`)
       #   worker  — chỉ chạy consumer payment.confirmed (target riêng)
       #   frontend— nginx serve SPA, bake VITE_API_BASE_URL="" (same-origin)
@@ -438,11 +456,19 @@ jobs:
           --tag ticketing-frontend:${GITHUB_SHA}
           .
 
+      - name: Build QR signing key init image by commit SHA
+        run: >-
+          docker build
+          --file production/backend/qr-key-init.Dockerfile
+          --build-arg GIT_SHA=${GITHUB_SHA}
+          --tag ticketing-qr-key-init:${GITHUB_SHA}
+          .
+
       - name: Verify image revision labels and runtime SHA
         shell: bash
         run: |
           set -euo pipefail
-          for image in ticketing-api ticketing-ticket-issuance-worker ticketing-frontend; do
+          for image in ticketing-api ticketing-ticket-issuance-worker ticketing-frontend ticketing-qr-key-init; do
             image_sha="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .Config.Labels "org.opencontainers.image.revision"}}')"
             image_env="$(docker image inspect "$image:$GITHUB_SHA" --format='{{range .Config.Env}}{{println .}}{{end}}' | grep -Fx "GIT_SHA=$GITHUB_SHA")"
             test "$image_sha" = "$GITHUB_SHA"
@@ -473,6 +499,15 @@ jobs:
         with:
           scan-type: image
           image-ref: ticketing-frontend:${{ github.sha }}
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+
+      - name: Scan QR signing key init image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ticketing-qr-key-init:${{ github.sha }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: '1'
@@ -528,7 +563,19 @@ jobs:
           digest="${image}@${digest#*@}"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Published $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "Published API image: `$digest`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish QR signing key init image to GHCR
+        id: publish-qr-key-init
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/qr-key-init"
+          docker tag "ticketing-qr-key-init:$GITHUB_SHA" "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"
+          digest="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .RepoDigests 0}}')"
+          digest="${image}@${digest#*@}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   deploy-vps-compose:
     name: Deploy image digests to production VPS
@@ -536,6 +583,10 @@ jobs:
     needs: [publish-images]
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 20
+    concurrency:
+      group: production-vps
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
 
@@ -553,27 +604,23 @@ jobs:
           printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
 
-      - name: Copy deployment configuration and Telegram secret
+      - name: Copy external PostgreSQL VPS deployment configuration
         env:
           VPS_HOST: ${{ vars.VPS_HOST }}
           VPS_USER: ${{ vars.VPS_USER }}
           VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$VPS_HOST" && test -n "$VPS_USER" && test -n "$VPS_DEPLOY_PATH"
-          test -n "$TELEGRAM_BOT_TOKEN"
-          install -d -m 700 "$RUNNER_TEMP/production-secrets"
-          printf '%s' "$TELEGRAM_BOT_TOKEN" > "$RUNNER_TEMP/production-secrets/telegram_token"
-          chmod 600 "$RUNNER_TEMP/production-secrets/telegram_token"
-          printf -v remote_mkdir 'mkdir -p %q/production/observability %q/production/secrets' "$VPS_DEPLOY_PATH" "$VPS_DEPLOY_PATH"
-          ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_mkdir"
-          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/docker-compose.yml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/docker-compose.yml"
-          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/*.yml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
-          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/*.yaml "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
-          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes production/observability/rabbitmq-enabled-plugins "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/observability/"
-          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$RUNNER_TEMP/production-secrets/telegram_token" "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/secrets/telegram_token"
+          printf -v remote_mkdir 'mkdir -p %q/production/vps' "$VPS_DEPLOY_PATH"
+          ssh -n -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_mkdir"
+          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
+            production/docker-compose.yml production/docker-compose.vps.yml production/docker-compose.vps.external-db.yml \
+            "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/"
+          scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
+            production/vps/deploy.sh production/vps/nginx.conf production/vps/rabbitmq-enabled-plugins \
+            "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/vps/"
 
       - name: Pull and deploy immutable image digest, then smoke-check release SHA
         env:
@@ -585,63 +632,17 @@ jobs:
           API_IMAGE: ${{ needs.publish-images.outputs.api_image_digest }}
           TICKET_ISSUANCE_WORKER_IMAGE: ${{ needs.publish-images.outputs.worker_image_digest }}
           FRONTEND_IMAGE: ${{ needs.publish-images.outputs.frontend_image_digest }}
+          QR_KEY_INIT_IMAGE: ${{ needs.publish-images.outputs.qr_key_init_image_digest }}
           GIT_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$GHCR_USERNAME" && test -n "$GHCR_PULL_TOKEN" && test -n "$API_IMAGE"
-          test -n "$TICKET_ISSUANCE_WORKER_IMAGE" && test -n "$FRONTEND_IMAGE"
+          test -n "$TICKET_ISSUANCE_WORKER_IMAGE" && test -n "$FRONTEND_IMAGE" && test -n "$QR_KEY_INIT_IMAGE"
           printf -v login_command 'docker login ghcr.io --username %q --password-stdin' "$GHCR_USERNAME"
           printf '%s' "$GHCR_PULL_TOKEN" | ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$login_command"
-          cat > "$RUNNER_TEMP/deploy-vps.sh" <<'REMOTE'
-          set -euo pipefail
-          cd "$VPS_DEPLOY_PATH/production"
-          chmod 600 secrets/telegram_token
-          export ASPNETCORE_ENVIRONMENT=Production DEPLOYMENT_TIER=production MIGRATIONS_APPLY_ON_STARTUP=false
-          export API_IMAGE TICKET_ISSUANCE_WORKER_IMAGE FRONTEND_IMAGE GIT_SHA
-          docker compose -f docker-compose.yml pull backend ticket-issuance-worker frontend prometheus alertmanager otel-collector
-          docker compose -f docker-compose.yml up -d postgres
-          postgres_id="$(docker compose -f docker-compose.yml ps -q postgres)"
-          for attempt in $(seq 1 60); do
-            postgres_health="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$postgres_id")"
-            if [ "$postgres_health" = healthy ]; then break; fi
-            if [ "$attempt" = 60 ]; then echo "PostgreSQL did not become healthy." >&2; exit 1; fi
-            sleep 2
-          done
-          mkdir -p "$VPS_DEPLOY_PATH/backups"
-          backup_file="$VPS_DEPLOY_PATH/backups/ticketing-before-$GIT_SHA.dump"
-          docker compose -f docker-compose.yml exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$backup_file"
-          chmod 600 "$backup_file"
-          test -s "$backup_file"
-          docker compose -f docker-compose.yml run --rm --no-deps backend --migrate
-          docker compose -f docker-compose.yml up -d --no-build backend ticket-issuance-worker frontend prometheus alertmanager otel-collector
-          # Cả ba image phải đúng commit đang deploy (label + env), không phải image cũ.
-          for service in backend ticket-issuance-worker frontend; do
-            container_id="$(docker compose -f docker-compose.yml ps -q "$service")"
-            test -n "$container_id"
-            image_sha="$(docker inspect --format='{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container_id")"
-            container_env="$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "$container_id" | grep -Fx "GIT_SHA=$GIT_SHA")"
-            test "$image_sha" = "$GIT_SHA"
-            test -n "$container_env"
-            echo "$service: running $image_sha"
-          done
-          # Worker không publish port ra host → kiểm bằng health của container.
-          for attempt in $(seq 1 30); do
-            worker_id="$(docker compose -f docker-compose.yml ps -q ticket-issuance-worker)"
-            worker_health="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$worker_id")"
-            if [ "$worker_health" = healthy ]; then break; fi
-            if [ "$attempt" = 30 ]; then echo "Ticket issuance worker did not become healthy." >&2; exit 1; fi
-            sleep 2
-          done
-          api_host="$(docker compose -f docker-compose.yml port backend 8080 | head -n 1)"
-          version="$(curl --fail --silent --show-error "http://${api_host}/health/version")"
-          printf '%s' "$version" | grep -Eq "\"gitSha\"[[:space:]]*:[[:space:]]*\"$GIT_SHA\""
-          curl --fail --silent --show-error "http://${api_host}/health/live" >/dev/null
-          curl --fail --silent --show-error "http://${api_host}/health/ready" >/dev/null
-          frontend_host="$(docker compose -f docker-compose.yml port frontend 80 | head -n 1)"
-          curl --fail --silent --show-error "http://${frontend_host}/" | grep -q '<div id="root"></div>'
-          echo "Production smoke passed for $GIT_SHA using $API_IMAGE"
-          REMOTE
-          printf -v remote_command 'VPS_DEPLOY_PATH=%q API_IMAGE=%q TICKET_ISSUANCE_WORKER_IMAGE=%q FRONTEND_IMAGE=%q GIT_SHA=%q bash -s' \
-            "$VPS_DEPLOY_PATH" "$API_IMAGE" "$TICKET_ISSUANCE_WORKER_IMAGE" "$FRONTEND_IMAGE" "$GIT_SHA"
-          ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_command" < "$RUNNER_TEMP/deploy-vps.sh"
+          printf -v remote_command 'VPS_DEPLOY_PATH=%q API_IMAGE=%q TICKET_ISSUANCE_WORKER_IMAGE=%q FRONTEND_IMAGE=%q QR_KEY_INIT_IMAGE=%q GIT_SHA=%q bash %q' \
+            "$VPS_DEPLOY_PATH" "$API_IMAGE" "$TICKET_ISSUANCE_WORKER_IMAGE" "$FRONTEND_IMAGE" "$QR_KEY_INIT_IMAGE" "$GIT_SHA" \
+            "$VPS_DEPLOY_PATH/production/vps/deploy.sh"
+          # The script is a remote file; child commands cannot consume its source.
+          ssh -n -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_command"

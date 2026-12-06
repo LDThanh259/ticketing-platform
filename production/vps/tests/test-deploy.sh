@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Run from any directory: bash production/vps/tests/test-deploy.sh
+# Uses only Bash/coreutils/flock; no Docker daemon, VPS or credentials are needed.
+set -Eeuo pipefail
+
+test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+deploy_script="$(cd -- "$test_dir/.." && pwd -P)/deploy.sh"
+temp_parent="$(cd -- "${TMPDIR:-/tmp}" && pwd -P)"
+test_root="$(mktemp -d "$temp_parent/ticketing-deploy-tests.XXXXXXXX")"
+cleanup() {
+  # Restrict recursive cleanup to the unique test directory created above.
+  if [[ "$test_root" = "$temp_parent"/ticketing-deploy-tests.* && -d "$test_root" ]]; then
+    rm -rf -- "$test_root"
+  fi
+}
+trap cleanup EXIT
+mkdir "$test_root/bin"
+
+cat > "$test_root/bin/docker" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'docker %s\n' "$*" >> "$TEST_COMMAND_LOG"
+if [[ "$1" = inspect ]]; then
+  format="$2"
+  service="${3#container-}"
+  case "$format" in
+    *Config.Image*)
+      case "$service" in
+        backend) image="$API_IMAGE" ;;
+        ticket-issuance-worker) image="$TICKET_ISSUANCE_WORKER_IMAGE" ;;
+        frontend) image="$FRONTEND_IMAGE" ;;
+        *) exit 91 ;;
+      esac
+      if [[ "$TEST_SCENARIO" = wrong-digest && "$service" = ticket-issuance-worker ]]; then
+        image="ghcr.io/example/wrong@sha256:$(printf '%064d' 0)"
+      fi
+      printf '%s\n' "$image"
+      ;;
+    *Config.Labels*)
+      if [[ "$TEST_SCENARIO" = wrong-sha && "$service" = frontend ]]; then
+        printf '%040d\n' 0
+      else
+        printf '%s\n' "$GIT_SHA"
+      fi
+      ;;
+    *Config.Env*) printf 'GIT_SHA=%s\n' "$GIT_SHA" ;;
+    *State.Health*) printf 'healthy\n' ;;
+    *) exit 92 ;;
+  esac
+  exit
+fi
+
+[[ "$1" = compose ]] || exit 93
+shift
+# Every operation must retain one env file, project and the external DB override.
+expected=(--env-file .env.vps -p ticketing-platform -f docker-compose.yml
+  -f docker-compose.vps.yml -f docker-compose.vps.external-db.yml)
+for argument in "${expected[@]}"; do
+  [[ "${1:-}" = "$argument" ]] || exit 94
+  shift
+done
+command="$1"
+shift
+case "$command" in
+  config|pull|stop) ;;
+  run)
+    # Compose run supports --pull/--build, but not up's --no-build option.
+    for argument in "$@"; do
+      [[ "$argument" != --no-build ]] || exit 90
+    done
+    arguments=" $* "
+    if [[ "$arguments" = *' db-backup '* ]]; then
+      if [[ "$arguments" = *' pg_restore '* ]]; then
+        if [[ "$TEST_SCENARIO" = invalid-backup ]]; then exit 19; fi
+        while [[ "$1" != --volume ]]; do shift; done
+        backup_path="${2%:/backup.dump:ro}"
+        [[ -s "$backup_path" ]] || exit 95
+      else
+        # Reproduce the backup client's tendency to drain inherited stdin.
+        # A file-based deploy with stdin closed must still reach migration/smoke.
+        stdin_bytes="$(wc -c)"
+        printf 'backup-stdin-bytes=%s\n' "$stdin_bytes" >> "$TEST_COMMAND_LOG"
+        [[ "$TEST_SCENARIO" != backup-failure ]] || exit 17
+        printf 'PGDMP-fake-regression-fixture\n'
+      fi
+    elif [[ "$arguments" = *' --migrate '* ]]; then
+      [[ "$TEST_SCENARIO" != migration-failure ]] || exit 18
+    elif [[ "$arguments" = *' --entrypoint /bin/sh backend '* ]]; then
+      [[ "$TEST_SCENARIO" != missing-pfx ]] || exit 20
+    else
+      exit 96
+    fi
+    ;;
+  up) ;;
+  ps) printf 'container-%s\n' "${@: -1}" ;;
+  exec) printf 'https://www.vemoi.me\n' ;;
+  port) printf '127.0.0.1:3000\n' ;;
+  *) exit 97 ;;
+esac
+MOCK
+
+cat > "$test_root/bin/curl" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+url="${@: -1}"
+printf 'curl %s\n' "$url" >> "$TEST_COMMAND_LOG"
+[[ "$url" = http://127.0.0.1:3000/* ]] || exit 98
+case "$url" in
+  */health/version)
+    if [[ "$TEST_SCENARIO" = caddy-placeholder ]]; then
+      printf 'Vemoi HTTPS ready'
+    else
+      printf '{"gitSha":"%s"}\n' "$GIT_SHA"
+    fi
+    ;;
+  */health/ready)
+    [[ "$TEST_SCENARIO" != readiness-failure ]] || exit 22
+    printf '{"status":"Healthy"}\n'
+    ;;
+  */health/live) printf '{"status":"Healthy"}\n' ;;
+  */) printf '<!doctype html><div id="root"></div>\n' ;;
+  *) exit 99 ;;
+esac
+MOCK
+chmod +x "$test_root/bin/docker" "$test_root/bin/curl"
+
+export PATH="$test_root/bin:$PATH"
+export GIT_SHA=1234567890abcdef1234567890abcdef12345678
+digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export API_IMAGE="ghcr.io/example/ticketing/backend@sha256:$digest"
+export TICKET_ISSUANCE_WORKER_IMAGE="ghcr.io/example/ticketing/worker@sha256:$digest"
+export FRONTEND_IMAGE="ghcr.io/example/ticketing/frontend@sha256:$digest"
+export QR_KEY_INIT_IMAGE="ghcr.io/example/ticketing/qr-key-init@sha256:$digest"
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+assert_contains() { grep -F -- "$2" "$1" >/dev/null || fail "Expected '$2' in $1"; }
+assert_absent() { if grep -F -- "$2" "$1" >/dev/null; then fail "Unexpected '$2' in $1"; fi; }
+
+run_case() {
+  export TEST_SCENARIO="$1"
+  expected_status="$2"
+  export VPS_DEPLOY_PATH="$test_root/$TEST_SCENARIO"
+  export TEST_COMMAND_LOG="$VPS_DEPLOY_PATH/commands.log"
+  mkdir -p "$VPS_DEPLOY_PATH/production"
+  printf 'TEST_FIXTURE=not-a-production-secret\n' > "$VPS_DEPLOY_PATH/production/.env.vps"
+  # Match the VPS's original permissive umask. The deploy must secure new backups.
+  set +e
+  (umask 002; printf 'stdin-must-not-reach-child\n' | bash "$deploy_script") > "$VPS_DEPLOY_PATH/output.log" 2>&1
+  status="$?"
+  set -e
+  if [[ "$expected_status" = success ]]; then
+    [[ "$status" = 0 ]] || { cat "$VPS_DEPLOY_PATH/output.log" >&2; fail "$1 exited $status"; }
+    assert_contains "$VPS_DEPLOY_PATH/output.log" "Production smoke passed for $GIT_SHA"
+  else
+    [[ "$status" != 0 ]] || fail "$1 reported success"
+    assert_absent "$VPS_DEPLOY_PATH/output.log" 'Production smoke passed'
+  fi
+  # No path may start a local DB server or the optional monitoring stack.
+  assert_absent "$TEST_COMMAND_LOG" ' up -d postgres'
+  assert_absent "$TEST_COMMAND_LOG" 'prometheus'
+  assert_absent "$TEST_COMMAND_LOG" 'alertmanager'
+}
+
+run_case stdin-draining-child success
+assert_contains "$TEST_COMMAND_LOG" 'backup-stdin-bytes=0'
+assert_contains "$TEST_COMMAND_LOG" 'backend --migrate'
+assert_contains "$TEST_COMMAND_LOG" 'up -d --no-build backend ticket-issuance-worker frontend'
+assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready'
+backup_files=("$VPS_DEPLOY_PATH"/backups/*.dump)
+[[ "${#backup_files[@]}" = 1 && -s "${backup_files[0]}" ]] || fail 'Expected one verified backup'
+[[ "$(stat -c %a "${backup_files[0]}")" = 600 ]] || fail 'Backup was not created mode 600'
+printf 'PASS: stdin-draining child reaches migration, startup and smoke; backup mode 600\n'
+
+run_case missing-pfx failure
+assert_absent "$TEST_COMMAND_LOG" ' stop '
+assert_absent "$TEST_COMMAND_LOG" 'backend --migrate'
+printf 'PASS: missing PFX fails before downtime\n'
+
+run_case backup-failure failure
+assert_absent "$TEST_COMMAND_LOG" 'backend --migrate'
+assert_absent "$TEST_COMMAND_LOG" 'up -d --no-build backend ticket-issuance-worker frontend'
+printf 'PASS: backup failure blocks migration and runtime startup\n'
+
+run_case invalid-backup failure
+assert_absent "$TEST_COMMAND_LOG" 'backend --migrate'
+printf 'PASS: invalid backup blocks migration\n'
+
+run_case migration-failure failure
+assert_contains "$TEST_COMMAND_LOG" 'backend --migrate'
+assert_absent "$TEST_COMMAND_LOG" 'up -d --no-build backend ticket-issuance-worker frontend'
+printf 'PASS: migration failure blocks runtime startup\n'
+
+run_case wrong-digest failure
+assert_absent "$TEST_COMMAND_LOG" 'curl '
+printf 'PASS: wrong runtime image digest fails before smoke\n'
+
+run_case wrong-sha failure
+assert_absent "$TEST_COMMAND_LOG" 'curl '
+printf 'PASS: wrong runtime revision fails before smoke\n'
+
+run_case caddy-placeholder failure
+assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/version'
+assert_absent "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready'
+printf 'PASS: placeholder HTTP 200 cannot satisfy release version check\n'
+
+run_case readiness-failure failure
+assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready'
+printf 'PASS: failed API readiness prevents successful deployment\n'
+
+printf 'All 9 VPS deploy regression scenarios passed.\n'
