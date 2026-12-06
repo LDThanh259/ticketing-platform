@@ -175,6 +175,42 @@ def build_image(root, component, info, reference, revision, source, *, refresh=F
         command(args + ["."], root=root)
 
 
+def registry_tag_missing(pull, reference):
+    """Accept only complete missing-manifest errors for the requested tag.
+
+    Docker's containerd image store reports a missing tag as a reference-specific
+    `not found`, rather than the classic image store's `manifest unknown`.
+    Matching the whole error prevents an auth/network error with incidental
+    missing-manifest text from turning into a build fallback.
+    """
+    error = " ".join((pull.stdout + "\n" + pull.stderr).lower().split())
+    reference = re.escape(reference.lower())
+    prefix = r"(?:error response from daemon: )?"
+    manifest_unknown = r"manifest(?: unknown|_unknown)"
+    patterns = (
+        prefix + r"(?:error from registry: )?" + manifest_unknown + r"(?:: " + manifest_unknown + r")?",
+        prefix + rf"manifest for {reference} not found: " + manifest_unknown + r"(?:: " + manifest_unknown + r")?",
+        prefix + rf'failed to resolve reference "{reference}": {reference}: not found',
+    )
+    return pull.returncode != 0 and any(re.fullmatch(pattern, error) for pattern in patterns)
+
+
+def registry_failure_reason(pull):
+    """Report a useful cause without logging registry URLs or credential text."""
+    error = (pull.stdout + "\n" + pull.stderr).lower()
+    reasons = (
+        (("unauthorized", "authentication required", "failed to authorize", "401 unauthorized"), "registry authentication failed"),
+        (("denied", "forbidden", "403 forbidden"), "registry access denied"),
+        (("x509", "certificate", "tls"), "registry TLS/certificate failure"),
+        (("timeout", "timed out", "deadline exceeded"), "registry request timed out"),
+        (("connection", "no such host", "dial tcp", "network is unreachable"), "registry network failure"),
+    )
+    for markers, reason in reasons:
+        if any(marker in error for marker in markers):
+            return reason
+    return "unrecognized registry response (not a confirmed missing tag)"
+
+
 def prepare(root, repository, revision, source, force=False, local=False):
     if not SHA.fullmatch(revision) or not re.fullmatch(r"ghcr\.io/[a-z0-9_.-]+/[a-z0-9_./-]+", repository):
         raise ValueError("Expected a full source revision and lowercase GHCR repository")
@@ -186,9 +222,10 @@ def prepare(root, repository, revision, source, force=False, local=False):
         if not built:
             pull = command(["docker", "pull", "--platform", "linux/amd64", lookup], capture=True, check=False)
             if pull.returncode:
-                error = (pull.stdout + pull.stderr).lower()
-                if "manifest unknown" not in error and "manifest_unknown" not in error:
-                    raise ValueError(f"Cannot resolve {component} fingerprint (registry/auth/network failure); refusing an unverified fallback")
+                if not registry_tag_missing(pull, lookup):
+                    raise ValueError(f"Cannot resolve {component} fingerprint (registry/auth/network failure): "
+                                     f"{registry_failure_reason(pull)}; docker pull exited {pull.returncode} for {lookup}; "
+                                     "refusing an unverified fallback")
                 built = True
         if built:
             reference = f"ticketing-{COMPONENTS[component]['package']}:{revision}"
