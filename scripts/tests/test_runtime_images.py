@@ -266,10 +266,32 @@ class RegistrySelectionTests(unittest.TestCase):
         self.assertTrue(all(entry["built"] for entry in manifest["components"].values()))
         self.assertTrue(all(entry["source_revision"] == RELEASE_SHA for entry in manifest["components"].values()))
 
+    def test_missing_tag_formats_build_with_classic_and_containerd_image_stores(self):
+        for template in (
+            "manifest_unknown",
+            "Error response from daemon: manifest unknown: manifest unknown",
+            "Error response from daemon: error from registry: manifest unknown",
+            "Error response from daemon: manifest for {reference} not found: manifest unknown: manifest unknown",
+            'Error response from daemon: failed to resolve reference "{reference}": {reference}: not found',
+        ):
+            for stream in ("stdout", "stderr"):
+                with self.subTest(error=template, stream=stream):
+                    def missing(args, **kwargs):
+                        error = template.format(reference=args[-1]) + "\n"
+                        return subprocess.CompletedProcess(args, 1, error if stream == "stdout" else "", error if stream == "stderr" else "")
+
+                    with mock.patch.object(runtime, "command", side_effect=missing), \
+                         mock.patch.object(runtime, "build_image") as build, \
+                         mock.patch.object(runtime, "inspect_image", side_effect=self.built_image):
+                        manifest = self.prepare()
+                    self.assertEqual(len(runtime.COMPONENTS), build.call_count)
+                    self.assertTrue(all(entry["built"] for entry in manifest["components"].values()))
+
     def test_mixed_release_builds_missing_api_and_keeps_other_original_revisions(self):
         def pull(args, **kwargs):
             missing = "/backend:inputs-" in args[-1]
-            return subprocess.CompletedProcess(args, 1 if missing else 0, "", "manifest unknown" if missing else "")
+            error = f'Error response from daemon: failed to resolve reference "{args[-1]}": {args[-1]}: not found' if missing else ""
+            return subprocess.CompletedProcess(args, 1 if missing else 0, "", error)
 
         def inspect(reference):
             return self.built_image(reference) if reference.startswith("ticketing-") else self.existing_image(reference)
@@ -289,12 +311,53 @@ class RegistrySelectionTests(unittest.TestCase):
                 self.assertIn("@sha256:", manifest["components"][component]["image"])
 
     def test_unauthorized_or_network_failure_never_falls_back_to_build(self):
-        for detail in ("unauthorized: authentication required", "denied: permission denied", "TLS handshake timeout", "connection reset by peer"):
+        for detail in (
+            "unauthorized: authentication required", "denied: permission denied",
+            "TLS handshake timeout", "connection reset by peer", "404 page not found",
+            "manifest unknown: unauthorized: authentication required",
+            "manifest_unknown\nTLS handshake timeout",
+            "executable docker not found",
+            'Error response from daemon: failed to resolve reference "ghcr.io/other/image:tag": ghcr.io/other/image:tag: not found',
+        ):
             with self.subTest(error=detail), \
                  mock.patch.object(runtime, "command", return_value=subprocess.CompletedProcess([], 1, "", detail)), \
                  mock.patch.object(runtime, "build_image") as build:
                 with self.assertRaisesRegex(ValueError, "registry/auth/network failure"):
                     self.prepare()
+                build.assert_not_called()
+
+    def test_reference_not_found_does_not_hide_a_second_auth_or_network_error(self):
+        reference = REPOSITORY + "/backend:inputs-" + self.info["api"]["fingerprint"]
+        missing = f'Error response from daemon: failed to resolve reference "{reference}": {reference}: not found'
+        for detail in ("unauthorized", "connection reset by peer", "TLS handshake timeout"):
+            for stdout, stderr in ((missing, detail), (detail, missing), ("", missing + "\n" + detail)):
+                with self.subTest(error=detail, stdout=stdout), \
+                     mock.patch.object(runtime, "command", return_value=subprocess.CompletedProcess([], 1, stdout, stderr)), \
+                     mock.patch.object(runtime, "build_image") as build:
+                    with self.assertRaisesRegex(ValueError, "registry/auth/network failure"):
+                        self.prepare()
+                    build.assert_not_called()
+
+    def test_failed_lookup_diagnostic_reports_cause_and_reference_without_sensitive_detail(self):
+        for detail, reason in (
+            ("unauthorized: authentication required", "registry authentication failed"),
+            ("denied: permission denied", "registry access denied"),
+            ("TLS handshake timeout", "registry TLS/certificate failure"),
+            ("context deadline exceeded", "registry request timed out"),
+            ("connection reset by peer", "registry network failure"),
+            ("unexpected registry response", "not a confirmed missing tag"),
+        ):
+            with self.subTest(error=detail), \
+                 mock.patch.object(runtime, "command", return_value=subprocess.CompletedProcess([], 1, "", detail + " https://registry.example/token?token=sensitive-fixture")), \
+                 mock.patch.object(runtime, "build_image") as build:
+                with self.assertRaises(ValueError) as raised:
+                    self.prepare()
+                message = str(raised.exception)
+                self.assertIn(reason, message)
+                self.assertIn("docker pull exited 1", message)
+                self.assertIn(REPOSITORY + "/backend:inputs-" + self.info["api"]["fingerprint"], message)
+                self.assertNotIn("sensitive-fixture", message)
+                self.assertNotIn("registry.example", message)
                 build.assert_not_called()
 
     def test_reuse_keeps_original_sha_and_immutable_digest(self):
