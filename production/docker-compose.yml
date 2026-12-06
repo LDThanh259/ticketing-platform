@@ -284,6 +284,7 @@ services:
       Jwt__Authority: ${JWT_AUTHORITY:-http://host.docker.internal:8080/realms/ticket-dev}
       Jwt__RequireHttpsMetadata: "${JWT_REQUIRE_HTTPS_METADATA:-false}"
       Identity__Mfa__Enabled: ${IDENTITY_MFA_ENABLED:-false}
+      Identity__Mfa__RequireForPrivilegedActions: "${IDENTITY_MFA_REQUIRE_FOR_PRIVILEGED_ACTIONS:-true}"
       # Local demo: tắt rate limit booking để script demo tạo được hàng loạt đơn
       # (mặc định production là 20 write/phút). Bật lại bằng BOOKING_RATE_ENABLED=true.
       Booking__RateLimit__Enabled: ${BOOKING_RATE_ENABLED:-false}

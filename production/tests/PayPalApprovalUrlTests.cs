@@ -313,6 +313,38 @@ public sealed class PayPalApprovalUrlTests : IDisposable
         Assert.Contains("Duplicate QR key kid 'duplicate'", error.Message);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ProductionStartup_PrivilegedMfaRequirement_DoesNotDisableMfaFeatureGuard(
+        bool requireForPrivilegedActions)
+    {
+        var configuration = ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Identity:Mfa:Enabled"] = "false",
+            ["Identity:Mfa:RequireForPrivilegedActions"] = requireForPrivilegedActions.ToString()
+        });
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+
+        Assert.Contains("Identity:Mfa:Enabled must be true outside Development.", error.Message);
+    }
+
+    [Fact]
+    public void ProductionStartup_AllowsOptionalPrivilegedMfa_WithMfaFeatureEnabled()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var configuration = ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Identity:Mfa:RequireForPrivilegedActions"] = "false",
+            ["Ticketing:Qr:Keys:0:Kid"] = "optional-privileged-mfa",
+            ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = key.ExportPkcs8PrivateKeyPem()
+        });
+
+        AssertProductionQrKeyWorks(configuration);
+    }
+
     private static void AssertQrFileRejected(Dictionary<string, string?> qrSettings)
     {
         var error = Assert.Throws<InvalidOperationException>(() =>

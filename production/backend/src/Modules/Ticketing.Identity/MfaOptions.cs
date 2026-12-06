@@ -13,11 +13,18 @@ namespace Ticketing.Identity;
 public sealed class MfaOptions
 {
     /// <summary>
-    /// Bật/tắt thực thi policy. true (mặc định) = endpoint đặc quyền bị chặn khi
-    /// phiên chưa có bằng chứng MFA. false = policy pass (fail-open) dùng cho môi
-    /// trường chưa bật MFA ở IdP hoặc rollback khẩn cấp; phải log cảnh báo lúc boot.
+    /// Bật/tắt tính năng MFA, gồm thử thách đăng nhập cho tài khoản đã bật 2FA.
+    /// Production bắt buộc true. false chỉ dành cho development/rollback và phải
+    /// log cảnh báo lúc boot; không bỏ qua xác thực hoặc phân quyền.
     /// </summary>
     public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// Yêu cầu bằng chứng MFA trên endpoint có policy PrivilegedMfa (mặc định true).
+    /// false chỉ bỏ yêu cầu bằng chứng cho thao tác đặc quyền; xác thực, phân quyền
+    /// và thử thách đăng nhập của tài khoản đã bật 2FA vẫn được giữ nguyên.
+    /// </summary>
+    public bool RequireForPrivilegedActions { get; init; } = true;
 
     /// <summary>
     /// Giá trị claim `acr` (Authentication Context Class Reference) được coi là

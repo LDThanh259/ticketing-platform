@@ -20,9 +20,32 @@ cat > "$test_root/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'docker %s\n' "$*" >> "$TEST_COMMAND_LOG"
+[[ "$ASPNETCORE_ENVIRONMENT" = Production && "$DEPLOYMENT_TIER" = production \
+  && "$MIGRATIONS_APPLY_ON_STARTUP" = false ]] || exit 89
+image_inspection=false
+if [[ "$1" = image && "$2" = inspect ]]; then
+  image_inspection=true
+  shift
+fi
 if [[ "$1" = inspect ]]; then
   format="$2"
   service="${3#container-}"
+  if [[ "$image_inspection" = true ]]; then
+    case "$3" in
+      "$API_IMAGE") service=backend ;;
+      "$TICKET_ISSUANCE_WORKER_IMAGE") service=ticket-issuance-worker ;;
+      "$FRONTEND_IMAGE") service=frontend ;;
+      "$QR_KEY_INIT_IMAGE") service=qr-key-init ;;
+      *) exit 91 ;;
+    esac
+  fi
+  case "$service" in
+    backend) component_sha="$API_GIT_SHA" ;;
+    ticket-issuance-worker) component_sha="$WORKER_GIT_SHA" ;;
+    frontend) component_sha="$FRONTEND_GIT_SHA" ;;
+    qr-key-init) component_sha="$QR_KEY_INIT_GIT_SHA" ;;
+    *) exit 91 ;;
+  esac
   case "$format" in
     *Config.Image*)
       case "$service" in
@@ -36,14 +59,21 @@ if [[ "$1" = inspect ]]; then
       fi
       printf '%s\n' "$image"
       ;;
+    *me.vemoi.release-revision*) printf '%s\n' "$RELEASE_GIT_SHA" ;;
     *Config.Labels*)
       if [[ "$TEST_SCENARIO" = wrong-sha && "$service" = frontend ]]; then
         printf '%040d\n' 0
       else
-        printf '%s\n' "$GIT_SHA"
+        printf '%s\n' "$component_sha"
       fi
       ;;
-    *Config.Env*) printf 'GIT_SHA=%s\n' "$GIT_SHA" ;;
+    *Config.Env*)
+      if [[ "$TEST_SCENARIO" = wrong-baked-sha && "$service" = backend ]]; then
+        printf 'GIT_SHA=%040d\n' 0
+      else
+        printf 'GIT_SHA=%s\n' "$component_sha"
+      fi
+      ;;
     *State.Health*) printf 'healthy\n' ;;
     *) exit 92 ;;
   esac
@@ -59,6 +89,15 @@ for argument in "${expected[@]}"; do
   [[ "${1:-}" = "$argument" ]] || exit 94
   shift
 done
+# The generated release override is required even for a config-only release.
+[[ "${1:-}" = -f && "${2:-}" = "$VPS_DEPLOY_PATH/releases/$RELEASE_GIT_SHA-images.yml" ]] || exit 94
+release_override="$2"
+[[ -s "$release_override" ]] || exit 94
+grep -F "GIT_SHA: \"$API_GIT_SHA\"" "$release_override" >/dev/null || exit 94
+grep -F "GIT_SHA: \"$WORKER_GIT_SHA\"" "$release_override" >/dev/null || exit 94
+grep -F "GIT_SHA: \"$FRONTEND_GIT_SHA\"" "$release_override" >/dev/null || exit 94
+grep -F "me.vemoi.release-revision: \"$RELEASE_GIT_SHA\"" "$release_override" >/dev/null || exit 94
+shift 2
 maintenance_override=false
 if [[ "${1:-}" = -f ]]; then
   [[ "${2:-}" = docker-compose.vps.maintenance.yml ]] || exit 94
@@ -147,7 +186,11 @@ case "$url" in
     if [[ "$TEST_SCENARIO" = caddy-placeholder ]]; then
       printf 'Vemoi HTTPS ready'
     else
-      printf '{"gitSha":"%s"}\n' "$GIT_SHA"
+      if [[ "$TEST_SCENARIO" = release-sha-spoof ]]; then
+        printf '{"gitSha":"%s"}\n' "$RELEASE_GIT_SHA"
+      else
+        printf '{"gitSha":"%s"}\n' "$API_GIT_SHA"
+      fi
     fi
     ;;
   */health/ready)
@@ -162,7 +205,13 @@ MOCK
 chmod +x "$test_root/bin/docker" "$test_root/bin/curl"
 
 export PATH="$test_root/bin:$PATH"
-export GIT_SHA=1234567890abcdef1234567890abcdef12345678
+export RELEASE_GIT_SHA=1234567890abcdef1234567890abcdef12345678
+export API_GIT_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export WORKER_GIT_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+export FRONTEND_GIT_SHA=cccccccccccccccccccccccccccccccccccccccc
+export QR_KEY_INIT_GIT_SHA=dddddddddddddddddddddddddddddddddddddddd
+# Even a hostile caller cannot change the production deployment mode.
+export ASPNETCORE_ENVIRONMENT=Development DEPLOYMENT_TIER=development
 digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 export API_IMAGE="ghcr.io/example/ticketing/backend@sha256:$digest"
 export TICKET_ISSUANCE_WORKER_IMAGE="ghcr.io/example/ticketing/worker@sha256:$digest"
@@ -187,6 +236,7 @@ run_case() {
   export TEST_COMMAND_LOG="$VPS_DEPLOY_PATH/commands.log"
   export TEST_RUNTIME_ACTIVE_FILE="$VPS_DEPLOY_PATH/backend-active"
   mkdir -p "$VPS_DEPLOY_PATH/production"
+  : > "$TEST_COMMAND_LOG"
   printf 'TEST_FIXTURE=not-a-production-secret\n' > "$VPS_DEPLOY_PATH/production/.env.vps"
   if [[ "$TEST_SCENARIO" != missing-maintenance-override ]]; then
     printf 'services: {}\n' > "$VPS_DEPLOY_PATH/production/docker-compose.vps.maintenance.yml"
@@ -196,12 +246,14 @@ run_case() {
   fi
   # Match the VPS's original permissive umask. The deploy must secure new backups.
   set +e
-  (umask 002; printf 'stdin-must-not-reach-child\n' | bash "$deploy_script") > "$VPS_DEPLOY_PATH/output.log" 2>&1
+  (umask 002
+   if [[ "$TEST_SCENARIO" = missing-component-sha ]]; then unset WORKER_GIT_SHA; fi
+   printf 'stdin-must-not-reach-child\n' | bash "$deploy_script") > "$VPS_DEPLOY_PATH/output.log" 2>&1
   status="$?"
   set -e
   if [[ "$expected_status" = success ]]; then
     [[ "$status" = 0 ]] || { cat "$VPS_DEPLOY_PATH/output.log" >&2; fail "$1 exited $status"; }
-    assert_contains "$VPS_DEPLOY_PATH/output.log" "Production smoke passed for $GIT_SHA"
+    assert_contains "$VPS_DEPLOY_PATH/output.log" "Production smoke passed for release $RELEASE_GIT_SHA using API source $API_GIT_SHA"
   else
     [[ "$status" != 0 ]] || fail "$1 reported success"
     assert_absent "$VPS_DEPLOY_PATH/output.log" 'Production smoke passed'
@@ -215,7 +267,7 @@ run_case() {
 run_case stdin-draining-child success
 assert_contains "$TEST_COMMAND_LOG" 'backup-stdin-bytes=0'
 assert_contains "$TEST_COMMAND_LOG" 'backend --migrate'
-assert_contains "$TEST_COMMAND_LOG" 'up -d --no-build backend ticket-issuance-worker frontend'
+assert_contains "$TEST_COMMAND_LOG" 'up -d --no-build --force-recreate backend ticket-issuance-worker frontend'
 assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready'
 backup_files=("$VPS_DEPLOY_PATH"/backups/*.dump)
 [[ "${#backup_files[@]}" = 1 && -s "${backup_files[0]}" ]] || fail 'Expected one verified backup'
@@ -244,7 +296,7 @@ printf 'PASS: missing PFX fails before downtime\n'
 
 run_case backup-failure failure
 assert_absent "$TEST_COMMAND_LOG" 'backend --migrate'
-assert_absent "$TEST_COMMAND_LOG" 'up -d --no-build backend ticket-issuance-worker frontend'
+assert_absent "$TEST_COMMAND_LOG" 'up -d --no-build --force-recreate backend ticket-issuance-worker frontend'
 printf 'PASS: backup failure blocks migration and runtime startup\n'
 
 run_case invalid-backup failure
@@ -253,7 +305,7 @@ printf 'PASS: invalid backup blocks migration\n'
 
 run_case migration-failure failure
 assert_contains "$TEST_COMMAND_LOG" 'backend --migrate'
-assert_absent "$TEST_COMMAND_LOG" 'up -d --no-build backend ticket-issuance-worker frontend'
+assert_absent "$TEST_COMMAND_LOG" 'up -d --no-build --force-recreate backend ticket-issuance-worker frontend'
 printf 'PASS: migration failure blocks runtime startup\n'
 
 run_case wrong-digest failure
@@ -273,4 +325,24 @@ run_case readiness-failure failure
 assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready'
 printf 'PASS: failed API readiness prevents successful deployment\n'
 
-printf 'All 11 VPS deploy regression scenarios passed.\n'
+run_case wrong-baked-sha failure
+assert_absent "$TEST_COMMAND_LOG" ' stop '
+printf 'PASS: inconsistent baked image SHA fails before downtime\n'
+
+run_case missing-component-sha failure
+assert_absent "$TEST_COMMAND_LOG" 'docker '
+printf 'PASS: absent component revision metadata fails closed\n'
+
+run_case release-sha-spoof failure
+assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/version'
+printf 'PASS: release SHA cannot masquerade as the reused API source SHA\n'
+
+run_case config-only-reuse success
+assert_contains "$TEST_COMMAND_LOG" 'up -d --no-build --force-recreate backend ticket-issuance-worker frontend'
+assert_contains "$VPS_DEPLOY_PATH/output.log" "backend: source $API_GIT_SHA; config release $RELEASE_GIT_SHA"
+assert_absent "$TEST_COMMAND_LOG" ' build '
+[[ -s "$VPS_DEPLOY_PATH/releases/$RELEASE_GIT_SHA-images.yml" ]] || fail 'Persistent release override is missing'
+if compgen -G "$VPS_DEPLOY_PATH/releases/*.partial" >/dev/null; then fail 'Temporary release draft was not cleaned'; fi
+printf 'PASS: config-only deploy recreates services while retaining distinct source SHAs\n'
+
+printf 'All 15 VPS deploy regression scenarios passed.\n'

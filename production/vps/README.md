@@ -59,7 +59,7 @@ Luôn dùng cả hai file Compose và cùng project name/env file cho mọi lệ
 
 ```bash
 cp production/.env.vps.example production/.env.vps
-# Điền domain, secret, email và PayPal; GIT_SHA là git rev-parse HEAD của release.
+# Điền domain, secret, email và PayPal; GIT_SHA khớp source revision của API image.
 # VNPay mặc định tắt; nếu bật, dùng credentials live và URL gateway HTTPS production.
 # PUBLIC_URL không có dấu / cuối. Không commit production/.env.vps.
 ```
@@ -226,6 +226,16 @@ curl --silent --show-error --fail-with-body \
 tế. Nếu nhận `200` kèm HTML SPA, kiểm tra image/cấu hình Nginx đã chuyển tiếp
 `/connect/` và `/.well-known/` tới backend.
 
+Nếu `/auth/callback` trả `502 Token exchange failed` và log backend có OpenIddict
+`ID2083` (`This server only accepts HTTPS requests`), kiểm tra
+`AuthServer__InternalIssuer`. Cấu hình VPS phải đặt nó cùng `${PUBLIC_URL}/` như
+`AuthServer__Issuer`, thay cho URL HTTP `http://backend:8080/` của development.
+BFF dùng URL này cho discovery, đổi code/token, refresh và thu hồi token; request
+HTTP trực tiếp bị OpenIddict production từ chối. Giữ yêu cầu HTTPS và xác minh
+chứng thư; container cần truy cập được domain HTTPS public qua Caddy/Nginx.
+Sau khi cập nhật Compose, tạo lại backend để nạp environment mới và đăng nhập lại
+từ `/auth`, không dùng lại URL callback của lần đăng nhập lỗi.
+
 ## HTTPS và kiểm tra
 
 Cài Caddy trên host, sửa domain trong `Caddyfile.example` rồi dùng làm cấu hình
@@ -255,3 +265,78 @@ trước refactor để rollback. Diễn tập backup/restore trước cutover v
 tiếp bằng release tương thích sau khi đã mở ghi. Xem [ADR map show](../../docs/adr/2026-11-29-show-owned-maps.md).
 Không dùng các lệnh khởi động stack local không có override trên VPS vì sẽ kéo thêm
 service giám sát.
+
+## MFA đăng nhập và MFA cho API đặc quyền
+
+Giữ `ASPNETCORE_ENVIRONMENT=Production` và `DEPLOYMENT_TIER=production` trên VPS.
+`Identity:Mfa:Enabled` vẫn bắt buộc `true`: tài khoản đã đăng ký 2FA tiếp tục phải
+nhập mã khi đăng nhập. Không dùng `IDENTITY_MFA_ENABLED=false` để bỏ yêu cầu MFA
+trên VPS; file Compose VPS cố định tính năng này ở trạng thái bật.
+
+Cờ riêng trong `.env.vps` điều khiển yêu cầu bằng chứng MFA của các endpoint có
+policy `PrivilegedMfa`:
+
+```dotenv
+IDENTITY_MFA_REQUIRE_FOR_PRIVILEGED_ACTIONS=true
+```
+
+Mặc định `true`: phiên chỉ có mật khẩu bị từ chối ở API đặc quyền. Đặt `false`
+nếu chính sách triển khai cho phép tài khoản chưa đăng ký 2FA thực hiện thao tác
+đặc quyền bằng phiên mật khẩu. Cờ này áp dụng cho mọi endpoint gắn policy trên,
+bao gồm quản trị identity, vận hành tài chính và provisioning; không chỉ trang
+vai trò. Xác thực, role/permission, phạm vi tổ chức và CSRF vẫn được kiểm tra.
+MFA đăng nhập của tài khoản đã bật 2FA không bị bỏ qua. Backend ghi cảnh báo rõ
+khi khởi động với yêu cầu MFA đặc quyền được tắt.
+
+`GET /api/v1/session` trả `privilegedMfaRequired` theo chính sách hiệu lực và
+`isMfa` theo bằng chứng thật của phiên. FE dùng hai trường này; không có cờ build
+`VITE_*` để tự quyết định chính sách. Việc bật 2FA không nâng cấp phiên đang mở:
+lưu mã khôi phục rồi đăng xuất/đăng nhập lại bằng mã xác thực.
+
+Cần release backend hỗ trợ cờ mới trước khi đổi cấu hình. Sau đó, chỉ đổi giá trị
+trong `.env.vps` là thay đổi runtime: tạo lại backend với cùng image digest và
+component SHA đang chạy, không build image và không chạy migration. `restart`
+container đơn thuần không nạp lại biến môi trường từ Compose. Không chuyển sang
+Development để bỏ MFA vì điều đó còn thay đổi certificate và các production guard.
+
+## Khi nào cần build image
+
+Thay đổi Git và thay đổi nội dung image là hai việc khác nhau. Bộ chọn image dùng
+fingerprint của đầu vào runtime theo từng thành phần, không chỉ tên thư mục thay
+đổi giữa hai commit. Image không đổi được tái sử dụng bằng digest bất biến.
+
+| Thay đổi | Xử lý image |
+| --- | --- |
+| Tài liệu, báo cáo, test | Không build lại image runtime; vẫn chạy kiểm tra liên quan. |
+| Compose, script deploy, cấu hình runtime `.env.vps` | Kiểm tra cấu hình/deploy; giữ image digest, tạo lại service khi cấu hình thay đổi. |
+| Mã/asset/dependency FE được đóng gói | Build frontend. |
+| Mã/config/dependency API | Build API và các thành phần thực sự tham chiếu phần mã đó. |
+| Mã worker | Build worker; không tự động build API nếu API không phụ thuộc worker. |
+| Thư viện backend dùng chung | Build từng thành phần có project-reference phụ thuộc thư viện đó. |
+| Dockerfile hoặc đầu vào QR key-init | Build image key-init tương ứng. |
+| Làm mới base image hoặc bản vá hệ điều hành không đổi source | Chủ động force rebuild qua workflow; fingerprint source không phát hiện thay đổi upstream. |
+
+Release/config SHA là commit triển khai; component SHA là revision đã thực sự
+build ra image đó. Khi chỉ đổi cấu hình hoặc chỉ đổi FE, các image được tái sử
+dụng phải giữ component SHA gốc, không gán nhãn lại thành SHA release mới.
+Smoke-check đối chiếu digest và component SHA riêng của từng service, đồng thời
+ghi nhận commit release. Cache chưa có hoặc thiếu metadata hợp lệ không được coi
+là image có thể tái sử dụng an toàn.
+
+Chạy `python scripts/runtime-images.py fingerprints` để xem các đầu vào và
+fingerprint hiện tại mà không build hoặc truy cập registry. CI lưu
+`runtime-images.json` trong artifact `runtime-images-<release SHA>`; manifest chứa
+digest, source revision và fingerprint riêng của API, worker, frontend và key-init.
+Các image mới được chuyển từ job integration sang publish để image đã smoke-test
+cũng chính là image được scan/publish, thay vì build lại trên runner khác.
+
+Lần đầu dùng cơ chế này cần build những thành phần chưa có cache fingerprint;
+các lần sau chỉ build thành phần đổi đầu vào. Khi cần cập nhật base image/OS dù
+source không đổi, chạy workflow **CI → Run workflow → rebuild_images=true**.
+Lựa chọn này làm mới base và bỏ build-layer cache. PR từ fork build local để kiểm
+tra mà không yêu cầu quyền đọc registry hoặc phát hành image.
+
+Deploy lưu file không chứa credential ở `releases/<release SHA>-images.yml` trên
+VPS để giữ đúng digest và SHA cho các lần thao tác Compose sau. Khi chạy lại
+Compose thủ công, dùng cả override release tương ứng; không thay `GIT_SHA` của
+image cũ bằng SHA của một commit chỉ thay tài liệu/cấu hình.

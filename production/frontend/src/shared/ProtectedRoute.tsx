@@ -5,7 +5,7 @@ import { safeLocalPath } from '../auth/accountApi';
 import { LoadingState } from '../components/ui/LoadingState';
 import type { AuthRedirectContext } from '../auth/types';
 import { ErrorState } from './ErrorState';
-import { ForbiddenPage } from './RouteStates';
+import { ForbiddenPage, PrivilegedMfaPage } from './RouteStates';
 
 interface ProtectedRouteProps {
   area?: AuthRedirectContext;
@@ -13,6 +13,7 @@ interface ProtectedRouteProps {
   /** Mở khi có bất kỳ mã nào; bỏ trống thì chỉ xét `permissionKey`. */
   permissionKeys?: string[];
   roleName?: string;
+  requirePrivilegedMfa?: boolean;
   redirectTo?: string;
   children?: ReactNode;
 }
@@ -22,6 +23,7 @@ export function ProtectedRoute({
   permissionKey,
   permissionKeys,
   roleName,
+  requirePrivilegedMfa = false,
   redirectTo,
   children,
 }: ProtectedRouteProps) {
@@ -54,6 +56,10 @@ export function ProtectedRoute({
 
   if (!areaAllowed || !hasRequiredPermission || (roleName && !hasRole(roleName))) {
     return <ForbiddenPage />;
+  }
+
+  if (requirePrivilegedMfa && session?.privilegedMfaRequired !== false && session?.isMfa !== true) {
+    return <PrivilegedMfaPage />;
   }
 
   return children !== undefined ? <>{children}</> : <Outlet />;

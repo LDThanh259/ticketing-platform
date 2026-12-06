@@ -132,6 +132,8 @@ services:
       Outbox__RabbitCopyEnabled: "false"
       Swagger__Enabled: "false"
       Identity__Mfa__Enabled: "true"
+      # Keep account MFA available; only the privileged-action requirement is optional.
+      Identity__Mfa__RequireForPrivilegedActions: "${IDENTITY_MFA_REQUIRE_FOR_PRIVILEGED_ACTIONS:-true}"
       Booking__RateLimit__Enabled: "true"
       Booking__RateLimit__WritePermitPerActor: "${BOOKING_RATE_WRITE_ACTOR:-20}"
       Booking__RateLimit__WritePermitPerIp: "${BOOKING_RATE_WRITE_IP:-60}"
@@ -148,6 +150,9 @@ services:
       Jwt__RequireHttpsMetadata: "true"
       Jwt__Authority: "${PUBLIC_URL:?Set PUBLIC_URL}/"
       AuthServer__Issuer: "${PUBLIC_URL:?Set PUBLIC_URL}/"
+      # Production OpenIddict requires HTTPS for BFF discovery/token calls too.
+      # Override the development http://backend:8080/ route via the HTTPS proxy.
+      AuthServer__InternalIssuer: "${PUBLIC_URL}/"
       AuthServer__AllowedRedirectUris__0: "${PUBLIC_URL}/auth/callback"
       AuthServer__AllowedRedirectUris__1: "${PUBLIC_URL}/auth/callback"
       AuthServer__AllowedRedirectUris__2: "${PUBLIC_URL}/auth/callback"

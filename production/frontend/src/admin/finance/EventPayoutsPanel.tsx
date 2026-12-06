@@ -12,6 +12,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { formatMinor } from '../../shared/money';
 import { operationError } from '../../shared/operationErrors';
+import { useAuth } from '../../shared/auth';
 import type { components, operations } from '../../shared/api.generated';
 
 const field = 'payout-input';
@@ -38,6 +39,7 @@ type Group = components['schemas']['EventPayoutGroup'];
 type EventPayout = components['schemas']['EventPayoutSummary'];
 
 export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: boolean) => void }) {
+  const { session } = useAuth();
   const [params, setParams] = useSearchParams();
   const eventId = params.get('eventId') ?? '';
   const detailPage = Math.max(1, Number(params.get('page')) || 1);
@@ -153,7 +155,7 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
       setReference('');
       await load();
     } catch (e) {
-      if (activeView.current === submittedView) setError(operationError(e));
+      if (activeView.current === submittedView) setError(operationError(e, session));
     } finally {
       lock.current = false;
       setWorking(false);

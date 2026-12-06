@@ -1,6 +1,10 @@
 import { ApiError } from './apiTypes';
+import type { UserSessionData } from './auth';
 
-export function operationError(error: unknown): string {
+export function operationError(
+  error: unknown,
+  session?: Pick<UserSessionData, 'privilegedMfaRequired' | 'isMfa'> | null
+): string {
   const messages: Record<string, string> = {
     order_has_payment_attempt:
       'Đơn đã có phiên thanh toán. Hãy đối soát phiên đó; không ghi nhận thêm tiền thủ công.',
@@ -39,8 +43,11 @@ export function operationError(error: unknown): string {
     '2015': 'Vai trò hệ thống chỉ được quản lý bởi seed catalog. Hãy tạo vai trò tùy chỉnh.',
     '2016': 'Tổ chức hiện đã có owner hợp lệ. Không thể thay thế owner.',
   };
-  if (error instanceof ApiError && error.status === 403)
-    return 'Bạn thiếu quyền hoặc cần xác thực hai bước. Vào Tài khoản → Bảo mật rồi đăng nhập lại bằng MFA.';
+  if (error instanceof ApiError && error.status === 403) {
+    if (session && session.privilegedMfaRequired !== false && session.isMfa !== true)
+      return 'Bạn thiếu quyền hoặc cần xác thực hai bước. Vào Tài khoản → Bảo mật rồi đăng nhập lại bằng MFA.';
+    return 'Bạn không có quyền thực hiện thao tác này. Hãy kiểm tra quyền tài khoản hoặc phạm vi tổ chức.';
+  }
   if (typeof error === 'string') return messages[error] ?? 'Không thực hiện được yêu cầu.';
   return error instanceof ApiError && error.problem?.error
     ? (messages[error.problem.error] ?? error.message)

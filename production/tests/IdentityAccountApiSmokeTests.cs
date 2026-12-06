@@ -53,11 +53,19 @@ public sealed class IdentityAccountApiSmokeTests : IClassFixture<WebApplicationF
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MfaLogin_ReturnsChallengeWithoutSigningIn_ThenRedeemsOnce(bool manualJson)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task MfaLogin_ReturnsChallengeWithoutSigningIn_ThenRedeemsOnce(
+        bool manualJson, bool requireForPrivilegedActions)
     {
-        using var factory = _factory.WithWebHostBuilder(b => b.UseSetting("ManualJsonFormatting", manualJson.ToString()));
+        using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ManualJsonFormatting", manualJson.ToString());
+            builder.UseSetting("Identity:Mfa:Enabled", "true");
+            builder.UseSetting("Identity:Mfa:RequireForPrivilegedActions", requireForPrivilegedActions.ToString());
+        });
         using var client = await CreateClientWithCsrfAsync(factory);
         var accounts = (InMemoryAccountService)factory.Services.GetRequiredService<IAccountService>();
         var email = $"mfa-{Guid.NewGuid():N}@example.test";

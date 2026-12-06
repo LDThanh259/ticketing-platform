@@ -153,6 +153,44 @@ public class SessionServiceTests
     }
 
     [Fact]
+    public async Task ExchangeCodeForSession_HttpBackchannel_IsRejectedBeforeTokenExchange()
+    {
+        var svc = BuildProductionSessionService("http://backend:8080/", out var handler);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            svc.ExchangeCodeForSessionAsync("code-1", ProductionIssuer + "auth/callback", "verifier-1"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(new Uri("http://backend:8080/.well-known/openid-configuration"), request.Uri);
+    }
+
+    [Fact]
+    public async Task SessionLifecycle_PublicHttpsBackchannel_PreservesHttpsForAllProtocolRequests()
+    {
+        var svc = BuildProductionSessionService(ProductionIssuer, out var handler);
+
+        var session = await svc.ExchangeCodeForSessionAsync(
+            "code-1", ProductionIssuer + "auth/callback", "verifier-1");
+        var refreshed = await svc.RefreshSessionAsync(session.SessionId);
+        Assert.NotNull(refreshed);
+        Assert.Equal("user1", refreshed.ExternalSubject);
+        Assert.True(await svc.RevokeSessionAsync(session.SessionId));
+        Assert.Null(await svc.GetSessionAsync(session.SessionId));
+
+        Assert.Equal(new[]
+        {
+            (HttpMethod.Get, new Uri(ProductionIssuer + ".well-known/openid-configuration")),
+            (HttpMethod.Post, new Uri(ProductionIssuer + "connect/token")),
+            (HttpMethod.Get, new Uri(ProductionIssuer + ".well-known/openid-configuration")),
+            (HttpMethod.Post, new Uri(ProductionIssuer + "connect/token")),
+            (HttpMethod.Get, new Uri(ProductionIssuer + ".well-known/openid-configuration")),
+            (HttpMethod.Post, new Uri(ProductionIssuer + "connect/revocation"))
+        }, handler.Requests);
+    }
+
+    [Fact]
     public async Task CreateGuestSession_IsIsolatedWithoutOrganizerRole()
     {
         var tokenResponse = JsonSerializer.Serialize(new
@@ -195,6 +233,64 @@ public class SessionServiceTests
 
     private static SessionService BuildSessionService(string tokenResponse)
         => BuildSessionService(tokenResponse, out _);
+
+    private const string ProductionIssuer = "https://tickets.example.test/";
+
+    private static SessionService BuildProductionSessionService(string internalIssuer, out HttpsOnlyOidcHandler handler)
+    {
+        var options = new AuthServerOptions { Issuer = ProductionIssuer, InternalIssuer = internalIssuer };
+        handler = new HttpsOnlyOidcHandler();
+        var capturedHandler = handler;
+        var services = new ServiceCollection();
+        services.AddDataProtection();
+        services.AddHttpClient("oidc")
+            .ConfigurePrimaryHttpMessageHandler(() => capturedHandler)
+            .ConfigureHttpClient(client => client.BaseAddress = new Uri(options.InternalIssuer));
+        services.AddSingleton(options);
+        services.AddSingleton<ISessionStore, InMemorySessionStore>();
+        services.AddSingleton<IUserProvisioningService, InMemoryUserProvisioningService>();
+        services.AddSingleton<IUserStatusService, InMemoryUserStatusService>();
+        services.AddSingleton<SessionService>();
+        return services.BuildServiceProvider().GetRequiredService<SessionService>();
+    }
+
+    private sealed class HttpsOnlyOidcHandler : HttpMessageHandler
+    {
+        public List<(HttpMethod Method, Uri Uri)> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            Requests.Add((request.Method, uri));
+            // Model the production OpenIddict transport guard, including discovery.
+            if (uri.Scheme != Uri.UriSchemeHttps)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"error":"invalid_request","error_description":"HTTPS is required."}""")
+                });
+            }
+
+            var response = uri.AbsolutePath == "/.well-known/openid-configuration"
+                ? JsonSerializer.Serialize(new
+                {
+                    issuer = ProductionIssuer,
+                    token_endpoint = ProductionIssuer + "connect/token",
+                    revocation_endpoint = ProductionIssuer + "connect/revocation"
+                })
+                : JsonSerializer.Serialize(new
+                {
+                    access_token = BuildIdToken("user1"),
+                    id_token = BuildIdToken("user1"),
+                    refresh_token = "refresh-123",
+                    expires_in = 3600
+                });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(response)
+            });
+        }
+    }
 
     private static SessionService BuildSessionService(string tokenResponse, out FakeHandler handler)
     {

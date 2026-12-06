@@ -1,0 +1,6 @@
+# Local crawled snapshots; keep third-party content out of git by default.
+*.json
+*.tmp
+*.sqlite3
+*.sqlite3-*
+*.lock

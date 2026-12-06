@@ -362,9 +362,14 @@ public class Program
             IsDevelopmentDeployment(app.Configuration, app.Environment),
             app.Logger);
 
-        if (!app.Services.GetRequiredService<global::Ticketing.Identity.MfaOptions>().Enabled)
+        var mfaOptions = app.Services.GetRequiredService<global::Ticketing.Identity.MfaOptions>();
+        if (!mfaOptions.Enabled)
         {
             app.Logger.LogWarning("Privileged MFA policy is disabled by Identity:Mfa:Enabled=false.");
+        }
+        else if (!mfaOptions.RequireForPrivilegedActions)
+        {
+            app.Logger.LogWarning("Privileged MFA evidence is not required by Identity:Mfa:RequireForPrivilegedActions=false. Authentication, permission checks and enrolled-account login MFA remain enabled.");
         }
 
         await BootstrapPersistenceAsync(app);
