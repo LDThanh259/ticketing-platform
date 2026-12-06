@@ -50,12 +50,17 @@ public sealed class CatalogPostgresFactAttribute : FactAttribute
 
 public sealed class TicketSectionLinkPostgres
 {
+    // Test discovery creates one attribute per case; share the connection probe.
+    private static readonly Lazy<bool> Probe = new(ProbeConnection);
+
     public static string ResolveConnectionString() =>
         Environment.GetEnvironmentVariable("TEST_POSTGRES")
         ?? Environment.GetEnvironmentVariable("TICKETING_TEST_DB")
         ?? "Host=localhost;Port=5433;Database=ticketing_payment_test;Username=postgres;Password=postgres";
 
-    public static bool CanConnect()
+    public static bool CanConnect() => Probe.Value;
+
+    private static bool ProbeConnection()
     {
         try
         {
