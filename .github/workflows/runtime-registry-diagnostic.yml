@@ -1,0 +1,49 @@
+name: Diagnose runtime registry lookup
+
+on:
+  push:
+    branches: [feat/backend-vps-deploy]
+    paths: [.github/workflows/runtime-registry-diagnostic.yml]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Authenticate registry read
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Inspect exact failed lookup without deploying
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: python
+        run: |
+          import json, os, re, subprocess
+
+          def safe(value):
+              value = value.replace(os.environ['GH_TOKEN'], '<redacted>')
+              value = re.sub(r'https?://[^\s"<>]+', '<registry-url>', value)
+              return re.sub(r'(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]+', '<redacted>', value)[:6000]
+
+          commands = [
+              ['docker', 'version', '--format', '{{json .Server.Version}}'],
+              ['docker', 'info', '--format', '{{json .Driver}}'],
+          ]
+          reference = 'ghcr.io/ldthanh259/ticketing-platform/backend:inputs-0d5da8bd01ae98f1a19b6f663b9126ba041768f66b3b8e4816c53c20b8d0aaac'
+          commands += [
+              ['docker', 'pull', '--quiet', '--platform', 'linux/amd64', reference],
+              ['docker', 'manifest', 'inspect', reference],
+              ['docker', 'manifest', 'inspect', 'ghcr.io/ldthanh259/ticketing-platform/backend:2045c01f81272557d446aa4e1ea2536db74706d1'],
+          ]
+          for args in commands:
+              try:
+                  result = subprocess.run(args, text=True, capture_output=True, timeout=60)
+                  print(json.dumps({'command': args, 'exit': result.returncode, 'stdout': safe(result.stdout), 'stderr': safe(result.stderr)}), flush=True)
+              except subprocess.TimeoutExpired:
+                  print(json.dumps({'command': args, 'error': 'command timed out'}), flush=True)
