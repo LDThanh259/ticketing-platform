@@ -273,6 +273,7 @@ class RegistrySelectionTests(unittest.TestCase):
             "Error response from daemon: error from registry: manifest unknown",
             "Error response from daemon: manifest for {reference} not found: manifest unknown: manifest unknown",
             'Error response from daemon: failed to resolve reference "{reference}": {reference}: not found',
+            'Error response from daemon: no matching manifest for linux/amd64 in the manifest list entries: failed to resolve reference "{reference}": {reference}: not found',
         ):
             for stream in ("stdout", "stderr"):
                 with self.subTest(error=template, stream=stream):
@@ -318,6 +319,7 @@ class RegistrySelectionTests(unittest.TestCase):
             "manifest_unknown\nTLS handshake timeout",
             "executable docker not found",
             'Error response from daemon: failed to resolve reference "ghcr.io/other/image:tag": ghcr.io/other/image:tag: not found',
+            "Error response from daemon: no matching manifest for linux/amd64 in the manifest list entries",
         ):
             with self.subTest(error=detail), \
                  mock.patch.object(runtime, "command", return_value=subprocess.CompletedProcess([], 1, "", detail)), \
@@ -325,6 +327,23 @@ class RegistrySelectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "registry/auth/network failure"):
                     self.prepare()
                 build.assert_not_called()
+
+    def test_github_runner_docker_29_4_2_missing_tag_error(self):
+        # Captured by the read-only registry diagnostic on the failing runner.
+        reference = "ghcr.io/ldthanh259/ticketing-platform/backend:inputs-0d5da8bd01ae98f1a19b6f663b9126ba041768f66b3b8e4816c53c20b8d0aaac"
+        error = ("Error response from daemon: no matching manifest for linux/amd64 in the manifest list entries: "
+                 f'failed to resolve reference "{reference}": {reference}: not found\n')
+        pull = subprocess.CompletedProcess([], 1, "", error)
+        self.assertTrue(runtime.registry_tag_missing(pull, reference))
+        self.assertFalse(runtime.registry_tag_missing(pull, reference + "-other"))
+        for detail in (
+            error + "unauthorized\n", error + "connection reset by peer\n",
+            error.replace("linux/amd64", "linux/arm64"),
+            error.replace(": not found\n", ": unauthorized\n"),
+            error.replace(": not found\n", ": 500 Internal Server Error\n"),
+        ):
+            with self.subTest(error=detail):
+                self.assertFalse(runtime.registry_tag_missing(subprocess.CompletedProcess([], 1, "", detail), reference))
 
     def test_reference_not_found_does_not_hide_a_second_auth_or_network_error(self):
         reference = REPOSITORY + "/backend:inputs-" + self.info["api"]["fingerprint"]
