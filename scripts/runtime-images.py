@@ -190,7 +190,11 @@ def registry_tag_missing(pull, reference):
     patterns = (
         prefix + r"(?:error from registry: )?" + manifest_unknown + r"(?:: " + manifest_unknown + r")?",
         prefix + rf"manifest for {reference} not found: " + manifest_unknown + r"(?:: " + manifest_unknown + r")?",
-        prefix + rf'failed to resolve reference "{reference}": {reference}: not found',
+        # Docker 29.4 also wraps a missing tag in a platform-selection error.
+        # A platform mismatch alone is not a cache miss: require the underlying
+        # reference-specific not-found error as well.
+        prefix + r"(?:no matching manifest for linux/amd64 in the manifest list entries: )?"
+        + rf'failed to resolve reference "{reference}": {reference}: not found',
     )
     return pull.returncode != 0 and any(re.fullmatch(pattern, error) for pattern in patterns)
 
