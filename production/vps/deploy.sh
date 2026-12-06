@@ -36,14 +36,21 @@ dc() {
     -f docker-compose.vps.external-db.yml "$@"
 }
 
+dc_backend_maintenance() {
+  # One-off backend containers need a dynamic IP alongside the live API.
+  # Never use this override for runtime up or enable --use-aliases on a run.
+  dc -f docker-compose.vps.maintenance.yml "$@"
+}
+
 echo "Validating external PostgreSQL VPS configuration for $GIT_SHA"
 # Never print rendered configuration: it contains production credentials.
 dc config -q
+dc_backend_maintenance config -q
 dc pull backend ticket-issuance-worker frontend qr-key-init \
   data-protection-keys-init auth-certificate-store-init redis rabbitmq db-backup
 
 # Check the PFX as the actual application user before stopping a running release.
-dc run --rm --no-deps --pull never -T --interactive=false --entrypoint /bin/sh backend -ec \
+dc_backend_maintenance run --rm --no-deps --pull never -T --interactive=false --entrypoint /bin/sh backend -ec \
   'test -s /run/auth-secrets/openiddict-signing.pfx && test -r /run/auth-secrets/openiddict-signing.pfx || { echo "OpenIddict PFX is missing or unreadable by the application user." >&2; exit 1; }'
 
 # This is a single-replica deployment with a maintenance window for backup/migrate.
@@ -65,7 +72,7 @@ echo "External PostgreSQL backup verified: $backup_file"
 
 dc up -d --no-build --wait --wait-timeout 180 redis rabbitmq
 # Let Compose run the QR/key-permission init dependencies before the migration host.
-dc run --rm --pull never -T --interactive=false backend --migrate
+dc_backend_maintenance run --rm --pull never -T --interactive=false backend --migrate
 dc up -d --no-build backend ticket-issuance-worker frontend
 
 for service in backend ticket-issuance-worker frontend; do

@@ -392,6 +392,7 @@ jobs:
         run: |
           bash -n production/vps/deploy.sh
           bash production/vps/tests/test-deploy.sh
+          bash production/vps/tests/test-maintenance-network.sh
 
       - name: Validate external PostgreSQL VPS Compose
         env:
@@ -399,10 +400,13 @@ jobs:
           POSTGRES_HOST: database.example.com
           POSTGRES_PASSWORD: ci-config-validation-only
           REDIS_PASSWORD: ci-config-validation-only
-        run: >-
-          docker compose --env-file production/.env.vps.example -p ticketing-platform
-          -f production/docker-compose.yml -f production/docker-compose.vps.yml
-          -f production/docker-compose.vps.external-db.yml config -q
+        shell: bash
+        run: |
+          compose_args=(--env-file production/.env.vps.example -p ticketing-platform
+            -f production/docker-compose.yml -f production/docker-compose.vps.yml
+            -f production/docker-compose.vps.external-db.yml)
+          docker compose "${compose_args[@]}" config -q
+          docker compose "${compose_args[@]}" -f production/docker-compose.vps.maintenance.yml config -q
 
       - name: Set up Node
         uses: actions/setup-node@v5
@@ -645,7 +649,7 @@ jobs:
           printf -v remote_mkdir 'mkdir -p %q/production/vps' "$VPS_DEPLOY_PATH"
           ssh -n -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_mkdir"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
-            production/docker-compose.yml production/docker-compose.vps.yml production/docker-compose.vps.external-db.yml \
+            production/docker-compose.yml production/docker-compose.vps.yml production/docker-compose.vps.external-db.yml production/docker-compose.vps.maintenance.yml \
             "$VPS_USER@$VPS_HOST:$VPS_DEPLOY_PATH/production/"
           scp -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes \
             production/vps/deploy.sh production/vps/nginx.conf production/vps/rabbitmq-enabled-plugins \

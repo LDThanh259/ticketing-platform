@@ -1,0 +1,8 @@
+# Append only for one-off backend commands, after the normal VPS Compose files.
+# `compose run` otherwise inherits the running API's static address and collides.
+# Keep runtime `up` on the normal files so the proxy/trust addresses stay fixed.
+services:
+  backend:
+    networks:
+      admission-proxy:
+        ipv4_address: !reset null
