@@ -94,3 +94,16 @@ trong quy trình này, và không chỉ dùng hai file Compose cũ ở các lầ
 
 Tham khảo: [TLS Npgsql](https://www.npgsql.org/doc/security.html) và
 [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/).
+
+## Backup và deploy tự động
+
+Job production trong CI dùng sẵn đủ ba file trên và script `vps/deploy.sh`; xem
+[các biến GitHub và điều kiện trên VPS](README.md#deploy-ci-với-postgresql-external).
+Service `db-backup` chỉ là PostgreSQL client trong profile `maintenance`, không có
+volume database hay cổng publish. Script gọi nó tường minh để backup DB ngoài trước
+migration, không khởi chạy service `postgres` local.
+
+`pg_dump` dùng cùng host/port/database/user/password từ `.env.vps`, với
+`PGSSLMODE=verify-full` và `PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt`. Nếu dùng
+CA riêng, cần cấu hình CA cho cả Npgsql lẫn client backup trước khi deploy. Client
+16 yêu cầu server tương thích (theo hướng dẫn này là PostgreSQL 16).
