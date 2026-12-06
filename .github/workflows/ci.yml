@@ -271,6 +271,25 @@ jobs:
           dotnet run --no-build -c Release -- --migrate
           dotnet run --no-build -c Release -- --migrate
 
+      - name: Verify migration seeds the browser client and API scope
+        shell: bash
+        env:
+          PGPASSWORD: ticketing
+        run: |
+          set -euo pipefail
+          psql --no-psqlrc --host=localhost --port=5432 --username=ticketing --dbname=ticketing --set=ON_ERROR_STOP=1 <<'SQL'
+          DO $seed_check$
+          BEGIN
+            IF (SELECT COUNT(*) FROM auth.openiddict_applications WHERE "ClientId" = 'ticketing-bff') <> 1 THEN
+              RAISE EXCEPTION 'Expected exactly one ticketing-bff OpenIddict application after migration';
+            END IF;
+            IF (SELECT COUNT(*) FROM auth.openiddict_scopes WHERE "Name" = 'ticketing-api') <> 1 THEN
+              RAISE EXCEPTION 'Expected exactly one ticketing-api OpenIddict scope after migration';
+            END IF;
+          END;
+          $seed_check$;
+          SQL
+
       - name: Apply migrations concurrently on a fresh database
         shell: bash
         working-directory: production/backend/src/Ticketing.Api
