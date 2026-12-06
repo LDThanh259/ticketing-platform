@@ -59,10 +59,27 @@ for argument in "${expected[@]}"; do
   [[ "${1:-}" = "$argument" ]] || exit 94
   shift
 done
+maintenance_override=false
+if [[ "${1:-}" = -f ]]; then
+  [[ "${2:-}" = docker-compose.vps.maintenance.yml ]] || exit 94
+  maintenance_override=true
+  shift 2
+fi
 command="$1"
 shift
 case "$command" in
-  config|pull|stop) ;;
+  config)
+    if [[ "$maintenance_override" = true ]]; then
+      [[ "$*" = -q ]] || exit 94
+      [[ -f docker-compose.vps.maintenance.yml ]] || exit 21
+    fi
+    ;;
+  pull|stop)
+    [[ "$maintenance_override" = false ]] || exit 94
+    if [[ "$command" = stop ]]; then
+      rm -f -- "$TEST_RUNTIME_ACTIVE_FILE"
+    fi
+    ;;
   run)
     # Compose run supports --pull/--build, but not up's --no-build option.
     for argument in "$@"; do
@@ -70,6 +87,7 @@ case "$command" in
     done
     arguments=" $* "
     if [[ "$arguments" = *' db-backup '* ]]; then
+      [[ "$maintenance_override" = false ]] || exit 94
       if [[ "$arguments" = *' pg_restore '* ]]; then
         if [[ "$TEST_SCENARIO" = invalid-backup ]]; then exit 19; fi
         while [[ "$1" != --volume ]]; do shift; done
@@ -83,18 +101,37 @@ case "$command" in
         [[ "$TEST_SCENARIO" != backup-failure ]] || exit 17
         printf 'PGDMP-fake-regression-fixture\n'
       fi
-    elif [[ "$arguments" = *' --migrate '* ]]; then
-      [[ "$TEST_SCENARIO" != migration-failure ]] || exit 18
-    elif [[ "$arguments" = *' --entrypoint /bin/sh backend '* ]]; then
-      [[ "$TEST_SCENARIO" != missing-pfx ]] || exit 20
     else
-      exit 96
+      [[ "$arguments" = *' backend '* ]] || exit 96
+      # A running release already owns the backend's fixed address. A one-off
+      # maintenance container must clear it, even before the release is stopped.
+      if [[ "$maintenance_override" = false && -f "$TEST_RUNTIME_ACTIVE_FILE" ]]; then
+        printf 'backend static IP is already in use\n' >&2
+        exit 23
+      fi
+      [[ "$maintenance_override" = true ]] || exit 94
+      if [[ "$arguments" = *' --migrate '* ]]; then
+        [[ "$TEST_SCENARIO" != migration-failure ]] || exit 18
+      elif [[ "$arguments" = *' --entrypoint /bin/sh backend '* ]]; then
+        [[ "$TEST_SCENARIO" != missing-pfx ]] || exit 20
+      else
+        exit 96
+      fi
     fi
     ;;
-  up) ;;
-  ps) printf 'container-%s\n' "${@: -1}" ;;
-  exec) printf 'https://www.vemoi.me\n' ;;
-  port) printf '127.0.0.1:3000\n' ;;
+  up) [[ "$maintenance_override" = false ]] || exit 94 ;;
+  ps)
+    [[ "$maintenance_override" = false ]] || exit 94
+    printf 'container-%s\n' "${@: -1}"
+    ;;
+  exec)
+    [[ "$maintenance_override" = false ]] || exit 94
+    printf 'https://www.vemoi.me\n'
+    ;;
+  port)
+    [[ "$maintenance_override" = false ]] || exit 94
+    printf '127.0.0.1:3000\n'
+    ;;
   *) exit 97 ;;
 esac
 MOCK
@@ -135,14 +172,28 @@ export QR_KEY_INIT_IMAGE="ghcr.io/example/ticketing/qr-key-init@sha256:$digest"
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 assert_contains() { grep -F -- "$2" "$1" >/dev/null || fail "Expected '$2' in $1"; }
 assert_absent() { if grep -F -- "$2" "$1" >/dev/null; then fail "Unexpected '$2' in $1"; fi; }
+assert_before() {
+  local first_line second_line
+  first_line="$(grep -n -F -- "$2" "$1" | head -n 1 | cut -d: -f1)"
+  second_line="$(grep -n -F -- "$3" "$1" | head -n 1 | cut -d: -f1)"
+  [[ -n "$first_line" && -n "$second_line" && "$first_line" -lt "$second_line" ]] \
+    || fail "Expected '$2' before '$3' in $1"
+}
 
 run_case() {
   export TEST_SCENARIO="$1"
   expected_status="$2"
   export VPS_DEPLOY_PATH="$test_root/$TEST_SCENARIO"
   export TEST_COMMAND_LOG="$VPS_DEPLOY_PATH/commands.log"
+  export TEST_RUNTIME_ACTIVE_FILE="$VPS_DEPLOY_PATH/backend-active"
   mkdir -p "$VPS_DEPLOY_PATH/production"
   printf 'TEST_FIXTURE=not-a-production-secret\n' > "$VPS_DEPLOY_PATH/production/.env.vps"
+  if [[ "$TEST_SCENARIO" != missing-maintenance-override ]]; then
+    printf 'services: {}\n' > "$VPS_DEPLOY_PATH/production/docker-compose.vps.maintenance.yml"
+  fi
+  if [[ "$TEST_SCENARIO" = active-backend ]]; then
+    touch "$TEST_RUNTIME_ACTIVE_FILE"
+  fi
   # Match the VPS's original permissive umask. The deploy must secure new backups.
   set +e
   (umask 002; printf 'stdin-must-not-reach-child\n' | bash "$deploy_script") > "$VPS_DEPLOY_PATH/output.log" 2>&1
@@ -170,6 +221,21 @@ backup_files=("$VPS_DEPLOY_PATH"/backups/*.dump)
 [[ "${#backup_files[@]}" = 1 && -s "${backup_files[0]}" ]] || fail 'Expected one verified backup'
 [[ "$(stat -c %a "${backup_files[0]}")" = 600 ]] || fail 'Backup was not created mode 600'
 printf 'PASS: stdin-draining child reaches migration, startup and smoke; backup mode 600\n'
+
+run_case active-backend success
+assert_contains "$TEST_COMMAND_LOG" 'docker-compose.vps.maintenance.yml config -q'
+assert_contains "$TEST_COMMAND_LOG" 'docker-compose.vps.maintenance.yml run --rm --no-deps'
+assert_contains "$TEST_COMMAND_LOG" 'backend --migrate'
+assert_before "$TEST_COMMAND_LOG" 'docker-compose.vps.maintenance.yml config -q' ' stop '
+assert_before "$TEST_COMMAND_LOG" '--entrypoint /bin/sh backend' ' stop '
+[[ ! -f "$TEST_RUNTIME_ACTIVE_FILE" ]] || fail 'Active backend was not stopped'
+printf 'PASS: active backend permits maintenance preflight without a static IP collision\n'
+
+run_case missing-maintenance-override failure
+assert_contains "$TEST_COMMAND_LOG" 'docker-compose.vps.maintenance.yml config -q'
+assert_absent "$TEST_COMMAND_LOG" ' stop '
+assert_absent "$TEST_COMMAND_LOG" 'backend --migrate'
+printf 'PASS: missing maintenance override fails before downtime\n'
 
 run_case missing-pfx failure
 assert_absent "$TEST_COMMAND_LOG" ' stop '
@@ -207,4 +273,4 @@ run_case readiness-failure failure
 assert_contains "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready'
 printf 'PASS: failed API readiness prevents successful deployment\n'
 
-printf 'All 9 VPS deploy regression scenarios passed.\n'
+printf 'All 11 VPS deploy regression scenarios passed.\n'

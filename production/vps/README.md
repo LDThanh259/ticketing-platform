@@ -137,8 +137,9 @@ Docker không cần sudo. Không cần Telegram token cho cấu hình VPS này.
 
 Chuẩn bị sẵn `$VPS_DEPLOY_PATH/production/.env.vps` với DB ngoài và production
 secrets, cùng PFX ở thư mục cấu hình bởi
-`AUTH_SERVER_SIGNING_CERTIFICATE_DIRECTORY`. CI chỉ copy ba file Compose, script
-và hai file cấu hình Nginx/RabbitMQ; không ghi đè env, PFX hay Caddy trên server.
+`AUTH_SERVER_SIGNING_CERTIFICATE_DIRECTORY`. CI chỉ copy ba file Compose runtime,
+override maintenance, script và hai file cấu hình Nginx/RabbitMQ; không ghi đè env,
+PFX hay Caddy trên server.
 Thiếu env/PFX hoặc cấu hình sai thì job thất bại, không quay về env local.
 
 `vps/deploy.sh` dùng project name **`ticketing-platform`** để giữ nguyên volume của
@@ -172,6 +173,7 @@ docker compose --env-file production/.env.vps -p ticketing-vps \
   up -d --no-build --wait --wait-timeout 180 postgres redis rabbitmq
 docker compose --env-file production/.env.vps -p ticketing-vps \
   -f production/docker-compose.yml -f production/docker-compose.vps.yml \
+  -f production/docker-compose.vps.maintenance.yml \
   run --rm backend --migrate
 docker compose --env-file production/.env.vps -p ticketing-vps \
   -f production/docker-compose.yml -f production/docker-compose.vps.yml up -d --no-build
@@ -181,6 +183,11 @@ docker compose --env-file production/.env.vps -p ticketing-vps \
 migration. Không dùng `--wait` với các init container một lần vì chúng thoát 0 khi
 hoàn thành. API `--migrate` sử dụng migration path của ứng dụng và production guard;
 không thay bằng sửa SQL thủ công. QR init chỉ tạo khóa khi volume chưa có khóa.
+
+Override `docker-compose.vps.maintenance.yml` chỉ dành cho container backend tạm
+(kiểm tra PFX và `--migrate`). Nó bỏ IP tĩnh khỏi container tạm để tránh trùng
+`172.31.253.3` của API đang chạy. Không thêm override này vào `up` và không bật
+`--use-aliases` khi chạy container tạm; runtime tiếp tục giữ IP và DNS của API.
 
 `--migrate` cũng tạo/cập nhật các client OpenIddict theo cấu hình và tạo các scope
 còn thiếu, bao gồm `ticketing-bff` và `ticketing-api`. Callback của browser client

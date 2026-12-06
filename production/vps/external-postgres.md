@@ -76,13 +76,15 @@ cũ, restore sang DB mới rồi mới migrate và khởi động lại. Có th�
 Compose bằng `dc stop backend ticket-issuance-worker`. Chỉ chạy một migration runner:
 
 ```bash
-dc run --rm backend --migrate
+dc -f production/docker-compose.vps.maintenance.yml run --rm backend --migrate
 dc up -d --no-build
 dc ps
 curl -fsS https://tickets.example.com/health/ready
 ```
 
 Migration runner chờ các init tạo khóa/quyền volume hoàn thành. Không thêm `--no-deps`.
+Override maintenance chỉ thêm cho lệnh backend tạm để tránh trùng IP tĩnh của API;
+giữ `dc up` trên ba file runtime ban đầu.
 API readiness kiểm tra kết nối DB thật; kiểm tra worker healthy, đăng nhập, cập nhật
 ghế, thanh toán và nhận vé trước khi cho người dùng truy cập. TLS/firewall hoặc quyền
 DB sai sẽ làm migration/readiness thất bại; sửa nguyên nhân rồi chạy lại.
