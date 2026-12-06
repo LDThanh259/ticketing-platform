@@ -329,7 +329,9 @@ public class Program
         {
             if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Postgres")))
                 throw new InvalidOperationException("--migrate requires ConnectionStrings:Postgres.");
-            await BootstrapPersistenceAsync(app, force: true, seedIdentity: false);
+            // Production disables startup migrations, so the dedicated migration run
+            // must also provision the configured OpenIddict clients and scopes.
+            await BootstrapPersistenceAsync(app, force: true, seedIdentity: true);
             app.Logger.LogInformation("Migration-only run completed; exiting without starting the web host.");
             await app.DisposeAsync();
             return;

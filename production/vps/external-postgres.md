@@ -28,7 +28,8 @@ Các cấu hình media, bảo mật và giới hạn tài nguyên khác của VP
   `Root Certificate` trước khi deploy; không tắt xác minh để bỏ qua lỗi chứng thư.
 
 Nếu DB cũ có dữ liệu cần giữ, backup và restore sang server mới trước khi chuyển
-ứng dụng. Migration chỉ cập nhật schema, không tự chuyển dữ liệu từ volume local.
+ứng dụng. Migration cập nhật schema và seed client/scope OpenIddict theo cấu hình;
+không tự chuyển dữ liệu từ volume local.
 Giữ cùng release khi backup/restore và kiểm tra số liệu trước khi mở ghi trên DB mới.
 
 ## Biến môi trường
@@ -85,6 +86,11 @@ Migration runner chờ các init tạo khóa/quyền volume hoàn thành. Không
 API readiness kiểm tra kết nối DB thật; kiểm tra worker healthy, đăng nhập, cập nhật
 ghế, thanh toán và nhận vé trước khi cho người dùng truy cập. TLS/firewall hoặc quyền
 DB sai sẽ làm migration/readiness thất bại; sửa nguyên nhân rồi chạy lại.
+
+`--migrate` phải chạy bằng image backend của release mới để tạo/cập nhật
+`ticketing-bff` với callback suy ra từ `PUBLIC_URL`. API giữ startup migration tắt.
+Sau deploy, chạy thêm [kiểm tra client đăng nhập](README.md#kiểm-tra-lỗi-client-đăng-nhập);
+health/readiness thành công chưa xác nhận client OpenIddict đã được đăng ký.
 
 Nếu cùng project đã có container `postgres` local từ lần deploy trước, profile không
 tự dừng container đang chạy. Sau khi xác nhận dữ liệu đã chuyển và API/worker dùng

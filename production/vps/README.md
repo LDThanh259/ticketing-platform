@@ -182,6 +182,43 @@ migration. Không dùng `--wait` với các init container một lần vì chún
 hoàn thành. API `--migrate` sử dụng migration path của ứng dụng và production guard;
 không thay bằng sửa SQL thủ công. QR init chỉ tạo khóa khi volume chưa có khóa.
 
+`--migrate` cũng tạo/cập nhật các client OpenIddict theo cấu hình và tạo các scope
+còn thiếu, bao gồm `ticketing-bff` và `ticketing-api`. Callback của browser client
+được suy ra từ `PUBLIC_URL` (`https://<domain>/auth/callback`). Chạy lại không tạo
+client trùng. API vẫn giữ `Migrations__ApplyOnStartup=false`; bước migration riêng
+phải hoàn thành trước khi API bắt đầu phục vụ request.
+
+### Kiểm tra lỗi client đăng nhập
+
+Nếu `/connect/authorize` báo `The specified 'client_id' is invalid` với
+`ticketing-bff`, database có thể chưa được seed client. Các image cũ chỉ migrate
+schema khi chạy `--migrate`: cần build/deploy backend chứa bản sửa seed, rồi chạy
+quy trình backup/migrate của release mới. Chạy lại image cũ không bổ sung client.
+Với deployment CI đang có, giữ project `ticketing-platform` và đủ ba file Compose
+như trong `deploy.sh`.
+
+Sau deploy, chạy lệnh dưới với domain đã đặt trong `PUBLIC_URL`. Yêu cầu không có
+cookie này phải trả `302` tới trang `/auth`, xác nhận client, callback, scope và
+proxy `/connect/` hợp lệ. Không thêm `-L`, vì cần xem phản hồi của endpoint authorize.
+
+```bash
+public_url=https://tickets.example.com
+curl --silent --show-error --fail-with-body \
+  --dump-header - --output /dev/null --get \
+  "$public_url/connect/authorize" \
+  --data-urlencode 'client_id=ticketing-bff' \
+  --data-urlencode "redirect_uri=$public_url/auth/callback" \
+  --data-urlencode 'response_type=code' \
+  --data-urlencode 'scope=openid profile email offline_access ticketing-api' \
+  --data-urlencode 'state=deployment-smoke' \
+  --data-urlencode 'code_challenge=0123456789012345678901234567890123456789012' \
+  --data-urlencode 'code_challenge_method=S256'
+```
+
+Đây là kiểm tra đăng ký client trước đăng nhập; vẫn cần kiểm thử đăng nhập/MFA thực
+tế. Nếu nhận `200` kèm HTML SPA, kiểm tra image/cấu hình Nginx đã chuyển tiếp
+`/connect/` và `/.well-known/` tới backend.
+
 ## HTTPS và kiểm tra
 
 Cài Caddy trên host, sửa domain trong `Caddyfile.example` rồi dùng làm cấu hình
