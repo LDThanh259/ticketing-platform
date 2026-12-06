@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Ticketing.Api;
 using Ticketing.Api.Tests;
+using Ticketing.Identity;
+using Ticketing.Identity.Domain;
 using Ticketing.Identity.Infrastructure;
 using Xunit;
 
@@ -172,6 +177,117 @@ public class MfaPrivilegedPolicyTests : IClassFixture<WebApplicationFactory<Prog
         var res = await client.GetAsync("/api/v1/identity/users");
 
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Forbidden)]
+    public async Task PrivilegedMfaOptional_PasswordOnlyAdmin_StillRequiresPermission(
+        bool hasPermission, HttpStatusCode expectedStatus)
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Identity:Mfa:Enabled", "true");
+            builder.UseSetting("Identity:Mfa:RequireForPrivilegedActions", "false");
+        });
+        if (hasPermission)
+            await SeedAdminPermissionAsync(factory, "identity.roles.manage.global");
+        else
+            factory.Services.GetRequiredService<InMemoryUserStore>()
+                .Seed(ActorId, "active", externalSubject: ExternalSubject);
+
+        using var client = factory.CreateClient();
+        var secret = await TestSessionFactory.CreateSessionWithIdTokenAsync(factory, ActorId,
+            new Dictionary<string, object?>
+            {
+                ["sub"] = ExternalSubject,
+                ["roles"] = new[] { "admin" },
+                ["amr"] = new[] { "pwd" }
+            });
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}");
+
+        using var response = await client.GetAsync("/api/v1/identity/roles");
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PrivilegedMfaOptional_Anonymous_IsRejected_401()
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Identity:Mfa:Enabled", "true");
+            builder.UseSetting("Identity:Mfa:RequireForPrivilegedActions", "false");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/v1/identity/roles");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task MfaPolicyBypass_StillDoesNotSatisfyUnauthenticatedRequirement(
+        bool enabled, bool requireForPrivilegedActions)
+    {
+        var requirement = new PrivilegedMfaRequirement();
+        var context = new AuthorizationHandlerContext(
+            [requirement], new ClaimsPrincipal(new ClaimsIdentity()), null);
+        var handler = new PrivilegedMfaAuthorizationHandler(
+            new MfaOptions { Enabled = enabled, RequireForPrivilegedActions = requireForPrivilegedActions },
+            NullLogger<PrivilegedMfaAuthorizationHandler>.Instance);
+
+        await handler.HandleAsync(context);
+
+        Assert.False(context.HasSucceeded);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public async Task Session_MfaRequirementReflectsConfiguration_WhileEvidenceRemainsAccurate(
+        bool enabled, bool requireForPrivilegedActions, bool expectedRequirement)
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Identity:Mfa:Enabled", enabled.ToString());
+            builder.UseSetting("Identity:Mfa:RequireForPrivilegedActions", requireForPrivilegedActions.ToString());
+        });
+        await SeedAdminPermissionAsync(factory, "identity.roles.manage.global");
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+
+        var passwordSecret = await TestSessionFactory.CreateSessionWithIdTokenAsync(factory, ActorId,
+            new Dictionary<string, object?>
+            {
+                ["sub"] = ExternalSubject,
+                ["roles"] = new[] { "admin" },
+                ["amr"] = new[] { "pwd" }
+            });
+        var strongSecret = await TestSessionFactory.CreateMfaOidcSessionAsync(factory, ActorId);
+
+        foreach (var (secret, authenticated, isMfa) in new[]
+        {
+            (passwordSecret, true, false),
+            (strongSecret, true, true),
+            ((string?)null, false, false)
+        })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/session");
+            if (secret is not null)
+                request.Headers.Add("Cookie", $"ticketing_session={secret}");
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var session = document.RootElement.GetProperty("data");
+            Assert.Equal(authenticated, session.GetProperty("authenticated").GetBoolean());
+            Assert.Equal(expectedRequirement, session.GetProperty("privilegedMfaRequired").GetBoolean());
+            Assert.Equal(isMfa, session.GetProperty("isMfa").GetBoolean());
+        }
     }
 
     /// <summary>Bằng chứng âm tính: bearer JWT TỰ KÝ khai admin + acr/amr phải bị 401

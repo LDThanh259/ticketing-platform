@@ -5,6 +5,12 @@ on:
     branches: ["main", "master"]
   pull_request:
     branches: ["main", "master"]
+  workflow_dispatch:
+    inputs:
+      rebuild_images:
+        description: Rebuild runtime images for a base/package security refresh
+        type: boolean
+        default: false
 
 jobs:
   build-backend:
@@ -370,6 +376,9 @@ jobs:
 
   verify-integration:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     needs: [build-backend, backend-full-postgres, build-frontend, security-scans, migrate-foundation]
     timeout-minutes: 20
     env:
@@ -386,6 +395,9 @@ jobs:
       MEDIA_STORAGE_PROVIDER: Local
     steps:
       - uses: actions/checkout@v5
+
+      - name: Verify runtime image selection
+        run: python3 -m unittest discover -s scripts/tests -p test_runtime_images.py -v
 
       - name: Verify VPS deploy failure handling
         shell: bash
@@ -407,6 +419,7 @@ jobs:
             -f production/docker-compose.vps.external-db.yml)
           docker compose "${compose_args[@]}" config -q
           docker compose "${compose_args[@]}" -f production/docker-compose.vps.maintenance.yml config -q
+          python3 production/vps/tests/test-auth-routing.py
 
       - name: Set up Node
         uses: actions/setup-node@v5
@@ -420,109 +433,120 @@ jobs:
           echo "::add-mask::$redis_password"
           printf 'REDIS_PASSWORD=%s\n' "$redis_password" >> "$GITHUB_ENV"
 
-      - name: Build and start integrated environment
+      - name: Log in to GHCR for verified runtime reuse
+        if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Select or build only changed runtime inputs for integration
+        env:
+          FORCE_REBUILD: ${{ inputs.rebuild_images || false }}
+          FORK_PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork || false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          force=()
+          if [[ "$FORCE_REBUILD" == true ]]; then force=(--force); fi
+          # Fork PRs never require package access or write fingerprint cache tags.
+          # Their locally built images are only exercised by the integration job.
+          if [[ "$FORK_PULL_REQUEST" == true ]]; then force+=(--local); fi
+          python3 scripts/runtime-images.py prepare \
+            --repository "ghcr.io/${GITHUB_REPOSITORY,,}" --revision "$GITHUB_SHA" \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --manifest integration-runtime-images.json --compose integration-runtime-compose.json \
+            --github-env "$GITHUB_ENV" "${force[@]}"
+
+      - name: Start integrated environment without rebuilding selected images
         run: |
           docker compose version
-          docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml config -q
-          docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml up -d --build
+          docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml -f integration-runtime-compose.json config -q
+          docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml -f integration-runtime-compose.json up -d --no-build
 
       - name: Run real smoke checks
         run: node scripts/smoke.mjs
 
+      # Publish exactly the images exercised above. Only new images need an
+      # archive; reused candidates already have verified immutable registry refs.
+      - name: Save integration-tested image candidates
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/runtime-images.py save --manifest integration-runtime-images.json
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          # Keep the run ID stable when only a failed publish job is retried:
+          # the successful integration job's original artifact remains valid.
+          name: runtime-candidates-${{ github.run_id }}
+          path: |
+            integration-runtime-images.json
+            runtime-candidate-images.tar
+          compression-level: 1
+          if-no-files-found: error
+          overwrite: true
+
       - name: Show integration logs on failure
-        if: failure()
-        run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml logs --no-color
+        if: failure() && hashFiles('integration-runtime-compose.json') != ''
+        run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml -f integration-runtime-compose.json logs --no-color
 
       - name: Tear down integrated environment
-        if: always()
-        run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml down -v
+        if: always() && hashFiles('integration-runtime-compose.json') != ''
+        run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml -f integration-runtime-compose.json down -v
 
   publish-images:
-    name: Build, scan, and publish all images
-    if: github.event_name == 'push'
+    name: Scan and publish changed runtime images; verify reuse metadata
+    if: github.event_name != 'pull_request'
     needs: [verify-integration, security-scans, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation]
     runs-on: ubuntu-latest
+    concurrency:
+      group: runtime-images-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
     outputs:
-      api_image_digest: ${{ steps.publish-api.outputs.digest }}
-      worker_image_digest: ${{ steps.publish-worker.outputs.digest }}
-      frontend_image_digest: ${{ steps.publish-frontend.outputs.digest }}
-      qr_key_init_image_digest: ${{ steps.publish-qr-key-init.outputs.digest }}
+      api_image_digest: ${{ steps.publish.outputs.api_image_digest }}
+      api_image_sha: ${{ steps.publish.outputs.api_image_sha }}
+      worker_image_digest: ${{ steps.publish.outputs.worker_image_digest }}
+      worker_image_sha: ${{ steps.publish.outputs.worker_image_sha }}
+      frontend_image_digest: ${{ steps.publish.outputs.frontend_image_digest }}
+      frontend_image_sha: ${{ steps.publish.outputs.frontend_image_sha }}
+      qr_key_init_image_digest: ${{ steps.publish.outputs.qr_key_init_image_digest }}
+      qr_key_init_image_sha: ${{ steps.publish.outputs.qr_key_init_image_sha }}
     steps:
       - uses: actions/checkout@v5
 
-      # Ba runtime image và một QR init image đều được build từ cùng release:
-      #   api     — host HTTP (target mặc định `final`)
-      #   worker  — chỉ chạy consumer payment.confirmed (target riêng)
-      #   frontend— nginx serve SPA, bake VITE_API_BASE_URL="" (same-origin)
-      - name: Build API image by commit SHA
-        run: >-
-          docker build
-          --file production/backend/Dockerfile
-          --target final
-          --build-arg GIT_SHA=${GITHUB_SHA}
-          --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          --tag ticketing-api:${GITHUB_SHA}
-          .
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build ticket issuance worker image by commit SHA
-        run: >-
-          docker build
-          --file production/backend/Dockerfile
-          --target ticket-issuance-worker
-          --build-arg GIT_SHA=${GITHUB_SHA}
-          --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          --tag ticketing-ticket-issuance-worker:${GITHUB_SHA}
-          .
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-candidates-${{ github.run_id }}
 
-      - name: Build frontend image by commit SHA
-        run: >-
-          docker build
-          --file production/frontend/Dockerfile
-          --build-arg GIT_SHA=${GITHUB_SHA}
-          --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          --tag ticketing-frontend:${GITHUB_SHA}
-          .
-
-      - name: Build QR signing key init image by commit SHA
-        run: >-
-          docker build
-          --file production/backend/qr-key-init.Dockerfile
-          --build-arg GIT_SHA=${GITHUB_SHA}
-          --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
-          --tag ticketing-qr-key-init:${GITHUB_SHA}
-          .
-
-      - name: Verify image source, revision labels, and runtime SHA
-        shell: bash
+      # Never rebuild after integration: verify and scan those exact candidates.
+      - name: Load and verify integration-tested image candidates
+        id: prepare
         run: |
-          set -euo pipefail
-          for image in ticketing-api ticketing-ticket-issuance-worker ticketing-frontend ticketing-qr-key-init; do
-            image_source="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .Config.Labels "org.opencontainers.image.source"}}')"
-            image_sha="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .Config.Labels "org.opencontainers.image.revision"}}')"
-            image_env="$(docker image inspect "$image:$GITHUB_SHA" --format='{{range .Config.Env}}{{println .}}{{end}}' | grep -Fx "GIT_SHA=$GITHUB_SHA")"
-            test "$image_source" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-            test "$image_sha" = "$GITHUB_SHA"
-            test -n "$image_env"
-            echo "$image: source + revision labels + GIT_SHA env verified"
-          done
+          mv integration-runtime-images.json runtime-images.json
+          python3 scripts/runtime-images.py restore --manifest runtime-images.json --outputs "$GITHUB_OUTPUT"
 
-      - name: Scan API image
+      # Reused images are scanned too: matching source inputs do not imply a fresh CVE scan.
+      - name: Scan api image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ticketing-api:${{ github.sha }}
+          image-ref: ${{ steps.prepare.outputs.api_image_digest }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: '1'
 
-      - name: Scan ticket issuance worker image
+      - name: Scan worker image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ticketing-ticket-issuance-worker:${{ github.sha }}
+          image-ref: ${{ steps.prepare.outputs.worker_image_digest }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: '1'
@@ -531,88 +555,34 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ticketing-frontend:${{ github.sha }}
+          image-ref: ${{ steps.prepare.outputs.frontend_image_digest }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: '1'
 
-      - name: Scan QR signing key init image
+      - name: Scan qr_key_init image
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ticketing-qr-key-init:${{ github.sha }}
+          image-ref: ${{ steps.prepare.outputs.qr_key_init_image_digest }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: '1'
 
-      - name: Log in to GHCR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN"
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish built components and record immutable release manifest
+        id: publish
+        run: python3 scripts/runtime-images.py publish --manifest runtime-images.json --outputs "$GITHUB_OUTPUT"
 
-      # Mỗi image là MỘT package riêng (GHCR coi tên repository là package, không
-      # phải tag) và tên package = tên service trong compose: backend,
-      # ticket-issuance-worker, frontend. Nếu push chung một tên, tag của chúng sẽ
-      # lẫn vào cùng một package.
-      - name: Publish API image to GHCR
-        id: publish-api
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/backend"
-          docker tag "ticketing-api:$GITHUB_SHA" "$image:$GITHUB_SHA"
-          docker push "$image:$GITHUB_SHA"
-          digest="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .RepoDigests 0}}')"
-          digest="${image}@${digest#*@}"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish ticket issuance worker image to GHCR
-        id: publish-worker
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/ticket-issuance-worker"
-          docker tag "ticketing-ticket-issuance-worker:$GITHUB_SHA" "$image:$GITHUB_SHA"
-          docker push "$image:$GITHUB_SHA"
-          digest="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .RepoDigests 0}}')"
-          digest="${image}@${digest#*@}"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish frontend image to GHCR
-        id: publish-frontend
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/frontend"
-          docker tag "ticketing-frontend:$GITHUB_SHA" "$image:$GITHUB_SHA"
-          docker push "$image:$GITHUB_SHA"
-          digest="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .RepoDigests 0}}')"
-          digest="${image}@${digest#*@}"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish QR signing key init image to GHCR
-        id: publish-qr-key-init
-        shell: bash
-        run: |
-          set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/qr-key-init"
-          docker tag "ticketing-qr-key-init:$GITHUB_SHA" "$image:$GITHUB_SHA"
-          docker push "$image:$GITHUB_SHA"
-          digest="$(docker image inspect "$image:$GITHUB_SHA" --format='{{index .RepoDigests 0}}')"
-          digest="${image}@${digest#*@}"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published $image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-images-${{ github.sha }}
+          path: runtime-images.json
+          if-no-files-found: error
+          overwrite: true
 
   deploy-vps-compose:
     name: Deploy image digests to production VPS
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.DEPLOY_PRODUCTION == 'true'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.DEPLOY_PRODUCTION == 'true'
     needs: [publish-images]
     runs-on: ubuntu-latest
     environment: production
@@ -666,7 +636,11 @@ jobs:
           TICKET_ISSUANCE_WORKER_IMAGE: ${{ needs.publish-images.outputs.worker_image_digest }}
           FRONTEND_IMAGE: ${{ needs.publish-images.outputs.frontend_image_digest }}
           QR_KEY_INIT_IMAGE: ${{ needs.publish-images.outputs.qr_key_init_image_digest }}
-          GIT_SHA: ${{ github.sha }}
+          RELEASE_GIT_SHA: ${{ github.sha }}
+          API_GIT_SHA: ${{ needs.publish-images.outputs.api_image_sha }}
+          WORKER_GIT_SHA: ${{ needs.publish-images.outputs.worker_image_sha }}
+          FRONTEND_GIT_SHA: ${{ needs.publish-images.outputs.frontend_image_sha }}
+          QR_KEY_INIT_GIT_SHA: ${{ needs.publish-images.outputs.qr_key_init_image_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -674,8 +648,9 @@ jobs:
           test -n "$TICKET_ISSUANCE_WORKER_IMAGE" && test -n "$FRONTEND_IMAGE" && test -n "$QR_KEY_INIT_IMAGE"
           printf -v login_command 'docker login ghcr.io --username %q --password-stdin' "$GHCR_USERNAME"
           printf '%s' "$GHCR_PULL_TOKEN" | ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$login_command"
-          printf -v remote_command 'VPS_DEPLOY_PATH=%q API_IMAGE=%q TICKET_ISSUANCE_WORKER_IMAGE=%q FRONTEND_IMAGE=%q QR_KEY_INIT_IMAGE=%q GIT_SHA=%q bash %q' \
-            "$VPS_DEPLOY_PATH" "$API_IMAGE" "$TICKET_ISSUANCE_WORKER_IMAGE" "$FRONTEND_IMAGE" "$QR_KEY_INIT_IMAGE" "$GIT_SHA" \
+          printf -v remote_command 'VPS_DEPLOY_PATH=%q API_IMAGE=%q TICKET_ISSUANCE_WORKER_IMAGE=%q FRONTEND_IMAGE=%q QR_KEY_INIT_IMAGE=%q RELEASE_GIT_SHA=%q API_GIT_SHA=%q WORKER_GIT_SHA=%q FRONTEND_GIT_SHA=%q QR_KEY_INIT_GIT_SHA=%q bash %q' \
+            "$VPS_DEPLOY_PATH" "$API_IMAGE" "$TICKET_ISSUANCE_WORKER_IMAGE" "$FRONTEND_IMAGE" "$QR_KEY_INIT_IMAGE" \
+            "$RELEASE_GIT_SHA" "$API_GIT_SHA" "$WORKER_GIT_SHA" "$FRONTEND_GIT_SHA" "$QR_KEY_INIT_GIT_SHA" \
             "$VPS_DEPLOY_PATH/production/vps/deploy.sh"
           # The script is a remote file; child commands cannot consume its source.
           ssh -n -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_command"

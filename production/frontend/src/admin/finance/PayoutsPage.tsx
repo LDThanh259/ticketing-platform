@@ -31,7 +31,7 @@ const labels: Record<string, string> = {
 };
 
 export function PayoutsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, session } = useAuth();
   const [params, setParams] = useSearchParams();
   const eventMode =
     params.get('scope') === 'event' || (!params.get('orderId') && params.get('scope') !== 'order');
@@ -96,7 +96,7 @@ export function PayoutsPage() {
       setConfirmed(false);
       setNotice('Đã cập nhật trạng thái chi trả.');
     } catch (e) {
-      setError(operationError(e));
+      setError(operationError(e, session));
     } finally {
       locked.current = false;
       setBusy(false);

@@ -132,6 +132,7 @@ public class SessionController : ControllerBase
         var evidence = principal is not null ? AuthenticationStrengthEvaluator.Evaluate(principal, _mfaOptions) : null;
         var amr = principal?.FindAll("amr").Select(c => c.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? Array.Empty<string>();
         var acr = principal?.FindFirstValue("acr");
+        var privilegedMfaRequired = _mfaOptions.Enabled && _mfaOptions.RequireForPrivilegedActions;
 
         object payloadData = authenticated
             ? new
@@ -139,7 +140,7 @@ public class SessionController : ControllerBase
                 authenticated = true,
                 authStrength = session.AuthStrength,
                 isMfa = evidence?.IsStrong ?? false,
-                privilegedMfaRequired = _mfaOptions.Enabled,
+                privilegedMfaRequired,
                 amr,
                 acr,
                 subject = principal?.FindFirstValue("sub") ?? session.UserId?.ToString("n"),
@@ -155,7 +156,7 @@ public class SessionController : ControllerBase
                 authenticated = false,
                 authStrength = "guest",
                 isMfa = false,
-                privilegedMfaRequired = _mfaOptions.Enabled,
+                privilegedMfaRequired,
                 amr = Array.Empty<string>(),
                 acr = (string?)null,
                 guest = new { id = session.GuestId?.ToString("n"), expiresAt = session.ExpiresAt },

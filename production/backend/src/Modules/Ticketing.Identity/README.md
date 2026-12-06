@@ -140,6 +140,10 @@ Hệ thống permission (seed mặc định) — nhóm `identity.*`:
   "RequireValidJwt": true,
   "InvalidateLegacySessionsOnStartup": true,
   "BootstrapAdminEmail": "admin1@example.com",
+  "Mfa": {
+    "Enabled": true,
+    "RequireForPrivilegedActions": true
+  },
   "RateLimit": { "...": "..." }
 }
 ```
@@ -147,6 +151,15 @@ Hệ thống permission (seed mặc định) — nhóm `identity.*`:
 Set `AuthServer:NotificationServiceClientSecret` to register the confidential
 `ticketing-notification-service` client. It can request `ticketing-api` and
 `notification.internal.send`; without the secret, that service credential is not created.
+
+`Identity:Mfa:Enabled` keeps account MFA available and must remain `true` outside
+Development. `RequireForPrivilegedActions` separately controls whether endpoints
+with the `PrivilegedMfa` policy require strong `acr`/`amr` evidence (default `true`).
+Setting only the latter to `false` does not bypass authentication, permissions,
+organization scope, or the login challenge for an account enrolled in 2FA.
+`GET /api/v1/session` reports the effective `privilegedMfaRequired` policy separately
+from the current session's actual `isMfa` evidence; clients must not invent MFA
+claims or interpret disabled enforcement as strong authentication.
 
 ## Kiến trúc lưu trữ
 

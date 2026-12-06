@@ -35,6 +35,7 @@ export const adminRoutes: (AppRoute & {
   roleName?: string;
   group?: AdminNavGroup;
   authenticatedOnly?: boolean;
+  requirePrivilegedMfa?: boolean;
 })[] = [
   {
     name: 'Tổng quan',
@@ -58,6 +59,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'wallet',
     group: 'Vận hành',
     component: PaymentReviewPage,
+    requirePrivilegedMfa: true,
     permissionKey: 'financial.payments.review.global',
   },
   {
@@ -78,7 +80,7 @@ export const adminRoutes: (AppRoute & {
   },
   {
     name: 'Hàng chờ sự kiện', path: 'outbox', icon: 'audit', group: 'Hệ thống',
-    component: OutboxPage, roleName: 'admin',
+    component: OutboxPage, roleName: 'admin', requirePrivilegedMfa: true,
   },
   {
     name: 'Người dùng',
@@ -86,6 +88,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'users',
     group: 'Vận hành',
     component: UsersPage,
+    requirePrivilegedMfa: true,
     permissionKey: 'identity.users.read.global',
   },
   {
@@ -94,6 +97,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'shield',
     group: 'Hệ thống',
     component: RolesPage,
+    requirePrivilegedMfa: true,
     permissionKey: 'identity.roles.manage.global',
   },
   {
@@ -102,6 +106,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'key',
     group: 'Hệ thống',
     component: PermissionsPage,
+    requirePrivilegedMfa: true,
     permissionKey: 'identity.permissions.manage.global',
   },
   {
@@ -118,6 +123,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'userCog',
     group: 'Hệ thống',
     component: OrgMembersPage,
+    requirePrivilegedMfa: true,
     permissionKeys: [
       'identity.users.read.org',
       'identity.roles.manage.org',
@@ -131,6 +137,7 @@ export const adminRoutes: (AppRoute & {
     icon: 'audit',
     group: 'Hệ thống',
     component: AuditLogsPage,
+    requirePrivilegedMfa: true,
     permissionKey: 'identity.audit.read.global',
     secondary: true,
   },
@@ -186,4 +193,5 @@ export const adminRoutes: (AppRoute & {
   roleName?: string;
   group?: AdminNavGroup;
   authenticatedOnly?: boolean;
+  requirePrivilegedMfa?: boolean;
 })[];

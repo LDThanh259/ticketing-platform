@@ -173,9 +173,9 @@ export function App() {
           <Route path="/admin" element={<ProtectedRoute area="admin" />}>
             <Route element={<AdminLayout />}>
               <Route index element={<AdminIndex />} />
-              {adminRoutes.map(({ path, component: Page, permissionKey, permissionKeys, roleName }) => (
+              {adminRoutes.map(({ path, component: Page, permissionKey, permissionKeys, roleName, requirePrivilegedMfa }) => (
                 <Route key={path} path={path} element={
-                  <ProtectedRoute permissionKey={permissionKey} permissionKeys={permissionKeys} roleName={roleName}><Page /></ProtectedRoute>
+                  <ProtectedRoute permissionKey={permissionKey} permissionKeys={permissionKeys} roleName={roleName} requirePrivilegedMfa={requirePrivilegedMfa}><Page /></ProtectedRoute>
                 } />
               ))}
             </Route>
@@ -211,7 +211,7 @@ export function App() {
                 <Route path="tickets" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventTicketsPage /></ProtectedRoute>} />
                 <Route path="promotions" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="promotions" /></ProtectedRoute>} />
                 <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventFinancePage /></ProtectedRoute>} />
-                <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage"><OrganizerGatesPage /></ProtectedRoute>} />
+                <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage" requirePrivilegedMfa><OrganizerGatesPage /></ProtectedRoute>} />
                 <Route path="team" element={<ProtectedRoute permissionKeys={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']}><EventTeamPage /></ProtectedRoute>} />
                 <Route path="settings" element={<ProtectedRoute permissionKey="catalog.events.update"><EventSettingsRedirect /></ProtectedRoute>} />
                 <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />

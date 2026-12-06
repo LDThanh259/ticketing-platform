@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -8,8 +8,12 @@ const state = vi.hoisted(() => ({
   isLoading: false,
   isAuthenticated: false,
   sessionError: null as unknown,
-  session: { permissions: [] as string[], roles: [] as string[] },
+  session: {
+    permissions: [] as string[], roles: [] as string[],
+    isMfa: true as boolean | undefined, privilegedMfaRequired: true as boolean | undefined,
+  },
   reloadSession: vi.fn(async () => {}),
+  logout: vi.fn(async () => true),
   crash: false,
 }));
 vi.mock('./shared/auth', () => ({
@@ -17,7 +21,7 @@ vi.mock('./shared/auth', () => ({
     ...state,
     hasPermission: (key: string) => state.session.permissions.includes(key),
     hasRole: (role: string) => state.session.roles.includes(role),
-    logout: vi.fn(async () => {}),
+    logout: state.logout,
     rateLimited: { isRateLimited: false },
   }),
 }));
@@ -132,16 +136,17 @@ function open(path: string) {
 }
 function signIn(permissions: string[] = [], roles: string[] = []) {
   state.isAuthenticated = true;
-  state.session = { permissions, roles };
+  state.session = { permissions, roles, isMfa: true, privilegedMfaRequired: true };
 }
 
 beforeEach(() => {
   state.isLoading = false;
   state.isAuthenticated = false;
   state.sessionError = null;
-  state.session = { permissions: [], roles: [] };
+  state.session = { permissions: [], roles: [], isMfa: true, privilegedMfaRequired: true };
   state.crash = false;
   vi.clearAllMocks();
+  state.logout.mockResolvedValue(true);
 });
 afterEach(() => {
   cleanup();
@@ -262,7 +267,7 @@ describe('real application route matching', () => {
 
   it('does not mount privileged chrome or content before session resolution', () => {
     state.isAuthenticated = false;
-    state.session = { permissions: ['identity.users.read.global'], roles: ['admin'] };
+    state.session = { permissions: ['identity.users.read.global'], roles: ['admin'], isMfa: true, privilegedMfaRequired: true };
     state.isLoading = true;
     const view = open('/admin/users');
     expect(screen.getByText('Đang kiểm tra phiên...')).toBeInTheDocument();
@@ -328,6 +333,73 @@ describe('real application route matching', () => {
     expect(screen.getByText('Users page')).toBeInTheDocument();
   });
 
+  it.each(adminRoutes.filter((route) => route.requirePrivilegedMfa))(
+    'shows MFA guidance before mounting privileged API content at $path',
+    ({ path, permissionKey, permissionKeys, roleName }) => {
+      signIn(permissionKey ? [permissionKey] : permissionKeys?.slice(0, 1), roleName ? [roleName] : []);
+      state.session.isMfa = false;
+
+      open(`/admin/${path}`);
+
+      expect(screen.getByRole('heading', { name: 'Cần xác thực hai bước' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Thiết lập xác thực hai bước' }))
+        .toHaveAttribute('href', '/account/security/two-factor/setup');
+      expect(screen.queryByRole('heading', { name: '403 — Không có quyền truy cập' })).not.toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    { required: true, isMfa: false, allowed: false },
+    { required: undefined, isMfa: false, allowed: false },
+    { required: true, isMfa: undefined, allowed: false },
+    { required: false, isMfa: false, allowed: true },
+    { required: true, isMfa: true, allowed: true },
+    { required: undefined, isMfa: true, allowed: true },
+  ])('uses session MFA policy $required and evidence $isMfa for privileged routes', ({ required, isMfa, allowed }) => {
+    signIn(['identity.roles.manage.global']);
+    state.session.privilegedMfaRequired = required;
+    state.session.isMfa = isMfa;
+
+    open('/admin/roles');
+
+    expect(screen.queryByRole('heading', { name: 'Roles page' }) !== null).toBe(allowed);
+    expect(screen.queryByRole('heading', { name: 'Cần xác thực hai bước' }) !== null).toBe(!allowed);
+  });
+
+  it.each([true, false])('checks permissions before MFA guidance when policy is %s', (required) => {
+    signIn(['identity.users.read.org'], ['admin']);
+    state.session.isMfa = false;
+    state.session.privilegedMfaRequired = required;
+
+    open('/admin/roles');
+
+    expect(screen.getByText('403 — Không có quyền truy cập')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Cần xác thực hai bước' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the MFA read gate scoped to the corresponding protected APIs', () => {
+    expect(adminRoutes.filter((route) => route.requirePrivilegedMfa).map((route) => route.path).sort())
+      .toEqual(['audit', 'orgs', 'outbox', 'payment-review', 'permissions', 'roles', 'users']);
+  });
+
+  it('logs out only on request and preserves the privileged destination for a new MFA login', async () => {
+    signIn(['identity.roles.manage.global']);
+    state.session.isMfa = false;
+    state.logout.mockImplementationOnce(async () => {
+      state.isAuthenticated = false;
+      return true;
+    });
+    open('/admin/roles?scope=global#list');
+    expect(state.logout).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất và đăng nhập lại' }));
+
+    await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(
+      '/auth?redirect=%2Fadmin%2Froles%3Fscope%3Dglobal%23list'
+    ));
+    expect(state.logout).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['/my-events', 'catalog.events.read.own', 'My events'],
     ['/create', 'catalog.events.create', 'Event editor'],
@@ -345,6 +417,7 @@ describe('real application route matching', () => {
 
   it('allows a buyer account without organizer or admin permissions', () => {
     signIn([], ['customer']);
+    state.session.isMfa = false;
     open('/account/security');
     expect(screen.getByRole('heading', { name: 'Account security' })).toBeInTheDocument();
   });

@@ -58,7 +58,7 @@ function reconciliationNotice(outcome?: string, providerStatus?: string): string
 }
 
 export function OrdersPage({ eventId, organizerManagement = false }: { eventId?: string; organizerManagement?: boolean }) {
-  const { hasPermission } = useAuth();
+  const { hasPermission, session } = useAuth();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') ?? '');
   const q = params.get('q') ?? '';
@@ -205,7 +205,7 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
       );
       await load();
     } catch (e) {
-      setError(operationError(e));
+      setError(operationError(e, session));
     } finally {
       locked.current = false;
       setBusy(false);

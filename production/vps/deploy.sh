@@ -6,8 +6,12 @@ exec </dev/null
 trap 'echo "VPS deployment failed at line $LINENO; release smoke did not pass." >&2' ERR
 
 : "${VPS_DEPLOY_PATH:?Set VPS_DEPLOY_PATH}"
-: "${GIT_SHA:?Set GIT_SHA}"
-[[ "$VPS_DEPLOY_PATH" = /* && "$GIT_SHA" =~ ^[a-f0-9]{40}$ ]]
+: "${RELEASE_GIT_SHA:?Set RELEASE_GIT_SHA to the configuration release commit}"
+[[ "$VPS_DEPLOY_PATH" = /* && "$RELEASE_GIT_SHA" =~ ^[a-f0-9]{40}$ ]]
+for variable in API_GIT_SHA WORKER_GIT_SHA FRONTEND_GIT_SHA QR_KEY_INIT_GIT_SHA; do
+  revision="${!variable:?Set every component source revision from the release manifest}"
+  [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "$variable must be a full source commit SHA." >&2; exit 1; }
+done
 for variable in API_IMAGE TICKET_ISSUANCE_WORKER_IMAGE FRONTEND_IMAGE QR_KEY_INIT_IMAGE; do
   image="${!variable:?Set all four release image digests}"
   if [[ ! "$image" =~ ^ghcr\.io/[a-z0-9_./-]+@sha256:[a-f0-9]{64}$ ]]; then
@@ -15,7 +19,10 @@ for variable in API_IMAGE TICKET_ISSUANCE_WORKER_IMAGE FRONTEND_IMAGE QR_KEY_INI
     exit 1
   fi
 done
-export API_IMAGE TICKET_ISSUANCE_WORKER_IMAGE FRONTEND_IMAGE QR_KEY_INIT_IMAGE GIT_SHA
+# GIT_SHA in the base Compose belongs to image code, not this config release.
+# The scoped override below gives each service its own original source revision.
+export API_IMAGE TICKET_ISSUANCE_WORKER_IMAGE FRONTEND_IMAGE QR_KEY_INIT_IMAGE
+export GIT_SHA="$API_GIT_SHA"
 export ASPNETCORE_ENVIRONMENT=Production DEPLOYMENT_TIER=production MIGRATIONS_APPLY_ON_STARTUP=false
 # Do not inherit local-db/extras profiles from a caller or dotenv file.
 export COMPOSE_PROFILES=
@@ -29,11 +36,46 @@ if [[ ! -s .env.vps ]]; then
 fi
 chmod 600 .env.vps
 
+mkdir -p "$VPS_DEPLOY_PATH/releases"
+chmod 700 "$VPS_DEPLOY_PATH/releases"
+release_override="$VPS_DEPLOY_PATH/releases/$RELEASE_GIT_SHA-images.yml"
+release_draft="$(mktemp "$VPS_DEPLOY_PATH/releases/.images-XXXXXXXX.partial")"
+cleanup_release_override() { rm -f -- "$release_draft"; }
+trap cleanup_release_override EXIT
+# Persist this credential-free override: Docker's Compose config_files label must
+# keep pointing at a real file after this process exits, including manual recovery.
+cat > "$release_draft" <<YAML
+services:
+  backend:
+    image: "$API_IMAGE"
+    environment:
+      GIT_SHA: "$API_GIT_SHA"
+    labels:
+      me.vemoi.release-revision: "$RELEASE_GIT_SHA"
+  ticket-issuance-worker:
+    image: "$TICKET_ISSUANCE_WORKER_IMAGE"
+    environment:
+      GIT_SHA: "$WORKER_GIT_SHA"
+    labels:
+      me.vemoi.release-revision: "$RELEASE_GIT_SHA"
+  frontend:
+    image: "$FRONTEND_IMAGE"
+    environment:
+      GIT_SHA: "$FRONTEND_GIT_SHA"
+    labels:
+      me.vemoi.release-revision: "$RELEASE_GIT_SHA"
+  qr-key-init:
+    image: "$QR_KEY_INIT_IMAGE"
+    environment:
+      GIT_SHA: "$QR_KEY_INIT_GIT_SHA"
+YAML
+mv "$release_draft" "$release_override"
+
 dc() {
   # Retain the existing project's persistent keys/media/broker volumes.
   docker compose --env-file .env.vps -p ticketing-platform \
     -f docker-compose.yml -f docker-compose.vps.yml \
-    -f docker-compose.vps.external-db.yml "$@"
+    -f docker-compose.vps.external-db.yml -f "$release_override" "$@"
 }
 
 dc_backend_maintenance() {
@@ -42,12 +84,25 @@ dc_backend_maintenance() {
   dc -f docker-compose.vps.maintenance.yml "$@"
 }
 
-echo "Validating external PostgreSQL VPS configuration for $GIT_SHA"
+echo "Validating external PostgreSQL VPS configuration release $RELEASE_GIT_SHA"
 # Never print rendered configuration: it contains production credentials.
 dc config -q
 dc_backend_maintenance config -q
 dc pull backend ticket-issuance-worker frontend qr-key-init \
   data-protection-keys-init auth-certificate-store-init redis rabbitmq db-backup
+
+# Validate the pulled immutable image metadata before overriding any container env.
+# This rejects a mismatched manifest instead of hiding it behind the new release SHA.
+for component in api worker frontend qr-key-init; do
+  case "$component" in
+    api) image="$API_IMAGE"; expected_sha="$API_GIT_SHA" ;;
+    worker) image="$TICKET_ISSUANCE_WORKER_IMAGE"; expected_sha="$WORKER_GIT_SHA" ;;
+    frontend) image="$FRONTEND_IMAGE"; expected_sha="$FRONTEND_GIT_SHA" ;;
+    qr-key-init) image="$QR_KEY_INIT_IMAGE"; expected_sha="$QR_KEY_INIT_GIT_SHA" ;;
+  esac
+  test "$(docker image inspect --format='{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$expected_sha"
+  docker image inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "$image" | grep -Fx "GIT_SHA=$expected_sha" >/dev/null
+done
 
 # Check the PFX as the actual application user before stopping a running release.
 dc_backend_maintenance run --rm --no-deps --pull never -T --interactive=false --entrypoint /bin/sh backend -ec \
@@ -58,7 +113,7 @@ dc_backend_maintenance run --rm --no-deps --pull never -T --interactive=false --
 dc stop backend ticket-issuance-worker
 mkdir -p "$VPS_DEPLOY_PATH/backups"
 chmod 700 "$VPS_DEPLOY_PATH/backups"
-backup_partial="$(mktemp --suffix=.dump.partial "$VPS_DEPLOY_PATH/backups/ticketing-before-$GIT_SHA-XXXXXXXX")"
+backup_partial="$(mktemp --suffix=.dump.partial "$VPS_DEPLOY_PATH/backups/ticketing-before-$RELEASE_GIT_SHA-XXXXXXXX")"
 echo "Backing up external PostgreSQL before migration"
 # The maintenance service uses the SAME dotenv interpolation/DB endpoint as the API.
 # Its password stays in container env, and stdin is explicitly disabled.
@@ -73,21 +128,23 @@ echo "External PostgreSQL backup verified: $backup_file"
 dc up -d --no-build --wait --wait-timeout 180 redis rabbitmq
 # Let Compose run the QR/key-permission init dependencies before the migration host.
 dc_backend_maintenance run --rm --pull never -T --interactive=false backend --migrate
-dc up -d --no-build backend ticket-issuance-worker frontend
+# Config-only releases must re-read container environment and bind-mounted config.
+dc up -d --no-build --force-recreate backend ticket-issuance-worker frontend
 
 for service in backend ticket-issuance-worker frontend; do
   case "$service" in
-    backend) expected_image="$API_IMAGE" ;;
-    ticket-issuance-worker) expected_image="$TICKET_ISSUANCE_WORKER_IMAGE" ;;
-    frontend) expected_image="$FRONTEND_IMAGE" ;;
+    backend) expected_image="$API_IMAGE"; expected_sha="$API_GIT_SHA" ;;
+    ticket-issuance-worker) expected_image="$TICKET_ISSUANCE_WORKER_IMAGE"; expected_sha="$WORKER_GIT_SHA" ;;
+    frontend) expected_image="$FRONTEND_IMAGE"; expected_sha="$FRONTEND_GIT_SHA" ;;
   esac
   container_id="$(dc ps -q "$service")"
   test -n "$container_id"
   test "$(docker inspect --format='{{.Config.Image}}' "$container_id")" = "$expected_image"
   image_sha="$(docker inspect --format='{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container_id")"
-  test "$image_sha" = "$GIT_SHA"
-  docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "$container_id" | grep -Fx "GIT_SHA=$GIT_SHA" >/dev/null
-  echo "$service: running $image_sha"
+  test "$image_sha" = "$expected_sha"
+  test "$(docker inspect --format='{{index .Config.Labels "me.vemoi.release-revision"}}' "$container_id")" = "$RELEASE_GIT_SHA"
+  docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "$container_id" | grep -Fx "GIT_SHA=$expected_sha" >/dev/null
+  echo "$service: source $image_sha; config release $RELEASE_GIT_SHA"
 done
 
 for service in backend ticket-issuance-worker; do
@@ -114,10 +171,10 @@ curl_args=(--fail --silent --show-error --connect-timeout 5 --max-time 15
   --retry 5 --retry-delay 2 --retry-all-errors
   --header "Host: ${public_url#https://}" --header 'X-Forwarded-Proto: https')
 version="$(curl "${curl_args[@]}" "$smoke_url/health/version")"
-grep -Eq "\"gitSha\"[[:space:]]*:[[:space:]]*\"$GIT_SHA\"" <<< "$version"
+grep -Eq "\"gitSha\"[[:space:]]*:[[:space:]]*\"$API_GIT_SHA\"" <<< "$version"
 curl "${curl_args[@]}" "$smoke_url/health/live" >/dev/null
 curl "${curl_args[@]}" "$smoke_url/health/ready" >/dev/null
 # Read the whole response before grep, avoiding a curl SIGPIPE with pipefail.
 frontend_html="$(curl "${curl_args[@]}" "$smoke_url/")"
 grep -q '<div id="root"></div>' <<< "$frontend_html"
-echo "Production smoke passed for $GIT_SHA using $API_IMAGE"
+echo "Production smoke passed for release $RELEASE_GIT_SHA using API source $API_GIT_SHA ($API_IMAGE)"

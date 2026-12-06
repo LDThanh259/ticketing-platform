@@ -61,7 +61,7 @@ describe('TwoFactorSetupPage', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đã lưu mã này' }));
     fireEvent.click(screen.getByRole('button', { name: 'Hoàn tất' }));
-    expect(await screen.findByText('Đã bật xác thực hai bước.')).toBeInTheDocument();
+    expect(await screen.findByText('Đã bật xác thực hai bước. Đăng xuất rồi đăng nhập lại bằng mã xác thực để cập nhật phiên.')).toBeInTheDocument();
     await waitFor(() => expect(mocked.mfaConfirm).toHaveBeenCalledWith('123456'));
   });
 });
