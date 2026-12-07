@@ -392,6 +392,27 @@ class RegistrySelectionTests(unittest.TestCase):
                 self.assertFalse(entry["built"])
                 self.assertEqual(REPOSITORY + "/" + runtime.COMPONENTS[component]["package"] + "@sha256:" + "a" * 64, entry["image"])
 
+    def test_frontend_release_only_builds_frontend_and_reuses_all_backend_images(self):
+        def pull(args, **kwargs):
+            missing = "/frontend:inputs-" in args[-1]
+            error = "manifest unknown" if missing else ""
+            return subprocess.CompletedProcess(args, int(missing), "", error)
+
+        def inspect(reference):
+            return self.built_image(reference) if reference.startswith("ticketing-") else self.existing_image(reference)
+
+        with mock.patch.object(runtime, "command", side_effect=pull), \
+             mock.patch.object(runtime, "inspect_image", side_effect=inspect), \
+             mock.patch.object(runtime, "build_image") as build:
+            manifest = self.prepare()
+        self.assertEqual(["frontend"], [call.args[1] for call in build.call_args_list])
+        for component, entry in manifest["components"].items():
+            with self.subTest(component=component):
+                self.assertEqual(component == "frontend", entry["built"])
+                self.assertEqual(RELEASE_SHA if entry["built"] else OLD_SHA, entry["source_revision"])
+                if not entry["built"]:
+                    self.assertIn("@sha256:", entry["image"])
+
     def test_registry_lookup_with_wrong_input_metadata_fails_closed(self):
         data = image_data("api", "f" * 64)
         with mock.patch.object(runtime, "command", return_value=subprocess.CompletedProcess([], 0, "", "")), \
