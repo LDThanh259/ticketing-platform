@@ -15,17 +15,20 @@ import '../../admin/tbx-admin.css';
 // Nạp sau cùng: các component dùng chung (admin/ui) ghi đè có chủ đích
 // (modal size, .btn-sm, khung xương bảng).
 import '../../admin/ui/ui.css';
+import { WorkspaceShell } from './WorkspaceShell';
+import '../../admin/workspace-admin.css';
 
-/** Feature flag: new --tbx-* (dark/green) admin theme.
- *  On by default; roll back with VITE_ADMIN_THEME=legacy in .env or
- *  localStorage.setItem('admin-theme', 'legacy') + reload. */
-function useTbxTheme(): boolean {
+/** Workspace is the default Admin theme; keep explicit tbx/legacy rollback. */
+export function useAdminTheme(): 'workspace' | 'tbx' | 'legacy' {
   return useMemo(() => {
-    if (typeof localStorage !== 'undefined') {
+    try {
       const saved = localStorage.getItem('admin-theme');
-      if (saved === 'tbx' || saved === 'legacy') return saved === 'tbx';
+      if (saved === 'workspace' || saved === 'tbx' || saved === 'legacy') return saved;
+    } catch {
+      /* Storage may be disabled by the browser. */
     }
-    return import.meta.env.VITE_ADMIN_THEME !== 'legacy';
+    const configured = import.meta.env.VITE_ADMIN_THEME;
+    return configured === 'legacy' || configured === 'tbx' ? configured : 'workspace';
   }, []);
 }
 
@@ -38,6 +41,8 @@ function initials(...parts: (string | null | undefined)[]): string {
 }
 
 export function AdminLayout() {
+  const theme = useAdminTheme();
+  if (theme === 'workspace') return <WorkspaceShell />;
   return (
     <SidebarProvider>
       <AdminShell />
@@ -49,7 +54,7 @@ function AdminShell() {
   const { session, logout, rateLimited, hasPermission, hasRole } = useAuth();
   const displayName = useAccountDisplayName();
   const { toggleSidebar, setToggleSidebar } = useSidebar();
-  const tbxTheme = useTbxTheme();
+  const tbxTheme = useAdminTheme() === 'tbx';
   const location = useLocation();
   const navigate = useNavigate();
 

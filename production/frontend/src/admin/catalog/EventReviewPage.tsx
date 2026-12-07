@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   ArrowDown,
@@ -18,7 +18,7 @@ import { catalogApi, type CatalogEventDto, type EventStatusNumber } from '../../
 import { useAuth } from '../../shared/auth';
 import { ApiError } from '../../shared/apiTypes';
 import { EVENT_STATUS_LABELS, eventModeLabel, formatDateTime } from '../catalogLabels';
-import { PageHeader, Pagination, StatusBadge, TableSkeleton } from '../ui';
+import { Modal, PageHeader, Pagination, StatusBadge, TableSkeleton } from '../ui';
 
 type ReviewAction = 'approve' | 'reject';
 type StatusFilter = 'pending' | 'all' | 'published';
@@ -72,6 +72,7 @@ export function EventReviewPage() {
   const [reason, setReason] = useState('');
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const submitting = useRef(false);
   // Sắp xếp + phân trang là thuần phía trình duyệt trên cùng mảng đã tải về;
   // không phát sinh thêm request nào và không đổi request nào.
   const [sortKey, setSortKey] = useState<SortKey>('startAt');
@@ -179,7 +180,7 @@ export function EventReviewPage() {
 
   const submitReview = async (formEvent: FormEvent<HTMLFormElement>) => {
     formEvent.preventDefault();
-    if (!dialog || !canReview) return;
+    if (!dialog || !canReview || submitting.current) return;
 
     const trimmedReason = reason.trim();
     if (dialog.action === 'reject' && !trimmedReason) {
@@ -187,6 +188,7 @@ export function EventReviewPage() {
       return;
     }
 
+    submitting.current = true;
     setBusyId(dialog.event.id);
     setDialogError(null);
     try {
@@ -215,6 +217,7 @@ export function EventReviewPage() {
         setDialogError(errorMessage(reason, 'Không thể hoàn tất thao tác. Vui lòng thử lại.'));
       }
     } finally {
+      submitting.current = false;
       setBusyId(null);
     }
   };
@@ -315,7 +318,9 @@ export function EventReviewPage() {
         <div className="t-kpi acc">
           <span className="t-kpi-l">Chờ duyệt</span>
           <strong className="t-kpi-v">{pendingCount}</strong>
-          <span className="t-kpi-d">{mfaRequired ? 'Cần MFA để phê duyệt' : 'Có thể phê duyệt không cần MFA'}</span>
+          <span className="t-kpi-d">
+            {mfaRequired ? 'Cần MFA để phê duyệt' : 'Có thể phê duyệt không cần MFA'}
+          </span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Đã xuất bản</span>
@@ -393,7 +398,7 @@ export function EventReviewPage() {
       </div>
 
       <div className="t-panel">
-        <div className="t-tbl-wrap">
+        <div className="t-tbl-wrap" role="region" aria-label="Sự kiện" tabIndex={0}>
           <table className="t-tbl" id="event-review-table">
             <caption className="t-sr">Danh sách sự kiện cần duyệt</caption>
             <thead>
@@ -457,113 +462,115 @@ export function EventReviewPage() {
                 <TableSkeleton cols={9} />
               ) : (
                 pageEvents.map((event) => {
-                    const showCount = event.shows?.length ?? 0;
-                    const ticketCount =
-                      event.shows?.reduce(
-                        (total, show) => total + (show.ticketTypes?.length ?? 0),
-                        0
-                      ) ?? 0;
-                    const isPending = event.status === 1;
-                    const isBusy = busyId === event.id;
-                    return (
-                      <tr key={event.id}>
-                        <td className="t-idc">
-                          {event.id.length > 12 ? `${event.id.slice(0, 12)}…` : event.id}
-                        </td>
-                        <td>
-                          {/* Tên sự kiện là dữ liệu trong một ô bảng, không phải
+                  const showCount = event.shows?.length ?? 0;
+                  const ticketCount =
+                    event.shows?.reduce(
+                      (total, show) => total + (show.ticketTypes?.length ?? 0),
+                      0
+                    ) ?? 0;
+                  const isPending = event.status === 1;
+                  const isBusy = busyId === event.id;
+                  return (
+                    <tr key={event.id}>
+                      <td className="t-idc" data-label="Mã sự kiện">
+                        {event.id.length > 12 ? `${event.id.slice(0, 12)}…` : event.id}
+                      </td>
+                      <td data-label="Sự kiện">
+                        {/* Tên sự kiện là dữ liệu trong một ô bảng, không phải
                               mục trong dàn ý tài liệu: tối đa 50 <h2>/trang sẽ
                               xoá sạch outline của trang. */}
-                          <span
-                            className="t-ev-t"
-                            style={{ display: 'block', fontSize: 'var(--t-fs-0)' }}
-                          >
-                            {event.title}
-                          </span>
-                          <div className="t-ev-s">
-                            {event.organizerName || 'Ban tổ chức chưa cung cấp tên'}
-                            {event.categoryName ? ` · ${event.categoryName}` : ''}
-                          </div>
-                          {/* HEAD hiện mô tả trên mỗi thẻ. Ở dạng bảng phải
+                        <span
+                          className="t-ev-t"
+                          style={{ display: 'block', fontSize: 'var(--t-fs-0)' }}
+                        >
+                          {event.title}
+                        </span>
+                        <div className="t-ev-s">
+                          {event.organizerName || 'Ban tổ chức chưa cung cấp tên'}
+                          {event.categoryName ? ` · ${event.categoryName}` : ''}
+                        </div>
+                        {/* HEAD hiện mô tả trên mỗi thẻ. Ở dạng bảng phải
                               kẹp một dòng, nội dung đầy đủ nằm ở màn Chi tiết. */}
-                          {event.description && (
-                            <div className="t-ev-s t-ev-d">{event.description}</div>
-                          )}
-                          {event.status === 0 && event.cancelReason && (
-                            <div className="t-ev-s">
-                              <strong>Lý do trả lại:</strong> {event.cancelReason}
-                            </div>
-                          )}
-                          {event.status === 2 && event.approvedAt && (
-                            <div className="t-ev-s">
-                              Đã phê duyệt lúc {formatDateTime(event.approvedAt)}
-                            </div>
-                          )}
-                        </td>
-                        <td className="t-ev-s" style={{ maxWidth: '18ch' }}>
-                          {event.organizerName || event.organizerId}
-                        </td>
-                        <td className="t-num t-idc">
-                          {formatDateTime(event.startAt)}
-                          {event.endAt ? ` – ${formatDateTime(event.endAt)}` : ''}
-                        </td>
-                        <td>
-                          <StatusBadge tone={STATUS_TONES[event.status]}>
-                            {statusLabel(event.status)}
-                          </StatusBadge>
-                        </td>
-                        <td>
-                          <span className="t-bd bd-plain" data-kind="mode" data-st={event.mode}>
-                            {eventModeLabel(event.mode)}
-                          </span>
-                        </td>
-                        <td className="num t-idc">
-                          {showCount} · {ticketCount}
-                        </td>
-                        <td className="t-num t-idc">{formatDateTime(event.updatedAt)}</td>
-                        <td>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            <button
-                              className="btn btn-sm"
-                              type="button"
-                              onClick={() => setDetailId(event.id)}
-                            >
-                              <Eye className="t-ic t-ic-s" aria-hidden="true" />
-                              Chi tiết
-                            </button>
-                            {isPending && canReview ? (
-                              <>
-                                <button
-                                  className="btn btn-sm btn-accent"
-                                  type="button"
-                                  onClick={() => openDialog(event, 'approve')}
-                                  disabled={busyId !== null}
-                                >
-                                  <Check className="t-ic t-ic-s" aria-hidden="true" />
-                                  Phê duyệt
-                                </button>
-                                <button
-                                  className="btn btn-sm btn-danger"
-                                  type="button"
-                                  onClick={() => openDialog(event, 'reject')}
-                                  disabled={busyId !== null}
-                                >
-                                  <Ban className="t-ic t-ic-s" aria-hidden="true" />
-                                  {isBusy ? 'Đang xử lý…' : 'Từ chối'}
-                                </button>
-                              </>
-                            ) : isPending && mfaBlocked ? (
-                              <span className="t-hint">Cần MFA</span>
-                            ) : isPending && !canApprove ? (
-                              <span className="t-hint">Chưa có quyền</span>
-                            ) : (
-                              <span className="t-hint">—</span>
-                            )}
+                        {event.description && (
+                          <div className="t-ev-s t-ev-d">{event.description}</div>
+                        )}
+                        {event.status === 0 && event.cancelReason && (
+                          <div className="t-ev-s">
+                            <strong>Lý do trả lại:</strong> {event.cancelReason}
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })
+                        )}
+                        {event.status === 2 && event.approvedAt && (
+                          <div className="t-ev-s">
+                            Đã phê duyệt lúc {formatDateTime(event.approvedAt)}
+                          </div>
+                        )}
+                      </td>
+                      <td data-label="Ban tổ chức" className="t-ev-s" style={{ maxWidth: '18ch' }}>
+                        {event.organizerName || event.organizerId}
+                      </td>
+                      <td data-label="Thời gian" className="t-num t-idc">
+                        {formatDateTime(event.startAt)}
+                        {event.endAt ? ` – ${formatDateTime(event.endAt)}` : ''}
+                      </td>
+                      <td data-label="Trạng thái">
+                        <StatusBadge tone={STATUS_TONES[event.status]}>
+                          {statusLabel(event.status)}
+                        </StatusBadge>
+                      </td>
+                      <td data-label="Hình thức">
+                        <span className="t-bd bd-plain" data-kind="mode" data-st={event.mode}>
+                          {eventModeLabel(event.mode)}
+                        </span>
+                      </td>
+                      <td data-label="Lịch diễn · loại vé" className="num t-idc">
+                        {showCount} · {ticketCount}
+                      </td>
+                      <td data-label="Cập nhật" className="t-num t-idc">
+                        {formatDateTime(event.updatedAt)}
+                      </td>
+                      <td data-label="Thao tác">
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            className="btn btn-sm"
+                            type="button"
+                            onClick={() => setDetailId(event.id)}
+                          >
+                            <Eye className="t-ic t-ic-s" aria-hidden="true" />
+                            Chi tiết
+                          </button>
+                          {isPending && canReview ? (
+                            <>
+                              <button
+                                className="btn btn-sm btn-accent"
+                                type="button"
+                                onClick={() => openDialog(event, 'approve')}
+                                disabled={busyId !== null}
+                              >
+                                <Check className="t-ic t-ic-s" aria-hidden="true" />
+                                Phê duyệt
+                              </button>
+                              <button
+                                className="btn btn-sm btn-danger"
+                                type="button"
+                                onClick={() => openDialog(event, 'reject')}
+                                disabled={busyId !== null}
+                              >
+                                <Ban className="t-ic t-ic-s" aria-hidden="true" />
+                                {isBusy ? 'Đang xử lý…' : 'Từ chối'}
+                              </button>
+                            </>
+                          ) : isPending && mfaBlocked ? (
+                            <span className="t-hint">Cần MFA</span>
+                          ) : isPending && !canApprove ? (
+                            <span className="t-hint">Chưa có quyền</span>
+                          ) : (
+                            <span className="t-hint">—</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -625,34 +632,38 @@ export function EventReviewPage() {
   function renderReviewDialog() {
     if (!dialog) return null;
     return (
-      <div
-        className="modal-backdrop event-review-modal-backdrop"
-        onMouseDown={(mouseEvent) => {
-          if (mouseEvent.target === mouseEvent.currentTarget) closeDialog();
-        }}
-      >
-        <form
-          id="event-review-form"
-          className="modal event-review-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="event-review-dialog-title"
-          onSubmit={submitReview}
-        >
-          <div className="event-review-modal-header">
-            <h2 id="event-review-dialog-title">
-              {dialog.action === 'approve' ? 'Phê duyệt sự kiện' : 'Từ chối sự kiện'}
-            </h2>
+      <Modal
+        open
+        onClose={closeDialog}
+        title={dialog.action === 'approve' ? 'Phê duyệt sự kiện' : 'Từ chối sự kiện'}
+        initialFocus="#event-review-cancel"
+        footer={
+          <>
             <button
-              className="event-review-close"
+              id="event-review-cancel"
+              className="btn btn-secondary"
               type="button"
-              aria-label="Đóng"
               onClick={closeDialog}
               disabled={busyId !== null}
             >
-              ×
+              Hủy
             </button>
-          </div>
+            <button
+              className={`btn ${dialog.action === 'approve' ? 'btn-primary' : 'btn-danger'}`}
+              type="submit"
+              form="event-review-form"
+              disabled={busyId !== null}
+            >
+              {busyId
+                ? 'Đang gửi…'
+                : dialog.action === 'approve'
+                  ? 'Xác nhận phê duyệt'
+                  : 'Xác nhận từ chối'}
+            </button>
+          </>
+        }
+      >
+        <form id="event-review-form" onSubmit={submitReview}>
           <p className="event-review-dialog-event">
             <strong>{dialog.event.title}</strong>
             <br />
@@ -687,29 +698,8 @@ export function EventReviewPage() {
               {dialogError}
             </div>
           )}
-          <div className="event-review-modal-actions">
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={closeDialog}
-              disabled={busyId !== null}
-            >
-              Hủy
-            </button>
-            <button
-              className={`btn ${dialog.action === 'approve' ? 'btn-primary' : 'btn-danger'}`}
-              type="submit"
-              disabled={busyId !== null}
-            >
-              {busyId
-                ? 'Đang gửi…'
-                : dialog.action === 'approve'
-                  ? 'Xác nhận phê duyệt'
-                  : 'Xác nhận từ chối'}
-            </button>
-          </div>
         </form>
-      </div>
+      </Modal>
     );
   }
 }

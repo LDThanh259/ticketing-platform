@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { useRef, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Field, Modal, Pagination, StatusBadge, hintId } from './index';
 
@@ -59,8 +59,12 @@ describe('Field', () => {
 });
 
 describe('Modal', () => {
-  it('mở bằng role=dialog + aria-modal, Esc thì đóng', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('opens a native modal and routes native Escape cancellation through onClose', () => {
     const onClose = vi.fn();
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+    const close = vi.spyOn(HTMLDialogElement.prototype, 'close');
     const { rerender } = render(
       <Modal open onClose={onClose} title="Phê duyệt sự kiện">
         <p>Nội dung</p>
@@ -68,11 +72,13 @@ describe('Modal', () => {
     );
 
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(dialog).not.toHaveAttribute('aria-modal');
     expect(dialog).toHaveAccessibleName('Phê duyệt sự kiện');
 
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalled();
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     rerender(
       <Modal open={false} onClose={onClose} title="Phê duyệt sự kiện">
@@ -80,6 +86,7 @@ describe('Modal', () => {
       </Modal>
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('Escape closes only the topmost modal when an email preview is open in a dialog', () => {
@@ -93,13 +100,17 @@ describe('Modal', () => {
       </Modal>
     );
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent(
+      screen.getByRole('dialog', { name: 'Xem trước email' }),
+      new Event('cancel', { cancelable: true })
+    );
 
     expect(closePreview).toHaveBeenCalledTimes(1);
     expect(closeParent).not.toHaveBeenCalled();
   });
 
-  it('trả focus về nút đã mở hộp thoại', () => {
+  it('closes natively before unmounting so the browser can return focus to the invoker', () => {
+    const close = vi.spyOn(HTMLDialogElement.prototype, 'close');
     function Harness() {
       const [open, setOpen] = useState(false);
       return (
@@ -121,29 +132,122 @@ describe('Modal', () => {
     fireEvent.click(trigger);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('giữ Tab bên trong hộp thoại', () => {
+  it('chooses the safe Cancel control for native initial focus', () => {
+    let focusedControl: Element | null = null;
+    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (
+      this: HTMLDialogElement
+    ) {
+      focusedControl = this.querySelector('[autofocus]');
+      this.open = true;
+    });
     render(
-      <Modal open onClose={() => {}} title="Xác nhận">
-        <button type="button">Đồng ý</button>
-        <button type="button">Hủy</button>
+      <Modal open onClose={() => {}} title="Xóa quyền?" initialFocus="#cancel-delete">
+        <button type="button" ref={(node) => node?.setAttribute('autofocus', '')}>
+          Xóa quyền
+        </button>
+        <button type="button" id="cancel-delete">
+          Hủy
+        </button>
       </Modal>
     );
+    expect(focusedControl).toBe(screen.getByRole('button', { name: 'Hủy' }));
+    expect(screen.getByRole('button', { name: 'Xóa quyền' })).toHaveAttribute('autofocus');
+  });
 
-    const close = screen.getByRole('button', { name: 'Đóng' });
-    const cancel = screen.getByRole('button', { name: 'Hủy' });
+  it('accepts an initial focus ref and does not reset focus when callbacks rerender', () => {
+    let focusedControl: Element | null = null;
+    const showModal = vi
+      .spyOn(HTMLDialogElement.prototype, 'showModal')
+      .mockImplementation(function (this: HTMLDialogElement) {
+        focusedControl = this.querySelector('[autofocus]');
+        this.open = true;
+      });
+    function Harness({ onClose }: { onClose: () => void }) {
+      const cancelRef = useRef<HTMLButtonElement>(null);
+      return (
+        <Modal open onClose={onClose} title="Xóa quyền?" initialFocus={cancelRef}>
+          <button type="button" ref={cancelRef}>
+            Hủy
+          </button>
+        </Modal>
+      );
+    }
+    const { rerender } = render(<Harness onClose={() => {}} />);
+    expect(focusedControl).toBe(screen.getByRole('button', { name: 'Hủy' }));
+    rerender(<Harness onClose={() => {}} />);
+    expect(showModal).toHaveBeenCalledTimes(1);
+  });
 
-    // Tab ở phần tử cuối phải quay về phần tử đầu tiên.
-    cancel.focus();
-    fireEvent.keyDown(document, { key: 'Tab' });
-    expect(close).toHaveFocus();
+  it('keeps a dirty form open when onClose needs confirmation', () => {
+    const onClose = vi.fn();
+    render(
+      <Modal open onClose={onClose} title="Bản nháp">
+        <input aria-label="Nội dung" />
+      </Modal>
+    );
+    const dialog = screen.getByRole('dialog');
+    const event = new Event('cancel', { cancelable: true });
+    fireEvent(dialog, event);
 
-    // Shift+Tab ở phần tử đầu phải quay về phần tử cuối.
-    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
-    expect(cancel).toHaveFocus();
+    expect(event.defaultPrevented).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(dialog).toHaveAttribute('open');
+  });
+
+  it('synchronizes a native close with the controlled state without duplicate cleanup callbacks', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <Modal open onClose={onClose} title="Chi tiết">
+        <p>Nội dung</p>
+      </Modal>
+    );
+    const dialog = screen.getByRole('dialog');
+    fireEvent(dialog, new Event('close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    rerender(
+      <Modal open={false} onClose={onClose} title="Chi tiết">
+        <p>Nội dung</p>
+      </Modal>
+    );
+    fireEvent(dialog, new Event('close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('light dismiss fallback requires both pointer press and release outside the panel', () => {
+    const onClose = vi.fn();
+    render(
+      <Modal open onClose={onClose} title="Chi tiết">
+        <p>Nội dung</p>
+      </Modal>
+    );
+    const dialog = screen.getByRole('dialog');
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+      left: 10,
+      right: 110,
+      top: 10,
+      bottom: 110,
+      width: 100,
+      height: 100,
+      x: 10,
+      y: 10,
+      toJSON: () => ({}),
+    });
+    const point = (type: string, x: number, y: number) =>
+      fireEvent(dialog, new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+
+    point('pointerdown', 50, 50);
+    point('pointerup', 0, 0);
+    expect(onClose).not.toHaveBeenCalled();
+    point('pointerdown', 0, 0);
+    point('pointerup', 50, 50);
+    expect(onClose).not.toHaveBeenCalled();
+    point('pointerdown', 0, 0);
+    point('pointerup', 0, 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

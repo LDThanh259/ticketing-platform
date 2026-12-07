@@ -4,6 +4,7 @@ import { Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { identityScopeLabel } from '../identityLabels';
 import { DataState, Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
+import '../workspace-identity.css';
 
 export interface PermissionDto {
   id: string;
@@ -27,6 +28,7 @@ export function PermissionsPage() {
   const savingRef = useRef(false);
   const [query, setQuery] = useState('');
   const [scopeFilter, setScopeFilter] = useState('all');
+  const [moduleFilter, setModuleFilter] = useState('all');
 
   const [key, setKey] = useState('');
   const [module, setModule] = useState('identity');
@@ -65,6 +67,7 @@ export function PermissionsPage() {
 
     for (const permission of permissions) {
       if (scopeFilter !== 'all' && permission.scope !== scopeFilter) continue;
+      if (moduleFilter !== 'all' && permission.module !== moduleFilter) continue;
       if (
         term &&
         ![
@@ -102,7 +105,7 @@ export function PermissionsPage() {
               ),
           ] as const
       );
-  }, [permissions, query, scopeFilter]);
+  }, [permissions, query, scopeFilter, moduleFilter]);
 
   /** Số quyền đang thấy sau khi lọc — `permissions.length` là tổng catalog,
    *  hiện cạnh một danh sách đã lọc thì hai con số chọi nhau. */
@@ -115,7 +118,7 @@ export function PermissionsPage() {
       ),
     [permissionGroups]
   );
-  const filterActive = query.trim() !== '' || scopeFilter !== 'all';
+  const filterActive = query.trim() !== '' || scopeFilter !== 'all' || moduleFilter !== 'all';
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -209,7 +212,7 @@ export function PermissionsPage() {
   const scopes = new Set(permissions.map((permission) => permission.scope)).size;
 
   return (
-    <section className="t-stack">
+    <section className="t-stack ws-identity ws-permissions">
       <PageHeader
         eyebrow="Identity"
         title="Danh mục quyền"
@@ -299,6 +302,24 @@ export function PermissionsPage() {
           </select>
         </div>
         <div className="t-fcell">
+          <label className="t-lab" htmlFor="permission-module-filter">
+            Module
+          </label>
+          <select
+            id="permission-module-filter"
+            className="form-select"
+            value={moduleFilter}
+            onChange={(event) => setModuleFilter(event.target.value)}
+          >
+            <option value="all">Mọi module</option>
+            {knownModules.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="t-fcell">
           <span className="t-lab">Kết quả</span>
           <p className="t-hint t-num" style={{ margin: 0, lineHeight: '26px' }}>
             {filteredCount}
@@ -313,6 +334,7 @@ export function PermissionsPage() {
             onClick={() => {
               setQuery('');
               setScopeFilter('all');
+              setModuleFilter('all');
             }}
           >
             Xoá lọc
@@ -553,9 +575,11 @@ export function PermissionsPage() {
         title="Xóa quyền tùy chỉnh?"
         description={selectedPermission?.key}
         size="form"
+        initialFocus="#permission-delete-cancel"
         footer={
           <>
             <button
+              id="permission-delete-cancel"
               type="button"
               className="btn btn-secondary"
               disabled={saving}

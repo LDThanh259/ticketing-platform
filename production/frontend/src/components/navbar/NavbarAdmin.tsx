@@ -42,7 +42,7 @@ export function NavbarAdmin({
         >
           <PanelLeft className="t-ic" />
         </button>
-        <h1 className="ui-navbar-title">{brandText}</h1>
+        <span className="ui-navbar-title">{brandText}</span>
         {breadcrumb ? <span className="t-crumb-s">{breadcrumb}</span> : null}
       </div>
 

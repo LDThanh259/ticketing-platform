@@ -1,0 +1,420 @@
+{
+  "illustrativeData": true,
+  "layouts": [
+    {
+      "route": "users",
+      "width": 1440,
+      "body": 1440,
+      "headings": 1
+    },
+    {
+      "route": "roles",
+      "width": 1440,
+      "body": 1440,
+      "headings": 1
+    },
+    {
+      "route": "permissions",
+      "width": 1440,
+      "body": 1440,
+      "headings": 1
+    },
+    {
+      "route": "organizations",
+      "width": 1440,
+      "body": 1440,
+      "headings": 1
+    },
+    {
+      "route": "orgs?orgId=org-1",
+      "width": 1440,
+      "body": 1440,
+      "headings": 1
+    },
+    {
+      "route": "users",
+      "width": 1024,
+      "body": 1024,
+      "headings": 1
+    },
+    {
+      "route": "roles",
+      "width": 1024,
+      "body": 1024,
+      "headings": 1
+    },
+    {
+      "route": "permissions",
+      "width": 1024,
+      "body": 1024,
+      "headings": 1
+    },
+    {
+      "route": "organizations",
+      "width": 1024,
+      "body": 1024,
+      "headings": 1
+    },
+    {
+      "route": "orgs?orgId=org-1",
+      "width": 1024,
+      "body": 1024,
+      "headings": 1
+    },
+    {
+      "route": "users",
+      "width": 390,
+      "body": 390,
+      "headings": 1
+    },
+    {
+      "route": "roles",
+      "width": 390,
+      "body": 390,
+      "headings": 1
+    },
+    {
+      "route": "permissions",
+      "width": 390,
+      "body": 390,
+      "headings": 1
+    },
+    {
+      "route": "organizations",
+      "width": 390,
+      "body": 390,
+      "headings": 1
+    },
+    {
+      "route": "orgs?orgId=org-1",
+      "width": 390,
+      "body": 390,
+      "headings": 1
+    },
+    {
+      "route": "users",
+      "width": 320,
+      "body": 320,
+      "headings": 1
+    },
+    {
+      "route": "roles",
+      "width": 320,
+      "body": 320,
+      "headings": 1
+    },
+    {
+      "route": "permissions",
+      "width": 320,
+      "body": 320,
+      "headings": 1
+    },
+    {
+      "route": "organizations",
+      "width": 320,
+      "body": 320,
+      "headings": 1
+    },
+    {
+      "route": "orgs?orgId=org-1",
+      "width": 320,
+      "body": 320,
+      "headings": 1
+    }
+  ],
+  "checks": [
+    {
+      "name": "1440-users-layout",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1440-roles-layout",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1440-permissions-layout",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1440-organizations-layout",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1440-orgs?orgId=org-1-layout",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1024-users-layout",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1024-roles-layout",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1024-permissions-layout",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1024-organizations-layout",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1024-orgs?orgId=org-1-layout",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "headings": 1
+      }
+    },
+    {
+      "name": "390-users-layout",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "headings": 1
+      }
+    },
+    {
+      "name": "390-roles-layout",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "headings": 1
+      }
+    },
+    {
+      "name": "390-permissions-layout",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "headings": 1
+      }
+    },
+    {
+      "name": "390-organizations-layout",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "headings": 1
+      }
+    },
+    {
+      "name": "390-orgs?orgId=org-1-layout",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "headings": 1
+      }
+    },
+    {
+      "name": "320-users-layout",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "headings": 1
+      }
+    },
+    {
+      "name": "320-roles-layout",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "headings": 1
+      }
+    },
+    {
+      "name": "320-permissions-layout",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "headings": 1
+      }
+    },
+    {
+      "name": "320-organizations-layout",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "headings": 1
+      }
+    },
+    {
+      "name": "320-orgs?orgId=org-1-layout",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "headings": 1
+      }
+    },
+    {
+      "name": "mobile-user-details-keeps-secondary-data",
+      "pass": true
+    },
+    {
+      "name": "users-menu-native-keyboard-start",
+      "pass": true
+    },
+    {
+      "name": "users-menu-arrow-navigation",
+      "pass": true
+    },
+    {
+      "name": "users-menu-escape-return",
+      "pass": true
+    },
+    {
+      "name": "dangerous-modal-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "native-modal-tab-containment",
+      "pass": true
+    },
+    {
+      "name": "native-modal-escape-closed",
+      "pass": true
+    },
+    {
+      "name": "native-modal-restore-invoker",
+      "pass": true
+    },
+    {
+      "name": "drawer-focus-close-control",
+      "pass": true
+    },
+    {
+      "name": "drawer-active-group-only-default",
+      "pass": true,
+      "detail": [
+        {
+          "group": "Tổng quan",
+          "open": false
+        },
+        {
+          "group": "Tài chính",
+          "open": false
+        },
+        {
+          "group": "Danh tính",
+          "open": true
+        },
+        {
+          "group": "Thông báo",
+          "open": false
+        },
+        {
+          "group": "Hệ thống",
+          "open": false
+        }
+      ]
+    },
+    {
+      "name": "drawer-independent-groups",
+      "pass": true
+    },
+    {
+      "name": "drawer-account-fixed-nav-scrolls",
+      "pass": true,
+      "detail": {
+        "navScroll": "auto",
+        "accountBottom": 980,
+        "drawerBottom": 1000,
+        "body": 390
+      }
+    },
+    {
+      "name": "drawer-native-focus-containment",
+      "pass": true
+    },
+    {
+      "name": "drawer-escape-returns-trigger",
+      "pass": true
+    },
+    {
+      "name": "org-form-initial-focus",
+      "pass": true
+    },
+    {
+      "name": "org-form-escape-return",
+      "pass": true
+    },
+    {
+      "name": "shared-confirm-workspace-style",
+      "pass": true
+    },
+    {
+      "name": "shared-confirm-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "shared-confirm-escape-return",
+      "pass": true
+    },
+    {
+      "name": "identity-text-200-percent-reflow",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440
+      }
+    }
+  ],
+  "errors": []
+}

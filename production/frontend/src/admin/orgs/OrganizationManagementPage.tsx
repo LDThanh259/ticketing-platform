@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Building2, CircleAlert, CirclePlus, Loader2, Pencil, Users } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
-import { DataState, StatusBadge } from '../ui';
+import { DataState, Pagination, StatusBadge } from '../ui';
 import OrganizationFormModal from './OrganizationFormModal';
+import '../workspace-identity.css';
 
 type Org = {
   id: string;
@@ -50,8 +51,35 @@ export function OrganizationManagementPage() {
   const [error, setError] = useState('');
   /** Chỉ bật ở lần tải đầu: các lần tải lại sau khi lưu giữ nguyên bảng. */
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sortDirection, setSortDirection] = useState('asc');
+  const [page, setPage] = useState(1);
+  const filteredOrgs = useMemo(() => {
+    const text = query.trim().toLocaleLowerCase('vi-VN');
+    return orgs
+      .filter(
+        (org) =>
+          (!text ||
+            [org.displayName, org.legalName, org.slug ?? ''].some((value) =>
+              value.toLocaleLowerCase('vi-VN').includes(text)
+            )) &&
+          (!statusFilter || String(org.status).toLowerCase() === statusFilter)
+      )
+      .sort(
+        (a, b) =>
+          a.displayName.localeCompare(b.displayName, 'vi-VN') * (sortDirection === 'asc' ? 1 : -1)
+      );
+  }, [orgs, query, sortDirection, statusFilter]);
+  const pageCount = Math.max(1, Math.ceil(filteredOrgs.length / 20));
+  const currentPage = Math.min(page, pageCount);
+  const visibleOrgs = filteredOrgs.slice((currentPage - 1) * 20, currentPage * 20);
+  const filterActive = !!query || !!statusFilter;
 
-  const fail = useCallback((e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại'), []);
+  const fail = useCallback(
+    (e: unknown) => setError(e instanceof Error ? e.message : 'Yêu cầu API thất bại'),
+    []
+  );
   const load = useCallback(async () => {
     try {
       setError('');
@@ -70,12 +98,16 @@ export function OrganizationManagementPage() {
   }, [load]);
 
   const disable = async (org: Org) => {
-    if (!canManage || !(await confirm({
-      title: 'Vô hiệu hóa tổ chức?',
-      description: `Tổ chức “${org.displayName}” sẽ không còn hoạt động cho đến khi được kích hoạt lại.`,
-      confirmLabel: 'Vô hiệu hóa',
-      tone: 'danger',
-    }))) return;
+    if (
+      !canManage ||
+      !(await confirm({
+        title: 'Vô hiệu hóa tổ chức?',
+        description: `Tổ chức “${org.displayName}” sẽ không còn hoạt động cho đến khi được kích hoạt lại.`,
+        confirmLabel: 'Vô hiệu hóa',
+        tone: 'danger',
+      }))
+    )
+      return;
     try {
       await apiFetch(`/api/v1/identity/organizations/${org.id}/disable`, {
         method: 'POST',
@@ -87,19 +119,21 @@ export function OrganizationManagementPage() {
     }
   };
 
-  const activeCount = orgs.filter((org) => String(org.status ?? '').toLowerCase() === 'active').length;
+  const activeCount = orgs.filter(
+    (org) => String(org.status ?? '').toLowerCase() === 'active'
+  ).length;
   const inactiveCount = orgs.length - activeCount;
   // Tải lỗi + không có dòng nào: bảng nhường chỗ cho trạng thái lỗi, và chỉ
   // banner ở trên ẩn đi để trên trang không có hai role="alert" cùng lúc.
   const listFailed = !loading && orgs.length === 0 && !!error;
 
   return (
-    <section className="t-stack" aria-labelledby="organizations-title">
+    <section className="t-stack ws-identity ws-organizations" aria-labelledby="organizations-title">
       <div className="page-header">
         <div>
-          <h2 id="organizations-title" className="page-title">
+          <h1 id="organizations-title" className="page-title">
             Tổ chức
-          </h2>
+          </h1>
           <p className="page-subtitle">
             Quản lý thông tin pháp lý, trạng thái và người sở hữu tổ chức.
           </p>
@@ -135,8 +169,6 @@ export function OrganizationManagementPage() {
         </div>
       </div>
 
-      {/* TODO: danh sách chưa có tìm kiếm, lọc theo trạng thái, sắp xếp và phân
-          trang — hiện render toàn bộ bản ghi trong một bảng. */}
       <div className="t-panel">
         <div className="t-panel-hd">
           <div>
@@ -151,6 +183,79 @@ export function OrganizationManagementPage() {
             <Building2 className="t-ic t-ic-s" aria-hidden="true" /> Danh mục
           </span>
         </div>
+        <div className="t-filters">
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="organizations-search">
+              Tìm tổ chức
+            </label>
+            <input
+              id="organizations-search"
+              className="form-input"
+              type="search"
+              placeholder="Tên, tên pháp lý hoặc slug"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="organizations-status">
+              Trạng thái
+            </label>
+            <select
+              id="organizations-status"
+              className="form-select"
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Mọi trạng thái</option>
+              {[...new Set(orgs.map((org) => String(org.status).toLowerCase()))]
+                .sort()
+                .map((status) => (
+                  <option key={status} value={status}>
+                    {orgStatusMeta(status).label}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="t-fcell">
+            <label className="t-lab" htmlFor="organizations-sort">
+              Sắp xếp
+            </label>
+            <select
+              id="organizations-sort"
+              className="form-select"
+              value={sortDirection}
+              onChange={(event) => {
+                setSortDirection(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="asc">Tên A → Z</option>
+              <option value="desc">Tên Z → A</option>
+            </select>
+          </div>
+          {filterActive && (
+            <div className="t-fcell t-fcell-act">
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setStatusFilter('');
+                  setPage(1);
+                }}
+              >
+                Xóa bộ lọc
+              </button>
+            </div>
+          )}
+        </div>
         {loading ? (
           <DataState
             tone="loading"
@@ -164,20 +269,32 @@ export function OrganizationManagementPage() {
             description={error}
             icon={<CircleAlert className="t-ic" aria-hidden="true" />}
             action={
-              <button className="btn btn-secondary btn-sm" type="button" onClick={() => void load()}>
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={() => void load()}
+              >
                 Thử lại
               </button>
             }
           />
-        ) : orgs.length === 0 ? (
+        ) : filteredOrgs.length === 0 ? (
           <DataState
             tone="empty"
-            title="Chưa có tổ chức"
-            description="Tạo tổ chức để bắt đầu quản lý thành viên và vai trò."
+            title={filterActive ? 'Không tìm thấy tổ chức phù hợp' : 'Chưa có tổ chức'}
+            description={
+              filterActive
+                ? 'Đổi từ khóa hoặc trạng thái để tìm lại.'
+                : 'Tạo tổ chức để bắt đầu quản lý thành viên và vai trò.'
+            }
             icon={<Users className="t-ic" aria-hidden="true" />}
             action={
-              canManage ? (
-                <button className="btn btn-secondary btn-sm" type="button" onClick={() => setFormTarget(null)}>
+              canManage && !filterActive ? (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  onClick={() => setFormTarget(null)}
+                >
                   <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức đầu tiên
                 </button>
               ) : undefined
@@ -185,7 +302,8 @@ export function OrganizationManagementPage() {
           />
         ) : (
           <div className="t-tbl-wrap">
-            <table className="t-tbl">
+            <table className="t-tbl ws-identity-table">
+              <caption className="t-sr">Danh sách tổ chức</caption>
               <thead>
                 <tr>
                   <th scope="col">Tên hiển thị</th>
@@ -196,25 +314,30 @@ export function OrganizationManagementPage() {
                 </tr>
               </thead>
               <tbody>
-                {orgs.map((org) => {
+                {visibleOrgs.map((org) => {
                   const status = orgStatusMeta(org.status);
                   return (
                     <tr key={org.id}>
-                      <td className="t-org-name">{org.displayName}</td>
-                      <td>{org.legalName}</td>
-                      <td>
+                      <td className="t-org-name" data-label="Tên hiển thị">
+                        {org.displayName}
+                      </td>
+                      <td data-label="Tên pháp lý">{org.legalName}</td>
+                      <td data-label="Slug">
                         <code className="t-code-muted">{org.slug || '—'}</code>
                       </td>
-                      <td>
+                      <td data-label="Trạng thái">
                         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
                       </td>
                       {canManage && (
-                        <td>
+                        <td data-label="Thao tác">
                           <div className="t-panel-actions">
-                            <button className="btn btn-secondary btn-sm" onClick={() => setFormTarget(org)}>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setFormTarget(org)}
+                            >
                               <Pencil className="t-ic t-ic-s" aria-hidden="true" /> Sửa
                             </button>
-                            {org.status === 'active' && (
+                            {String(org.status).toLowerCase() === 'active' && (
                               <button className="btn btn-ghost btn-sm" onClick={() => disable(org)}>
                                 <Ban className="t-ic t-ic-s" aria-hidden="true" /> Ngừng
                               </button>
@@ -227,6 +350,16 @@ export function OrganizationManagementPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && !listFailed && filteredOrgs.length > 0 && (
+          <div className="t-panel-bd">
+            <Pagination
+              page={currentPage}
+              pageCount={pageCount}
+              onChange={setPage}
+              summary={`${filteredOrgs.length.toLocaleString('vi-VN')} tổ chức · Trang ${currentPage}/${pageCount}`}
+            />
           </div>
         )}
       </div>

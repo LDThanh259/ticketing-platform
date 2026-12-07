@@ -18,6 +18,7 @@ import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
+import '../workspace-identity.css';
 
 const USER_PAGE_SIZE = 20;
 type UserSortKey = 'name' | 'failed' | 'lastLogin' | 'created';
@@ -63,7 +64,7 @@ const STATUS_META: Record<string, { tone: Tone; label: string } | undefined> = {
   disabled: { tone: 'neutral', label: 'Đã vô hiệu hóa' },
 };
 
-type ActionModal = 'edit' | 'lock' | 'ban' | 'disable' | 'assignments';
+type ActionModal = 'details' | 'edit' | 'lock' | 'ban' | 'disable' | 'assignments';
 
 /**
  * Phản hồi inline cho thân modal. Trước đây trang dùng alert() (chặn luồng,
@@ -88,6 +89,9 @@ function InlineFeedback({ error, notice }: { error: string | null; notice: strin
 }
 
 export function UsersPage() {
+  const pageRef = useRef<HTMLElement>(null);
+  const actionMenuRef = useRef<HTMLDivElement>(null);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
   const confirm = useConfirm();
   const [users, setUsers] = useState<UserDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -241,8 +245,35 @@ export function UsersPage() {
   // Popover row-action: Esc đóng được như một menu thật.
   useEffect(() => {
     if (!actionMenu) return;
+    actionMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setActionMenu(null);
+      if (event.key === 'Escape' || event.key === 'Tab') {
+        if (event.key === 'Escape') event.preventDefault();
+        setActionMenu(null);
+        actionTriggerRef.current?.focus();
+        return;
+      }
+      const items = [
+        ...(actionMenuRef.current?.querySelectorAll<HTMLButtonElement>(
+          '[role="menuitem"]:not(:disabled)'
+        ) ?? []),
+      ];
+      if (!items.includes(document.activeElement as HTMLButtonElement)) return;
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        event.key === 'ArrowDown'
+          ? (current + 1) % items.length
+          : event.key === 'ArrowUp'
+            ? (current - 1 + items.length) % items.length
+            : event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? items.length - 1
+                : null;
+      if (next !== null) {
+        event.preventDefault();
+        items[next]?.focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -480,7 +511,9 @@ export function UsersPage() {
         <div>
           {getStatusBadge(u)}
           {u.lockedUntil ? (
-            <div className="t-cell-dim">Đến {new Date(u.lockedUntil).toLocaleTimeString()}</div>
+            <div className="t-cell-dim">
+              Đến {new Date(u.lockedUntil).toLocaleTimeString('vi-VN')}
+            </div>
           ) : null}
         </div>
       ),
@@ -493,12 +526,13 @@ export function UsersPage() {
     {
       key: 'lastLogin',
       header: 'Đăng nhập gần nhất',
-      render: (u) => (u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Chưa từng'),
+      render: (u) =>
+        u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('vi-VN') : 'Chưa từng',
     },
     {
       key: 'created',
       header: 'Ngày tạo',
-      render: (u) => new Date(u.createdAt).toLocaleDateString(),
+      render: (u) => new Date(u.createdAt).toLocaleDateString('vi-VN'),
     },
     {
       key: 'actions',
@@ -512,6 +546,7 @@ export function UsersPage() {
           aria-haspopup="menu"
           aria-expanded={actionMenu?.user.id === u.id}
           onClick={(event) => {
+            actionTriggerRef.current = event.currentTarget;
             const rect = event.currentTarget.getBoundingClientRect();
             const menuHeight = 270;
             const top =
@@ -532,12 +567,12 @@ export function UsersPage() {
   ];
 
   return (
-    <section className="t-stack" aria-labelledby="users-title">
+    <section ref={pageRef} className="t-stack ws-identity ws-users" aria-labelledby="users-title">
       <div className="page-header">
         <div>
-          <h2 className="page-title" id="users-title">
+          <h1 className="page-title" id="users-title">
             Người dùng
-          </h2>
+          </h1>
           <p className="page-subtitle">Quản lý tài khoản, trạng thái và quyền truy cập.</p>
         </div>
         <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
@@ -726,12 +761,24 @@ export function UsersPage() {
               ) : (
                 users.map((user) => (
                   <tr key={user.id}>
-                    <td>{columns[0].render(user)}</td>
-                    <td>{columns[1].render(user)}</td>
-                    <td>{columns[2].render(user)}</td>
-                    <td>{columns[3].render(user)}</td>
-                    <td>{columns[4].render(user)}</td>
-                    <td>{columns[5].render(user)}</td>
+                    <td data-label="Người dùng">{columns[0].render(user)}</td>
+                    <td data-label="Trạng thái">{columns[1].render(user)}</td>
+                    <td data-label="Đăng nhập lỗi">{columns[2].render(user)}</td>
+                    <td data-label="Đăng nhập gần nhất">{columns[3].render(user)}</td>
+                    <td data-label="Ngày tạo">{columns[4].render(user)}</td>
+                    <td data-label="Thao tác">
+                      <div className="ws-user-record-actions">
+                        <button
+                          className="btn btn-secondary ws-user-view-details"
+                          type="button"
+                          aria-label={`Xem chi tiết ${user.displayName || user.email}`}
+                          onClick={() => openActionModal('details', user)}
+                        >
+                          Xem chi tiết
+                        </button>
+                        {columns[5].render(user)}
+                      </div>
+                    </td>
                   </tr>
                 ))
               )}
@@ -749,6 +796,58 @@ export function UsersPage() {
           </div>
         ) : null}
       </div>
+
+      <Modal
+        open={activeModal === 'details' && selectedUser !== null}
+        onClose={closeModal}
+        title="Chi tiết người dùng"
+        description={selectedUser?.email}
+        size="form"
+        footer={
+          <button className="btn btn-secondary" type="button" onClick={closeModal}>
+            Đóng
+          </button>
+        }
+      >
+        {selectedUser && (
+          <dl className="ws-user-details">
+            <div>
+              <dt>Tên hiển thị</dt>
+              <dd>{selectedUser.displayName || 'Chưa có tên'}</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd>{selectedUser.email}</dd>
+            </div>
+            <div>
+              <dt>Trạng thái</dt>
+              <dd>{getStatusBadge(selectedUser)}</dd>
+            </div>
+            <div>
+              <dt>Đăng nhập lỗi</dt>
+              <dd>{selectedUser.failedLoginCount}</dd>
+            </div>
+            <div>
+              <dt>Đăng nhập gần nhất</dt>
+              <dd>
+                {selectedUser.lastLoginAt
+                  ? new Date(selectedUser.lastLoginAt).toLocaleString('vi-VN')
+                  : 'Chưa từng'}
+              </dd>
+            </div>
+            <div>
+              <dt>Ngày tạo</dt>
+              <dd>{new Date(selectedUser.createdAt).toLocaleString('vi-VN')}</dd>
+            </div>
+            {selectedUser.lockedUntil && (
+              <div>
+                <dt>Khóa đến</dt>
+                <dd>{new Date(selectedUser.lockedUntil).toLocaleString('vi-VN')}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </Modal>
 
       {/* Edit User Modal */}
       <Modal
@@ -793,9 +892,15 @@ export function UsersPage() {
         title="Khóa tài khoản"
         description={selectedUser?.email}
         size="form"
+        initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <button
+              data-modal-cancel
+              type="button"
+              className="btn btn-secondary"
+              onClick={closeModal}
+            >
               Hủy
             </button>
             <button type="button" className="btn btn-primary" onClick={handleLock}>
@@ -827,9 +932,15 @@ export function UsersPage() {
         title="Cấm tài khoản"
         description={selectedUser?.email}
         size="form"
+        initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <button
+              data-modal-cancel
+              type="button"
+              className="btn btn-secondary"
+              onClick={closeModal}
+            >
               Hủy
             </button>
             <button type="button" className="btn btn-danger" onClick={handleBan}>
@@ -854,9 +965,15 @@ export function UsersPage() {
         title="Vô hiệu hóa tài khoản"
         description={selectedUser?.email}
         size="form"
+        initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <button
+              data-modal-cancel
+              type="button"
+              className="btn btn-secondary"
+              onClick={closeModal}
+            >
               Hủy
             </button>
             <button type="button" className="btn btn-danger" onClick={handleDisable}>
@@ -982,10 +1099,12 @@ export function UsersPage() {
         createPortal(
           <div className="t-user-action-layer" onMouseDown={() => setActionMenu(null)}>
             <div
+              ref={actionMenuRef}
               className="t-user-action-popover"
               style={{ top: actionMenu.top, right: actionMenu.right }}
               role="menu"
               aria-label={`Thao tác với ${actionMenu.user.displayName}`}
+              onClickCapture={() => actionTriggerRef.current?.focus()}
               onMouseDown={(event) => event.stopPropagation()}
             >
               <button
@@ -1099,7 +1218,7 @@ export function UsersPage() {
               </button>
             </div>
           </div>,
-          document.body
+          pageRef.current?.closest('.admin-layout') ?? document.body
         )}
     </section>
   );

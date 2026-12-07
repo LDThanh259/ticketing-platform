@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  BarChart3,
-  CalendarDays,
-  ClipboardList,
-  RefreshCw,
-} from 'lucide-react';
+import { ArrowRight, CalendarDays, ClipboardList, RefreshCw } from 'lucide-react';
 import { AppLink } from '../../../components/common/AppLink';
 import { catalogApi, type CatalogEventDto } from '../../../shared/catalogApi';
 import { apiFetch } from '../../../shared/apiClient.v2';
@@ -110,7 +104,7 @@ export default function DashboardDefault() {
         .catch((error: unknown) => {
           if (!controller.signal.aborted)
             setAuditError(
-              error instanceof Error ? error.message : 'Không thể tải nhật ký hoạt động.',
+              error instanceof Error ? error.message : 'Không thể tải nhật ký hoạt động.'
             );
         })
         .finally(() => {
@@ -167,11 +161,10 @@ export default function DashboardDefault() {
   const reload = () => setRefreshing((value) => !value);
 
   return (
-    <div className="t-stack">
+    <div className="t-stack ws-dashboard">
       <PageHeader
-        eyebrow="Cổng quản trị"
-        title="Tổng quan vận hành"
-        description="Số liệu tải trực tiếp từ các dịch vụ quản trị, không qua bộ nhớ đệm."
+        title="Tổng quan"
+        description="Tình hình sự kiện và hoạt động quản trị gần đây."
         actions={
           <button
             className="btn btn-secondary"
@@ -180,21 +173,17 @@ export default function DashboardDefault() {
             disabled={busy}
             aria-busy={busy}
           >
-            <RefreshCw
-              className={busy ? 't-ic t-ic-s t-spin' : 't-ic t-ic-s'}
-              aria-hidden="true"
-            />
+            <RefreshCw className={busy ? 't-ic t-spin' : 't-ic'} aria-hidden="true" />
             {busy ? 'Đang tải…' : 'Làm mới'}
           </button>
         }
       />
-
       <KpiRow>
         <KpiCard
-          label="Chờ duyệt"
-          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(pending.length)}
-          detail="Sự kiện cần xử lý"
-          icon={<ClipboardList />}
+          label="Tổng sự kiện"
+          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(events.length)}
+          detail="Tất cả trạng thái"
+          icon={<CalendarDays />}
         />
         <KpiCard
           label="Đã xuất bản"
@@ -203,99 +192,80 @@ export default function DashboardDefault() {
           icon={<CalendarDays />}
         />
         <KpiCard
-          label="Tổng sự kiện"
-          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(events.length)}
-          detail="Toàn bộ trạng thái"
-          icon={<BarChart3 />}
+          label="Chờ duyệt"
+          value={eventsLoading ? '…' : eventsError ? '—' : formatCount(pending.length)}
+          detail="Sự kiện cần xử lý"
+          icon={<ClipboardList />}
         />
       </KpiRow>
-
-      {eventsError ? (
-        <div className="ui-error-banner" role="alert">
-          Không tải được thống kê sự kiện: {eventsError}
-        </div>
-      ) : null}
-
-      <div className="t-grid12">
-        <section className="t-panel t-c8" aria-labelledby="overview-category-title">
-          <div className="t-panel-hd">
-            <div>
-              <h2 className="t-panel-t" id="overview-category-title">
-                Sự kiện theo danh mục
-              </h2>
-              <div className="t-panel-x">Tổng hợp từ danh sách sự kiện quản trị.</div>
-            </div>
-          </div>
+      <div className="ws-overview-grid">
+        <section className="t-panel" aria-labelledby="overview-status-title">
           <div className="t-panel-bd">
+            <h2 className="t-panel-t" id="overview-status-title">
+              Sự kiện theo trạng thái
+            </h2>
+            <p className="t-panel-x">
+              {eventsError ? 'Không tải được thống kê' : `${events.length} sự kiện trong hệ thống`}
+            </p>
             {eventsLoading ? (
-              <DataState tone="loading" title="Đang tải danh mục…" />
-            ) : categories.length ? (
-              <ul className="t-overview-list">
-                {categories.map(([name, count]) => (
-                  <li key={name} className="t-overview-list-row">
-                    <span>{name}</span>
-                    <strong>{formatCount(count)}</strong>
-                  </li>
-                ))}
-              </ul>
-            ) : (
+              <DataState tone="loading" title="Đang tải thống kê…" />
+            ) : eventsError ? (
               <DataState
-                tone={eventsError ? 'error' : 'empty'}
-                title={eventsError ? 'Không tải được danh mục' : 'Chưa có sự kiện'}
-                description={eventsError ?? 'Sau khi tạo sự kiện đầu tiên, danh mục sẽ xuất hiện ở đây.'}
+                tone="error"
+                description={eventsError}
+                action={
+                  <button className="btn" onClick={reload}>
+                    Thử lại
+                  </button>
+                }
               />
-            )}
-          </div>
-        </section>
-
-        <section className="t-panel t-c4" aria-labelledby="overview-status-title">
-          <div className="t-panel-hd">
-            <div>
-              <h2 className="t-panel-t" id="overview-status-title">
-                Theo trạng thái
-              </h2>
-              <div className="t-panel-x">Số lượng theo trạng thái hiện tại.</div>
-            </div>
-          </div>
-          <div className="t-panel-bd">
-            {eventsLoading ? (
-              <DataState tone="loading" title="Đang tải trạng thái…" />
             ) : (
-              <ul className="t-overview-list">
+              <ul className="ws-status-bars">
                 {statusRows.map(({ status, label, count }) => (
-                  <li key={status} className="t-overview-list-row">
-                    <span>{label}</span>
-                    <strong>{formatCount(count)}</strong>
+                  <li key={status}>
+                    <div>
+                      <span>{label}</span>
+                      <strong>{formatCount(count)}</strong>
+                    </div>
+                    <meter
+                      min={0}
+                      max={Math.max(1, events.length)}
+                      value={count}
+                      aria-label={`${label}: ${count}`}
+                      data-status={status}
+                    />
                   </li>
                 ))}
               </ul>
             )}
+            <details className="ws-categories">
+              <summary>Theo danh mục</summary>
+              {categories.length ? (
+                <ul className="t-overview-list">
+                  {categories.map(([name, count]) => (
+                    <li key={name} className="t-overview-list-row">
+                      <span>{name}</span>
+                      <strong>{formatCount(count)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="t-panel-x">Chưa có danh mục để hiển thị.</p>
+              )}
+            </details>
           </div>
         </section>
-      </div>
-
-      <div className="t-grid12">
-        <section className="t-panel t-c7" aria-labelledby="overview-review-title">
-          <div className="t-panel-hd">
-            <div>
-              <h2 className="t-panel-t" id="overview-review-title">
-                Sự kiện cần chú ý
-              </h2>
-              <div className="t-panel-x">Các sự kiện đang chờ duyệt.</div>
-            </div>
-            <AppLink className="btn btn-secondary btn-sm" to="/admin/event-review">
-              Mở bảng <ArrowRight className="t-ic t-ic-s" aria-hidden="true" />
-            </AppLink>
-          </div>
+        <section className="t-panel" aria-labelledby="overview-review-title">
           <div className="t-panel-bd">
+            <h2 className="t-panel-t" id="overview-review-title">
+              Việc cần xử lý
+            </h2>
             {eventsLoading ? (
-              <DataState tone="loading" title="Đang tải sự kiện…" />
+              <DataState tone="loading" />
             ) : pending.length ? (
               <ul className="t-overview-list">
                 {pending.slice(0, 5).map((event) => (
-                  <li key={event.id} className="t-overview-list-row">
-                    {/* Hàng phải bấm được: việc kế tiếp của người dùng là duyệt
-                        chính sự kiện này, không phải đi tìm lại trong bảng. */}
+                  <li className="t-overview-list-row" key={event.id}>
                     <AppLink className="t-overview-row-link" to="/admin/event-review">
                       <strong>{event.title}</strong>
                       <small>
@@ -310,63 +280,54 @@ export default function DashboardDefault() {
               <DataState
                 tone={eventsError ? 'error' : 'empty'}
                 title={eventsError ? 'Không tải được danh sách' : 'Không có sự kiện chờ duyệt'}
-                description={eventsError ?? undefined}
+                description={eventsError ?? 'Bạn đã xử lý xong các sự kiện cần duyệt.'}
               />
             )}
-          </div>
-        </section>
-
-        <section className="t-panel t-c5" aria-labelledby="overview-activity-title">
-          <div className="t-panel-hd">
-            <div>
-              <h2 className="t-panel-t" id="overview-activity-title">
-                Hoạt động gần đây
-              </h2>
-              <div className="t-panel-x">Nhật ký kiểm toán mới nhất.</div>
-            </div>
-            {canReadAudit ? (
-              <AppLink className="btn btn-secondary btn-sm" to="/admin/audit">
-                Mở nhật ký <ArrowRight className="t-ic t-ic-s" aria-hidden="true" />
-              </AppLink>
-            ) : null}
-          </div>
-          <div className="t-panel-bd">
-            {!canReadAudit ? (
-              <DataState
-                tone="empty"
-                title="Không có quyền xem nhật ký"
-                description="Cần quyền identity.audit.read.global để xem hoạt động gần đây."
-              />
-            ) : auditLoading ? (
-              <DataState tone="loading" title="Đang tải nhật ký…" />
-            ) : auditError ? (
-              <DataState tone="error" title="Không tải được nhật ký" description={auditError} />
-            ) : audit.length ? (
-              <ul className="t-overview-list">
-                {audit.map((entry) => (
-                  <li key={entry.id} className="t-overview-list-row">
-                    <span title={entry.action}>
-                      <strong>{auditSummary(entry)}</strong>
-                      <small>
-                        {entry.actorUserId ? (
-                          <span title={entry.actorUserId}>{shortId(entry.actorUserId)}</span>
-                        ) : (
-                          'Hệ thống'
-                        )}
-                      </small>
-                    </span>
-                    <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
-                      {formatRelative(entry.createdAt)}
-                    </time>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <DataState tone="empty" title="Chưa có hoạt động để hiển thị" />
-            )}
+            <AppLink className="btn btn-primary ws-wide-button" to="/admin/event-review">
+              Xem sự kiện <ArrowRight size={16} aria-hidden="true" />
+            </AppLink>
           </div>
         </section>
       </div>
+      <section className="t-panel" aria-labelledby="overview-activity-title">
+        <div className="t-panel-hd">
+          <h2 className="t-panel-t" id="overview-activity-title">
+            Hoạt động gần đây
+          </h2>
+          {canReadAudit && (
+            <AppLink className="btn btn-secondary" to="/admin/audit">
+              Mở nhật ký <ArrowRight size={16} aria-hidden="true" />
+            </AppLink>
+          )}
+        </div>
+        <div className="t-panel-bd">
+          {!canReadAudit ? (
+            <DataState tone="empty" title="Không có quyền xem nhật ký" />
+          ) : auditLoading ? (
+            <DataState tone="loading" title="Đang tải nhật ký…" />
+          ) : auditError ? (
+            <DataState tone="error" description={auditError} />
+          ) : audit.length ? (
+            <ul className="t-overview-list">
+              {audit.map((entry) => (
+                <li key={entry.id} className="t-overview-list-row">
+                  <span>
+                    <strong>{auditSummary(entry)}</strong>
+                    <small title={entry.actorUserId}>
+                      {entry.actorUserId ? shortId(entry.actorUserId) : 'Hệ thống'}
+                    </small>
+                  </span>
+                  <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
+                    {formatRelative(entry.createdAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <DataState tone="empty" title="Chưa có hoạt động để hiển thị" />
+          )}
+        </div>
+      </section>
     </div>
   );
 }

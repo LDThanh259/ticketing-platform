@@ -1,0 +1,26 @@
+
+> ticketing-frontend@0.1.0 verify:admin
+> node scripts/verify-admin-workspace.cjs
+
+Captured 1 routes at 1440px
+Captured 1 routes at 1024px
+Captured 1 routes at 390px
+Captured 1 routes at 320px
+{
+  "screens": 4,
+  "failures": [],
+  "errors": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "interactions": [],
+  "previewStatus": {
+    "illustrative": true,
+    "blocked": [
+      {
+        "method": "PUT",
+        "path": "/api/notification-config/config"
+      }
+    ],
+    "unknown": []
+  }
+}

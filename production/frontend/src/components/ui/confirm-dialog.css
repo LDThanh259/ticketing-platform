@@ -1,0 +1,52 @@
+/* Confirmation provider renders outside the route layout. Apply Admin colors
+   only to requests opened from its workspace, retaining other area themes. */
+dialog.workspace-confirm-dialog {
+  border-color: #dce6df;
+  border-radius: 12px;
+  background: #fff;
+  color: #172d25;
+  font-family: Inter, system-ui, sans-serif;
+  overscroll-behavior: contain;
+}
+dialog.workspace-confirm-dialog::backdrop {
+  background: #0d302680;
+  backdrop-filter: none;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.workspace-confirm-dialog h2 {
+  color: #172d25;
+  font-size: 20px;
+}
+.workspace-confirm-dialog p {
+  color: #63756c;
+  font-size: 14px;
+}
+.workspace-confirm-dialog p:first-child {
+  color: #16734f;
+  font-size: 12px;
+}
+.workspace-confirm-dialog button {
+  min-block-size: 44px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+}
+.workspace-confirm-dialog button:first-child {
+  border: 1px solid #dce6df;
+  background: #eff4f0;
+  color: #172d25;
+}
+.workspace-confirm-dialog button:last-child {
+  background: #16734f;
+  color: #fff;
+}
+.workspace-confirm-dialog button:last-child.bg-red-500 {
+  border: 1px solid #f0c6cb;
+  background: #fff0f1;
+  color: #af3546;
+}
+.workspace-confirm-dialog button:focus-visible {
+  outline: 2px solid #16734f;
+  outline-offset: 3px;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
 /**
@@ -222,7 +222,7 @@ export function Pagination({
 }
 
 /* ------------------------------------------------------------------ */
-/* Modal — bẫy focus, Esc, trả focus về nút mở                         */
+/* Modal — native dialog quản lý focus, Esc và top layer              */
 /* ------------------------------------------------------------------ */
 
 export function Modal({
@@ -233,6 +233,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
+  initialFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -242,102 +243,110 @@ export function Modal({
   footer?: ReactNode;
   /** sm = 420px, md = 520px, form = 600px, lg = 720px, wide = 760px, xl = 920px */
   size?: 'sm' | 'md' | 'form' | 'lg' | 'wide' | 'xl';
+  /** CSS selector bên trong dialog, hoặc ref. Dùng nút Hủy cho thao tác nguy hiểm. */
+  initialFocus?: string | RefObject<HTMLElement>;
 }) {
   const titleId = useId();
   const descId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const restoreRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLDialogElement>(null);
+  const initialFocusRef = useRef(initialFocus);
+  initialFocusRef.current = initialFocus;
+  const pressedOutside = useRef(false);
+  const ignoredCloseEvents = useRef(0);
 
-  useEffect(() => {
-    if (!open) return;
-    restoreRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  useLayoutEffect(() => {
     const panel = panelRef.current;
-    const focusables = () =>
-      panel
-        ? Array.from(
-            panel.querySelectorAll<HTMLElement>(
-              'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
-            )
-          ).filter(
-            (node) => !node.hasAttribute('hidden') && node.getAttribute('aria-hidden') !== 'true'
-          )
-        : [];
-    // Focus vào phần tử đầu tiên, không phải vào cả hộp.
-    const first = focusables()[0];
-    (first ?? panel)?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      const backdrops = document.querySelectorAll<HTMLElement>('.t-modal-backdrop');
-      const topBackdrop = backdrops[backdrops.length - 1];
-      if (panel?.closest('.t-modal-backdrop') !== topBackdrop) return;
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const nodes = focusables();
-      if (nodes.length === 0) return;
-      const firstNode = nodes[0];
-      const lastNode = nodes[nodes.length - 1];
-      if (event.shiftKey && document.activeElement === firstNode) {
-        event.preventDefault();
-        lastNode.focus();
-      } else if (!event.shiftKey && document.activeElement === lastNode) {
-        event.preventDefault();
-        firstNode.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown, true);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (!open || !panel) return;
+    const target =
+      typeof initialFocusRef.current === 'string'
+        ? panel.querySelector<HTMLElement>(initialFocusRef.current)
+        : initialFocusRef.current?.current;
+    const focusTarget = target && panel.contains(target) ? target : null;
+    const otherAutofocus = focusTarget
+      ? [...panel.querySelectorAll<HTMLElement>('[autofocus]')].filter(
+          (node) => node !== focusTarget
+        )
+      : [];
+    const hadAutofocus = target?.hasAttribute('autofocus');
+    otherAutofocus.forEach((node) => node.removeAttribute('autofocus'));
+    focusTarget?.setAttribute('autofocus', '');
+    panel.showModal();
+    if (focusTarget && !hadAutofocus) focusTarget.removeAttribute('autofocus');
+    otherAutofocus.forEach((node) => node.setAttribute('autofocus', ''));
     return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
-      document.body.style.overflow = previousOverflow;
-      restoreRef.current?.focus?.();
+      // close() lets the browser restore focus before React removes the dialog.
+      if (panel.open) {
+        ignoredCloseEvents.current += 1;
+        panel.close();
+      }
     };
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [open]);
 
   return (
-    <div
-      className="t-modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <dialog
+      className="t-modal"
+      data-size={size}
+      {...{ closedby: 'any' }}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
+      ref={panelRef}
+      onCancel={(event) => {
+        // Keep the controlled API: onClose may first ask to discard a draft.
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+      onClose={(event) => {
+        event.stopPropagation();
+        if (ignoredCloseEvents.current > 0) {
+          ignoredCloseEvents.current -= 1;
+          return;
+        }
+        if (open) onClose();
+      }}
+      onPointerDown={(event) => {
+        if ('closedBy' in HTMLDialogElement.prototype) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        pressedOutside.current =
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom;
+      }}
+      onPointerUp={(event) => {
+        if ('closedBy' in HTMLDialogElement.prototype) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const outside =
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom;
+        if (pressedOutside.current && outside) onClose();
+        pressedOutside.current = false;
       }}
     >
-      <div
-        className="t-modal"
-        data-size={size}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description ? descId : undefined}
-        ref={panelRef}
-        tabIndex={-1}
-      >
-        <div className="t-modal-hd">
-          <div className="t-modal-hd-text">
-            <h2 className="t-modal-t" id={titleId}>
-              {title}
-            </h2>
-            {description ? (
-              <p className="t-modal-x" id={descId}>
-                {description}
-              </p>
-            ) : null}
+      {open && (
+        <>
+          <div className="t-modal-hd">
+            <div className="t-modal-hd-text">
+              <h2 className="t-modal-t" id={titleId}>
+                {title}
+              </h2>
+              {description ? (
+                <p className="t-modal-x" id={descId}>
+                  {description}
+                </p>
+              ) : null}
+            </div>
+            <button type="button" className="t-modal-close" onClick={onClose} aria-label="Đóng">
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
-          <button type="button" className="t-modal-close" onClick={onClose} aria-label="Đóng">
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="t-modal-bd">{children}</div>
-        {footer ? <div className="t-modal-ft">{footer}</div> : null}
-      </div>
-    </div>
+          <div className="t-modal-bd">{children}</div>
+          {footer ? <div className="t-modal-ft">{footer}</div> : null}
+        </>
+      )}
+    </dialog>
   );
 }
 

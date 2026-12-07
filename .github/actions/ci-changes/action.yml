@@ -1,0 +1,27 @@
+name: Select CI suites
+description: Classify a complete Git diff; run all suites when history is unavailable.
+outputs:
+  backend:
+    description: Whether backend build, tests and migration checks are required.
+    value: ${{ steps.scope.outputs.backend }}
+  frontend:
+    description: Whether frontend checks are required.
+    value: ${{ steps.scope.outputs.frontend }}
+  integration:
+    description: Whether the full backend integration stack is required.
+    value: ${{ steps.scope.outputs.integration }}
+runs:
+  using: composite
+  steps:
+    - name: Verify CI selection and runtime image policies
+      shell: bash
+      run: |
+        python3 -m unittest discover -s scripts/tests -p test_ci_changes.py -v
+        python3 -m unittest discover -s scripts/tests -p test_ci_workflows.py -v
+        python3 -m unittest discover -s scripts/tests -p test_runtime_images.py -v
+        python3 -m unittest discover -s scripts/tests -p test_frontend_runtime.py -v
+        python3 -m unittest discover -s scripts/tests -p test_smoke_frontend.py -v
+    - name: Detect changed components
+      id: scope
+      shell: bash
+      run: python3 scripts/ci-changes.py

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationConfigPage } from './NotificationConfigPage';
 import { ConfirmProvider } from '../../components/ui/ConfirmDialog';
@@ -9,11 +9,15 @@ vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
 const hasPermission = vi.hoisted(() => vi.fn(() => true));
 vi.mock('../../shared/auth', () => ({ useAuth: () => ({ hasPermission }) }));
 
-const orgHeaders = vi.hoisted(() => vi.fn(() => ({} as Record<string, string>)));
+const orgHeaders = vi.hoisted(() => vi.fn(() => ({}) as Record<string, string>));
 vi.mock('../../shared/organizationContext', () => ({ organizationHeaders: orgHeaders }));
 
 function renderPage() {
-  return render(<ConfirmProvider><NotificationConfigPage /></ConfirmProvider>);
+  return render(
+    <ConfirmProvider>
+      <NotificationConfigPage />
+    </ConfirmProvider>
+  );
 }
 
 const KEYS = {
@@ -95,7 +99,8 @@ describe('NotificationConfigPage', () => {
       if (path === '/api/notification-config/keys') return Promise.resolve(KEYS);
       if (path === '/api/notification-config/events')
         return Promise.resolve([{ eventId: 'event-1', title: 'Hội chẩy 2026' }]);
-      if (path.startsWith('/api/notification-config/config?')) return Promise.resolve(configResponse());
+      if (path.startsWith('/api/notification-config/config?'))
+        return Promise.resolve(configResponse());
       return Promise.resolve(undefined);
     });
   });
@@ -169,8 +174,8 @@ describe('NotificationConfigPage', () => {
       )
     );
 
-    const put = apiFetch.mock.calls.find((call) =>
-      (call[1] as RequestInit | undefined)?.method === 'PUT'
+    const put = apiFetch.mock.calls.find(
+      (call) => (call[1] as RequestInit | undefined)?.method === 'PUT'
     );
     const body = JSON.parse((put![1] as RequestInit).body as string);
     expect(body.key).toBe('booking.succeeded');
@@ -247,7 +252,9 @@ describe('NotificationConfigPage', () => {
         expect.objectContaining({ method: 'PUT' })
       )
     );
-    const put = apiFetch.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === 'PUT');
+    const put = apiFetch.mock.calls.find(
+      (call) => (call[1] as RequestInit | undefined)?.method === 'PUT'
+    );
     const headers = new Headers((put?.[1] as RequestInit).headers);
     // PUT đi qua configFetch nên cũng phải có header, không chỉ GET.
     expect(headers.get('X-Organization-Id')).toBe('org-77');
@@ -258,11 +265,17 @@ describe('NotificationConfigPage', () => {
     await screen.findAllByText('Booking thành công');
 
     // Mặc định chọn key sự kiện đầu tiên → không có nút phạm vi hệ thống.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Mặc định sự kiện' })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Mặc định sự kiện' })).toBeInTheDocument()
+    );
     expect(screen.getByRole('button', { name: 'Riêng sự kiện' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByText('Đổi mật khẩu thành công')[0]);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
+      target: { value: 'ChangePasswordSuccess' },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument()
+    );
     expect(screen.queryByRole('button', { name: 'Mặc định sự kiện' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Riêng sự kiện' })).toBeNull();
   });
@@ -279,16 +292,20 @@ describe('NotificationConfigPage', () => {
           },
         });
       if (path === '/api/notification-config/events') return Promise.resolve([]);
-      return Promise.resolve(configResponse({
-        key: 'ChangePasswordSuccess',
-        displayName: 'Đổi mật khẩu thành công',
-        group: 0,
-        scope: 0,
-      }));
+      return Promise.resolve(
+        configResponse({
+          key: 'ChangePasswordSuccess',
+          displayName: 'Đổi mật khẩu thành công',
+          group: 0,
+          scope: 0,
+        })
+      );
     });
 
     renderPage();
-    expect(await screen.findAllByRole('button', { name: /Đổi mật khẩu thành công/ })).toHaveLength(1);
+    expect(await screen.findAllByRole('option', { name: /Đổi mật khẩu thành công/ })).toHaveLength(
+      1
+    );
 
     expect(screen.queryByText('Booking thành công')).toBeNull();
     expect(screen.queryByText('Booking thất bại')).toBeNull();
@@ -316,7 +333,9 @@ describe('NotificationConfigPage', () => {
     await waitFor(() => expect(pending).toHaveLength(1));
 
     // Chuyển sang key sự kiện khác trước khi yêu cầu đầu kịp về.
-    fireEvent.click(screen.getAllByText('Booking thất bại')[0]);
+    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
+      target: { value: 'booking.failed' },
+    });
     await waitFor(() => expect(pending).toHaveLength(2));
     expect(pending.map((p) => p.key)).toEqual(['booking.succeeded', 'booking.failed']);
 
@@ -336,7 +355,9 @@ describe('NotificationConfigPage', () => {
         preview: { pushTitle: 'NỘI DUNG CŨ SỰ KIỆN', pushContent: '' },
       })
     );
-    await act(async () => { await Promise.resolve(); });
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     expect(screen.getByText('NỘI DUNG RIÊNG MỚI')).toBeInTheDocument();
     expect(screen.queryByText('NỘI DUNG CŨ SỰ KIỆN')).toBeNull();
@@ -381,14 +402,17 @@ describe('NotificationConfigPage', () => {
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
     // Từ chối đổi key.
-    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
+    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
+      target: { value: 'booking.failed' },
+    });
 
-    expect(await screen.findByRole('alertdialog', { name: 'Bỏ bản nháp chưa lưu?' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Bỏ bản nháp chưa lưu?' })
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }));
     // Vẫn ở key cũ và bản nháp còn nguyên — không mất, không tải lại.
     expect(title).toHaveValue('BẢN NHÁP CHƯA LƯU');
     expect(screen.getByText('Thành công ABC12345')).toBeInTheDocument();
-
   });
 
   it('chuyển key và nạp cấu hình mới khi người dùng đồng ý bỏ bản nháp', async () => {
@@ -399,7 +423,9 @@ describe('NotificationConfigPage', () => {
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
+    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
+      target: { value: 'booking.failed' },
+    });
     fireEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }));
     await waitFor(() => {
       const requested = apiFetch.mock.calls
@@ -411,7 +437,6 @@ describe('NotificationConfigPage', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Tiêu đề push')).toHaveValue('Thành công {{BookingCode}}')
     );
-
   });
 
   it('không hỏi khi chưa sửa gì', async () => {
@@ -419,7 +444,9 @@ describe('NotificationConfigPage', () => {
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
-    fireEvent.click(screen.getByRole('button', { name: /Booking thất bại/ }));
+    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
+      target: { value: 'booking.failed' },
+    });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => {
       const requested = apiFetch.mock.calls
@@ -427,6 +454,138 @@ describe('NotificationConfigPage', () => {
         .filter((p) => p.startsWith('/api/notification-config/config?'));
       expect(requested.some((p) => p.includes('key=booking.failed'))).toBe(true);
     });
+  });
+  it('xem trước bản nháp cục bộ không lưu/gửi và giữ kết quả máy chủ đã lưu riêng', async () => {
+    renderPage();
+    await screen.findByText('Thành công ABC12345');
+    const callsBeforeEdit = apiFetch.mock.calls.length;
+    const title = screen.getByLabelText('Tiêu đề push');
+    fireEvent.change(title, { target: { value: 'Mới {{BookingCode}}' } });
+    const preview = document.querySelector('.ntfc-live-preview') as HTMLElement;
+    expect(within(preview).getByText('Mới BK-MINHHOA')).toBeInTheDocument();
+    expect(screen.getByText('Dữ liệu minh họa')).toBeInTheDocument();
+    expect(screen.getByText('Thành công ABC12345')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Xem trước' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Soạn thảo' }));
+    expect(title).toHaveValue('Mới {{BookingCode}}');
+    expect(apiFetch).toHaveBeenCalledTimes(callsBeforeEdit);
+  });
 
+  it('chèn biến metadata tại con trỏ và thay thế vùng chọn', async () => {
+    renderPage();
+    await screen.findByText('Thành công ABC12345');
+    const title = screen.getByLabelText('Tiêu đề push') as HTMLInputElement;
+    fireEvent.change(title, { target: { value: 'Xin chào bạn' } });
+    title.focus();
+    title.setSelectionRange(4, 8);
+    fireEvent.select(title);
+    fireEvent.click(screen.getByRole('button', { name: '{{EventName}}' }));
+    expect(title).toHaveValue('Xin {{EventName}} bạn');
+    await waitFor(() => expect(title.selectionStart).toBe(17));
+    expect(title).toHaveFocus();
+  });
+
+  it('đổi kênh bằng bàn phím giữ các nội dung draft và iframe email sandbox/CSP', async () => {
+    renderPage();
+    await screen.findByText('Thành công ABC12345');
+    fireEvent.change(screen.getByLabelText('Tiêu đề push'), { target: { value: 'Draft push' } });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Push' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Email' })).toHaveAttribute('aria-selected', 'true');
+    const subject = screen.getByLabelText('Tiêu đề email');
+    fireEvent.change(subject, { target: { value: 'Draft email' } });
+    fireEvent.change(screen.getByLabelText('Nội dung email (HTML)'), {
+      target: { value: '<script>alert(1)</script><p>{{EventName}}</p>' },
+    });
+    const iframe = screen.getByTitle('Email bản nháp · Dữ liệu minh họa');
+    expect(iframe).toHaveAttribute('sandbox', '');
+    expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(iframe.getAttribute('srcdoc')).toContain("default-src 'none'");
+    expect(iframe.getAttribute('srcdoc')).toContain('Đêm nhạc mùa hè');
+    fireEvent.click(screen.getByRole('tab', { name: 'Push' }));
+    expect(screen.getByLabelText('Tiêu đề push')).toHaveValue('Draft push');
+    fireEvent.click(screen.getByRole('tab', { name: 'Email' }));
+    expect(subject).toHaveValue('Draft email');
+    expect(
+      apiFetch.mock.calls.every(
+        (call) => !['PUT', 'POST'].includes((call[1] as RequestInit)?.method ?? 'GET')
+      )
+    ).toBe(true);
+  });
+
+  it('danh sách biến theo metadata của loại được chọn và không cố định biến minh họa', async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/notification-config/keys') return Promise.resolve(KEYS);
+      if (path === '/api/notification-config/events') return Promise.resolve([]);
+      return Promise.resolve(
+        configResponse(
+          path.includes('booking.failed')
+            ? {
+                key: 'booking.failed',
+                variables: ['Reason', 'CustomVariable'],
+              }
+            : {}
+        )
+      );
+    });
+    renderPage();
+    await screen.findByRole('button', { name: '{{EventName}}' });
+    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
+      target: { value: 'booking.failed' },
+    });
+    expect(await screen.findByRole('button', { name: '{{CustomVariable}}' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '{{EventName}}' })).toBeNull();
+    expect(screen.getByText('Minh họa CustomVariable')).toBeInTheDocument();
+  });
+
+  it('không cho chèn biến khi cấu hình chỉ đọc', async () => {
+    apiFetch.mockImplementation((path: string) => {
+      if (path === '/api/notification-config/keys') return Promise.resolve(KEYS);
+      if (path === '/api/notification-config/events') return Promise.resolve([]);
+      return Promise.resolve(configResponse({ canManage: false }));
+    });
+    renderPage();
+    const insert = await screen.findByRole('button', { name: '{{BookingCode}}' });
+    expect(insert).toBeDisabled();
+    expect(screen.getByLabelText('Tiêu đề push')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Lưu cấu hình/ })).toBeDisabled();
+  });
+  it('giữ bản nháp khi máy chủ trả xung đột và không gửi lặp khi đang lưu', async () => {
+    let rejectSave: (error: Error) => void = () => undefined;
+    apiFetch.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === '/api/notification-config/keys') return Promise.resolve(KEYS);
+      if (path === '/api/notification-config/events') return Promise.resolve([]);
+      if (options?.method === 'PUT')
+        return new Promise((_resolve, reject) => {
+          rejectSave = reject;
+        });
+      return Promise.resolve(configResponse());
+    });
+    renderPage();
+    await screen.findByText('Thành công ABC12345');
+    const title = screen.getByLabelText('Tiêu đề push');
+    fireEvent.change(title, { target: { value: 'Bản nháp cần giữ' } });
+    const save = screen.getByRole('button', { name: 'Lưu cấu hình' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(
+      apiFetch.mock.calls.filter((call) => (call[1] as RequestInit)?.method === 'PUT')
+    ).toHaveLength(1);
+    expect(screen.getByLabelText('Loại thông báo')).toBeDisabled();
+    await act(async () =>
+      rejectSave(new Error('Cấu hình đã thay đổi. Hãy tải lại trước khi lưu.'))
+    );
+    expect(
+      await screen.findByText('Cấu hình đã thay đổi. Hãy tải lại trước khi lưu.')
+    ).toBeInTheDocument();
+    expect(title).toHaveValue('Bản nháp cần giữ');
+    expect(screen.getByRole('button', { name: 'Lưu cấu hình' })).toBeEnabled();
+  });
+
+  it('thử lại danh mục khi tải metadata thất bại', async () => {
+    apiFetch.mockRejectedValueOnce(new Error('Không tải được metadata'));
+    renderPage();
+    expect(await screen.findByText('Không tải được metadata')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByLabelText('Tiêu đề push')).toBeEnabled();
   });
 });

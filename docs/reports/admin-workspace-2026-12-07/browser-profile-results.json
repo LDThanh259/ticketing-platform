@@ -1,0 +1,73 @@
+{
+  "illustrativeData": true,
+  "generatedAt": "2026-12-07T02:47:45.720Z",
+  "results": [
+    {
+      "route": "profile",
+      "width": 1440,
+      "title": "Hồ sơ quản trị",
+      "headings": [
+        "Hồ sơ quản trị"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 1024,
+      "title": "Hồ sơ quản trị",
+      "headings": [
+        "Hồ sơ quản trị"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 390,
+      "title": "Hồ sơ quản trị",
+      "headings": [
+        "Hồ sơ quản trị"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 320,
+      "title": "Hồ sơ quản trị",
+      "headings": [
+        "Hồ sơ quản trị"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    }
+  ],
+  "errors": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "interactions": [],
+  "states": [],
+  "previewStatus": {
+    "illustrative": true,
+    "blocked": [
+      {
+        "method": "PUT",
+        "path": "/api/notification-config/config"
+      }
+    ],
+    "unknown": []
+  }
+}

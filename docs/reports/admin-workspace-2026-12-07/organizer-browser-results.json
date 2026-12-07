@@ -1,0 +1,200 @@
+{
+  "illustrativeData": true,
+  "checks": [
+    {
+      "name": "organizer-1440-theme-isolation",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-1440-no-horizontal-overflow",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "body": 1440,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-1440-cards-and-operations",
+      "pass": true
+    },
+    {
+      "name": "organizer-1024-theme-isolation",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-1024-no-horizontal-overflow",
+      "pass": true,
+      "detail": {
+        "width": 1024,
+        "body": 1024,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-1024-cards-and-operations",
+      "pass": true
+    },
+    {
+      "name": "organizer-390-theme-isolation",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-390-no-horizontal-overflow",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "body": 390,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-390-cards-and-operations",
+      "pass": true
+    },
+    {
+      "name": "organizer-320-theme-isolation",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-320-no-horizontal-overflow",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "body": 320,
+        "workspaceRoots": 0,
+        "tBg": "#0d0f10",
+        "surface": "#1a1c1e",
+        "mainBg": "rgb(17, 20, 25)"
+      }
+    },
+    {
+      "name": "organizer-320-cards-and-operations",
+      "pass": true
+    },
+    {
+      "name": "organizer-order-requests-keep-organization-header",
+      "pass": true,
+      "detail": [
+        "org-1",
+        "org-1",
+        "org-1",
+        "org-1",
+        "org-1",
+        "org-1",
+        "org-1",
+        "org-1"
+      ]
+    },
+    {
+      "name": "organizer-confirmation-stays-dark",
+      "pass": true,
+      "detail": {
+        "workspace": false,
+        "background": "rgb(26, 28, 30)",
+        "tBg": "#0d0f10"
+      }
+    },
+    {
+      "name": "organizer-confirm-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "organizer-confirm-escape-cancels",
+      "pass": true
+    },
+    {
+      "name": "organizer-no-business-writes",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "layouts": [
+    {
+      "width": 1440,
+      "body": 1440,
+      "workspaceRoots": 0,
+      "tBg": "#0d0f10",
+      "surface": "#1a1c1e",
+      "mainBg": "rgb(17, 20, 25)"
+    },
+    {
+      "width": 1024,
+      "body": 1024,
+      "workspaceRoots": 0,
+      "tBg": "#0d0f10",
+      "surface": "#1a1c1e",
+      "mainBg": "rgb(17, 20, 25)"
+    },
+    {
+      "width": 390,
+      "body": 390,
+      "workspaceRoots": 0,
+      "tBg": "#0d0f10",
+      "surface": "#1a1c1e",
+      "mainBg": "rgb(17, 20, 25)"
+    },
+    {
+      "width": 320,
+      "body": 320,
+      "workspaceRoots": 0,
+      "tBg": "#0d0f10",
+      "surface": "#1a1c1e",
+      "mainBg": "rgb(17, 20, 25)"
+    }
+  ],
+  "errors": [],
+  "unknown": [],
+  "writes": [],
+  "orderHeaders": [
+    "org-1",
+    "org-1",
+    "org-1",
+    "org-1",
+    "org-1",
+    "org-1",
+    "org-1",
+    "org-1"
+  ]
+}

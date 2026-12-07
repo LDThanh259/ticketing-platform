@@ -13,6 +13,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { formatMinor } from '../../shared/money';
 import { operationError } from '../../shared/operationErrors';
 import { useAuth } from '../../shared/auth';
+import { Modal } from '../ui';
 import type { components, operations } from '../../shared/api.generated';
 
 const field = 'payout-input';
@@ -61,17 +62,11 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
   const [selection, setSelection] = useState<{ group: Group; version: string } | null>(null);
   const [reference, setReference] = useState('');
   const [confirmed, setConfirmed] = useState(false);
-  const actionHeading = useRef<HTMLHeadingElement>(null);
-  const actionTrigger = useRef<HTMLButtonElement | null>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     onBusyChange(working);
     return () => onBusyChange(false);
   }, [working, onBusyChange]);
-  useEffect(() => {
-    if (selection) actionHeading.current?.focus();
-    else actionTrigger.current?.focus();
-  }, [selection]);
   useEffect(() => {
     const controller = new AbortController();
     setListLoading(true);
@@ -164,9 +159,8 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
   const money = (value: number | null) =>
     value === null ? 'Chưa xác định' : formatMinor(value, data?.currency);
   const nextGroup = data?.groups.find((group) => group.canTransition && actions[group.status]);
-  const chooseAction = (group: Group, trigger: HTMLButtonElement) => {
+  const chooseAction = (group: Group) => {
     if (!data) return;
-    actionTrigger.current = trigger;
     setSelection({ group, version: data.version });
     setReference('');
     setConfirmed(false);
@@ -177,11 +171,14 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
     setSelection(null);
   };
   return (
-    <section className="payout-workspace" aria-label="Chi trả theo sự kiện">
+    <section
+      className={`payout-workspace${!eventId ? ' payout-workspace--picker-only' : ''}`}
+      aria-label="Chi trả theo sự kiện"
+    >
       <details ref={picker} className="payout-picker" open>
         <summary>
           <span>
-            <CalendarDays size={18} aria-hidden="true" /> Sự kiện
+            <CalendarDays size={18} aria-hidden="true" /> Chọn sự kiện
           </span>
           <span className="payout-picker-count">{events?.total ?? '…'}</span>
         </summary>
@@ -224,41 +221,58 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
           events && (
             <>
               <p className="payout-picker-meta">
-                {query ? 'Kết quả tìm kiếm' : 'Danh sách sự kiện'}
+                {query ? 'Kết quả tìm kiếm' : 'Danh sách sự kiện'} · Không gộp tổng tiền khác loại
+                tiền tệ
               </p>
               {events.items.length === 0 ? (
                 <p className="payout-picker-message">
                   Không tìm thấy sự kiện. Thử tên hoặc mã khác.
                 </p>
               ) : (
-                <ul className="payout-event-list">
-                  {events.items.map((item) => (
-                    <li key={item.eventId}>
-                      <button
-                        className="payout-event"
-                        aria-pressed={item.eventId === eventId}
-                        disabled={working}
-                        onClick={() => {
-                          if (item.eventId === eventId) void load();
-                          else setParams({ scope: 'event', eventId: item.eventId });
-                          if (window.matchMedia('(max-width: 1100px)').matches && picker.current) {
-                            picker.current.open = false;
-                            picker.current.querySelector('summary')?.focus();
-                          }
-                        }}
-                      >
-                        <span className="payout-event-title">{item.title}</span>
-                        <span className="payout-event-meta">
-                          {new Date(item.startAt).toLocaleDateString('vi-VN')} <span>·</span>{' '}
-                          {item.currency}
-                        </span>
-                        {item.eventId === eventId && (
-                          <span className="payout-event-selected">Đang xem</span>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <div className="payout-picker-columns" aria-hidden="true">
+                    <span>Sự kiện</span>
+                    <span className="payout-picker-meta-columns">
+                      <span>Ngày diễn ra</span>
+                      <span>Tiền tệ</span>
+                    </span>
+                    <span>Thao tác</span>
+                  </div>
+                  <ul className="payout-event-list">
+                    {events.items.map((item) => (
+                      <li key={item.eventId}>
+                        <button
+                          className="payout-event"
+                          aria-pressed={item.eventId === eventId}
+                          disabled={working}
+                          onClick={() => {
+                            if (item.eventId === eventId) void load();
+                            else setParams({ scope: 'event', eventId: item.eventId });
+                            if (
+                              window.matchMedia('(max-width: 1100px)').matches &&
+                              picker.current
+                            ) {
+                              picker.current.open = false;
+                              picker.current.querySelector('summary')?.focus();
+                            }
+                          }}
+                        >
+                          <span className="payout-event-title">{item.title}</span>
+                          <span className="payout-event-meta">
+                            <span>{new Date(item.startAt).toLocaleDateString('vi-VN')}</span>
+                            <span className="payout-event-currency">{item.currency}</span>
+                          </span>
+                          <span className="payout-event-detail-link">
+                            Chi tiết <ArrowRight size={14} aria-hidden="true" />
+                          </span>
+                          {item.eventId === eventId && (
+                            <span className="payout-event-selected">Đang xem</span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
               <nav className="payout-pagination" aria-label="Phân trang sự kiện">
                 <button
@@ -380,7 +394,7 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                         <button
                           className={group === nextGroup ? 'payout-primary' : button}
                           disabled={working || !!selection}
-                          onClick={(e) => chooseAction(group, e.currentTarget)}
+                          onClick={() => chooseAction(group)}
                         >
                           {actions[group.status].label}
                           <ArrowRight size={16} aria-hidden="true" />
@@ -399,83 +413,95 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                 ))}
               </ol>
               {selection && (
-                <form onSubmit={(e) => void submit(e)} className="payout-confirmation">
-                  <p className="payout-eyebrow">Kiểm tra trước khi xác nhận</p>
-                  <h3 ref={actionHeading} tabIndex={-1}>
-                    {actions[selection.group.status].label}
-                  </h3>
-                  {error && (
-                    <div className="ui-error-banner">
-                      <p role="alert">{error}</p>
+                <Modal
+                  open
+                  title={actions[selection.group.status].label}
+                  description="Kiểm tra số đơn, khoản phải trả và chứng từ trước khi xác nhận."
+                  onClose={() => {
+                    if (!working) cancelAction();
+                  }}
+                  initialFocus="[data-cancel-payout]"
+                  size="form"
+                >
+                  <form
+                    onSubmit={(e) => void submit(e)}
+                    className="payout-confirmation payout-confirmation-dialog"
+                  >
+                    {error && (
+                      <div className="ui-error-banner">
+                        <p role="alert">{error}</p>
+                        <button
+                          className={button + ' mt-3'}
+                          type="button"
+                          disabled={working}
+                          onClick={() => void load()}
+                        >
+                          Tải lại khoản chi trả
+                        </button>
+                      </div>
+                    )}
+                    <p className="payout-confirm-event">{data.title}</p>
+                    <div className="payout-confirm-total">
+                      <span>{selection.group.orderCount} đơn được cập nhật</span>
+                      <strong>{money(selection.group.amountMinor)}</strong>
+                    </div>
+                    {selection.group.status === 'PayoutScheduled' ? (
+                      <label className="payout-reference">
+                        Mã giao dịch / chứng từ chi trả{' '}
+                        <span className="text-muted">(bắt buộc)</span>
+                        <input
+                          className={field}
+                          required
+                          maxLength={200}
+                          disabled={working}
+                          value={reference}
+                          placeholder="Nhập mã giao dịch ngân hàng hoặc chứng từ"
+                          aria-describedby="payout-reference-hint"
+                          onChange={(e) => setReference(e.target.value)}
+                        />
+                        <span id="payout-reference-hint" className="payout-subtitle">
+                          Mã này sẽ được lưu cho toàn bộ đơn trong lần chi trả.
+                        </span>
+                      </label>
+                    ) : (
+                      <p className="payout-subtitle">
+                        Bước này cập nhật trạng thái xử lý; chưa ghi nhận đã chuyển tiền cho ban tổ
+                        chức.
+                      </p>
+                    )}
+                    <label className="payout-check">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={confirmed}
+                        disabled={working}
+                        onChange={(e) => setConfirmed(e.target.checked)}
+                      />
+                      <span>Tôi đã đối chiếu số đơn, tổng tiền và chứng từ cho đúng sự kiện.</span>
+                    </label>
+                    <div className="payout-confirm-actions">
                       <button
-                        className={button + ' mt-3'}
+                        className={button}
                         type="button"
                         disabled={working}
-                        onClick={() => void load()}
+                        onClick={cancelAction}
+                        data-cancel-payout
                       >
-                        Tải lại khoản chi trả
+                        Hủy thao tác
+                      </button>
+                      <button
+                        className="payout-primary"
+                        disabled={
+                          working ||
+                          !confirmed ||
+                          (selection.group.status === 'PayoutScheduled' && !reference.trim())
+                        }
+                      >
+                        {working ? 'Đang xử lý…' : actions[selection.group.status].label}
                       </button>
                     </div>
-                  )}
-                  <p className="payout-confirm-event">{data.title}</p>
-                  <div className="payout-confirm-total">
-                    <span>{selection.group.orderCount} đơn được cập nhật</span>
-                    <strong>{money(selection.group.amountMinor)}</strong>
-                  </div>
-                  {selection.group.status === 'PayoutScheduled' ? (
-                    <label className="payout-reference">
-                      Mã giao dịch / chứng từ chi trả <span className="text-muted">(bắt buộc)</span>
-                      <input
-                        className={field}
-                        required
-                        maxLength={200}
-                        disabled={working}
-                        value={reference}
-                        placeholder="Nhập mã giao dịch ngân hàng hoặc chứng từ"
-                        aria-describedby="payout-reference-hint"
-                        onChange={(e) => setReference(e.target.value)}
-                      />
-                      <span id="payout-reference-hint" className="payout-subtitle">
-                        Mã này sẽ được lưu cho toàn bộ đơn trong lần chi trả.
-                      </span>
-                    </label>
-                  ) : (
-                    <p className="payout-subtitle">
-                      Bước này cập nhật trạng thái xử lý; chưa ghi nhận đã chuyển tiền cho ban tổ
-                      chức.
-                    </p>
-                  )}
-                  <label className="payout-check">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={confirmed}
-                      disabled={working}
-                      onChange={(e) => setConfirmed(e.target.checked)}
-                    />
-                    <span>Tôi đã đối chiếu số đơn, tổng tiền và chứng từ cho đúng sự kiện.</span>
-                  </label>
-                  <div className="payout-confirm-actions">
-                    <button
-                      className={button}
-                      type="button"
-                      disabled={working}
-                      onClick={cancelAction}
-                    >
-                      Hủy thao tác
-                    </button>
-                    <button
-                      className="payout-primary"
-                      disabled={
-                        working ||
-                        !confirmed ||
-                        (selection.group.status === 'PayoutScheduled' && !reference.trim())
-                      }
-                    >
-                      {working ? 'Đang xử lý…' : actions[selection.group.status].label}
-                    </button>
-                  </div>
-                </form>
+                  </form>
+                </Modal>
               )}
             </section>
             <section className="payout-orders" aria-labelledby="payout-orders-title">
@@ -485,7 +511,12 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                   <p>{data.orders.total} đơn · Số tiền là khoản phải trả cho ban tổ chức</p>
                 </div>
               </div>
-              <div className="payout-table-scroll">
+              <div
+                className="payout-table-scroll"
+                role="region"
+                aria-labelledby="payout-orders-title"
+                tabIndex={0}
+              >
                 <table className="payout-table">
                   <caption className="sr-only">
                     Khoản chi trả của từng đơn trong {data.title}
@@ -510,7 +541,7 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                     ) : (
                       data.orders.items.map((row) => (
                         <tr key={row.orderId}>
-                          <td>
+                          <td data-label="Đơn hàng">
                             <Link
                               className="payout-order-link"
                               title={row.orderId}
@@ -531,19 +562,19 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                               {orderLabels[row.orderStatus] ?? 'Cần đối chiếu trạng thái đơn'}
                             </span>
                           </td>
-                          <td>
+                          <td data-label="Trạng thái chi trả">
                             <span className="payout-status" data-status={row.status ?? 'unknown'}>
                               {row.status
                                 ? (labels[row.status] ?? 'Chưa xác định')
                                 : 'Chưa xác định'}
                             </span>
                           </td>
-                          <td className="payout-money-col">
+                          <td className="payout-money-col" data-label="Phải trả">
                             {row.amountMinor === null
                               ? 'Chưa xác định'
                               : formatMinor(row.amountMinor, row.currency)}
                           </td>
-                          <td>
+                          <td data-label="Chứng từ / ngày chi">
                             <span className="payout-reference-value">
                               {row.referenceId ?? 'Chưa có chứng từ'}
                             </span>

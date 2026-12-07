@@ -25,7 +25,9 @@ function renderProfile() {
   return render(
     <MemoryRouter initialEntries={['/account/profile']}>
       <AccountLanguageProvider>
-        <ToastProvider><AccountProfilePage /></ToastProvider>
+        <ToastProvider>
+          <AccountProfilePage />
+        </ToastProvider>
       </AccountLanguageProvider>
     </MemoryRouter>
   );
@@ -35,7 +37,11 @@ describe('AccountProfilePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
-    vi.mocked(mocked.getAccountProfile).mockResolvedValue({ displayName: 'Alice', email: 'alice@example.com', rowVersion: 1 });
+    vi.mocked(mocked.getAccountProfile).mockResolvedValue({
+      displayName: 'Alice',
+      email: 'alice@example.com',
+      rowVersion: 1,
+    });
   });
 
   it('shows the sticky save bar only while the profile is dirty and cancels edits', async () => {
@@ -54,7 +60,11 @@ describe('AccountProfilePage', () => {
   });
 
   it('validates the display name and saves through the existing profile API', async () => {
-    vi.mocked(mocked.updateAccountProfile).mockResolvedValue({ displayName: 'Alice Nguyen', email: 'alice@example.com', rowVersion: 2 });
+    vi.mocked(mocked.updateAccountProfile).mockResolvedValue({
+      displayName: 'Alice Nguyen',
+      email: 'alice@example.com',
+      rowVersion: 2,
+    });
     renderProfile();
     const name = await screen.findByLabelText('Tên hiển thị');
     const profileUpdated = vi.fn();
@@ -66,10 +76,37 @@ describe('AccountProfilePage', () => {
     fireEvent.change(name, { target: { value: 'Alice Nguyen' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
 
-    await waitFor(() => expect(mocked.updateAccountProfile).toHaveBeenCalledWith({ displayName: 'Alice Nguyen', rowVersion: 1 }));
+    await waitFor(() =>
+      expect(mocked.updateAccountProfile).toHaveBeenCalledWith({
+        displayName: 'Alice Nguyen',
+        rowVersion: 1,
+      })
+    );
     expect(await screen.findByText('Đã cập nhật hồ sơ.')).toBeInTheDocument();
-    expect(profileUpdated).toHaveBeenCalledWith(expect.objectContaining({ detail: { displayName: 'Alice Nguyen' } }));
+    expect(profileUpdated).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: { displayName: 'Alice Nguyen' } })
+    );
     expect(screen.queryByRole('button', { name: 'Lưu thay đổi' })).not.toBeInTheDocument();
     window.removeEventListener('ticketing:account-profile-updated', profileUpdated);
+  });
+
+  it('uses Vietnamese in embedded Admin without overwriting the account language preference', async () => {
+    window.localStorage.setItem('ticketbox.account.locale', 'en');
+    render(
+      <MemoryRouter initialEntries={['/admin/profile']}>
+        <AccountLanguageProvider fixedLocale="vi">
+          <ToastProvider>
+            <AccountProfilePage embedded />
+          </ToastProvider>
+        </AccountLanguageProvider>
+      </MemoryRouter>
+    );
+    const name = await screen.findByDisplayValue('Alice');
+    expect(screen.getByRole('heading', { level: 1, name: 'Hồ sơ quản trị' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+    expect(window.localStorage.getItem('ticketbox.account.locale')).toBe('en');
+    fireEvent.change(name, { target: { value: 'Alice Nguyen' } });
+    expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeEnabled();
+    expect(mocked.updateAccountProfile).not.toHaveBeenCalled();
   });
 });

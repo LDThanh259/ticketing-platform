@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: ["main", "master"]
-  pull_request:
-    branches: ["main", "master"]
+  workflow_call:
+    inputs:
+      rebuild_images:
+        description: Rebuild runtime images for a base/package security refresh
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       rebuild_images:
@@ -12,8 +16,32 @@ on:
         type: boolean
         default: false
 
+# PR updates cancel obsolete checks. Release/manual runs get a unique group so
+# a new push cannot interrupt an existing image publication or deployment.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Select changed components
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+      integration: ${{ steps.scope.outputs.integration }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/ci-changes
+        id: scope
+
   build-backend:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: windows-latest
     env:
       ConnectionStrings__Postgres: ""
@@ -52,6 +80,8 @@ jobs:
           )
 
   backend-full-postgres:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     name: Full backend suite with required PostgreSQL
     runs-on: ubuntu-latest
     services:
@@ -127,6 +157,8 @@ jobs:
         run: ./scripts/test.ps1 -NoBuild
 
   catalog-postgres:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     name: Catalog PostgreSQL races
     runs-on: ubuntu-latest
     services:
@@ -166,6 +198,8 @@ jobs:
         run: ./scripts/test.ps1 -NoBuild -Project Ticketing.Catalog.Tests
 
   outbox-postgres:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     name: Outbox PostgreSQL concurrency tests
     runs-on: ubuntu-latest
     services:
@@ -199,6 +233,8 @@ jobs:
         run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter 'FullyQualifiedName~OutboxLeaseTests|FullyQualifiedName~LatePaymentConfirmed'
 
   api-postgres:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     name: Payment settlement and ticket issuance PostgreSQL tests
     runs-on: ubuntu-latest
     services:
@@ -241,6 +277,8 @@ jobs:
         run: ./scripts/test.ps1 -Project Ticketing.Api.Tests
 
   migrate-foundation:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -321,6 +359,8 @@ jobs:
         run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter "FullyQualifiedName~Migration"
 
   build-frontend:
+    needs: [changes]
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -352,12 +392,12 @@ jobs:
           npm run typecheck
           npm run check:api
 
-      - name: Build frontend
-        run: |
-          cd production/frontend
-          npm run build
+      # Vite/tsc compilation runs once inside the runtime Docker build below.
+      # This job owns test/lint/type/audit; it does not create a second dist.
 
   security-scans:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -375,11 +415,22 @@ jobs:
           format: 'table'
 
   verify-integration:
+    # always() prevents an intentionally skipped component from skipping smoke.
+    # A selected component must succeed; failures/cancellations never publish.
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.integration == 'true' &&
+      needs.security-scans.result == 'success' &&
+      (needs.changes.outputs.frontend != 'true' || needs.build-frontend.result == 'success') &&
+      (needs.changes.outputs.backend != 'true' ||
+        (needs.build-backend.result == 'success' && needs.backend-full-postgres.result == 'success' &&
+         needs.catalog-postgres.result == 'success' && needs.outbox-postgres.result == 'success' &&
+         needs.api-postgres.result == 'success' && needs.migrate-foundation.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
-    needs: [build-backend, backend-full-postgres, build-frontend, security-scans, migrate-foundation]
+    needs: [changes, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, build-frontend, security-scans, migrate-foundation]
     timeout-minutes: 20
     env:
       GIT_SHA: ${{ github.sha }}
@@ -493,10 +544,89 @@ jobs:
         if: always() && hashFiles('integration-runtime-compose.json') != ''
         run: docker compose -f production/docker-compose.yml -f production/docker-compose.ci.yml -f integration-runtime-compose.json down -v
 
+  verify-frontend:
+    name: Frontend image and standalone smoke
+    needs: [changes, build-frontend]
+    if: needs.changes.outputs.backend == 'false' && needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up cached Docker builder
+        uses: docker/setup-buildx-action@v3
+      - name: Expose GitHub cache runtime
+        uses: crazy-max/ghaction-github-runtime@v3
+      - name: Build only the frontend image
+        id: image
+        shell: bash
+        run: |
+          python3 scripts/frontend-runtime.py build \
+            --repository "ghcr.io/${GITHUB_REPOSITORY,,}" --revision "$GITHUB_SHA" \
+            --source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --outputs "$GITHUB_OUTPUT" --cache-gha
+      - name: Start and smoke only the frontend container
+        env:
+          FRONTEND_IMAGE: ${{ steps.image.outputs.frontend_image_digest }}
+        shell: bash
+        run: |
+          docker run --detach --name ci-frontend --publish 127.0.0.1:8081:80 "$FRONTEND_IMAGE"
+          docker exec ci-frontend nginx -t
+          python3 scripts/smoke-frontend.py
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: runtime-candidates-${{ github.run_id }}
+          path: |
+            frontend-candidate.json
+            runtime-candidate-images.tar
+          compression-level: 1
+          if-no-files-found: error
+          overwrite: true
+      - name: Show frontend logs on failure
+        if: failure()
+        run: docker logs ci-frontend
+      - name: Stop frontend container
+        if: always()
+        run: docker rm -f ci-frontend || true
+
+  lightweight-smoke:
+    name: Lightweight smoke checks
+    runs-on: ubuntu-latest
+    needs: [changes, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, build-frontend, migrate-foundation, security-scans, verify-integration, verify-frontend]
+    if: always()
+    steps:
+      - name: Require every selected check to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os
+          results = json.loads(os.environ['RESULTS'])
+          assert results['changes']['result'] == 'success', 'CI scope detection failed'
+          scope = results['changes']['outputs']
+          required = []
+          if scope['backend'] == 'true':
+              required += ['build-backend', 'backend-full-postgres', 'catalog-postgres', 'outbox-postgres', 'api-postgres', 'migrate-foundation', 'security-scans', 'verify-integration']
+          if scope['frontend'] == 'true':
+              required.append('build-frontend')
+          if scope['frontend'] == 'true' and scope['backend'] == 'false':
+              required.append('verify-frontend')
+          failed = [job for job in required if results[job]['result'] != 'success']
+          assert not failed, f'Required checks did not succeed: {failed}'
+          print('All selected CI checks passed')
+
   publish-images:
     name: Scan and publish changed runtime images; verify reuse metadata
-    if: github.event_name != 'pull_request'
-    needs: [verify-integration, security-scans, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation]
+    if: >-
+      always() && !cancelled() && github.event_name != 'pull_request' &&
+      needs.changes.result == 'success' &&
+      ((needs.changes.outputs.backend == 'true' &&
+        needs.verify-integration.result == 'success' && needs.security-scans.result == 'success') ||
+       (needs.changes.outputs.backend == 'false' && needs.changes.outputs.frontend == 'true' &&
+        needs.build-frontend.result == 'success' && needs.verify-frontend.result == 'success')) &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    needs: [changes, verify-frontend, build-frontend, verify-integration, security-scans, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation]
     runs-on: ubuntu-latest
     concurrency:
       group: runtime-images-publish
@@ -527,13 +657,20 @@ jobs:
 
       # Never rebuild after integration: verify and scan those exact candidates.
       - name: Load and verify integration-tested image candidates
+        if: needs.changes.outputs.backend == 'true'
         id: prepare
         run: |
           mv integration-runtime-images.json runtime-images.json
           python3 scripts/runtime-images.py restore --manifest runtime-images.json --outputs "$GITHUB_OUTPUT"
 
-      # Reused images are scanned too: matching source inputs do not imply a fresh CVE scan.
+      - name: Load only the tested frontend candidate
+        if: needs.changes.outputs.backend == 'false'
+        id: frontend
+        run: python3 scripts/frontend-runtime.py restore --outputs "$GITHUB_OUTPUT"
+
+      # Full runs scan every image. FE-only runs scan only the new frontend image.
       - name: Scan api image
+        if: needs.changes.outputs.backend == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -543,6 +680,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan worker image
+        if: needs.changes.outputs.backend == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -555,12 +693,13 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: ${{ steps.prepare.outputs.frontend_image_digest }}
+          image-ref: ${{ steps.frontend.outputs.frontend_image_digest || steps.prepare.outputs.frontend_image_digest }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: '1'
 
       - name: Scan qr_key_init image
+        if: needs.changes.outputs.backend == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -571,7 +710,15 @@ jobs:
 
       - name: Publish built components and record immutable release manifest
         id: publish
-        run: python3 scripts/runtime-images.py publish --manifest runtime-images.json --outputs "$GITHUB_OUTPUT"
+        env:
+          FRONTEND_ONLY: ${{ needs.changes.outputs.backend == 'false' }}
+        shell: bash
+        run: |
+          if [[ "$FRONTEND_ONLY" == true ]]; then
+            python3 scripts/frontend-runtime.py publish --outputs "$GITHUB_OUTPUT"
+          else
+            python3 scripts/runtime-images.py publish --manifest runtime-images.json --outputs "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -582,7 +729,10 @@ jobs:
 
   deploy-vps-compose:
     name: Deploy image digests to production VPS
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.DEPLOY_PRODUCTION == 'true'
+    if: >-
+      always() && !cancelled() && needs.publish-images.result == 'success' &&
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.DEPLOY_PRODUCTION == 'true'
     needs: [publish-images]
     runs-on: ubuntu-latest
     environment: production

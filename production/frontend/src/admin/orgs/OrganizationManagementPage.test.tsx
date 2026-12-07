@@ -4,15 +4,28 @@ import { OrganizationManagementPage } from './OrganizationManagementPage';
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
-vi.mock('../../shared/auth', () => ({ useAuth: () => ({ hasPermission: (key: string) => key === 'identity.organizations.manage.global' }) }));
+vi.mock('../../shared/auth', () => ({
+  useAuth: () => ({
+    hasPermission: (key: string) => key === 'identity.organizations.manage.global',
+  }),
+}));
 
 describe('OrganizationManagementPage', () => {
   it('loads full organization DTOs and creates with selected owner', async () => {
-    const org = { id: 'org-1', legalName: 'Acme Ltd', displayName: 'Acme', status: 'active', version: 1, slug: 'acme' };
+    const org = {
+      id: 'org-1',
+      legalName: 'Acme Ltd',
+      displayName: 'Acme',
+      status: 'active',
+      version: 1,
+      slug: 'acme',
+    };
     apiFetch.mockImplementation((path: string, options?: RequestInit) => {
-      if (path.endsWith('owner-candidates')) return Promise.resolve([{ id: 'user-1', displayName: 'Owner', status: 'active' }]);
+      if (path.endsWith('owner-candidates'))
+        return Promise.resolve([{ id: 'user-1', displayName: 'Owner', status: 'active' }]);
       if (path === '/api/v1/identity/organizations' && !options) return Promise.resolve([org]);
-      if (path === '/api/v1/identity/organizations' && options?.method === 'POST') return Promise.resolve(org);
+      if (path === '/api/v1/identity/organizations' && options?.method === 'POST')
+        return Promise.resolve(org);
       return Promise.resolve(undefined);
     });
     render(<OrganizationManagementPage />);
@@ -23,12 +36,18 @@ describe('OrganizationManagementPage', () => {
     fireEvent.change(screen.getByLabelText(/Slug/), { target: { value: 'new' } });
     fireEvent.change(screen.getByLabelText('Người sở hữu'), { target: { value: 'user-1' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Tạo tổ chức' })[1]);
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/organizations', expect.objectContaining({ method: 'POST', body: expect.stringContaining('user-1') })));
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        '/api/v1/identity/organizations',
+        expect.objectContaining({ method: 'POST', body: expect.stringContaining('user-1') })
+      )
+    );
   });
 
   it('opens the create form in a modal instead of an inline panel', async () => {
     apiFetch.mockImplementation((path: string) => {
-      if (path.endsWith('owner-candidates')) return Promise.resolve([{ id: 'user-1', displayName: 'Owner', status: 'active' }]);
+      if (path.endsWith('owner-candidates'))
+        return Promise.resolve([{ id: 'user-1', displayName: 'Owner', status: 'active' }]);
       return Promise.resolve([]);
     });
     render(<OrganizationManagementPage />);
@@ -50,5 +69,36 @@ describe('OrganizationManagementPage', () => {
     apiFetch.mockRejectedValue(new Error('Slug already exists.'));
     render(<OrganizationManagementPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Slug already exists.');
+  });
+
+  it('filters and paginates the complete organization list locally without changing API contracts', async () => {
+    apiFetch.mockClear();
+    const orgs = Array.from({ length: 22 }, (_, index) => ({
+      id: `org-${index}`,
+      legalName: `Legal ${index}`,
+      displayName: `Org ${String(index).padStart(2, '0')}`,
+      slug: `org-${index}`,
+      status: index === 21 ? 'suspended' : 'active',
+      version: 1,
+    }));
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith('owner-candidates') ? [] : orgs)
+    );
+    render(<OrganizationManagementPage />);
+    await screen.findByText('Legal 0');
+    expect(screen.getByRole('heading', { level: 1, name: 'Tổ chức' })).toBeInTheDocument();
+    expect(screen.queryByText('Legal 21')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Trang sau (Sau)' }));
+    expect(screen.getByText('Legal 21')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'suspended' } });
+    expect(screen.getByText('Legal 21')).toBeInTheDocument();
+    expect(screen.getByText('1 tổ chức · Trang 1/1')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tìm tổ chức'), { target: { value: 'missing' } });
+    expect(screen.getByText('Không tìm thấy tổ chức phù hợp')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
+    expect(screen.getByText('Legal 0')).toBeInTheDocument();
+    expect(
+      apiFetch.mock.calls.filter(([path]) => path === '/api/v1/identity/organizations')
+    ).toHaveLength(1);
   });
 });

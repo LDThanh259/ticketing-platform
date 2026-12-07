@@ -51,6 +51,16 @@ describe('PermissionsPage', () => {
     expect(screen.getAllByText('catalog.events.approve.global').length).toBeGreaterThan(0);
   });
 
+  it('filters by module and clears module selection together with the other filters', async () => {
+    render(<PermissionsPage />);
+    await screen.findByText('identity.users.read.global');
+    fireEvent.change(screen.getByLabelText('Module'), { target: { value: 'catalog' } });
+    expect(screen.queryByText('identity.users.read.global')).not.toBeInTheDocument();
+    expect(screen.getByText('catalog.events.approve.global')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }));
+    expect(screen.getByText('identity.users.read.global')).toBeInTheDocument();
+  });
+
   it('keeps seed permissions read-only and opens an edit form for custom permissions', async () => {
     render(<PermissionsPage />);
 

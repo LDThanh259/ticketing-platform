@@ -80,21 +80,17 @@ export function PreferencesPage() {
       );
     } catch (err) {
       setError('Cập nhật thất bại: ' + (err instanceof Error ? err.message : 'lỗi không xác định'));
-      loadPreferences();
     } finally {
       markSaving(key, false);
     }
   };
 
-  const enabledCount = prefs.filter((p) => p.enableApp || p.enableWeb || p.enableEmail).length;
-  const emailCount = prefs.filter((p) => p.enableEmail).length;
-
   return (
     <section className="t-stack ntf-page">
       <PageHeader
         eyebrow="Thông báo"
-        title="Tùy chọn thông báo"
-        description="Bật / tắt kênh App, Web và Email theo từng loại thông báo."
+        title="Tùy chọn nhận tin"
+        description="Bật hoặc tắt kênh nhận theo loại thông báo."
         actions={
           <span className="t-badge" data-tone="info">
             Thay đổi được lưu ngay
@@ -102,34 +98,23 @@ export function PreferencesPage() {
         }
       />
 
-      <div className="t-kpis" aria-label="Thống kê tùy chọn thông báo">
-        <div className="t-kpi">
-          <span className="t-kpi-l">Loại thông báo</span>
-          <strong className="t-kpi-v">{prefs.length.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Có cấu hình</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Đang bật (ít nhất 1 kênh)</span>
-          <strong className="t-kpi-v">{enabledCount.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Đang nhận thông báo</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Bật Email</span>
-          <strong className="t-kpi-v">{emailCount.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Đang nhận qua Email</span>
-        </div>
-      </div>
-
       {error ? (
         <div className="ui-error-banner" role="alert">
           {error}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void loadPreferences()}
+          >
+            Thử lại
+          </button>
         </div>
       ) : null}
 
       <div className="t-panel">
         <div className="t-panel-hd">
           <div>
-            <h2 className="t-panel-t">Cấu hình theo loại thông báo</h2>
+            <h2 className="t-panel-t">Kênh nhận theo loại thông báo</h2>
             <div className="t-panel-x">Bật hoặc tắt từng kênh nhận.</div>
           </div>
         </div>
@@ -140,9 +125,13 @@ export function PreferencesPage() {
             <DataState tone="empty" title="Chưa có cấu hình nào" />
           ) : (
             prefs.map((pref) => {
-              const typeInfo =
-                NOTIFICATION_TYPES.find((t) => t.value === Number(pref.notificationType)) ??
-                NOTIFICATION_TYPES[2];
+              const typeInfo = NOTIFICATION_TYPES.find(
+                (t) => t.value === Number(pref.notificationType)
+              ) ?? {
+                value: -1,
+                key: String(pref.notificationType),
+                label: `Loại chưa nhận diện (${pref.notificationType})`,
+              };
               return (
                 <div className="ntf-pref-card" key={pref.notificationType}>
                   <div className="ntf-pref-info">
@@ -153,7 +142,7 @@ export function PreferencesPage() {
                       })()}
                     </div>
                     <div>
-                      <div className="ntf-pref-name">
+                      <h3 className="ntf-pref-name">
                         {typeInfo.label}{' '}
                         <span
                           style={{
@@ -164,17 +153,21 @@ export function PreferencesPage() {
                         >
                           ({typeInfo.key})
                         </span>
-                      </div>
+                      </h3>
                       <div className="ntf-pref-desc">
                         {CHANNEL_DESCRIPTIONS[typeInfo.key] ?? ''}
                       </div>
                     </div>
                   </div>
-                  <div className="ntf-pref-switches">
+                  <div
+                    className="ntf-pref-switches"
+                    role="group"
+                    aria-label={`Kênh nhận ${typeInfo.label}`}
+                  >
                     <div className="ntf-pref-switch">
                       <SwitchField
-                        id={`app-${typeInfo.key}`}
-                        label="App"
+                        id={`app-${pref.notificationType}`}
+                        label="Ứng dụng"
                         checked={pref.enableApp}
                         onChange={(v) => updatePreference(pref.notificationType, 'enableApp', v)}
                         disabled={saving.has(savingKey(pref.notificationType, 'enableApp'))}
@@ -182,8 +175,8 @@ export function PreferencesPage() {
                     </div>
                     <div className="ntf-pref-switch">
                       <SwitchField
-                        id={`web-${typeInfo.key}`}
-                        label="Web"
+                        id={`web-${pref.notificationType}`}
+                        label="Trình duyệt"
                         checked={pref.enableWeb}
                         onChange={(v) => updatePreference(pref.notificationType, 'enableWeb', v)}
                         disabled={saving.has(savingKey(pref.notificationType, 'enableWeb'))}
@@ -191,7 +184,7 @@ export function PreferencesPage() {
                     </div>
                     <div className="ntf-pref-switch">
                       <SwitchField
-                        id={`email-${typeInfo.key}`}
+                        id={`email-${pref.notificationType}`}
                         label="Email"
                         checked={pref.enableEmail}
                         onChange={(v) => updatePreference(pref.notificationType, 'enableEmail', v)}

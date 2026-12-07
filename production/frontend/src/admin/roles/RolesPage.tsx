@@ -6,6 +6,7 @@ import { ApiError, useAuth } from '../../shared/auth';
 import { InputField } from '../../components/fields/InputField';
 import { identityScopeLabel } from '../identityLabels';
 import { DataState, Modal, PageHeader, StatusBadge } from '../ui';
+import '../workspace-identity.css';
 
 export interface RoleDto {
   id: string;
@@ -243,6 +244,9 @@ export function RolesPage() {
   const privilegedMfaRequired = session?.privilegedMfaRequired !== false;
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [scopeFilter, setScopeFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [error, setError] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<RoleDto | null>(null);
   const [activeModal, setActiveModal] = useState<'create' | 'edit' | 'permissions' | null>(null);
@@ -391,19 +395,29 @@ export function RolesPage() {
   const roleGroups = useMemo(() => {
     const groups = new Map<string, RoleDto[]>();
     for (const role of roles) {
+      const term = query.trim().toLocaleLowerCase('vi-VN');
+      if (scopeFilter !== 'all' && role.scope !== scopeFilter) continue;
+      if (typeFilter !== 'all' && role.isSystem !== (typeFilter === 'system')) continue;
+      if (
+        term &&
+        ![role.name, role.description ?? ''].some((value) =>
+          value.toLocaleLowerCase('vi-VN').includes(term)
+        )
+      )
+        continue;
       const items = groups.get(role.scope) ?? [];
       items.push(role);
       groups.set(role.scope, items);
     }
     return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
-  }, [roles]);
+  }, [roles, query, scopeFilter, typeFilter]);
   const selectedPermissionState = selectedRole ? rolePermissionStates[selectedRole.id] : undefined;
 
   return (
-    <section className="t-stack">
+    <section className="t-stack ws-identity ws-roles">
       <PageHeader
         eyebrow="Identity"
-        title="Cài đặt & phân quyền"
+        title="Vai trò"
         description={
           <>
             Ma trận vai trò × quyền dùng đúng key của hệ thống. Mọi thao tác gán quyền đều ghi vào
@@ -455,6 +469,70 @@ export function RolesPage() {
         </div>
       )}
 
+      <div className="t-filters">
+        <div className="t-fcell">
+          <label className="t-lab" htmlFor="role-search">
+            Tìm vai trò
+          </label>
+          <input
+            id="role-search"
+            className="form-input"
+            type="search"
+            placeholder="Tên hoặc mô tả vai trò"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        <div className="t-fcell">
+          <label className="t-lab" htmlFor="role-scope-filter">
+            Phạm vi
+          </label>
+          <select
+            id="role-scope-filter"
+            className="form-select"
+            value={scopeFilter}
+            onChange={(event) => setScopeFilter(event.target.value)}
+          >
+            <option value="all">Mọi phạm vi</option>
+            {[...new Set(roles.map((role) => role.scope))].map((value) => (
+              <option key={value} value={value}>
+                {identityScopeLabel(value)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="t-fcell">
+          <label className="t-lab" htmlFor="role-type-filter">
+            Loại vai trò
+          </label>
+          <select
+            id="role-type-filter"
+            className="form-select"
+            value={typeFilter}
+            onChange={(event) => setTypeFilter(event.target.value)}
+          >
+            <option value="all">Mọi loại</option>
+            <option value="system">Hệ thống</option>
+            <option value="custom">Tùy chỉnh</option>
+          </select>
+        </div>
+        {(query || scopeFilter !== 'all' || typeFilter !== 'all') && (
+          <div className="t-fcell t-fcell-act">
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setScopeFilter('all');
+                setTypeFilter('all');
+              }}
+            >
+              Xóa bộ lọc
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="t-grid12">
         <div className="t-panel t-c7">
           <div className="t-panel-hd">
@@ -467,12 +545,16 @@ export function RolesPage() {
           <div className="t-panel-bd t-panel-bd-tight">
             {loading ? (
               <DataState tone="loading" title="Đang tải cây role…" />
-            ) : roles.length === 0 ? (
+            ) : roleGroups.length === 0 ? (
               <DataState
                 tone="empty"
                 icon={<Info className="t-ic" />}
-                title="Chưa có role nào"
-                description="Tạo role đầu tiên để bắt đầu phân quyền."
+                title={roles.length ? 'Không tìm thấy vai trò phù hợp' : 'Chưa có role nào'}
+                description={
+                  roles.length
+                    ? 'Đổi từ khóa hoặc bộ lọc để tìm lại.'
+                    : 'Tạo role đầu tiên để bắt đầu phân quyền.'
+                }
               />
             ) : (
               <div className="admin-tree" role="tree" aria-label="Cây role và permission">
