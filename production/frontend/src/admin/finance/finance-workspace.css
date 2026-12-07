@@ -1,0 +1,198 @@
+.admin-theme-workspace .payout-page > .t-page-head {
+  margin-bottom: 24px;
+}
+.admin-theme-workspace .payout-page .payout-workspace {
+  gap: 24px;
+}
+.admin-theme-workspace
+  .payout-page
+  :is(.payout-picker, .payout-process, .payout-orders, .payout-totals, .payout-order-lookup) {
+  border-radius: 12px;
+}
+.admin-theme-workspace
+  .payout-page
+  :is(
+    .payout-subtitle,
+    .payout-section-heading p,
+    .payout-input,
+    .payout-button,
+    .payout-primary,
+    .payout-event-title,
+    .payout-confirm-event,
+    .payout-reference,
+    .payout-check
+  ) {
+  font-size: 14px;
+}
+.admin-theme-workspace .payout-page .payout-event-meta {
+  flex-wrap: wrap;
+}
+.admin-theme-workspace .payout-page .payout-order-link {
+  min-height: 44px;
+}
+.admin-theme-workspace .payout-confirmation-dialog {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.admin-theme-workspace .fee-policies-workspace > section {
+  min-width: 0;
+  padding: 24px;
+}
+.admin-theme-workspace .fee-compare-controls {
+  max-width: 100%;
+}
+.admin-theme-workspace .fee-compare-controls select {
+  min-width: 0;
+  flex: 1;
+  min-height: 44px;
+}
+.admin-theme-workspace .fee-form-actions {
+  padding-top: 8px;
+}
+.admin-theme-workspace .fee-form-actions button {
+  flex: 1 1 auto;
+}
+.admin-theme-workspace .fee-policies-page .text-emerald-200 {
+  color: #16734f;
+}
+@media (max-width: 767px) {
+  .admin-theme-workspace .payout-page .payout-workspace {
+    gap: 20px;
+  }
+  .admin-theme-workspace .payout-page .payout-table {
+    min-width: 0;
+  }
+  .admin-theme-workspace .payout-page .payout-table thead {
+    display: none;
+  }
+  .admin-theme-workspace .payout-page .payout-table :is(tbody, tr, td) {
+    display: block;
+  }
+  .admin-theme-workspace .payout-page .payout-table tr {
+    padding: 12px 20px;
+    border-top: 1px solid var(--tbx-border);
+  }
+  .admin-theme-workspace .payout-page .payout-table td {
+    border: 0;
+    padding: 8px 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-theme-workspace .payout-page .payout-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--tbx-muted);
+    font-size: 12px;
+    font-weight: 400;
+    margin-bottom: 4px;
+  }
+  .admin-theme-workspace .payout-page .payout-table-scroll {
+    overflow-x: visible;
+  }
+  .admin-theme-workspace .payout-page .payout-reference-value {
+    max-width: none;
+  }
+  .admin-theme-workspace .payout-page .payout-pagination {
+    flex-wrap: wrap;
+  }
+  .admin-theme-workspace .payout-page .payout-stages > li {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+  .admin-theme-workspace .payout-page .payout-stage-money {
+    grid-column: 2;
+    text-align: left;
+  }
+  .admin-theme-workspace .fee-policies-workspace > section {
+    padding: 20px;
+  }
+}
+
+.payout-event-detail-link {
+  display: none;
+}
+.admin-theme-workspace .payout-workspace--picker-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-detail {
+  display: none;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-event-list {
+  max-height: none;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-search {
+  max-width: 700px;
+  padding: 4px 20px 16px;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-picker-meta {
+  padding-inline: 20px;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(160px, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 18px 24px;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-event-meta {
+  margin: 0;
+  align-items: center;
+  justify-content: space-between;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-event-currency {
+  background: var(--tbx-accent-soft);
+  color: var(--tbx-accent);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.admin-theme-workspace .payout-workspace--picker-only .payout-event-detail-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  color: var(--tbx-accent);
+  background: var(--tbx-accent-soft);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .admin-theme-workspace .payout-workspace--picker-only .payout-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 20px;
+  }
+  .admin-theme-workspace .payout-workspace--picker-only .payout-event-title {
+    grid-column: 1 / -1;
+  }
+  .admin-theme-workspace .payout-workspace--picker-only .payout-event-meta {
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-start;
+  }
+}
+
+.payout-picker-columns {
+  display: none;
+}
+@media (min-width: 768px) {
+  .admin-theme-workspace .payout-workspace--picker-only .payout-picker-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(160px, 1fr) 94px;
+    gap: 24px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--tbx-border);
+    background: var(--tbx-bg);
+    color: var(--tbx-muted);
+    font-size: 12px;
+  }
+  .admin-theme-workspace .payout-picker-meta-columns {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+}

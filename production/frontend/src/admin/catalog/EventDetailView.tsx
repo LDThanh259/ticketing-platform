@@ -1,3 +1,6 @@
+import { useId, useState } from 'react';
+import { SafeDescription } from '../../catalog/SafeDescription';
+import { mediaUrl } from '../../catalog/catalogUtils';
 import { Ban, Check, ChevronLeft, Image, Info } from 'lucide-react';
 import type { CatalogEventDto } from '../../shared/catalogApi';
 import { formatAmount, resolveCurrency } from '../../shared/money';
@@ -79,6 +82,14 @@ export function EventDetailView({
   onApprove,
   onReject,
 }: EventDetailViewProps) {
+  const [tab, setTab] = useState('info');
+  const [bannerError, setBannerError] = useState(false);
+  const tabId = useId();
+  const tabs = [
+    { id: 'info', label: 'Thông tin' },
+    { id: 'tickets', label: 'Lịch & vé' },
+    { id: 'content', label: 'Nội dung & ảnh' },
+  ];
   const shows = event.shows ?? [];
   const ticketTypes = shows.flatMap((show) => show.ticketTypes ?? []);
   // Mọi hạng vé cùng tiền tệ với sự kiện; sự kiện cũ không có field ⇒ VND.
@@ -93,12 +104,12 @@ export function EventDetailView({
   const hasBanner = Boolean(event.bannerMediaId);
   const isPending = event.status === 1;
   return (
-    <section className="t-stack" aria-labelledby="event-detail-title">
+    <section className="t-stack ws-event-detail" aria-labelledby="event-detail-title">
       <div className="page-header">
         <div style={{ minWidth: 0 }}>
-          <h2 className="page-title" id="event-detail-title">
+          <h1 className="page-title" id="event-detail-title">
             {event.title}
-          </h2>
+          </h1>
           <p className="page-subtitle">
             {event.organizerName || 'Ban tổ chức chưa cung cấp tên'}
             {event.categoryName ? ` · ${event.categoryName}` : ''} · Mã {event.id}
@@ -117,156 +128,199 @@ export function EventDetailView({
         </div>
       </div>
 
-      <div className="t-grid12">
+      <div className="ws-event-tabs" role="tablist" aria-label="Chi tiết sự kiện">
+        {tabs.map((item, index) => (
+          <button
+            key={item.id}
+            id={`${tabId}-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            tabIndex={tab === item.id ? 0 : -1}
+            aria-controls={`${tabId}-panel`}
+            onClick={() => setTab(item.id)}
+            onKeyDown={(event) => {
+              let next = index;
+              if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+              else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+              else if (event.key === 'Home') next = 0;
+              else if (event.key === 'End') next = tabs.length - 1;
+              else return;
+              event.preventDefault();
+              setTab(tabs[next].id);
+              document.getElementById(`${tabId}-${tabs[next].id}`)?.focus();
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div
+        className="t-grid12"
+        id={`${tabId}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${tabId}-${tab}`}
+      >
         <div className="t-panel t-c8">
           <div className="t-panel-bd">
-            <div className="t-sec-t">
-              <span className="t-sec-n">01</span>
-              <span className="t-lab">Thông tin chính</span>
-            </div>
-            <div className="t-form-grid" style={{ marginTop: 6 }}>
-              <Field label="Tiêu đề" required wide>
-                <ReadOnly value={event.title} />
-              </Field>
-              <Field label="Ban tổ chức" required>
-                <ReadOnly value={event.organizerName || event.organizerId} />
-              </Field>
-              <Field label="Danh mục" required>
-                <ReadOnly value={event.categoryName || event.categorySlug} />
-              </Field>
-              <Field label="Chế độ" required>
-                <ReadOnly value={eventModeLabel(event.mode)} />
-              </Field>
-              <Field label="Tiền tệ giá vé" required>
-                {/* Một sự kiện chỉ có một tiền tệ cho mọi hạng vé — nêu rõ ở đây để
+            <div hidden={tab !== 'info'}>
+              <div className="t-sec-t">
+                <span className="t-sec-n">01</span>
+                <h2 className="t-panel-t">Thông tin sự kiện</h2>
+              </div>
+              <div className="t-form-grid" style={{ marginTop: 6 }}>
+                <Field label="Tiêu đề" required wide>
+                  <ReadOnly value={event.title} />
+                </Field>
+                <Field label="Ban tổ chức" required>
+                  <ReadOnly value={event.organizerName || event.organizerId} />
+                </Field>
+                <Field label="Danh mục" required>
+                  <ReadOnly value={event.categoryName || event.categorySlug} />
+                </Field>
+                <Field label="Chế độ" required>
+                  <ReadOnly value={eventModeLabel(event.mode)} />
+                </Field>
+                <Field label="Tiền tệ giá vé" required>
+                  {/* Một sự kiện chỉ có một tiền tệ cho mọi hạng vé — nêu rõ ở đây để
                     không ai đọc nhầm cột tiền trong bảng là VND. */}
-                <ReadOnly value={currency} />
-              </Field>
-              <Field label="Thời gian" required>
-                <ReadOnly
-                  value={`${formatDateTime(event.startAt)} – ${formatDateTime(event.endAt)}`}
-                />
-              </Field>
-              <Field label="Địa điểm">
-                <ReadOnly value={event.venueId || (event.mode === 1 ? 'Sự kiện trực tuyến' : '')} />
-              </Field>
-              <Field label="Mô tả" wide>
-                <div
-                  className="form-input"
-                  style={{
-                    height: 'auto',
-                    minHeight: 84,
-                    padding: '8px 9px',
-                    lineHeight: 1.5,
-                    whiteSpace: 'pre-wrap',
-                    overflowY: 'auto',
-                  }}
-                >
-                  {event.description || <span className="dim">—</span>}
+                  <ReadOnly value={currency} />
+                </Field>
+                <Field label="Thời gian" required>
+                  <ReadOnly
+                    value={`${formatDateTime(event.startAt)} – ${formatDateTime(event.endAt)}`}
+                  />
+                </Field>
+                <Field label="Địa điểm">
+                  <ReadOnly
+                    value={event.venueId || (event.mode === 1 ? 'Sự kiện trực tuyến' : '')}
+                  />
+                </Field>
+              </div>
+            </div>
+            <div hidden={tab !== 'content'}>
+              <h2 className="t-panel-t">Nội dung sự kiện</h2>
+              {event.description ? (
+                <SafeDescription value={event.description} />
+              ) : (
+                <p className="t-hint">Chưa có nội dung.</p>
+              )}
+              <div className="t-sec-t t-subhead" style={{ paddingTop: 18 }}>
+                <span className="t-sec-n">02</span>
+                <h2 className="t-panel-t">Ảnh bìa</h2>
+              </div>
+              <div className="t-media-readonly">
+                {hasBanner && !bannerError && (
+                  <img
+                    className="ws-event-banner"
+                    src={mediaUrl(event.bannerMediaId)}
+                    alt={`Ảnh bìa ${event.title}`}
+                    onError={() => setBannerError(true)}
+                  />
+                )}
+                <div className="t-media-preview">
+                  <Image className="t-ic" aria-hidden="true" />
+                  <span>
+                    {bannerError ? 'Không tải được ảnh' : hasBanner ? 'Đã gắn ảnh' : 'Chưa có ảnh'}
+                  </span>
                 </div>
-              </Field>
-            </div>
-
-            <div className="t-sec-t t-subhead" style={{ paddingTop: 18 }}>
-              <span className="t-sec-n">02</span>
-              <span className="t-lab">Ảnh bìa</span>
-            </div>
-            <div className="t-media-readonly">
-              <div className="t-media-preview">
-                <Image className="t-ic" aria-hidden="true" />
-                <span>{hasBanner ? 'Đã gắn ảnh' : 'Chưa có ảnh'}</span>
-              </div>
-              <div>
-                <div style={{ fontSize: 'var(--t-fs-0)', fontWeight: 500, marginBottom: 3 }}>
-                  {hasBanner ? 'Ảnh bìa đang phát hành' : 'Sự kiện chưa có ảnh bìa'}
+                <div>
+                  <div style={{ fontSize: 'var(--t-fs-0)', fontWeight: 500, marginBottom: 3 }}>
+                    {hasBanner ? 'Ảnh bìa đang phát hành' : 'Sự kiện chưa có ảnh bìa'}
+                  </div>
+                  <p className="t-hint" style={{ margin: 0 }}>
+                    {hasBanner
+                      ? 'Ảnh do ban tổ chức tải lên, hiển thị từ media của hệ thống.'
+                      : 'Ban tổ chức chưa tải ảnh bìa. Ảnh bìa là ảnh thật trong hệ thống — không dùng ảnh mẫu thay thế.'}
+                  </p>
                 </div>
-                <p className="t-hint" style={{ margin: 0 }}>
-                  {hasBanner
-                    ? 'Ảnh do ban tổ chức tải lên, hiển thị từ media của hệ thống.'
-                    : 'Ban tổ chức chưa tải ảnh bìa. Ảnh bìa là ảnh thật trong hệ thống — không dùng ảnh mẫu thay thế.'}
-                </p>
               </div>
             </div>
-
-            <div className="t-sec-t t-subhead" style={{ paddingTop: 18 }}>
-              <span className="t-sec-n">03</span>
-              <span className="t-lab">Lịch diễn</span>
-            </div>
-            {shows.length === 0 ? (
-              <p className="t-hint">Sự kiện chưa có suất diễn nào.</p>
-            ) : (
-              <div className="t-tbl-wrap">
-                <table className="t-tbl t-mini">
-                  <thead>
-                    <tr>
-                      <th>Bắt đầu</th>
-                      <th>Kết thúc</th>
-                      <th style={{ width: 140 }}>Trạng thái</th>
-                      <th className="num" style={{ width: 90 }}>
-                        Loại vé
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shows.map((show) => (
-                      <tr key={show.id}>
-                        <td className="t-num">{formatDateTime(show.startAt)}</td>
-                        <td className="t-num">{formatDateTime(show.endAt)}</td>
-                        <td>
-                          <span className="t-bd t-bd-plain" data-kind="show" data-st={show.status}>
-                            {showStatusLabel(show.status)}
-                          </span>
-                        </td>
-                        <td className="num t-idc">{show.ticketTypes?.length ?? 0}</td>
+            <div hidden={tab !== 'tickets'}>
+              <div className="t-sec-t t-subhead" style={{ paddingTop: 18 }}>
+                <span className="t-sec-n">03</span>
+                <h2 className="t-panel-t">Lịch diễn</h2>
+              </div>
+              {shows.length === 0 ? (
+                <p className="t-hint">Sự kiện chưa có suất diễn nào.</p>
+              ) : (
+                <div className="t-tbl-wrap">
+                  <table className="t-tbl t-mini">
+                    <thead>
+                      <tr>
+                        <th>Bắt đầu</th>
+                        <th>Kết thúc</th>
+                        <th style={{ width: 140 }}>Trạng thái</th>
+                        <th className="num" style={{ width: 90 }}>
+                          Loại vé
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody>
+                      {shows.map((show) => (
+                        <tr key={show.id}>
+                          <td className="t-num">{formatDateTime(show.startAt)}</td>
+                          <td className="t-num">{formatDateTime(show.endAt)}</td>
+                          <td>
+                            <span
+                              className="t-bd t-bd-plain"
+                              data-kind="show"
+                              data-st={show.status}
+                            >
+                              {showStatusLabel(show.status)}
+                            </span>
+                          </td>
+                          <td className="num t-idc">{show.ticketTypes?.length ?? 0}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
-            <div className="t-sec-t t-subhead" style={{ paddingTop: 18 }}>
-              <span className="t-sec-n">04</span>
-              <span className="t-lab">Loại vé</span>
-            </div>
-            {ticketTypes.length === 0 ? (
-              <p className="t-hint">Sự kiện chưa khai báo loại vé nào.</p>
-            ) : (
-              <div className="t-tbl-wrap">
-                <table className="t-tbl t-mini">
-                  <thead>
-                    <tr>
-                      <th>Tên loại vé</th>
-                      <th className="num" style={{ width: 130 }}>
-                        Giá vé
-                      </th>
-                      <th className="num" style={{ width: 100 }}>
-                        Sức chứa
-                      </th>
-                      <th style={{ width: 140 }}>Trạng thái</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ticketTypes.map((type) => (
-                      <tr key={type.id}>
-                        <td>{type.name}</td>
-                        <td className="num t-num">{money(Number(type.price) || 0)}</td>
-                        <td className="num t-num">{formatCount(Number(type.capacity) || 0)}</td>
-                        <td>
-                          <span
-                            className="t-bd t-bd-plain"
-                            data-kind="ticket"
-                            data-st={type.status}
-                          >
-                            {ticketStatusLabel(type.status)}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="t-sec-t t-subhead" style={{ paddingTop: 18 }}>
+                <span className="t-sec-n">04</span>
+                <h2 className="t-panel-t">Loại vé</h2>
               </div>
-            )}
+              {ticketTypes.length === 0 ? (
+                <p className="t-hint">Sự kiện chưa khai báo loại vé nào.</p>
+              ) : (
+                <div className="t-tbl-wrap">
+                  <table className="t-tbl t-mini">
+                    <thead>
+                      <tr>
+                        <th>Tên loại vé</th>
+                        <th className="num" style={{ width: 130 }}>
+                          Giá vé
+                        </th>
+                        <th className="num" style={{ width: 100 }}>
+                          Sức chứa
+                        </th>
+                        <th style={{ width: 140 }}>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ticketTypes.map((type) => (
+                        <tr key={type.id}>
+                          <td>{type.name}</td>
+                          <td className="num t-num">{money(Number(type.price) || 0)}</td>
+                          <td className="num t-num">{formatCount(Number(type.capacity) || 0)}</td>
+                          <td>
+                            <span
+                              className="t-bd t-bd-plain"
+                              data-kind="ticket"
+                              data-st={type.status}
+                            >
+                              {ticketStatusLabel(type.status)}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="t-actionbar">
@@ -314,7 +368,7 @@ export function EventDetailView({
             <div className="t-panel-hd">
               <div>
                 <div className="t-panel-t">Trạng thái phát hành</div>
-                <div className="t-panel-x">Mảnh vé hiện tại của bản ghi này.</div>
+                <div className="t-panel-x">Trạng thái hiện tại của sự kiện.</div>
               </div>
             </div>
             <div className="t-panel-bd">
@@ -342,7 +396,7 @@ export function EventDetailView({
           <div className="t-panel">
             <div className="t-panel-hd">
               <div>
-                <div className="t-panel-t">Hiệu quả</div>
+                <div className="t-panel-t">Thông tin vé</div>
                 <div className="t-panel-x">Số liệu thật của bản ghi.</div>
               </div>
             </div>
@@ -379,7 +433,7 @@ export function EventDetailView({
               </div>
               <div className="t-hr" />
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <span className="t-lab">Giá trị vé phát hành</span>
+                <span className="t-lab">Giá trị theo sức chứa</span>
                 <span className="t-num" style={{ fontWeight: 600 }}>
                   {money(grossValue)}
                 </span>

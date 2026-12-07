@@ -8,7 +8,8 @@ import { useAuth } from '../shared/auth';
 import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
 import { formatDateTime } from '../admin/catalogLabels';
-import { DataState, PageHeader, Pagination } from '../admin/ui';
+import { DataState, Modal, PageHeader, Pagination, StatusBadge, type Tone } from '../admin/ui';
+import './orders.css';
 import EventWorkspace from '../organizer/EventWorkspace';
 import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from '../organizer/OrganizerLayout';
 import { ClipboardList } from 'lucide-react';
@@ -34,10 +35,34 @@ type Action = 'manual-payment' | 'issue-tickets' | 'reconcile-payment';
 const paymentStatuses: Record<string, string> = {
   Pending: 'Đang chờ',
   Paid: 'Đã thu tiền',
+  Failed: 'Thất bại',
+  Cancelled: 'Đã hủy',
+  Refunding: 'Đang hoàn tiền',
   Expired: 'Hết hạn',
   Refunded: 'Đã hoàn tiền',
   UnknownPendingReconciliation: 'Chờ đối soát',
 };
+
+function orderStatusLabel(value: string) {
+  return statuses[value] ?? (value ? `Không nhận diện (${value})` : 'Chưa có dữ liệu');
+}
+
+function orderStatusTone(value: string): Tone {
+  if (value === 'Paid' || value === 'Refunded') return 'success';
+  if (['Expired', 'PendingPayment', 'RefundPending', 'LateSuccessRefundPending'].includes(value))
+    return 'warning';
+  return 'neutral';
+}
+
+function paymentLabel(row: OrderRow) {
+  if (row.hasPaymentAttempt === false) return 'Chưa tạo phiên';
+  if (!row.paymentStatus) return 'Chưa có dữ liệu';
+  return paymentStatuses[row.paymentStatus] ?? `Không nhận diện (${row.paymentStatus})`;
+}
+
+function paymentProviderLabel(value: string | null) {
+  return value === 'Cash' ? 'Tiền mặt' : value === 'BankTransfer' ? 'Chuyển khoản' : value;
+}
 
 function reconciliationNotice(outcome?: string, providerStatus?: string): string {
   if (outcome === 'Settled')
@@ -57,7 +82,13 @@ function reconciliationNotice(outcome?: string, providerStatus?: string): string
   return `Cổng trả kết quả ${status}. Chưa ghi nhận thanh toán mới cho đơn này.`;
 }
 
-export function OrdersPage({ eventId, organizerManagement = false }: { eventId?: string; organizerManagement?: boolean }) {
+export function OrdersPage({
+  eventId,
+  organizerManagement = false,
+}: {
+  eventId?: string;
+  organizerManagement?: boolean;
+}) {
   const { hasPermission, session } = useAuth();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') ?? '');
@@ -68,8 +99,11 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
+  const requestVersion = useRef(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const isAdmin = !eventId && !organizerManagement;
+  const [detail, setDetail] = useState<OrderRow | null>(null);
   const [selection, setSelection] = useState<{ row: OrderRow; action: Action } | null>(null);
   const [method, setMethod] = useState('BankTransfer');
   const [reference, setReference] = useState('');
@@ -78,13 +112,19 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
   const [confirmed, setConfirmed] = useState(false);
   const actionHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (selection) actionHeading.current?.focus();
-  }, [selection]);
+    if (selection && !isAdmin) actionHeading.current?.focus();
+  }, [selection, isAdmin]);
   const base = eventId
     ? `/api/catalog/events/mine/${encodeURIComponent(eventId)}/orders`
-    : organizerManagement ? '/api/catalog/events/mine/orders' : '/api/admin/orders';
-  const headers = useCallback(() => (eventId || organizerManagement ? requireOrganizationHeaders() : {}), [eventId, organizerManagement]);
-  const can = (global: string, org: string) => hasPermission(eventId || organizerManagement ? org : global);
+    : organizerManagement
+      ? '/api/catalog/events/mine/orders'
+      : '/api/admin/orders';
+  const headers = useCallback(
+    () => (eventId || organizerManagement ? requireOrganizationHeaders() : {}),
+    [eventId, organizerManagement]
+  );
+  const can = (global: string, org: string) =>
+    hasPermission(eventId || organizerManagement ? org : global);
   const canManual = can(
     'financial.payments.confirm.manual.global',
     'financial.payments.confirm.manual.org'
@@ -94,6 +134,7 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
+      const version = ++requestVersion.current;
       setLoading(true);
       setError('');
       // Không xoá `data` trước mỗi lần tải: đổi bộ lọc / sang trang chỉ cần
@@ -106,11 +147,11 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
           pageSize: String(PAGE_SIZE),
         });
         const next = await apiFetch<OrderPage>(`${base}?${query}`, { signal, headers: headers() });
-        if (!signal?.aborted) setData(next);
+        if (!signal?.aborted && version === requestVersion.current) setData(next);
       } catch (e) {
-        if (!signal?.aborted) setError(operationError(e));
+        if (!signal?.aborted && version === requestVersion.current) setError(operationError(e));
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal?.aborted && version === requestVersion.current) setLoading(false);
       }
     },
     [base, headers, page, q, status]
@@ -127,10 +168,12 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
       void load();
     };
     window.addEventListener('ticketing:organization-changed', refreshForOrganization);
-    return () => window.removeEventListener('ticketing:organization-changed', refreshForOrganization);
+    return () =>
+      window.removeEventListener('ticketing:organization-changed', refreshForOrganization);
   }, [load, organizerManagement]);
   const filter = (values: Record<string, string>) => {
     setSelection(null);
+    setDetail(null);
     setNotice('');
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(values)) {
@@ -141,6 +184,7 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
     setParams(next);
   };
   const select = (row: OrderRow, action: Action) => {
+    setDetail(null);
     setSelection({ row, action });
     setReference('');
     setReason('');
@@ -211,12 +255,170 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
       setBusy(false);
     }
   };
+  const renderActions = (row: OrderRow) => (
+    <>
+      {(!organizerManagement || !!eventId) &&
+        canManual &&
+        row.status === 'PendingPayment' &&
+        !row.hasPaymentAttempt && (
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => select(row, 'manual-payment')}
+          >
+            <Wallet size={16} aria-hidden="true" />
+            Xác nhận tiền đã nhận
+          </button>
+        )}
+      {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
+        <button className={button} disabled={busy} onClick={() => select(row, 'issue-tickets')}>
+          <Ticket size={16} aria-hidden="true" />
+          {row.issuedTickets < row.ticketQuantity
+            ? 'Phát hành vé còn thiếu'
+            : 'Kiểm tra / phát hành lại'}
+        </button>
+      )}
+      {(!organizerManagement || !!eventId) &&
+        canReconcile &&
+        row.paymentProvider === 'PayPal' &&
+        !['Refunded', 'RefundPending'].includes(row.status) && (
+          <button
+            className={button}
+            disabled={busy}
+            onClick={() => select(row, 'reconcile-payment')}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            Đối soát cổng thanh toán
+          </button>
+        )}
+      {!eventId && !organizerManagement && hasPermission('financial.payouts.manage.global') && (
+        <Link className={button} to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}>
+          Chi trả ban tổ chức
+        </Link>
+      )}
+    </>
+  );
   const selected = selection?.row;
   const pageCount = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const actionForm =
+    selection && selected ? (
+      <form
+        onSubmit={(e) => void submit(e)}
+        className={
+          isAdmin ? 'space-y-4' : 'space-y-4 rounded-xl border border-accent/50 bg-surface p-5'
+        }
+        aria-label="Xác nhận thao tác đơn hàng"
+      >
+        {error && (
+          <p role="alert" className="ui-error-banner">
+            {error}
+          </p>
+        )}
+        {!isAdmin && (
+          <h2 ref={actionHeading} tabIndex={-1} className="scroll-mt-24 text-lg font-bold">
+            {selection.action === 'manual-payment'
+              ? 'Xác nhận biên nhận thanh toán'
+              : selection.action === 'issue-tickets'
+                ? 'Phát hành vé cho đơn đã thanh toán'
+                : 'Đối soát với cổng thanh toán'}
+          </h2>
+        )}
+        <p className="break-all text-sm text-muted">
+          Đơn {selected.orderId} · {formatMinor(selected.amountMinor, selected.currency)} ·{' '}
+          {selected.eventName}
+        </p>
+        {selection.action === 'manual-payment' && (
+          <>
+            <p className="text-sm text-muted">
+              Chỉ xác nhận sau khi đã kiểm tra tiền thực nhận. Đơn phải còn hạn giữ chỗ và chưa có
+              phiên thanh toán online.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="grid gap-1 text-sm">
+                Hình thức
+                <select
+                  className={field}
+                  disabled={busy}
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value)}
+                >
+                  <option value="BankTransfer">Chuyển khoản</option>
+                  <option value="Cash">Tiền mặt</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm">
+                Mã giao dịch / phiếu thu
+                <input
+                  className={field}
+                  disabled={busy}
+                  required
+                  maxLength={100}
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                Thực nhận ({selected.currency})
+                <input
+                  className={field}
+                  type="number"
+                  min="0"
+                  step={10 ** -minorUnitDigits(selected.currency)}
+                  disabled={busy}
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </label>
+            </div>
+          </>
+        )}
+        {selection.action !== 'reconcile-payment' && (
+          <label className="grid gap-1 text-sm">
+            Lý do / bằng chứng đã kiểm tra
+            <textarea
+              className={field}
+              required
+              maxLength={500}
+              disabled={busy}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+        )}
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            required
+            checked={confirmed}
+            disabled={busy}
+            onChange={(e) => setConfirmed(e.target.checked)}
+          />
+          Tôi đã kiểm tra đúng đơn hàng và đồng ý thực hiện thao tác này.
+        </label>
+        <div className="flex flex-wrap gap-3">
+          <button className="btn btn-primary min-h-11" disabled={busy || !confirmed}>
+            {busy ? 'Đang xử lý…' : 'Xác nhận thực hiện'}
+          </button>
+          <button
+            className={button}
+            type="button"
+            disabled={busy}
+            onClick={() => setSelection(null)}
+            data-cancel-order-action
+          >
+            Hủy
+          </button>
+        </div>
+      </form>
+    ) : null;
   return (
-    <section className="space-y-5 text-ink" aria-label="Đơn hàng & phát hành vé">
+    <section
+      className={`operator-orders space-y-5 text-ink${isAdmin ? ' operator-orders--admin' : ''}`}
+      aria-label="Đơn hàng & phát hành vé"
+    >
       <PageHeader
-        eyebrow="Vận hành"
+        eyebrow={isAdmin ? 'Tài chính / Đơn hàng và vé' : 'Vận hành'}
         title="Đơn hàng & phát hành vé"
         description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
         actions={
@@ -241,7 +443,7 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
           Mở hàng chờ ngoại lệ & hoàn tiền
         </Link>
       )}
-      {error && (
+      {error && data && !selection && (
         <p role="alert" className="ui-error-banner">
           {error}
         </p>
@@ -288,108 +490,106 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
           Tìm kiếm
         </button>
       </form>
-      {selection && selected && (
-        <form
-          onSubmit={(e) => void submit(e)}
-          className="space-y-4 rounded-xl border border-accent/50 bg-surface p-5"
-          aria-label="Xác nhận thao tác đơn hàng"
-        >
-          <h2 ref={actionHeading} tabIndex={-1} className="scroll-mt-24 text-lg font-bold">
-            {selection.action === 'manual-payment'
-              ? 'Xác nhận biên nhận thanh toán'
-              : selection.action === 'issue-tickets'
-                ? 'Phát hành vé cho đơn đã thanh toán'
-                : 'Đối soát với cổng thanh toán'}
-          </h2>
-          <p className="break-all text-sm text-muted">
-            Đơn {selected.orderId} · {formatMinor(selected.amountMinor, selected.currency)} ·{' '}
-            {selected.eventName}
-          </p>
-          {selection.action === 'manual-payment' && (
-            <>
-              <p className="text-sm text-muted">
-                Chỉ xác nhận sau khi đã kiểm tra tiền thực nhận. Đơn phải còn hạn giữ chỗ và chưa có
-                phiên thanh toán online.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="grid gap-1 text-sm">
-                  Hình thức
-                  <select
-                    className={field}
-                    disabled={busy}
-                    value={method}
-                    onChange={(e) => setMethod(e.target.value)}
-                  >
-                    <option value="BankTransfer">Chuyển khoản</option>
-                    <option value="Cash">Tiền mặt</option>
-                  </select>
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Mã giao dịch / phiếu thu
-                  <input
-                    className={field}
-                    disabled={busy}
-                    required
-                    maxLength={100}
-                    value={reference}
-                    onChange={(e) => setReference(e.target.value)}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Thực nhận ({selected.currency})
-                  <input
-                    className={field}
-                    type="number"
-                    min="0"
-                    step={10 ** -minorUnitDigits(selected.currency)}
-                    disabled={busy}
-                    required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                </label>
-              </div>
-            </>
-          )}
-          {selection.action !== 'reconcile-payment' && (
-            <label className="grid gap-1 text-sm">
-              Lý do / bằng chứng đã kiểm tra
-              <textarea
-                className={field}
-                required
-                maxLength={500}
-                disabled={busy}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
-          )}
-          <label className="flex min-h-11 items-center gap-3 text-sm">
-            <input
-              type="checkbox"
-              required
-              checked={confirmed}
-              disabled={busy}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            Tôi đã kiểm tra đúng đơn hàng và đồng ý thực hiện thao tác này.
-          </label>
-          <div className="flex flex-wrap gap-3">
-            <button className="btn btn-primary min-h-11" disabled={busy || !confirmed}>
-              {busy ? 'Đang xử lý…' : 'Xác nhận thực hiện'}
-            </button>
-            <button
-              className={button}
-              type="button"
-              disabled={busy}
-              onClick={() => setSelection(null)}
-            >
-              Hủy
-            </button>
-          </div>
-        </form>
-      )}
+      {selection &&
+        selected &&
+        (isAdmin ? (
+          <Modal
+            open
+            size="form"
+            title={
+              selection.action === 'manual-payment'
+                ? 'Xác nhận biên nhận thanh toán'
+                : selection.action === 'issue-tickets'
+                  ? 'Phát hành vé cho đơn đã thanh toán'
+                  : 'Đối soát với cổng thanh toán'
+            }
+            onClose={() => {
+              if (!busy) setSelection(null);
+            }}
+            initialFocus="[data-cancel-order-action]"
+          >
+            {actionForm}
+          </Modal>
+        ) : (
+          actionForm
+        ))}
       {!data && loading && <DataState tone="loading" title="Đang tải đơn hàng…" />}
+      {!data && !loading && error && (
+        <DataState
+          tone="error"
+          description={error}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={() => void load()}>
+              Thử lại
+            </button>
+          }
+        />
+      )}
+      {isAdmin && detail && (
+        <Modal
+          open
+          title={`Chi tiết đơn #${detail.orderId.slice(0, 8)}`}
+          description={detail.eventName ?? 'Đơn mua vé'}
+          onClose={() => setDetail(null)}
+          size="lg"
+          footer={
+            <button type="button" className="btn btn-secondary" onClick={() => setDetail(null)}>
+              Về danh sách
+            </button>
+          }
+        >
+          <dl className="orders-detail-list">
+            <div>
+              <dt>Mã đơn</dt>
+              <dd>{detail.orderId}</dd>
+            </div>
+            <div>
+              <dt>Tổng thanh toán</dt>
+              <dd>{formatMinor(detail.amountMinor, detail.currency)}</dd>
+            </div>
+            <div>
+              <dt>Trạng thái đơn</dt>
+              <dd>
+                <StatusBadge tone={orderStatusTone(detail.status)}>
+                  {orderStatusLabel(detail.status)}
+                </StatusBadge>
+              </dd>
+            </div>
+            <div>
+              <dt>Thanh toán</dt>
+              <dd>{paymentLabel(detail)}</dd>
+            </div>
+            <div>
+              <dt>Hình thức thanh toán</dt>
+              <dd>{paymentProviderLabel(detail.paymentProvider) ?? 'Chưa có dữ liệu'}</dd>
+            </div>
+            <div>
+              <dt>Vé đã phát hành</dt>
+              <dd>
+                {detail.issuedTickets} / {detail.ticketQuantity}
+              </dd>
+            </div>
+            <div>
+              <dt>Tạo lúc</dt>
+              <dd>{formatDateTime(detail.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Hạn thanh toán</dt>
+              <dd>{formatDateTime(detail.expiresAt)}</dd>
+            </div>
+            <div>
+              <dt>Thanh toán lúc</dt>
+              <dd>{detail.paidAt ? formatDateTime(detail.paidAt) : 'Chưa có dữ liệu'}</dd>
+            </div>
+          </dl>
+          {detail.status === 'Expired' && (
+            <p className="orders-detail-note">
+              Đơn đã hết hạn. Kiểm tra giao dịch đến muộn tại hàng chờ rà soát thanh toán.
+            </p>
+          )}
+          <div className="orders-detail-actions">{renderActions(detail)}</div>
+        </Modal>
+      )}
       {data && (
         <>
           {data.items.length === 0 ? (
@@ -399,96 +599,148 @@ export function OrdersPage({ eventId, organizerManagement = false }: { eventId?:
               description="Khách cần tạo đơn và giữ chỗ trước khi xác nhận thanh toán."
             />
           ) : (
-            <div className="space-y-3">
-              {data.items.map((row) => (
-                <article
-                  className="rounded-xl border border-border bg-surface p-4 sm:p-5"
-                  key={row.orderId}
+            <>
+              {isAdmin && (
+                <div
+                  className="orders-desktop-table"
+                  role="region"
+                  aria-label="Danh sách đơn hàng"
+                  tabIndex={0}
                 >
-                  <div className="flex flex-wrap justify-between gap-3">
-                    <div>
-                      <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
-                      <p className="mt-1 break-all text-[13px] text-muted" title={row.orderId}>
-                        {row.orderId}
-                      </p>
-                    </div>
-                    <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
+                  <div className="orders-list-heading">
+                    <h2>Danh sách đơn hàng</h2>
+                    <p>
+                      {data.total.toLocaleString('vi-VN')} đơn khớp bộ lọc · Theo dõi riêng trạng
+                      thái đơn, thanh toán và phát hành vé
+                    </p>
                   </div>
-                  <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-                    <div>
-                      <dt className="text-muted">Trạng thái đơn</dt>
-                      <dd className="mt-1 font-semibold">{statuses[row.status] ?? row.status}</dd>
+                  <table>
+                    <caption className="t-sr">Danh sách đơn hàng</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Đơn hàng · sự kiện</th>
+                        <th scope="col">Giá trị</th>
+                        <th scope="col">Đơn · Thanh toán · Vé</th>
+                        <th scope="col">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.items.map((row) => (
+                        <tr key={row.orderId}>
+                          <th scope="row">
+                            <span className="orders-event-name">
+                              {row.eventName ?? 'Đơn mua vé'}
+                            </span>
+                            <span className="orders-reference">#{row.orderId.slice(0, 8)}</span>
+                          </th>
+                          <td className="orders-amount">
+                            {formatMinor(row.amountMinor, row.currency)}
+                          </td>
+                          <td>
+                            <dl className="orders-status-list">
+                              <div>
+                                <dt>Đơn</dt>
+                                <dd>
+                                  <StatusBadge tone={orderStatusTone(row.status)}>
+                                    {orderStatusLabel(row.status)}
+                                  </StatusBadge>
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Thanh toán</dt>
+                                <dd>{paymentLabel(row)}</dd>
+                              </div>
+                              <div>
+                                <dt>Vé</dt>
+                                <dd>
+                                  Đã phát hành {row.issuedTickets}/{row.ticketQuantity}
+                                </dd>
+                              </div>
+                            </dl>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={busy}
+                              aria-label={`Chi tiết đơn ${row.orderId}`}
+                              onClick={() => setDetail(row)}
+                            >
+                              Chi tiết
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="orders-records space-y-3">
+                {data.items.map((row) => (
+                  <article
+                    className="rounded-xl border border-border bg-surface p-4 sm:p-5"
+                    key={row.orderId}
+                  >
+                    <div className="flex flex-wrap justify-between gap-3">
+                      <div>
+                        <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
+                        <p className="mt-1 break-all text-[13px] text-muted" title={row.orderId}>
+                          {row.orderId}
+                        </p>
+                      </div>
+                      <strong>{formatMinor(row.amountMinor, row.currency)}</strong>
                     </div>
-                    <div>
-                      <dt className="text-muted">Thanh toán</dt>
-                      <dd className="mt-1">
-                        {row.paymentProvider === 'Cash'
-                          ? 'Tiền mặt'
-                          : row.paymentProvider === 'BankTransfer'
-                            ? 'Chuyển khoản'
-                            : (row.paymentProvider ?? 'Chưa tạo phiên')}
-                        {row.paymentStatus &&
-                          ` · ${paymentStatuses[row.paymentStatus] ?? 'Cần kiểm tra'}`}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted">Vé đã phát hành</dt>
-                      <dd className="mt-1">
-                        {row.issuedTickets} / {row.ticketQuantity}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted">Hạn thanh toán</dt>
-                      <dd className="mt-1">{formatDateTime(row.expiresAt)}</dd>
-                    </div>
-                  </dl>
-                  <div className="flex flex-wrap gap-2">
-                    {(!organizerManagement || !!eventId) && canManual && row.status === 'PendingPayment' && !row.hasPaymentAttempt && (
-                      <button
-                        className="btn btn-primary"
-                        disabled={busy}
-                        onClick={() => select(row, 'manual-payment')}
-                      >
-                        <Wallet size={16} aria-hidden="true" />
-                        Xác nhận tiền đã nhận
-                      </button>
-                    )}
-                    {(!organizerManagement || !!eventId) && canIssue && row.status === 'Paid' && (
-                      <button
-                        className={button}
-                        disabled={busy}
-                        onClick={() => select(row, 'issue-tickets')}
-                      >
-                        <Ticket size={16} aria-hidden="true" />
-                        {row.issuedTickets < row.ticketQuantity
-                          ? 'Phát hành vé còn thiếu'
-                          : 'Kiểm tra / phát hành lại'}
-                      </button>
-                    )}
-                    {(!organizerManagement || !!eventId) && canReconcile &&
-                      row.paymentProvider === 'PayPal' &&
-                      !['Refunded', 'RefundPending'].includes(row.status) && (
+                    <dl className="my-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                      <div>
+                        <dt className="text-muted">Trạng thái đơn</dt>
+                        <dd className="mt-1 font-semibold">
+                          <StatusBadge tone={orderStatusTone(row.status)}>
+                            {orderStatusLabel(row.status)}
+                          </StatusBadge>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">Thanh toán</dt>
+                        <dd className="mt-1">
+                          {paymentLabel(row)}
+                          {row.hasPaymentAttempt && row.paymentProvider && (
+                            <span className="orders-provider">
+                              {paymentProviderLabel(row.paymentProvider)}
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">Vé đã phát hành</dt>
+                        <dd className="mt-1">
+                          {row.issuedTickets} / {row.ticketQuantity}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted">Hạn thanh toán</dt>
+                        <dd className="mt-1">{formatDateTime(row.expiresAt)}</dd>
+                      </div>
+                    </dl>
+                    <div className="flex flex-wrap gap-2">
+                      {isAdmin && (
                         <button
-                          className={button}
+                          type="button"
+                          className="btn btn-secondary"
                           disabled={busy}
-                          onClick={() => select(row, 'reconcile-payment')}
+                          aria-label={`Chi tiết đơn ${row.orderId}`}
+                          onClick={() => setDetail(row)}
                         >
-                          <RefreshCw size={16} aria-hidden="true" />
-                          Đối soát cổng thanh toán
+                          Chi tiết
                         </button>
                       )}
-                    {!eventId && !organizerManagement && hasPermission('financial.payouts.manage.global') && (
-                      <Link
-                        className={button}
-                        to={`/admin/payouts?orderId=${encodeURIComponent(row.orderId)}`}
-                      >
-                        Chi trả ban tổ chức
-                      </Link>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
+                      <div className={isAdmin ? 'orders-card-operations' : 'contents'}>
+                        {renderActions(row)}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
           )}
           {data.items.length > 0 && (
             <Pagination

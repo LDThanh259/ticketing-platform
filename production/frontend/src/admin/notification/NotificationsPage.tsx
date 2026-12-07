@@ -5,7 +5,7 @@ import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
-import { Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
+import { Field, Modal, PageHeader, Pagination, StatusBadge, hintId } from '../ui';
 import { EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   NOTIFICATION_TYPES,
@@ -250,6 +250,7 @@ export function NotificationsPage() {
   };
 
   const handleSend = async () => {
+    if (guards.current.sending || !canCompose) return;
     setComposeError(null);
     setSending(true);
     guards.current.sending = true;
@@ -281,6 +282,7 @@ export function NotificationsPage() {
   };
 
   const handleSchedule = async () => {
+    if (guards.current.sending || !canCompose) return;
     setComposeError(null);
     if (!scheduledAt) {
       setComposeError('Vui lòng chọn thời gian lên lịch gửi');
@@ -480,9 +482,9 @@ export function NotificationsPage() {
       >
         <div className="t-panel-hd">
           <div>
-            <h3 className="t-panel-t">
+            <h2 className="t-panel-t">
               <SlidersHorizontal aria-hidden="true" /> Tìm và lọc thông báo
-            </h3>
+            </h2>
             <div className="t-panel-x">Lọc theo nội dung, trạng thái đã đọc và loại thông báo.</div>
           </div>
           {hasActiveFilters && <span className="ntf-filter-count">Đang áp dụng bộ lọc</span>}
@@ -540,9 +542,11 @@ export function NotificationsPage() {
             <button className="btn btn-primary" type="submit">
               <Search aria-hidden="true" /> Lọc
             </button>
-            <button className="btn btn-secondary" type="button" onClick={resetFilters}>
-              Xóa bộ lọc
-            </button>
+            {hasActiveFilters && (
+              <button className="btn btn-secondary" type="button" onClick={resetFilters}>
+                Xóa bộ lọc
+              </button>
+            )}
           </div>
         </div>
       </form>
@@ -563,28 +567,14 @@ export function NotificationsPage() {
         }
       />
 
-      {/* "trang X / Y · N kết quả" chỉ nằm ở đây; DataTable giữ số lượng. */}
-      <div className="pagination-footer ntf-pagination">
-        <span>
-          Trang {page} / {totalPages}
-        </span>
-        <div className="pagination-actions">
-          <button
-            className="btn btn-secondary"
-            disabled={page <= 1 || loading}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            Trước
-          </button>
-          <button
-            className="btn btn-secondary"
-            disabled={page >= totalPages || loading}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Tiếp
-          </button>
-        </div>
-      </div>
+      <Pagination
+        page={page}
+        pageCount={totalPages}
+        onChange={(next) => {
+          if (!loading) setPage(next);
+        }}
+        summary={`Trang ${page} / ${totalPages} · ${totalCount.toLocaleString('vi-VN')} thông báo`}
+      />
 
       {/* Compose / Send / Schedule modal */}
       <Modal

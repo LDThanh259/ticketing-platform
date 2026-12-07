@@ -1,35 +1,29 @@
-import { Banner } from './components/Banner';
-import { General } from './components/General';
-import { Information } from './components/Information';
-import { Notifications } from './components/Notifications';
-import { Projects } from './components/Projects';
-import { Storage } from './components/Storage';
-import { Upload } from './components/Upload';
+import { Link } from 'react-router-dom';
+import { ShieldCheck } from 'lucide-react';
+import { AccountProfilePage } from '../../../auth/AccountProfilePage';
+import { AccountLanguageProvider } from '../../../auth/AccountSettingsContext';
 
 export default function Profile() {
   return (
-    <section className="t-stack view-page" aria-labelledby="admin-profile-title">
-      <div className="page-header">
+    <div className="t-stack ws-profile">
+      <AccountLanguageProvider fixedLocale="vi">
+        <AccountProfilePage embedded />
+      </AccountLanguageProvider>
+      <section
+        className="t-panel t-panel-bd ws-profile-security"
+        aria-labelledby="admin-profile-security"
+      >
+        <ShieldCheck size={24} aria-hidden="true" />
         <div>
-          <h2 id="admin-profile-title" className="page-title">
-            Hồ sơ quản trị
+          <h2 className="t-panel-t" id="admin-profile-security">
+            Bảo mật tài khoản
           </h2>
-          <p className="page-subtitle">Thông tin hồ sơ và tùy chọn tài khoản.</p>
+          <p>Quản lý mật khẩu, xác thực hai lớp và thiết bị đăng nhập.</p>
         </div>
-      </div>
-      <Banner />
-      <div className="view-grid-2">
-        <Information />
-        <General />
-      </div>
-      <div className="view-grid-2">
-        <Notifications />
-        <div className="view-stack">
-          <Storage />
-          <Upload />
-        </div>
-      </div>
-      <Projects />
-    </section>
+        <Link className="btn btn-secondary" to="/account/security">
+          Mở cài đặt bảo mật
+        </Link>
+      </section>
+    </div>
   );
 }

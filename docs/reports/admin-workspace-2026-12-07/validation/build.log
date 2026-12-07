@@ -1,0 +1,49 @@
+
+> ticketing-frontend@0.1.0 build
+> tsc && vite build
+
+vite v6.4.6 building for production...
+transforming...
+node_modules/@microsoft/signalr/dist/esm/Utils.js (189:0): A comment
+
+"/*#__PURE__*/"
+
+in "node_modules/@microsoft/signalr/dist/esm/Utils.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+node_modules/@microsoft/signalr/dist/esm/Utils.js (207:0): A comment
+
+"/*#__PURE__*/"
+
+in "node_modules/@microsoft/signalr/dist/esm/Utils.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+✓ 2512 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                1.14 kB │ gzip:   0.59 kB
+dist/assets/Project1-DMhopkZX.png             11.38 kB
+dist/assets/Project2-C40hfRBQ.png             12.51 kB
+dist/assets/Project3-B2Z5ZKnq.png             12.95 kB
+dist/assets/pdf-ticket-event-qFw9tJSF.png     32.27 kB
+dist/assets/Nft5-Cwwf8jwG.png                 35.29 kB
+dist/assets/Nft1-DjpTtL1W.png                 52.81 kB
+dist/assets/Nft6-TAEePJDE.png                 57.76 kB
+dist/assets/Nft3-B-e-ykES.png                 59.22 kB
+dist/assets/Nft4-Bx8dqfT7.png                 65.57 kB
+dist/assets/Nft2-ClxSs3Gy.png                 95.52 kB
+dist/assets/pdf-ticket-bg-C6fuw4Fz.png       131.81 kB
+dist/assets/home-special-bg-BvdSnmcT.png     208.72 kB
+dist/assets/NftBanner1-CSV3tR4w.png          285.65 kB
+dist/assets/StaffScannerPage-GNu7xlDU.css      6.50 kB │ gzip:   1.89 kB
+dist/assets/index-Cz0EyznT.css               330.91 kB │ gzip:  55.49 kB
+dist/assets/image-plus-B8-1kjDd.js             0.58 kB │ gzip:   0.39 kB │ map:     1.36 kB
+dist/assets/SeatingMapPage-DALedMq_.js         2.02 kB │ gzip:   1.10 kB │ map:     6.67 kB
+dist/assets/offlineScanner-Bp9hDEax.js         7.50 kB │ gzip:   2.58 kB │ map:    27.59 kB
+dist/assets/react-Cm2qlN4-.js                130.31 kB │ gzip:  41.75 kB │ map:   320.31 kB
+dist/assets/MapEditorPage-Be0xy3Z9.js        172.76 kB │ gzip:  45.39 kB │ map:   567.56 kB
+dist/assets/konva-gFSEanlO.js                307.03 kB │ gzip:  94.26 kB │ map:   984.91 kB
+dist/assets/StaffScannerPage-DGjQRCu8.js     478.67 kB │ gzip: 125.43 kB │ map: 2,329.55 kB
+dist/assets/index-65PEnX3Z.js              1,547.65 kB │ gzip: 429.18 kB │ map: 5,688.90 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 17.41s

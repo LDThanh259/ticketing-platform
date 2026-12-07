@@ -1,0 +1,47 @@
+{
+  "illustrativeData": true,
+  "results": [
+    {
+      "width": 1440,
+      "name": "compose-native-dialog-escape",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "name": "detail-native-dialog-escape",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "name": "device-register-escape-focus",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "name": "config-text-200-layout",
+      "pass": true,
+      "bodyWidth": 1440
+    },
+    {
+      "width": 390,
+      "name": "compose-native-dialog-escape",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "name": "detail-native-dialog-escape",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "name": "device-register-escape-focus",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "name": "config-text-200-layout",
+      "pass": true,
+      "bodyWidth": 390
+    }
+  ]
+}

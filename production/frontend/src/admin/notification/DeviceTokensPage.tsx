@@ -12,7 +12,7 @@ import './notifications.css';
 
 /** Nhãn loại thiết bị: chữ thuần, icon là SVG bên cạnh. */
 function deviceName(value: number | string | undefined | null): string {
-  return Number(value) === 1 ? 'Web' : 'Di động';
+  return Number(value) === 1 ? 'Trình duyệt' : Number(value) === 0 ? 'Ứng dụng' : 'Chưa nhận diện';
 }
 
 export function DeviceTokensPage() {
@@ -82,6 +82,7 @@ export function DeviceTokensPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyRef.current || !token.trim()) return;
     setBusy(true);
     busyRef.current = true;
     try {
@@ -165,9 +166,9 @@ export function DeviceTokensPage() {
     },
     {
       key: 'token',
-      header: 'FCM Token',
+      header: 'Token thiết bị (đã che)',
       render: (t) => (
-        // Token bị cắt trong ô; nút Chép trả về giá trị đầy đủ cho người dùng.
+        // API chỉ cung cấp tokenHint đã che; chỉ sao chép chính gợi ý đó.
         <div className="flex flex-wrap items-center gap-2">
           <span className="ntf-token" title={t.tokenHint}>
             {t.tokenHint}
@@ -179,7 +180,7 @@ export function DeviceTokensPage() {
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => void copyToken(t)}
-              aria-label={`Chép token của thiết bị ${deviceName(t.deviceType)}`}
+              aria-label={`Chép gợi ý token của thiết bị ${deviceName(t.deviceType)}`}
             >
               <Copy className="t-ic t-ic-s" aria-hidden="true" /> Chép
             </button>
@@ -221,7 +222,7 @@ export function DeviceTokensPage() {
     <section className="t-stack ntf-page">
       <PageHeader
         eyebrow="Thông báo"
-        title="Thiết bị nhận thông báo"
+        title="Thiết bị nhận tin"
         description="Thiết bị đang nhận thông báo đẩy, token và thời điểm dùng gần nhất — vô hiệu hóa khi không còn dùng."
         actions={
           <button className="btn btn-accent" onClick={openRegister}>
@@ -233,17 +234,23 @@ export function DeviceTokensPage() {
       <div className="t-kpis" aria-label="Thống kê thiết bị">
         <div className="t-kpi acc">
           <span className="t-kpi-l">Tổng thiết bị</span>
-          <strong className="t-kpi-v">{tokens.length.toLocaleString('vi-VN')}</strong>
+          <strong className="t-kpi-v">
+            {loading || error ? '—' : tokens.length.toLocaleString('vi-VN')}
+          </strong>
           <span className="t-kpi-d">Đang hoạt động</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Di động</span>
-          <strong className="t-kpi-v">{mobileCount.toLocaleString('vi-VN')}</strong>
+          <strong className="t-kpi-v">
+            {loading || error ? '—' : mobileCount.toLocaleString('vi-VN')}
+          </strong>
           <span className="t-kpi-d">Thiết bị Mobile</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Web</span>
-          <strong className="t-kpi-v">{webCount.toLocaleString('vi-VN')}</strong>
+          <strong className="t-kpi-v">
+            {loading || error ? '—' : webCount.toLocaleString('vi-VN')}
+          </strong>
           <span className="t-kpi-d">Thiết bị trình duyệt</span>
         </div>
       </div>
@@ -267,8 +274,16 @@ export function DeviceTokensPage() {
         rowKey={(t) => t.id}
         loading={loading}
         loadingText="Đang tải thiết bị..."
-        emptyMessage="Chưa có thiết bị nào"
+        emptyMessage="Chưa có thiết bị nhận tin"
       />
+
+      <div className="ntf-token-notice">
+        <strong>Bảo vệ token thiết bị</strong>
+        <p>
+          Danh sách chỉ hiển thị thiết bị đang hoạt động. Token được che trên giao diện; nút Chép
+          chỉ sao chép gợi ý token.
+        </p>
+      </div>
 
       <Modal
         open={registerOpen}

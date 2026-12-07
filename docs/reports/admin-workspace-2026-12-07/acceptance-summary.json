@@ -1,0 +1,44 @@
+{
+  "completedAt": "2026-12-07T09:54:06.829545+07:00",
+  "scope": "Local frontend and illustrative browser preview only",
+  "baseline": {
+    "testFiles": 62,
+    "tests": 637
+  },
+  "final": {
+    "testFiles": 71,
+    "tests": 697,
+    "typecheck": "pass",
+    "lint": "pass",
+    "build": "pass"
+  },
+  "browser": {
+    "routes": 18,
+    "widths": [
+      1440,
+      1024,
+      390,
+      320
+    ],
+    "screens": 72,
+    "states": 10,
+    "interactions": 4,
+    "supplementalCounts": {
+      "browser-profile-results.json": 4,
+      "identity-browser-results.json": 40,
+      "browser-overlays-results.json": 8,
+      "browser-operations-results.json": 87,
+      "organizer-browser-results.json": 17
+    },
+    "comparisonScreens": 6
+  },
+  "apiGenerated": {
+    "regenerated": false,
+    "editedByThisTask": false,
+    "currentSha256": "691bf06a68ef7a59978348e2d736c80f4b081b717f154141287546c5fa7e74aa"
+  },
+  "backendChanged": false,
+  "productionAccessed": false,
+  "productionDeployed": false,
+  "knownBuildWarning": "Bundle chunks over500kB already present in baseline"
+}

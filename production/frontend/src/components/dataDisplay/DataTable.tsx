@@ -7,6 +7,8 @@ export interface DataTableColumn<T> {
   render: (row: T) => ReactNode;
   align?: 'left' | 'center' | 'right';
   width?: string;
+  /** Plain text label used in the stacked mobile representation. */
+  mobileLabel?: string;
 }
 
 export interface DataTableProps<T> {
@@ -50,12 +52,21 @@ export function DataTable<T>({
       ) : rows.length === 0 ? (
         <div className="ui-data-table-empty t-empty">{emptyMessage}</div>
       ) : (
-        <div className="ui-data-table-scroll t-tbl-wrap">
-          <table className="data-table t-tbl">
+        <div
+          className="ui-data-table-scroll t-tbl-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label={typeof title === 'string' ? title : 'Bảng dữ liệu'}
+        >
+          <table
+            className="data-table t-tbl"
+            aria-label={typeof title === 'string' ? title : undefined}
+          >
             <thead>
               <tr>
                 {columns.map((column) => (
                   <th
+                    scope="col"
                     key={column.key}
                     style={{ width: column.width, textAlign: column.align ?? 'left' }}
                   >
@@ -68,7 +79,14 @@ export function DataTable<T>({
               {rows.map((row) => (
                 <tr key={rowKey(row)} onClick={onRowClick ? () => onRowClick(row) : undefined}>
                   {columns.map((column) => (
-                    <td key={column.key} style={{ textAlign: column.align ?? 'left' }}>
+                    <td
+                      key={column.key}
+                      data-label={
+                        column.mobileLabel ??
+                        (typeof column.header === 'string' ? column.header : '')
+                      }
+                      style={{ textAlign: column.align ?? 'left' }}
+                    >
                       {column.render(row)}
                     </td>
                   ))}

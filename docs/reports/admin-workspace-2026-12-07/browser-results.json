@@ -1,0 +1,1066 @@
+{
+  "illustrativeData": true,
+  "generatedAt": "2026-12-07T02:41:59.606Z",
+  "results": [
+    {
+      "route": "dashboard",
+      "width": 1440,
+      "title": "Tổng quan",
+      "headings": [
+        "Tổng quan"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "event-review",
+      "width": 1440,
+      "title": "Duyệt sự kiện",
+      "headings": [
+        "Duyệt sự kiện"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payment-review",
+      "width": 1440,
+      "title": "Rà soát thanh toán",
+      "headings": [
+        "Rà soát thanh toán"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "fee-policies",
+      "width": 1440,
+      "title": "Chính sách phí",
+      "headings": [
+        "Chính sách phí"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orders",
+      "width": 1440,
+      "title": "Đơn hàng & phát hành vé",
+      "headings": [
+        "Đơn hàng & phát hành vé"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payouts",
+      "width": 1440,
+      "title": "Chi trả ban tổ chức",
+      "headings": [
+        "Chi trả ban tổ chức"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "outbox",
+      "width": 1440,
+      "title": "Hàng chờ sự kiện",
+      "headings": [
+        "Hàng chờ sự kiện"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "users",
+      "width": 1440,
+      "title": "Người dùng",
+      "headings": [
+        "Người dùng"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "roles",
+      "width": 1440,
+      "title": "Vai trò",
+      "headings": [
+        "Vai trò"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "permissions",
+      "width": 1440,
+      "title": "Danh mục quyền",
+      "headings": [
+        "Danh mục quyền"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "organizations",
+      "width": 1440,
+      "title": "Tổ chức",
+      "headings": [
+        "Tổ chức"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orgs",
+      "width": 1440,
+      "title": "Thành viên tổ chức",
+      "headings": [
+        "Thành viên tổ chức"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "audit",
+      "width": 1440,
+      "title": "Nhật ký kiểm toán",
+      "headings": [
+        "Nhật ký kiểm toán"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notifications",
+      "width": 1440,
+      "title": "Trung tâm thông báo",
+      "headings": [
+        "Trung tâm thông báo"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-config",
+      "width": 1440,
+      "title": "Cấu hình nội dung",
+      "headings": [
+        "Cấu hình nội dung"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-preferences",
+      "width": 1440,
+      "title": "Tùy chọn nhận tin",
+      "headings": [
+        "Tùy chọn nhận tin"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "device-tokens",
+      "width": 1440,
+      "title": "Thiết bị nhận tin",
+      "headings": [
+        "Thiết bị nhận tin"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 1440,
+      "title": "Your profile",
+      "headings": [
+        "Your profile"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "dashboard",
+      "width": 1024,
+      "title": "Tổng quan",
+      "headings": [
+        "Tổng quan"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "event-review",
+      "width": 1024,
+      "title": "Duyệt sự kiện",
+      "headings": [
+        "Duyệt sự kiện"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": [
+        {
+          "tag": "TABLE",
+          "class": "t-tbl",
+          "right": 1134.8125
+        },
+        {
+          "tag": "THEAD",
+          "class": "",
+          "right": 1134.8125
+        },
+        {
+          "tag": "TR",
+          "class": "",
+          "right": 1134.8125
+        },
+        {
+          "tag": "TH",
+          "class": "num",
+          "right": 1052.578125
+        },
+        {
+          "tag": "TH",
+          "class": "",
+          "right": 1134.8125
+        },
+        {
+          "tag": "TBODY",
+          "class": "",
+          "right": 1134.8125
+        }
+      ]
+    },
+    {
+      "route": "payment-review",
+      "width": 1024,
+      "title": "Rà soát thanh toán",
+      "headings": [
+        "Rà soát thanh toán"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "fee-policies",
+      "width": 1024,
+      "title": "Chính sách phí",
+      "headings": [
+        "Chính sách phí"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orders",
+      "width": 1024,
+      "title": "Đơn hàng & phát hành vé",
+      "headings": [
+        "Đơn hàng & phát hành vé"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payouts",
+      "width": 1024,
+      "title": "Chi trả ban tổ chức",
+      "headings": [
+        "Chi trả ban tổ chức"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "outbox",
+      "width": 1024,
+      "title": "Hàng chờ sự kiện",
+      "headings": [
+        "Hàng chờ sự kiện"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "users",
+      "width": 1024,
+      "title": "Người dùng",
+      "headings": [
+        "Người dùng"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "roles",
+      "width": 1024,
+      "title": "Vai trò",
+      "headings": [
+        "Vai trò"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "permissions",
+      "width": 1024,
+      "title": "Danh mục quyền",
+      "headings": [
+        "Danh mục quyền"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "organizations",
+      "width": 1024,
+      "title": "Tổ chức",
+      "headings": [
+        "Tổ chức"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orgs",
+      "width": 1024,
+      "title": "Thành viên tổ chức",
+      "headings": [
+        "Thành viên tổ chức"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "audit",
+      "width": 1024,
+      "title": "Nhật ký kiểm toán",
+      "headings": [
+        "Nhật ký kiểm toán"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notifications",
+      "width": 1024,
+      "title": "Trung tâm thông báo",
+      "headings": [
+        "Trung tâm thông báo"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-config",
+      "width": 1024,
+      "title": "Cấu hình nội dung",
+      "headings": [
+        "Cấu hình nội dung"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-preferences",
+      "width": 1024,
+      "title": "Tùy chọn nhận tin",
+      "headings": [
+        "Tùy chọn nhận tin"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "device-tokens",
+      "width": 1024,
+      "title": "Thiết bị nhận tin",
+      "headings": [
+        "Thiết bị nhận tin"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 1024,
+      "title": "Your profile",
+      "headings": [
+        "Your profile"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "dashboard",
+      "width": 390,
+      "title": "Tổng quan",
+      "headings": [
+        "Tổng quan"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "event-review",
+      "width": 390,
+      "title": "Duyệt sự kiện",
+      "headings": [
+        "Duyệt sự kiện"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payment-review",
+      "width": 390,
+      "title": "Rà soát thanh toán",
+      "headings": [
+        "Rà soát thanh toán"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "fee-policies",
+      "width": 390,
+      "title": "Chính sách phí",
+      "headings": [
+        "Chính sách phí"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orders",
+      "width": 390,
+      "title": "Đơn hàng & phát hành vé",
+      "headings": [
+        "Đơn hàng & phát hành vé"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payouts",
+      "width": 390,
+      "title": "Chi trả ban tổ chức",
+      "headings": [
+        "Chi trả ban tổ chức"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "outbox",
+      "width": 390,
+      "title": "Hàng chờ sự kiện",
+      "headings": [
+        "Hàng chờ sự kiện"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "users",
+      "width": 390,
+      "title": "Người dùng",
+      "headings": [
+        "Người dùng"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "roles",
+      "width": 390,
+      "title": "Vai trò",
+      "headings": [
+        "Vai trò"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "permissions",
+      "width": 390,
+      "title": "Danh mục quyền",
+      "headings": [
+        "Danh mục quyền"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "organizations",
+      "width": 390,
+      "title": "Tổ chức",
+      "headings": [
+        "Tổ chức"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orgs",
+      "width": 390,
+      "title": "Thành viên tổ chức",
+      "headings": [
+        "Thành viên tổ chức"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "audit",
+      "width": 390,
+      "title": "Nhật ký kiểm toán",
+      "headings": [
+        "Nhật ký kiểm toán"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notifications",
+      "width": 390,
+      "title": "Trung tâm thông báo",
+      "headings": [
+        "Trung tâm thông báo"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-config",
+      "width": 390,
+      "title": "Cấu hình nội dung",
+      "headings": [
+        "Cấu hình nội dung"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-preferences",
+      "width": 390,
+      "title": "Tùy chọn nhận tin",
+      "headings": [
+        "Tùy chọn nhận tin"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "device-tokens",
+      "width": 390,
+      "title": "Thiết bị nhận tin",
+      "headings": [
+        "Thiết bị nhận tin"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 390,
+      "title": "Your profile",
+      "headings": [
+        "Your profile"
+      ],
+      "bodyWidth": 390,
+      "viewport": 390,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "dashboard",
+      "width": 320,
+      "title": "Tổng quan",
+      "headings": [
+        "Tổng quan"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "event-review",
+      "width": 320,
+      "title": "Duyệt sự kiện",
+      "headings": [
+        "Duyệt sự kiện"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payment-review",
+      "width": 320,
+      "title": "Rà soát thanh toán",
+      "headings": [
+        "Rà soát thanh toán"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "fee-policies",
+      "width": 320,
+      "title": "Chính sách phí",
+      "headings": [
+        "Chính sách phí"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orders",
+      "width": 320,
+      "title": "Đơn hàng & phát hành vé",
+      "headings": [
+        "Đơn hàng & phát hành vé"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "payouts",
+      "width": 320,
+      "title": "Chi trả ban tổ chức",
+      "headings": [
+        "Chi trả ban tổ chức"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "outbox",
+      "width": 320,
+      "title": "Hàng chờ sự kiện",
+      "headings": [
+        "Hàng chờ sự kiện"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "users",
+      "width": 320,
+      "title": "Người dùng",
+      "headings": [
+        "Người dùng"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "roles",
+      "width": 320,
+      "title": "Vai trò",
+      "headings": [
+        "Vai trò"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "permissions",
+      "width": 320,
+      "title": "Danh mục quyền",
+      "headings": [
+        "Danh mục quyền"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "organizations",
+      "width": 320,
+      "title": "Tổ chức",
+      "headings": [
+        "Tổ chức"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "orgs",
+      "width": 320,
+      "title": "Thành viên tổ chức",
+      "headings": [
+        "Thành viên tổ chức"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "audit",
+      "width": 320,
+      "title": "Nhật ký kiểm toán",
+      "headings": [
+        "Nhật ký kiểm toán"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notifications",
+      "width": 320,
+      "title": "Trung tâm thông báo",
+      "headings": [
+        "Trung tâm thông báo"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-config",
+      "width": 320,
+      "title": "Cấu hình nội dung",
+      "headings": [
+        "Cấu hình nội dung"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-preferences",
+      "width": 320,
+      "title": "Tùy chọn nhận tin",
+      "headings": [
+        "Tùy chọn nhận tin"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "device-tokens",
+      "width": 320,
+      "title": "Thiết bị nhận tin",
+      "headings": [
+        "Thiết bị nhận tin"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "profile",
+      "width": 320,
+      "title": "Your profile",
+      "headings": [
+        "Your profile"
+      ],
+      "bodyWidth": 320,
+      "viewport": 320,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    }
+  ],
+  "errors": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "interactions": [
+    {
+      "name": "mobile-notification-draft",
+      "pass": true
+    },
+    {
+      "name": "drawer-escape-focus",
+      "pass": true
+    },
+    {
+      "name": "readonly-channel-inspection",
+      "pass": true
+    },
+    {
+      "name": "preview-rejects-save",
+      "pass": true
+    }
+  ],
+  "states": [
+    {
+      "scenario": "empty",
+      "route": "orders",
+      "pass": true,
+      "text": "Tài chính / Đơn hàng & vé\n\nĐơn hàng & phát hành vé\n\nTheo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé.\n\nTải lại\nMở hàng chờ ngoại lệ & hoàn tiền\nTìm mã đơn hoặc tên sự kiện\nTrạng thái\nTất cả\nChờ thanh toán\nĐã thanh toán\nHết hạn\nTiền đến muộn, chờ hoàn\nChờ hoàn tiền\nĐã hoàn tiền\nTìm kiếm\n\nKhông có đơn phù hợp\n\nKhách cần tạo đơn và giữ chỗ trước khi xác nhận thanh toán.\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "empty",
+      "route": "payment-review",
+      "pass": true,
+      "text": "Tài chính / Rà soát thanh toán\n\nRà soát thanh toán\n\nKiểm tra các giao dịch cần xử lý và đối soát kết quả đã xác minh với cổng thanh toán.\n\nTải lại\nTrạng thái\nĐang chờ\nĐã xử lý\nĐã hoàn tiền\nTất cả\nLoại ngoại lệ\nTất cả loại\nCần kiểm tra thanh toán\nSai lệch số tiền\nĐang chờ xác nhận hoàn tiền\nChỉ việc cần rà soát\nẨn mục đã tiếp nhận\nHàng chờ xử lý\n\nKhông có khoản thanh toán cần rà soát\n\nHàng chờ chưa xử lý hiện đang trống. Các khoản thanh toán cần kiểm tra sẽ hiển thị tại đây.\n\n0 khoản thanh toán · Trang 1/1\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "empty",
+      "route": "notifications",
+      "pass": true,
+      "text": "Thông báo / Thông báo\n\nTrung tâm thông báo\n\nTheo dõi trạng thái gửi và quản lý nội dung gửi tới tài khoản.\n\nLàm mới\nSoạn thông báo\nTổng thông báo\n0\nTài khoản hiện tại\nChưa đọc\n0\nCần theo dõi\nĐã gửi thành công\n0\nGửi thành công\nGửi thất bại\n0\nCần kiểm tra\nTìm và lọc thông báo\nLọc theo nội dung, trạng thái đã đọc và loại thông báo.\nTừ khóa\nTrạng thái đọc\nTất cả\nĐã đọc\nChưa đọc\nLoại thông báo\nTất cả\nĐơn hàng\nThanh toán\nHệ thống\nKhuyến mãi\nBảo mật\nLọc\nDanh sách thông báo\n0 thông báo\nChưa có thông báo nào.\n\nTrang 1 / 1 · 0 thông báo\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "empty",
+      "route": "device-tokens",
+      "pass": true,
+      "text": "Thông báo / Thiết bị nhận thông báo\n\nThiết bị nhận tin\n\nThiết bị đang nhận thông báo đẩy, token và thời điểm dùng gần nhất — vô hiệu hóa khi không còn dùng.\n\nĐăng ký thiết bị\nTổng thiết bị\n0\nĐang hoạt động\nDi động\n0\nThiết bị Mobile\nWeb\n0\nThiết bị trình duyệt\nDanh sách thiết bị đang hoạt động\nToken đã vô hiệu hóa sẽ không hiển thị ở đây\nLàm mới\nChưa có thiết bị nhận tin\nBảo vệ token thiết bị\n\nDanh sách chỉ hiển thị thiết bị đang hoạt động. Token được che trên giao diện; nút Chép chỉ sao chép gợi ý token.\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "error",
+      "route": "orders",
+      "pass": true,
+      "text": "Tài chính / Đơn hàng & vé\n\nĐơn hàng & phát hành vé\n\nTheo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé.\n\nTải lại\nMở hàng chờ ngoại lệ & hoàn tiền\nTìm mã đơn hoặc tên sự kiện\nTrạng thái\nTất cả\nChờ thanh toán\nĐã thanh toán\nHết hạn\nTiền đến muộn, chờ hoàn\nChờ hoàn tiền\nĐã hoàn tiền\nTìm kiếm\n\nKhông tải được dữ liệu\n\nLỗi API minh họa · Dữ liệu minh họa. Chọn data để xem lại.\n\nThử lại\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "error",
+      "route": "payment-review",
+      "pass": true,
+      "text": "Tài chính / Rà soát thanh toán\n\nRà soát thanh toán\n\nKiểm tra các giao dịch cần xử lý và đối soát kết quả đã xác minh với cổng thanh toán.\n\nTải lại\nTrạng thái\nĐang chờ\nĐã xử lý\nĐã hoàn tiền\nTất cả\nLoại ngoại lệ\nTất cả loại\nCần kiểm tra thanh toán\nSai lệch số tiền\nĐang chờ xác nhận hoàn tiền\nChỉ việc cần rà soát\nẨn mục đã tiếp nhận\nHàng chờ xử lý\n\nKhông tải được dữ liệu\n\nLỗi API minh họa · Dữ liệu minh họa. Chọn data để xem lại.\n\nThử lại\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "error",
+      "route": "notification-config",
+      "pass": true,
+      "text": "Thông báo / Cấu hình thông báo dùng chung\n\nCấu hình nội dung\n\nQuản lý phạm vi, kênh gửi và mẫu nội dung thông báo.\n\nLỗi API minh họa · Dữ liệu minh họa. Chọn data để xem lại.Thử lại\nLoại thông báo\nChưa có loại thông báo\nPhạm vi cấu hình\n\nBạn không có quyền cấu hình thông báo này.\n\nTìm trong danh sách thông báo\nĐang dùng: Chưa có cấu hình\nBạn chỉ có quyền xem cấu hình của phạm vi này.\nSoạn thảo\nXem trước\nPush\nEmail\nSMS\nCấu hình gửi\nGửi thông báo này\nTắt ở phạm vi riêng sự kiện sẽ chặn gửi và không dùng mẫu mặc định.\nNgôn ngữ\nTiếng Việt\nEnglish\nKênh gửi\nPush\nEmail\nSMS\nChèn biến\n0 biến có sẵn · Chèn tại vị trí con trỏ.\nThông báo này không dùng biến.\nTiêu đề push\nNội dung push\nẢnh push (URL)\nHuỷ\nLưu cấu hình\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "loading",
+      "route": "notification-config",
+      "pass": true,
+      "text": "Thông báo / Cấu hình thông báo dùng chung\n\nCấu hình nội dung\n\nQuản lý phạm vi, kênh gửi và mẫu nội dung thông báo.\n\nĐang tải danh sách thông báo…\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "readonly",
+      "route": "notification-config",
+      "pass": true,
+      "text": "Thông báo / Cấu hình thông báo dùng chung\n\nCấu hình nội dung\n\nQuản lý phạm vi, kênh gửi và mẫu nội dung thông báo.\n\nLoại thông báo\nBooking thành công · booking.succeeded\nĐổi mật khẩu thành công · ChangePasswordSuccess\nPhạm vi cấu hình\nMặc định sự kiện\nRiêng sự kiện\nTìm trong danh sách thông báo\nĐang dùng: Mặc định hệ thống\nBạn chỉ có quyền xem cấu hình của phạm vi này.\nSoạn thảo\nXem trước\nPush\nEmail\nSMS\nCấu hình gửi\nGửi thông báo này\nTắt ở phạm vi riêng sự kiện sẽ chặn gửi và không dùng mẫu mặc định.\nNgôn ngữ\nTiếng Việt\nEnglish\nKênh gửi\nPush\nEmail\nSMS\nChèn biến\n2 biến có sẵn · Chèn tại vị trí con trỏ.\n{{EventName}}\n{{OrderCode}}\nTiêu đề push\nNội dung push\nẢnh push (URL)\nHuỷ\nLưu cấu hình\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "scenario": "mfa",
+      "route": "payment-review",
+      "pass": true,
+      "text": "Tài chính / Rà soát thanh toán\n\nCần xác thực hai bước\n\nPhiên hiện tại chưa có xác thực hai bước để mở trang này.\n\nNếu chưa bật, hãy thiết lập trong phần Bảo mật tài khoản và lưu mã khôi phục. Sau đó đăng xuất rồi đăng nhập lại bằng mã xác thực.\n\nThiết lập xác thực hai bước\n\nĐăng xuất và đăng nhập lại\nTicketbox · Quản trị hệ thống"
+    }
+  ],
+  "previewStatus": {
+    "illustrative": true,
+    "blocked": [
+      {
+        "method": "PUT",
+        "path": "/api/notification-config/config"
+      }
+    ],
+    "unknown": []
+  }
+}

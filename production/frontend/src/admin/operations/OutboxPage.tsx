@@ -1,7 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { operationError } from '../../shared/operationErrors';
-import { DataState, PageHeader, Pagination } from '../ui';
+import { DataState, Modal, PageHeader, Pagination } from '../ui';
+import { DataTable, type DataTableColumn } from '../../components/dataDisplay/DataTable';
 
 /** Số sự kiện cách ly mỗi trang; dùng chung cho request và cho `page`. */
 const PAGE_SIZE = 25;
@@ -64,7 +65,7 @@ export function OutboxPage() {
   }, [load]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected || !confirmed || locked.current) return;
+    if (!selected || !confirmed || !reason.trim() || locked.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -114,6 +115,68 @@ export function OutboxPage() {
     setHistory(null);
     setSkip(Math.max(0, next - 1) * PAGE_SIZE);
   };
+  const columns: DataTableColumn<Message>[] = [
+    {
+      key: 'event',
+      header: 'Loại sự kiện',
+      render: (item) => (
+        <>
+          <strong>{item.eventType}</strong>
+          <small className="block text-muted">
+            {item.quarantineReason ?? item.lastError ?? 'Chưa có lý do'}
+          </small>
+        </>
+      ),
+    },
+    {
+      key: 'aggregate',
+      header: 'Đối tượng',
+      render: (item) => (
+        <>
+          <span>{item.aggregateType}</span>
+          <small className="block text-muted">{item.aggregateId}</small>
+        </>
+      ),
+    },
+    { key: 'attempts', header: 'Số lần thử', render: (item) => item.attempts },
+    {
+      key: 'time',
+      header: 'Cách ly lúc',
+      render: (item) => new Date(item.quarantinedAt).toLocaleString('vi-VN'),
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      render: (item) => (
+        <div className="flex flex-wrap gap-2">
+          {(['replay', 'dismiss'] as const).map((action) => (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              key={action}
+              onClick={() => {
+                setSelected({ id: item.id, action });
+                setReason('');
+                setConfirmed(false);
+                setHistory(null);
+              }}
+            >
+              {action === 'replay' ? 'Xử lý lại' : 'Bỏ qua có lý do'}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={busy}
+            onClick={() => void showHistory(item.id)}
+          >
+            Lịch sử xử lý
+          </button>
+        </div>
+      ),
+    },
+  ];
   return (
     <section className="t-stack text-ink">
       <PageHeader
@@ -135,7 +198,7 @@ export function OutboxPage() {
           Sự kiện chưa hoàn tất: <strong>{backlog ?? '—'}</strong>
         </p>
       </div>
-      {error && (
+      {error && !selected && (
         <p className="ui-error-banner" role="alert">
           {error}
         </p>
@@ -145,12 +208,43 @@ export function OutboxPage() {
           {notice}
         </p>
       )}
-      {selected && (
-        <form className="t-panel t-panel-bd space-y-3" onSubmit={(e) => void submit(e)}>
-          <h2 className="font-bold">
-            {selected.action === 'replay' ? 'Xác nhận xử lý lại' : 'Xác nhận bỏ qua'} sự kiện
-          </h2>
-          <p className="break-all text-sm text-muted">{selected.id}</p>
+      <Modal
+        open={selected !== null}
+        onClose={() => {
+          if (!busy) setSelected(null);
+        }}
+        title={`${selected?.action === 'replay' ? 'Xác nhận xử lý lại' : 'Xác nhận bỏ qua'} sự kiện`}
+        initialFocus="#outbox-cancel"
+        description="Kiểm tra nguyên nhân và tác động nghiệp vụ trước khi xác nhận."
+        footer={
+          <>
+            <button
+              id="outbox-cancel"
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => setSelected(null)}
+            >
+              Hủy
+            </button>
+            <button
+              form="outbox-action"
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || !confirmed || !reason.trim()}
+            >
+              {busy ? 'Đang xử lý…' : 'Xác nhận'}
+            </button>
+          </>
+        }
+      >
+        <form id="outbox-action" className="space-y-4" onSubmit={(e) => void submit(e)}>
+          {error && (
+            <p className="ui-error-banner" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="break-all text-sm text-muted">{selected?.id}</p>
           <label className="grid gap-1 text-sm">
             Lý do và căn cứ phê duyệt
             <textarea
@@ -172,66 +266,33 @@ export function OutboxPage() {
             />
             Tôi đã kiểm tra nguyên nhân và tác động nghiệp vụ.
           </label>
-          <div className="flex gap-3">
-            <button className="btn btn-primary" disabled={busy || !confirmed}>
-              Xác nhận
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy}
-              onClick={() => setSelected(null)}
-            >
-              Hủy
-            </button>
-          </div>
         </form>
-      )}
-      {loading ? (
-        <DataState tone="loading" />
-      ) : items.length === 0 ? (
-        <p>Không có sự kiện cách ly ở trang này.</p>
+      </Modal>
+      {error && items.length === 0 ? (
+        <DataState
+          tone="error"
+          title="Không tải được hàng chờ"
+          description={error}
+          action={
+            <button className="btn" onClick={() => void load()}>
+              Thử lại
+            </button>
+          }
+        />
       ) : (
-        items.map((item) => (
-          <article className="t-panel t-panel-bd space-y-3" key={item.id}>
-            <h2 className="font-bold">{item.eventType}</h2>
-            <p className="break-all text-sm text-muted">
-              {item.aggregateType} · {item.aggregateId} · {item.id}
-            </p>
-            <p className="text-sm">
-              {item.attempts} lần thử · Cách ly{' '}
-              {new Date(item.quarantinedAt).toLocaleString('vi-VN')}
-            </p>
-            <p className="break-words text-sm text-muted">
-              {item.quarantineReason ?? item.lastError ?? 'Chưa có lý do'}
-            </p>
-            <div className="flex flex-wrap gap-3">
-              {(['replay', 'dismiss'] as const).map((action) => (
-                <button
-                  className="btn"
-                  disabled={busy}
-                  key={action}
-                  onClick={() => {
-                    setSelected({ id: item.id, action });
-                    setReason('');
-                    setConfirmed(false);
-                    setHistory(null);
-                  }}
-                >
-                  {action === 'replay' ? 'Xử lý lại' : 'Bỏ qua có lý do'}
-                </button>
-              ))}
-              <button className="btn" disabled={busy} onClick={() => void showHistory(item.id)}>
-                Lịch sử xử lý
-              </button>
-            </div>
-          </article>
-        ))
+        <DataTable
+          title="Sự kiện cách ly"
+          columns={columns}
+          rows={items}
+          rowKey={(item) => item.id}
+          loading={loading}
+          loadingText="Đang tải hàng chờ…"
+          emptyMessage="Không có sự kiện cách ly ở trang này."
+        />
       )}
-      {history && (
-        <section className="t-panel t-panel-bd space-y-2" aria-label="Lịch sử xử lý">
-          <h2 className="font-bold">Lịch sử xử lý</h2>
-          {history.length === 0 ? (
+      <Modal open={history !== null} onClose={() => setHistory(null)} title="Lịch sử xử lý">
+        <div className="space-y-3">
+          {history === null ? null : history.length === 0 ? (
             <p>Chưa có thao tác.</p>
           ) : (
             history.map((a) => (
@@ -240,8 +301,8 @@ export function OutboxPage() {
               </p>
             ))
           )}
-        </section>
-      )}
+        </div>
+      </Modal>
       {!loading && (
         <Pagination
           page={page}

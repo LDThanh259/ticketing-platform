@@ -1,0 +1,171 @@
+{
+  "illustrativeData": true,
+  "scenario": "design",
+  "results": [
+    {
+      "route": "dashboard",
+      "width": 1440,
+      "headings": [
+        "Tổng quan"
+      ],
+      "viewport": 1440,
+      "bodyWidth": 1440,
+      "text": "Tổng quan / Tổng quan\n\nTổng quan\n\nTình hình sự kiện và hoạt động quản trị gần đây.\n\nLàm mới\nTổng sự kiện\n15\nTất cả trạng thái\nĐã xuất bản\n9\nSự kiện đang hiển thị\nChờ duyệt\n0\nSự kiện cần xử lý\nSự kiện theo trạng thái\n\n15 sự kiện trong hệ thống\n\nNháp\n2\nChờ duyệt\n0\nĐã xuất bản\n9\nĐã hoàn tất\n3\nĐã hủy\n1\nTheo danh mục\nViệc cần xử lý\n\nKhông có sự kiện chờ duyệt\n\nBạn đã xử lý xong các sự kiện cần duyệt.\n\nXem sự kiện\nHoạt động gần đây\nMở nhật ký\npassword.reset\nuser-1\n9 ngày trước\nđăng nhập user\nuser-1\n9 ngày trước\ngán user\nuser-1\n9 ngày trước\nkhóa user\nuser-1\n9 ngày trước\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "route": "orders",
+      "width": 1440,
+      "headings": [
+        "Đơn hàng & phát hành vé"
+      ],
+      "viewport": 1440,
+      "bodyWidth": 1440,
+      "text": "Tài chính / Đơn hàng & vé\n\nĐơn hàng & phát hành vé\n\nTheo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé.\n\nTải lại\nMở hàng chờ ngoại lệ & hoàn tiền\nTìm mã đơn hoặc tên sự kiện\nTrạng thái\nTất cả\nChờ thanh toán\nĐã thanh toán\nHết hạn\nTiền đến muộn, chờ hoàn\nChờ hoàn tiền\nĐã hoàn tiền\nTìm kiếm\nDanh sách đơn hàng\n\n6 đơn khớp bộ lọc · Theo dõi riêng trạng thái đơn, thanh toán và phát hành vé\n\nDanh sách đơn hàng\nĐơn hàng · sự kiện\tGiá trị\tĐơn · Thanh toán · Vé\tThao tác\n\nĐêm Mộc: Giai Điệu Thành Phố\n#6c0f913a\n\t450.000 ₫\t\nĐơn\nHết hạn\nThanh toán\nChưa tạo phiên\nVé\nĐã phát hành 0/1\n\tChi tiết\n\nĐêm Mộc: Giai Điệu Thành Phố\n#eab6dbce\n\t450.000 ₫\t\nĐơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé\nĐã phát hành 0/1\n\tChi tiết\n\nĐêm Mộc: Giai Điệu Thành Phố\n#e0ae8920\n\t450.000 ₫\t\nĐơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé\nĐã phát hành 0/1\n\tChi tiết\n\nĐêm Mộc: Giai Điệu Thành Phố\n#b9544b19\n\t450.000 ₫\t\nĐơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé\nĐã phát hành 0/1\n\tChi tiết\n\nĐêm Mộc: Giai Điệu Thành Phố\n#a3c218db\n\t450.000 ₫\t\nĐơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé\nĐã phát hành 0/1\n\tChi tiết\n\nĐêm Mộc: Giai Điệu Thành Phố\n#d97006e2\n\t450.000 ₫\t\nĐơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé\nĐã phát hành 0/1\n\tChi tiết\n\n6 đơn · Trang 1/1\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "route": "payment-review",
+      "width": 1440,
+      "headings": [
+        "Rà soát thanh toán"
+      ],
+      "viewport": 1440,
+      "bodyWidth": 1440,
+      "text": "Tài chính / Rà soát thanh toán\n\nRà soát thanh toán\n\nKiểm tra các giao dịch cần xử lý và đối soát kết quả đã xác minh với cổng thanh toán.\n\nTải lại\nTrạng thái\nĐang chờ\nĐã xử lý\nĐã hoàn tiền\nTất cả\nLoại ngoại lệ\nTất cả loại\nCần kiểm tra thanh toán\nSai lệch số tiền\nĐang chờ xác nhận hoàn tiền\nChỉ việc cần rà soát\nẨn mục đã tiếp nhận\nHàng chờ xử lý\n\nKhông có khoản thanh toán cần rà soát\n\nHàng chờ chưa xử lý hiện đang trống. Các khoản thanh toán cần kiểm tra sẽ hiển thị tại đây.\n\n0 khoản thanh toán · Trang 1/1\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "route": "dashboard",
+      "width": 390,
+      "headings": [
+        "Tổng quan"
+      ],
+      "viewport": 390,
+      "bodyWidth": 390,
+      "text": "Tổng quan / Tổng quan\n\nTổng quan\n\nTình hình sự kiện và hoạt động quản trị gần đây.\n\nLàm mới\nTổng sự kiện\n15\nTất cả trạng thái\nĐã xuất bản\n9\nSự kiện đang hiển thị\nChờ duyệt\n0\nSự kiện cần xử lý\nSự kiện theo trạng thái\n\n15 sự kiện trong hệ thống\n\nNháp\n2\nChờ duyệt\n0\nĐã xuất bản\n9\nĐã hoàn tất\n3\nĐã hủy\n1\nTheo danh mục\nViệc cần xử lý\n\nKhông có sự kiện chờ duyệt\n\nBạn đã xử lý xong các sự kiện cần duyệt.\n\nXem sự kiện\nHoạt động gần đây\nMở nhật ký\npassword.reset\nuser-1\n9 ngày trước\nđăng nhập user\nuser-1\n9 ngày trước\ngán user\nuser-1\n9 ngày trước\nkhóa user\nuser-1\n9 ngày trước\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "route": "orders",
+      "width": 390,
+      "headings": [
+        "Đơn hàng & phát hành vé"
+      ],
+      "viewport": 390,
+      "bodyWidth": 390,
+      "text": "Tài chính / Đơn hàng & vé\n\nĐơn hàng & phát hành vé\n\nTheo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé.\n\nTải lại\nMở hàng chờ ngoại lệ & hoàn tiền\nTìm mã đơn hoặc tên sự kiện\nTrạng thái\nTất cả\nChờ thanh toán\nĐã thanh toán\nHết hạn\nTiền đến muộn, chờ hoàn\nChờ hoàn tiền\nĐã hoàn tiền\nTìm kiếm\nĐêm Mộc: Giai Điệu Thành Phố\n\n6c0f913a\n\n450.000 ₫\nTrạng thái đơn\nHết hạn\nThanh toán\nChưa tạo phiên\nVé đã phát hành\n0 / 1\nHạn thanh toán\n17:00 28 thg 11, 2026\nChi tiết\nĐêm Mộc: Giai Điệu Thành Phố\n\neab6dbce\n\n450.000 ₫\nTrạng thái đơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé đã phát hành\n0 / 1\nHạn thanh toán\n17:00 28 thg 11, 2026\nChi tiết\nĐêm Mộc: Giai Điệu Thành Phố\n\ne0ae8920\n\n450.000 ₫\nTrạng thái đơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé đã phát hành\n0 / 1\nHạn thanh toán\n17:00 28 thg 11, 2026\nChi tiết\nĐêm Mộc: Giai Điệu Thành Phố\n\nb9544b19\n\n450.000 ₫\nTrạng thái đơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé đã phát hành\n0 / 1\nHạn thanh toán\n17:00 28 thg 11, 2026\nChi tiết\nĐêm Mộc: Giai Điệu Thành Phố\n\na3c218db\n\n450.000 ₫\nTrạng thái đơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé đã phát hành\n0 / 1\nHạn thanh toán\n17:00 28 thg 11, 2026\nChi tiết\nĐêm Mộc: Giai Điệu Thành Phố\n\nd97006e2\n\n450.000 ₫\nTrạng thái đơn\nHết hạn\nThanh toán\nChưa có dữ liệu\nVé đã phát hành\n0 / 1\nHạn thanh toán\n17:00 28 thg 11, 2026\nChi tiết\n\n6 đơn · Trang 1/1\n\nTicketbox · Quản trị hệ thống"
+    },
+    {
+      "route": "payment-review",
+      "width": 390,
+      "headings": [
+        "Rà soát thanh toán"
+      ],
+      "viewport": 390,
+      "bodyWidth": 390,
+      "text": "Tài chính / Rà soát thanh toán\n\nRà soát thanh toán\n\nKiểm tra các giao dịch cần xử lý và đối soát kết quả đã xác minh với cổng thanh toán.\n\nTải lại\nTrạng thái\nĐang chờ\nĐã xử lý\nĐã hoàn tiền\nTất cả\nLoại ngoại lệ\nTất cả loại\nCần kiểm tra thanh toán\nSai lệch số tiền\nĐang chờ xác nhận hoàn tiền\nChỉ việc cần rà soát\nẨn mục đã tiếp nhận\nHàng chờ xử lý\n\nKhông có khoản thanh toán cần rà soát\n\nHàng chờ chưa xử lý hiện đang trống. Các khoản thanh toán cần kiểm tra sẽ hiển thị tại đây.\n\n0 khoản thanh toán · Trang 1/1\n\nTicketbox · Quản trị hệ thống"
+    }
+  ],
+  "errors": [],
+  "dataset": {
+    "events": 15,
+    "statusCounts": {
+      "0": 2,
+      "1": 0,
+      "2": 9,
+      "3": 3,
+      "4": 1
+    },
+    "orders": [
+      {
+        "orderId": "6c0f913a",
+        "eventId": "event-0",
+        "eventName": "Đêm Mộc: Giai Điệu Thành Phố",
+        "status": "Expired",
+        "amountMinor": 450000,
+        "currency": "VND",
+        "issuedTickets": 0,
+        "ticketQuantity": 1,
+        "paymentProvider": null,
+        "paymentStatus": null,
+        "hasPaymentAttempt": false,
+        "expiresAt": "2026-11-28T10:00:00Z"
+      },
+      {
+        "orderId": "eab6dbce",
+        "eventId": "event-0",
+        "eventName": "Đêm Mộc: Giai Điệu Thành Phố",
+        "status": "Expired",
+        "amountMinor": 450000,
+        "currency": "VND",
+        "issuedTickets": 0,
+        "ticketQuantity": 1,
+        "paymentProvider": null,
+        "paymentStatus": null,
+        "hasPaymentAttempt": true,
+        "expiresAt": "2026-11-28T10:00:00Z"
+      },
+      {
+        "orderId": "e0ae8920",
+        "eventId": "event-0",
+        "eventName": "Đêm Mộc: Giai Điệu Thành Phố",
+        "status": "Expired",
+        "amountMinor": 450000,
+        "currency": "VND",
+        "issuedTickets": 0,
+        "ticketQuantity": 1,
+        "paymentProvider": null,
+        "paymentStatus": null,
+        "hasPaymentAttempt": true,
+        "expiresAt": "2026-11-28T10:00:00Z"
+      },
+      {
+        "orderId": "b9544b19",
+        "eventId": "event-0",
+        "eventName": "Đêm Mộc: Giai Điệu Thành Phố",
+        "status": "Expired",
+        "amountMinor": 450000,
+        "currency": "VND",
+        "issuedTickets": 0,
+        "ticketQuantity": 1,
+        "paymentProvider": null,
+        "paymentStatus": null,
+        "hasPaymentAttempt": true,
+        "expiresAt": "2026-11-28T10:00:00Z"
+      },
+      {
+        "orderId": "a3c218db",
+        "eventId": "event-0",
+        "eventName": "Đêm Mộc: Giai Điệu Thành Phố",
+        "status": "Expired",
+        "amountMinor": 450000,
+        "currency": "VND",
+        "issuedTickets": 0,
+        "ticketQuantity": 1,
+        "paymentProvider": null,
+        "paymentStatus": null,
+        "hasPaymentAttempt": true,
+        "expiresAt": "2026-11-28T10:00:00Z"
+      },
+      {
+        "orderId": "d97006e2",
+        "eventId": "event-0",
+        "eventName": "Đêm Mộc: Giai Điệu Thành Phố",
+        "status": "Expired",
+        "amountMinor": 450000,
+        "currency": "VND",
+        "issuedTickets": 0,
+        "ticketQuantity": 1,
+        "paymentProvider": null,
+        "paymentStatus": null,
+        "hasPaymentAttempt": true,
+        "expiresAt": "2026-11-28T10:00:00Z"
+      }
+    ],
+    "orderTotal": 6,
+    "orderPageSize": 25,
+    "paymentQueueCount": 0
+  },
+  "differences": [
+    "Orders API page size25 places all6illustrative orders on onepage; .pen shows4rows and2pages.",
+    "Dashboard uses only existing API sources; user-count KPI in the design is omitted because no such aggregate is requested by thisroute.",
+    "Preview banner explicitly identifies illustrative data."
+  ]
+}

@@ -5,8 +5,10 @@ import { formatMinor } from '../../shared/money';
 import { useAuth } from '../../shared/auth';
 import { operationError } from '../../shared/operationErrors';
 import { formatDateTime } from '../catalogLabels';
+import { PageHeader } from '../ui';
 import { EventPayoutsPanel } from './EventPayoutsPanel';
 import './payouts.css';
+import './finance-workspace.css';
 
 const field = 'payout-input';
 const button = 'payout-button';
@@ -104,29 +106,29 @@ export function PayoutsPage() {
   };
   return (
     <section className="payout-page">
-      <header className="payout-page-header">
-        <div>
-          <p className="payout-eyebrow">Tài chính / Chi trả</p>
-          <h1>Chi trả ban tổ chức</h1>
-          <p className="payout-subtitle">Theo dõi khoản phải trả, đối soát và xác nhận chi tiền.</p>
-        </div>
-        <nav className="payout-scope" aria-label="Phạm vi chi trả">
-          <button
-            aria-pressed={eventMode}
-            disabled={busy || eventBusy}
-            onClick={() => setParams({ scope: 'event' })}
-          >
-            Theo sự kiện
-          </button>
-          <button
-            aria-pressed={!eventMode}
-            disabled={busy || eventBusy}
-            onClick={() => setParams({ scope: 'order' })}
-          >
-            Theo đơn hàng
-          </button>
-        </nav>
-      </header>
+      <PageHeader
+        eyebrow="Tài chính / Chi trả ban tổ chức"
+        title="Chi trả ban tổ chức"
+        description="Chọn sự kiện để đối soát và quản lý khoản chi trả."
+        actions={
+          <nav className="payout-scope" aria-label="Phạm vi chi trả">
+            <button
+              aria-pressed={eventMode}
+              disabled={busy || eventBusy}
+              onClick={() => setParams({ scope: 'event' })}
+            >
+              Theo sự kiện
+            </button>
+            <button
+              aria-pressed={!eventMode}
+              disabled={busy || eventBusy}
+              onClick={() => setParams({ scope: 'order' })}
+            >
+              Theo đơn hàng
+            </button>
+          </nav>
+        }
+      />
       {eventMode ? (
         <EventPayoutsPanel onBusyChange={setEventBusy} />
       ) : (
@@ -164,10 +166,7 @@ export function PayoutsPage() {
             </p>
           )}
           {data && (
-            <form
-              onSubmit={(e) => void submit(e)}
-              className="t-panel t-panel-bd space-y-4"
-            >
+            <form onSubmit={(e) => void submit(e)} className="t-panel t-panel-bd space-y-4">
               <dl className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <dt className="text-sm text-muted">Khoản phải trả</dt>

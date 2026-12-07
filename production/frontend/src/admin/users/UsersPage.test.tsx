@@ -99,4 +99,46 @@ describe('UsersPage', () => {
       false
     );
   });
+
+  it('keeps row actions inside the active Admin theme and preserves mobile field labels', async () => {
+    render(
+      <div className="admin-layout admin-theme-workspace">
+        <UsersPage />
+      </div>
+    );
+    await screen.findByText('alice1@example.com');
+    expect(screen.getByRole('heading', { level: 1, name: 'Người dùng' })).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Danh sách tài khoản người dùng' });
+    const firstRow = within(table).getAllByRole('row')[1];
+    expect(within(firstRow).getByText('alice1@example.com').closest('td')).toHaveAttribute(
+      'data-label',
+      'Người dùng'
+    );
+    fireEvent.click(within(firstRow).getByRole('button', { name: 'Thao tác với Alice 1' }));
+    expect(screen.getByRole('menu').closest('.admin-theme-workspace')).toBeInTheDocument();
+    const edit = screen.getByRole('menuitem', { name: 'Sửa' });
+    expect(edit).toHaveFocus();
+    fireEvent.keyDown(edit, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Phân quyền' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    const trigger = within(firstRow).getByRole('button', { name: 'Thao tác với Alice 1' });
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cấm' }));
+    expect(screen.getByRole('dialog', { name: 'Cấm tài khoản' }).tagName).toBe('DIALOG');
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens basic record details from existing data without an extra API request', async () => {
+    render(<UsersPage />);
+    await screen.findByText('alice1@example.com');
+    const calls = apiFetch.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết Alice 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Chi tiết người dùng' });
+    expect(within(dialog).getByText('alice1@example.com', { selector: 'dd' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Đăng nhập lỗi')).toBeInTheDocument();
+    expect(within(dialog).getByText('Ngày tạo')).toBeInTheDocument();
+    expect(apiFetch.mock.calls).toHaveLength(calls);
+  });
 });

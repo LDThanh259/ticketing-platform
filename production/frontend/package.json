@@ -14,7 +14,9 @@
     "generate:api": "openapi-typescript ../../docs/api/openapi.yaml -o src/shared/api.generated.ts",
     "check:api": "npm run generate:api && git diff --exit-code -- src/shared/api.generated.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "preview:admin": "node scripts/admin-workspace-preview.cjs",
+    "verify:admin": "node scripts/verify-admin-workspace.cjs"
   },
   "dependencies": {
     "@microsoft/signalr": "^8.0.29",

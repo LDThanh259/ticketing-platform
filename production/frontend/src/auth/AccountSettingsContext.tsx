@@ -234,18 +234,29 @@ function initialLocale(): AccountLocale {
   return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'vi';
 }
 
-export function AccountLanguageProvider({ children }: { children: ReactNode }) {
+export function AccountLanguageProvider({
+  children,
+  fixedLocale,
+}: {
+  children: ReactNode;
+  fixedLocale?: AccountLocale;
+}) {
   const [locale, setLocale] = useState<AccountLocale>(initialLocale);
   useEffect(() => {
+    if (fixedLocale) return;
     try {
       window.localStorage.setItem(LANGUAGE_KEY, locale);
     } catch {
       // The selection still applies for this page session.
     }
-  }, [locale]);
+  }, [locale, fixedLocale]);
+
+  const activeLocale = fixedLocale ?? locale;
 
   return (
-    <AccountLanguageContext.Provider value={{ locale, setLocale, messages: accountMessages[locale] }}>
+    <AccountLanguageContext.Provider
+      value={{ locale: activeLocale, setLocale, messages: accountMessages[activeLocale] }}
+    >
       {children}
     </AccountLanguageContext.Provider>
   );

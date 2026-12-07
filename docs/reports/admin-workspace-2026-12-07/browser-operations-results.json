@@ -1,0 +1,936 @@
+{
+  "illustrativeData": true,
+  "generatedAt": "2026-12-07T02:41:56.979Z",
+  "fixtureOverrides": [
+    "One pending event with show/ticket and rich text to exercise review and content states"
+  ],
+  "checks": [
+    {
+      "name": "1440-event-info-tab",
+      "pass": true
+    },
+    {
+      "name": "1440-event-ticket-keyboard-tab",
+      "pass": true
+    },
+    {
+      "name": "1440-event-content-keyboard-tab",
+      "pass": true
+    },
+    {
+      "name": "1440-event-safe-rich-text",
+      "pass": true
+    },
+    {
+      "name": "1440-event-tabs-use-existing-record",
+      "pass": true
+    },
+    {
+      "name": "1440-event-detail-layout",
+      "pass": true,
+      "detail": {
+        "width": 1440,
+        "bodyWidth": 1440,
+        "headings": 1
+      }
+    },
+    {
+      "name": "1440-event-approve-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "1440-event-approve-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 1440,
+        "height": 1000,
+        "bodyWidth": 1440,
+        "x": 460,
+        "right": 980,
+        "top": 353.359375,
+        "bottom": 646.640625,
+        "scrollWidth": 518,
+        "clientWidth": 518,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "1440-Phê duyệt-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-Phê duyệt-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-event-reject-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "1440-event-reject-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 1440,
+        "height": 1000,
+        "bodyWidth": 1440,
+        "x": 460,
+        "right": 980,
+        "top": 282.3125,
+        "bottom": 717.6875,
+        "scrollWidth": 518,
+        "clientWidth": 518,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "1440-Từ chối-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-Từ chối-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-audit-detail-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "1440-audit-detail-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 1440,
+        "height": 1000,
+        "bodyWidth": 1440,
+        "x": 340,
+        "right": 1100,
+        "top": 206,
+        "bottom": 794,
+        "scrollWidth": 758,
+        "clientWidth": 758,
+        "focus": "",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "1440-audit-detail-uses-row",
+      "pass": true
+    },
+    {
+      "name": "1440-audit-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-outbox-replay-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "1440-outbox-replay-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 1440,
+        "height": 1000,
+        "bodyWidth": 1440,
+        "x": 460,
+        "right": 980,
+        "top": 281.25,
+        "bottom": 718.75,
+        "scrollWidth": 518,
+        "clientWidth": 518,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "1440-Xử lý lại-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-Xử lý lại-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-outbox-dismiss-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "1440-outbox-dismiss-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 1440,
+        "height": 1000,
+        "bodyWidth": 1440,
+        "x": 460,
+        "right": 980,
+        "top": 281.25,
+        "bottom": 718.75,
+        "scrollWidth": 518,
+        "clientWidth": 518,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "1440-Bỏ qua có lý do-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-Bỏ qua có lý do-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "1440-outbox-history-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "1440-outbox-history-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 1440,
+        "height": 1000,
+        "bodyWidth": 1440,
+        "x": 460,
+        "right": 980,
+        "top": 422,
+        "bottom": 578,
+        "scrollWidth": 518,
+        "clientWidth": 518,
+        "focus": "",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "1440-outbox-history-escape",
+      "pass": true
+    },
+    {
+      "name": "390-event-info-tab",
+      "pass": true
+    },
+    {
+      "name": "390-event-ticket-keyboard-tab",
+      "pass": true
+    },
+    {
+      "name": "390-event-content-keyboard-tab",
+      "pass": true
+    },
+    {
+      "name": "390-event-safe-rich-text",
+      "pass": true
+    },
+    {
+      "name": "390-event-tabs-use-existing-record",
+      "pass": true
+    },
+    {
+      "name": "390-event-detail-layout",
+      "pass": true,
+      "detail": {
+        "width": 390,
+        "bodyWidth": 390,
+        "headings": 1
+      }
+    },
+    {
+      "name": "390-event-approve-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "390-event-approve-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 390,
+        "height": 1000,
+        "bodyWidth": 390,
+        "x": 16,
+        "right": 374,
+        "top": 355.765625,
+        "bottom": 644.234375,
+        "scrollWidth": 356,
+        "clientWidth": 356,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "390-Phê duyệt-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "390-Phê duyệt-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "390-event-reject-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "390-event-reject-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 390,
+        "height": 1000,
+        "bodyWidth": 390,
+        "x": 16,
+        "right": 374,
+        "top": 294.3125,
+        "bottom": 705.6875,
+        "scrollWidth": 356,
+        "clientWidth": 356,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "390-Từ chối-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "390-Từ chối-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "390-audit-detail-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "390-audit-detail-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 390,
+        "height": 1000,
+        "bodyWidth": 390,
+        "x": 16,
+        "right": 374,
+        "top": 218,
+        "bottom": 782,
+        "scrollWidth": 356,
+        "clientWidth": 356,
+        "focus": "",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "390-audit-detail-uses-row",
+      "pass": true
+    },
+    {
+      "name": "390-audit-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "390-outbox-replay-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "390-outbox-replay-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 390,
+        "height": 1000,
+        "bodyWidth": 390,
+        "x": 16,
+        "right": 374,
+        "top": 283.5,
+        "bottom": 716.5,
+        "scrollWidth": 356,
+        "clientWidth": 356,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "390-Xử lý lại-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "390-Xử lý lại-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "390-outbox-dismiss-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "390-outbox-dismiss-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 390,
+        "height": 1000,
+        "bodyWidth": 390,
+        "x": 16,
+        "right": 374,
+        "top": 283.5,
+        "bottom": 716.5,
+        "scrollWidth": 356,
+        "clientWidth": 356,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "390-Bỏ qua có lý do-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "390-Bỏ qua có lý do-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "390-outbox-history-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "390-outbox-history-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 390,
+        "height": 1000,
+        "bodyWidth": 390,
+        "x": 16,
+        "right": 374,
+        "top": 434,
+        "bottom": 566,
+        "scrollWidth": 356,
+        "clientWidth": 356,
+        "focus": "",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "390-outbox-history-escape",
+      "pass": true
+    },
+    {
+      "name": "320-event-info-tab",
+      "pass": true
+    },
+    {
+      "name": "320-event-ticket-keyboard-tab",
+      "pass": true
+    },
+    {
+      "name": "320-event-content-keyboard-tab",
+      "pass": true
+    },
+    {
+      "name": "320-event-safe-rich-text",
+      "pass": true
+    },
+    {
+      "name": "320-event-tabs-use-existing-record",
+      "pass": true
+    },
+    {
+      "name": "320-event-detail-layout",
+      "pass": true,
+      "detail": {
+        "width": 320,
+        "bodyWidth": 320,
+        "headings": 1
+      }
+    },
+    {
+      "name": "320-event-approve-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "320-event-approve-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 320,
+        "height": 1000,
+        "bodyWidth": 320,
+        "x": 16,
+        "right": 304,
+        "top": 355.765625,
+        "bottom": 644.234375,
+        "scrollWidth": 286,
+        "clientWidth": 286,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "320-Phê duyệt-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "320-Phê duyệt-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "320-event-reject-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "320-event-reject-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 320,
+        "height": 1000,
+        "bodyWidth": 320,
+        "x": 16,
+        "right": 304,
+        "top": 284.71875,
+        "bottom": 715.28125,
+        "scrollWidth": 286,
+        "clientWidth": 286,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "320-Từ chối-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "320-Từ chối-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "320-audit-detail-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "320-audit-detail-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 320,
+        "height": 1000,
+        "bodyWidth": 320,
+        "x": 16,
+        "right": 304,
+        "top": 218,
+        "bottom": 782,
+        "scrollWidth": 286,
+        "clientWidth": 286,
+        "focus": "",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "320-audit-detail-uses-row",
+      "pass": true
+    },
+    {
+      "name": "320-audit-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "320-outbox-replay-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "320-outbox-replay-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 320,
+        "height": 1000,
+        "bodyWidth": 320,
+        "x": 16,
+        "right": 304,
+        "top": 258.75,
+        "bottom": 741.25,
+        "scrollWidth": 286,
+        "clientWidth": 286,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "320-Xử lý lại-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "320-Xử lý lại-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "320-outbox-dismiss-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "320-outbox-dismiss-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 320,
+        "height": 1000,
+        "bodyWidth": 320,
+        "x": 16,
+        "right": 304,
+        "top": 258.75,
+        "bottom": 741.25,
+        "scrollWidth": 286,
+        "clientWidth": 286,
+        "focus": "Hủy",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "320-Bỏ qua có lý do-safe-focus",
+      "pass": true
+    },
+    {
+      "name": "320-Bỏ qua có lý do-escape-and-focus",
+      "pass": true
+    },
+    {
+      "name": "320-outbox-history-native-and-contained",
+      "pass": true
+    },
+    {
+      "name": "320-outbox-history-no-overflow",
+      "pass": true,
+      "detail": {
+        "tag": "DIALOG",
+        "width": 320,
+        "height": 1000,
+        "bodyWidth": 320,
+        "x": 16,
+        "right": 304,
+        "top": 434,
+        "bottom": 566,
+        "scrollWidth": 286,
+        "clientWidth": 286,
+        "focus": "",
+        "focusedInside": true,
+        "modal": true
+      }
+    },
+    {
+      "name": "320-outbox-history-escape",
+      "pass": true
+    }
+  ],
+  "dialogs": [
+    {
+      "name": "event-approve",
+      "width": 1440,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 1440,
+      "x": 460,
+      "right": 980,
+      "top": 353.359375,
+      "bottom": 646.640625,
+      "scrollWidth": 518,
+      "clientWidth": 518,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "event-reject",
+      "width": 1440,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 1440,
+      "x": 460,
+      "right": 980,
+      "top": 282.3125,
+      "bottom": 717.6875,
+      "scrollWidth": 518,
+      "clientWidth": 518,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "audit-detail",
+      "width": 1440,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 1440,
+      "x": 340,
+      "right": 1100,
+      "top": 206,
+      "bottom": 794,
+      "scrollWidth": 758,
+      "clientWidth": 758,
+      "focus": "",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-replay",
+      "width": 1440,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 1440,
+      "x": 460,
+      "right": 980,
+      "top": 281.25,
+      "bottom": 718.75,
+      "scrollWidth": 518,
+      "clientWidth": 518,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-dismiss",
+      "width": 1440,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 1440,
+      "x": 460,
+      "right": 980,
+      "top": 281.25,
+      "bottom": 718.75,
+      "scrollWidth": 518,
+      "clientWidth": 518,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-history",
+      "width": 1440,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 1440,
+      "x": 460,
+      "right": 980,
+      "top": 422,
+      "bottom": 578,
+      "scrollWidth": 518,
+      "clientWidth": 518,
+      "focus": "",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "event-approve",
+      "width": 390,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 390,
+      "x": 16,
+      "right": 374,
+      "top": 355.765625,
+      "bottom": 644.234375,
+      "scrollWidth": 356,
+      "clientWidth": 356,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "event-reject",
+      "width": 390,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 390,
+      "x": 16,
+      "right": 374,
+      "top": 294.3125,
+      "bottom": 705.6875,
+      "scrollWidth": 356,
+      "clientWidth": 356,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "audit-detail",
+      "width": 390,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 390,
+      "x": 16,
+      "right": 374,
+      "top": 218,
+      "bottom": 782,
+      "scrollWidth": 356,
+      "clientWidth": 356,
+      "focus": "",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-replay",
+      "width": 390,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 390,
+      "x": 16,
+      "right": 374,
+      "top": 283.5,
+      "bottom": 716.5,
+      "scrollWidth": 356,
+      "clientWidth": 356,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-dismiss",
+      "width": 390,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 390,
+      "x": 16,
+      "right": 374,
+      "top": 283.5,
+      "bottom": 716.5,
+      "scrollWidth": 356,
+      "clientWidth": 356,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-history",
+      "width": 390,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 390,
+      "x": 16,
+      "right": 374,
+      "top": 434,
+      "bottom": 566,
+      "scrollWidth": 356,
+      "clientWidth": 356,
+      "focus": "",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "event-approve",
+      "width": 320,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 320,
+      "x": 16,
+      "right": 304,
+      "top": 355.765625,
+      "bottom": 644.234375,
+      "scrollWidth": 286,
+      "clientWidth": 286,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "event-reject",
+      "width": 320,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 320,
+      "x": 16,
+      "right": 304,
+      "top": 284.71875,
+      "bottom": 715.28125,
+      "scrollWidth": 286,
+      "clientWidth": 286,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "audit-detail",
+      "width": 320,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 320,
+      "x": 16,
+      "right": 304,
+      "top": 218,
+      "bottom": 782,
+      "scrollWidth": 286,
+      "clientWidth": 286,
+      "focus": "",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-replay",
+      "width": 320,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 320,
+      "x": 16,
+      "right": 304,
+      "top": 258.75,
+      "bottom": 741.25,
+      "scrollWidth": 286,
+      "clientWidth": 286,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-dismiss",
+      "width": 320,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 320,
+      "x": 16,
+      "right": 304,
+      "top": 258.75,
+      "bottom": 741.25,
+      "scrollWidth": 286,
+      "clientWidth": 286,
+      "focus": "Hủy",
+      "focusedInside": true,
+      "modal": true
+    },
+    {
+      "name": "outbox-history",
+      "width": 320,
+      "tag": "DIALOG",
+      "height": 1000,
+      "bodyWidth": 320,
+      "x": 16,
+      "right": 304,
+      "top": 434,
+      "bottom": 566,
+      "scrollWidth": 286,
+      "clientWidth": 286,
+      "focus": "",
+      "focusedInside": true,
+      "modal": true
+    }
+  ],
+  "errors": [],
+  "writes": [],
+  "catalogReads": 6,
+  "auditReads": 6
+}

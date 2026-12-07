@@ -1,9 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { InputField } from '../../components/fields/InputField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { RefreshCw } from 'lucide-react';
+import { DataState, Modal, PageHeader, Pagination } from '../ui';
 
 export interface AuditLogEntryDto {
   id: string;
@@ -37,10 +38,15 @@ export function AuditLogsPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Filters
+  const [selected, setSelected] = useState<AuditLogEntryDto | null>(null);
+  const sequence = useRef(0);
+  const [actionDraft, setActionDraft] = useState('');
+  const [targetDraft, setTargetDraft] = useState('');
   const [actionFilter, setActionFilter] = useState('');
   const [targetTypeFilter, setTargetTypeFilter] = useState('');
 
   const loadAuditLogs = useCallback(async () => {
+    const request = ++sequence.current;
     setLoading(true);
     setError(null);
     try {
@@ -54,18 +60,24 @@ export function AuditLogsPage() {
       const res = await apiFetch<PagedResult<AuditLogEntryDto>>(
         `/api/v1/identity/audit?${queryParams.toString()}`
       );
+      if (request !== sequence.current) return;
       setLogs(res.items);
       setTotalCount(res.totalCount);
       setTotalPages(res.totalPages || 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load audit logs');
+      if (request === sequence.current)
+        setError(err instanceof Error ? err.message : 'Không tải được nhật ký.');
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
   }, [page, pageSize, actionFilter, targetTypeFilter]);
 
   useEffect(() => {
-    loadAuditLogs();
+    void loadAuditLogs();
+    const current = sequence;
+    return () => {
+      current.current++;
+    };
   }, [loadAuditLogs]);
 
   const columns: DataTableColumn<AuditLogEntryDto>[] = [
@@ -106,122 +118,151 @@ export function AuditLogsPage() {
       key: 'metadata',
       header: 'Chi tiết',
       render: (log) => (
-        <code
-          style={{
-            display: 'block',
-            maxWidth: '420px',
-            overflowWrap: 'anywhere',
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {log.metadataJson ?? '{}'}
-        </code>
+        <button className="btn btn-secondary btn-sm" type="button" onClick={() => setSelected(log)}>
+          Chi tiết
+        </button>
       ),
     },
   ];
 
   return (
-    <section className="t-stack" aria-labelledby="audit-title">
-      <div className="page-header">
-        <div>
-          <h2 id="audit-title" className="page-title">
-            Nhật ký kiểm toán
-          </h2>
-          <p className="page-subtitle">Theo dõi các thao tác và thay đổi trong hệ thống.</p>
-        </div>
-      </div>
-
-      <div className="t-kpis">
-        <div className="t-kpi">
-          <span className="t-kpi-l">Tổng bản ghi</span>
-          <strong className="t-kpi-v">{totalCount.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Theo bộ lọc hiện tại</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Tổng số trang</span>
-          <strong className="t-kpi-v">{totalPages.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Kích thước trang {pageSize}</span>
-        </div>
-        <div className="t-kpi">
-          <span className="t-kpi-l">Trang hiện tại</span>
-          <strong className="t-kpi-v">{page.toLocaleString('vi-VN')}</strong>
-          <span className="t-kpi-d">Trong {totalPages} trang</span>
-        </div>
-      </div>
-
+    <section className="t-stack">
+      <PageHeader
+        title="Nhật ký kiểm toán"
+        description="Theo dõi các thao tác và thay đổi trong hệ thống."
+      />
       <div className="t-panel">
         <div className="t-panel-hd">
           <div>
-            <div className="t-panel-t">Lọc nhật ký</div>
+            <h2 className="t-panel-t">Lọc nhật ký</h2>
             <div className="t-panel-x">Tìm theo loại thao tác hoặc đối tượng.</div>
           </div>
         </div>
         <div className="t-panel-bd">
-          <div className="filter-row">
+          <form
+            className="filter-row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setPage(1);
+              setActionFilter(actionDraft.trim());
+              setTargetTypeFilter(targetDraft.trim());
+            }}
+          >
             <InputField
               label="Loại thao tác"
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
+              value={actionDraft}
+              onChange={(e) => setActionDraft(e.target.value)}
               placeholder="Ví dụ: user.lock, role.assign"
             />
             <InputField
               label="Loại đối tượng"
-              value={targetTypeFilter}
-              onChange={(e) => setTargetTypeFilter(e.target.value)}
+              value={targetDraft}
+              onChange={(e) => setTargetDraft(e.target.value)}
               placeholder="Ví dụ: user, role"
             />
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                setPage(1);
-                loadAuditLogs();
-              }}
-            >
-              Tìm kiếm
+            <button type="submit" className="btn btn-primary" disabled={loading}>
+              Lọc nhật ký
             </button>
-          </div>
+            {(actionFilter || targetTypeFilter) && (
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => {
+                  setActionDraft('');
+                  setTargetDraft('');
+                  setActionFilter('');
+                  setTargetTypeFilter('');
+                  setPage(1);
+                }}
+              >
+                Xóa bộ lọc
+              </button>
+            )}
+          </form>
         </div>
       </div>
 
-      {error && <div className="ui-error-banner">{error}</div>}
+      {error && (
+        <DataState
+          tone="error"
+          description={error}
+          action={
+            <button className="btn" onClick={() => void loadAuditLogs()}>
+              Thử lại
+            </button>
+          }
+        />
+      )}
 
-      <DataTable
-        title="Nhật ký hệ thống"
-        subtitle={`${totalCount.toLocaleString('vi-VN')} bản ghi · trang ${page} / ${totalPages}`}
-        actions={
-          <button className="btn btn-secondary" onClick={loadAuditLogs}>
-            <RefreshCw className="t-ic t-ic-s" aria-hidden="true" /> Làm mới
-          </button>
-        }
-        columns={columns}
-        rows={logs}
-        rowKey={(log) => log.id}
-        loading={loading}
-        loadingText="Đang tải nhật ký…"
-        emptyMessage="Chưa có bản ghi nhật ký phù hợp"
-      />
+      {!error && (
+        <DataTable
+          title="Nhật ký hệ thống"
+          subtitle="Mở chi tiết để xem đầy đủ nội dung và dữ liệu đính kèm."
+          actions={
+            <button className="btn btn-secondary" onClick={loadAuditLogs}>
+              <RefreshCw className="t-ic t-ic-s" aria-hidden="true" /> Làm mới
+            </button>
+          }
+          columns={columns}
+          rows={logs}
+          rowKey={(log) => log.id}
+          loading={loading}
+          loadingText="Đang tải nhật ký…"
+          emptyMessage="Chưa có bản ghi nhật ký phù hợp"
+        />
+      )}
 
-      <div className="pagination-footer">
-        <span>
-          Trang {page} / {totalPages} · {totalCount.toLocaleString('vi-VN')} bản ghi
-        </span>
-        <div className="pagination-actions">
-          <button
-            className="btn btn-secondary"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            Trước
-          </button>
-          <button
-            className="btn btn-secondary"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Sau
-          </button>
-        </div>
-      </div>
+      {!loading && !error && (
+        <Pagination
+          page={page}
+          pageCount={totalPages}
+          onChange={setPage}
+          summary={`Trang ${page} / ${totalPages} · ${totalCount.toLocaleString('vi-VN')} bản ghi`}
+        />
+      )}
+      <Modal
+        open={selected !== null}
+        onClose={() => setSelected(null)}
+        title="Chi tiết nhật ký"
+        size="wide"
+      >
+        {selected && (
+          <dl className="ws-detail-list">
+            <div>
+              <dt>Thao tác</dt>
+              <dd>{selected.action}</dd>
+            </div>
+            <div>
+              <dt>Thời điểm</dt>
+              <dd>{new Date(selected.createdAt).toLocaleString('vi-VN')}</dd>
+            </div>
+            <div>
+              <dt>Người thực hiện</dt>
+              <dd>{selected.actorUserId ?? 'Hệ thống / Ẩn danh'}</dd>
+            </div>
+            <div>
+              <dt>Đối tượng</dt>
+              <dd>
+                {selected.targetType ?? '—'} · {selected.targetId ?? '—'}
+              </dd>
+            </div>
+            <div>
+              <dt>Địa chỉ IP</dt>
+              <dd>{selected.ipAddress ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>Thiết bị</dt>
+              <dd>{selected.userAgent ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>Dữ liệu chi tiết</dt>
+              <dd>
+                <pre>{selected.metadataJson ?? '{}'}</pre>
+              </dd>
+            </div>
+          </dl>
+        )}
+      </Modal>
     </section>
   );
 }

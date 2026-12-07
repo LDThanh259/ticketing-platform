@@ -1,0 +1,47 @@
+{
+  "illustrativeData": true,
+  "generatedAt": "2026-12-07T02:08:54.413Z",
+  "results": [
+    {
+      "route": "notification-config",
+      "width": 1440,
+      "title": "Cấu hình nội dung",
+      "headings": [
+        "Cấu hình nội dung"
+      ],
+      "bodyWidth": 1440,
+      "viewport": 1440,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    },
+    {
+      "route": "notification-config",
+      "width": 1024,
+      "title": "Cấu hình nội dung",
+      "headings": [
+        "Cấu hình nội dung"
+      ],
+      "bodyWidth": 1024,
+      "viewport": 1024,
+      "font": "Inter, system-ui, -apple-system, sans-serif",
+      "alerts": [],
+      "overflow": []
+    }
+  ],
+  "errors": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "interactions": [],
+  "states": [],
+  "previewStatus": {
+    "illustrative": true,
+    "blocked": [
+      {
+        "method": "PUT",
+        "path": "/api/notification-config/config"
+      }
+    ],
+    "unknown": []
+  }
+}

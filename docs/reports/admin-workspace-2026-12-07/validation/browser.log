@@ -1,0 +1,43 @@
+
+> ticketing-frontend@0.1.0 verify:admin
+> node scripts/verify-admin-workspace.cjs
+
+Captured 18 routes at 1440px
+Captured 18 routes at 1024px
+Captured 18 routes at 390px
+Captured 18 routes at 320px
+{
+  "screens": 72,
+  "failures": [],
+  "errors": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "interactions": [
+    {
+      "name": "mobile-notification-draft",
+      "pass": true
+    },
+    {
+      "name": "drawer-escape-focus",
+      "pass": true
+    },
+    {
+      "name": "readonly-channel-inspection",
+      "pass": true
+    },
+    {
+      "name": "preview-rejects-save",
+      "pass": true
+    }
+  ],
+  "previewStatus": {
+    "illustrative": true,
+    "blocked": [
+      {
+        "method": "PUT",
+        "path": "/api/notification-config/config"
+      }
+    ],
+    "unknown": []
+  }
+}

@@ -672,11 +672,11 @@ textarea.form-input {
   border-color: var(--tbx-border);
 }
 
-.admin-layout.admin-theme-tbx .ntf-page {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-page {
   gap: 18px;
 }
 
-.admin-layout.admin-theme-tbx .ntf-page-actions {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-page-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -684,28 +684,28 @@ textarea.form-input {
   gap: 8px;
 }
 
-.admin-layout.admin-theme-tbx .ntf-page-actions .btn,
-.admin-layout.admin-theme-tbx .ntf-filter-grid > .btn,
-.admin-layout.admin-theme-tbx .ntf-read-action {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-page-actions .btn,
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid > .btn,
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-read-action {
   min-height: 42px;
 }
 
-.admin-layout.admin-theme-tbx .ntf-page-actions svg,
-.admin-layout.admin-theme-tbx .ntf-filter-grid > .btn svg,
-.admin-layout.admin-theme-tbx .ntf-read-action svg,
-.admin-layout.admin-theme-tbx .ntf-filter-panel .t-panel-t svg {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-page-actions svg,
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid > .btn svg,
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-read-action svg,
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-panel .t-panel-t svg {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
 }
 
-.admin-layout.admin-theme-tbx .ntf-filter-panel .t-panel-t {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-panel .t-panel-t {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.admin-layout.admin-theme-tbx .ntf-filter-count {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-count {
   border: 1px solid var(--t-rule);
   border-radius: 999px;
   padding: 5px 10px;
@@ -714,29 +714,29 @@ textarea.form-input {
   white-space: nowrap;
 }
 
-.admin-layout.admin-theme-tbx .ntf-filter-grid {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid {
   display: grid;
   grid-template-columns: minmax(240px, 2fr) minmax(160px, 1fr) minmax(160px, 1fr) auto auto;
   align-items: end;
   gap: 12px;
 }
 
-.admin-layout.admin-theme-tbx .ntf-filter-grid .form-group {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid .form-group {
   min-width: 0;
   margin: 0;
 }
 
-.admin-layout.admin-theme-tbx .ntf-filter-grid .form-input,
-.admin-layout.admin-theme-tbx .ntf-filter-grid .form-select {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid .form-input,
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid .form-select {
   min-height: 42px;
   width: 100%;
 }
 
-.admin-layout.admin-theme-tbx .ntf-input-with-icon {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-input-with-icon {
   position: relative;
 }
 
-.admin-layout.admin-theme-tbx .ntf-input-with-icon > svg {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-input-with-icon > svg {
   position: absolute;
   left: 12px;
   top: 50%;
@@ -747,21 +747,21 @@ textarea.form-input {
   pointer-events: none;
 }
 
-.admin-layout.admin-theme-tbx .ntf-input-with-icon .form-input {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-input-with-icon .form-input {
   padding-left: 38px;
 }
 
-.admin-layout.admin-theme-tbx .ntf-message-title {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-message-title {
   color: var(--t-ink);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.admin-layout.admin-theme-tbx .ntf-message-title.is-read {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-message-title.is-read {
   color: var(--t-muted);
 }
 
-.admin-layout.admin-theme-tbx .ntf-message-content {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-message-content {
   display: -webkit-box;
   max-width: 520px;
   margin-top: 4px;
@@ -774,21 +774,21 @@ textarea.form-input {
   -webkit-line-clamp: 2;
 }
 
-.admin-layout.admin-theme-tbx .ntf-created-at {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-created-at {
   color: var(--t-muted);
   white-space: nowrap;
 }
 
-.admin-layout.admin-theme-tbx .ntf-read-action {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-read-action {
   gap: 6px;
   white-space: nowrap;
 }
 
-.admin-layout.admin-theme-tbx .ntf-pagination {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-pagination {
   margin: -8px 0 0;
 }
 
-.admin-layout.admin-theme-tbx .ntf-spinning {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-spinning {
   animation: ntf-spin 1s linear infinite;
 }
 
@@ -799,32 +799,182 @@ textarea.form-input {
 }
 
 @media (max-width: 1000px) {
-  .admin-layout.admin-theme-tbx .ntf-filter-grid {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .admin-layout.admin-theme-tbx .ntf-filter-grid .ntf-search-field {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid .ntf-search-field {
     grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 640px) {
-  .admin-layout.admin-theme-tbx .ntf-page-actions {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-page-actions {
     width: 100%;
   }
-  .admin-layout.admin-theme-tbx .ntf-page-actions .btn {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-page-actions .btn {
     flex: 1 1 140px;
     justify-content: center;
   }
-  .admin-layout.admin-theme-tbx .ntf-filter-grid {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .admin-layout.admin-theme-tbx .ntf-filter-grid .ntf-search-field {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-filter-grid .ntf-search-field {
     grid-column: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-layout.admin-theme-tbx .ntf-spinning {
+  .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-spinning {
     animation: none;
+  }
+}
+
+/* Light workspace surfaces and state colors follow the .pen palette. */
+.admin-layout.admin-theme-workspace .ntf-pref-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 20px 0;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--t-rule);
+  border-radius: 0;
+  background: transparent;
+}
+.admin-layout.admin-theme-workspace .ntf-pref-card:last-child {
+  border-bottom: 0;
+}
+.admin-layout.admin-theme-workspace .ntf-pref-info {
+  min-width: 0;
+}
+.admin-layout.admin-theme-workspace .ntf-pref-name {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: var(--t-ink);
+}
+.admin-layout.admin-theme-workspace .ntf-pref-desc {
+  color: var(--t-muted);
+  font-size: 13px;
+}
+.admin-layout.admin-theme-workspace .ntf-pref-icon {
+  background: var(--t-accent-soft);
+  color: var(--t-accent);
+}
+.admin-layout.admin-theme-workspace .ntf-pref-switches {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.admin-layout.admin-theme-workspace .ntf-pref-switch {
+  min-width: 0;
+}
+.admin-layout.admin-theme-workspace .ntf-token {
+  background: var(--t-bg);
+  border-color: var(--t-rule);
+  color: var(--t-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.admin-layout.admin-theme-workspace .ntf-badge,
+.admin-layout.admin-theme-workspace .ntf-status {
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.admin-layout.admin-theme-workspace .ntf-badge-order,
+.admin-layout.admin-theme-workspace .ntf-status-processing {
+  background: #eef3f7;
+  color: #4c657a;
+}
+.admin-layout.admin-theme-workspace .ntf-badge-payment,
+.admin-layout.admin-theme-workspace .ntf-status-sent {
+  background: #eaf5ee;
+  color: #176b46;
+}
+.admin-layout.admin-theme-workspace .ntf-badge-system,
+.admin-layout.admin-theme-workspace .ntf-status-created {
+  background: #eef3f0;
+  color: #486153;
+}
+.admin-layout.admin-theme-workspace .ntf-badge-security,
+.admin-layout.admin-theme-workspace .ntf-status-failed {
+  background: #fcecec;
+  color: #a52e2b;
+}
+.admin-layout.admin-theme-workspace .ntf-badge-promotion {
+  background: #fff5de;
+  color: #8a610f;
+}
+.admin-layout.admin-theme-workspace .ntf-badge-unknown,
+.admin-layout.admin-theme-workspace .ntf-status-unknown,
+.admin-layout.admin-theme-workspace .ntf-status-skipped,
+.admin-layout.admin-theme-workspace .ntf-status-expired {
+  background: #eef2ef;
+  color: #63756c;
+}
+.admin-layout.admin-theme-workspace .ntf-ticket {
+  background: var(--t-surface);
+  border-color: var(--t-rule);
+}
+.admin-layout.admin-theme-workspace .ntf-ticket::before,
+.admin-layout.admin-theme-workspace .ntf-ticket::after {
+  display: none;
+}
+.admin-layout.admin-theme-workspace .ntf-ticket-stub {
+  border-bottom: 1px solid var(--t-rule);
+}
+.admin-layout.admin-theme-workspace .ntf-ticket-stub small,
+.admin-layout.admin-theme-workspace .ntf-ticket-body {
+  color: var(--t-muted);
+  font-size: 14px;
+}
+.admin-layout.admin-theme-workspace .ntf-btn-primary {
+  background: var(--t-accent);
+  color: white;
+  box-shadow: none;
+}
+.admin-layout.admin-theme-workspace .ntf-btn-primary:hover {
+  background: var(--t-accent-hover, #115f40);
+  box-shadow: none;
+  transform: none;
+}
+.admin-layout.admin-theme-workspace .ntf-token-notice {
+  padding: 16px 20px;
+  border: 1px solid var(--t-rule);
+  border-radius: 12px;
+  background: var(--t-accent-soft);
+}
+.admin-layout.admin-theme-workspace .ntf-token-notice p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--t-muted);
+}
+.admin-layout.admin-theme-workspace .ntf-filter-grid {
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) auto auto;
+}
+@media (max-width: 1100px) {
+  .admin-layout.admin-theme-workspace .ntf-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-layout.admin-theme-workspace .ntf-search-field {
+    grid-column: 1 / -1;
+  }
+  .admin-layout.admin-theme-workspace .ntf-pref-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+@media (max-width: 640px) {
+  .admin-layout.admin-theme-workspace .ntf-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-layout.admin-theme-workspace .ntf-pref-switches {
+    gap: 16px;
+    justify-content: flex-start;
+  }
+  .admin-layout.admin-theme-workspace .ntf-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

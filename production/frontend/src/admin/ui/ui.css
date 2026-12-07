@@ -302,25 +302,29 @@
 /* Modal render inline trong cây admin nên token --t-* vẫn resolve;
    nếu portal ra document.body thì mọi token biến mất (lỗi cũ của
    popover row-action trong UsersPage). */
-.t-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: oklch(0.09 0 0 / 0.62);
-  overflow: auto;
-}
 .t-modal {
-  display: flex;
-  flex-direction: column;
-  width: min(520px, 100%);
+  margin: auto;
+  padding: 0;
+  width: min(520px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
   max-height: min(86dvh, 900px);
+  color: var(--t-ink);
   background: var(--t-surface);
   border: 1px solid var(--t-rule);
   border-radius: var(--t-r);
   box-shadow: var(--tbx-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.5));
+}
+.t-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+.t-modal:modal {
+  overscroll-behavior: contain;
+}
+.t-modal::backdrop {
+  background: oklch(0.09 0 0 / 0.62);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 /* data-size thắng `.modal { width: min(520px,100%) }` của tbx-admin.css. */
 .t-modal[data-size='sm'] {
@@ -382,6 +386,7 @@
   outline-offset: 2px;
 }
 .t-modal-bd {
+  min-height: 0;
   padding: 18px;
   overflow: auto;
 }
