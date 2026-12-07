@@ -6,7 +6,7 @@ const devicesEnabled = import.meta.env.VITE_ACCOUNT_DEVICES_ENABLED === 'true';
 
 export function AccountSettingsLayout() {
   const { pathname } = useLocation();
-  const { locale, setLocale, messages } = useAccountLanguage();
+  const { messages } = useAccountLanguage();
   const nav = messages.common;
   const items = [
     { to: '/account/profile', label: nav.profile },
@@ -16,12 +16,6 @@ export function AccountSettingsLayout() {
 
   return (
     <div className={`account-settings-shell${pathname.startsWith('/account/tickets') ? ' account-settings-shell--tickets' : ''}`}>
-      <div className="account-settings-language" aria-label={messages.layout.language}>
-        <span>{messages.layout.language}</span>
-        <button type="button" aria-pressed={locale === 'vi'} onClick={() => setLocale('vi')}>{messages.layout.vietnamese}</button>
-        <span aria-hidden="true">/</span>
-        <button type="button" aria-pressed={locale === 'en'} onClick={() => setLocale('en')}>{messages.layout.english}</button>
-      </div>
       <div className="account-settings-grid">
         <aside className="account-settings-sidebar">
           <p className="account-settings-sidebar-title">{messages.common.account}</p>

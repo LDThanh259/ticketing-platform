@@ -5,31 +5,6 @@
   color: var(--tbx-ink);
 }
 
-.account-settings-language {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-height: 36px;
-  color: #c4c9ce;
-  font-size: 13px;
-}
-
-.account-settings-language button {
-  min-height: 36px;
-  border: 0;
-  border-radius: 8px;
-  padding: 0 8px;
-  background: transparent;
-  color: #c4c9ce;
-  cursor: pointer;
-}
-
-.account-settings-language button[aria-pressed="true"] {
-  background: var(--tbx-surface-elevated);
-  color: var(--tbx-ink);
-}
-
 .account-settings-grid {
   display: grid;
   grid-template-columns: 240px minmax(0, 760px);
@@ -280,7 +255,6 @@
 
 .account-button:focus-visible,
 .account-settings-nav-link:focus-visible,
-.account-settings-language button:focus-visible,
 .account-inline-action:focus-visible {
   outline: 2px solid var(--tbx-focus);
   outline-offset: 3px;

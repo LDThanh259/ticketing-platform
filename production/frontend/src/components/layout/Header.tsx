@@ -58,14 +58,14 @@ export default function Header({
   isAuthenticated: _isAuthenticated,
   currentUserName: _currentUserName,
 }: HeaderProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
-  const [localSearch, setLocalSearch] = useState('')
+  const [localSearch, setLocalSearch] = useState(() => new URLSearchParams(location.search).get('q') ?? '')
   // Danh mục do BE quản lý (GET /api/catalog/categories). Giữ danh sách mặc định
   // khi gọi API lỗi để menu không biến mất.
   const [categories, setCategories] = useState<EventCategory[]>(() => [...EVENT_CATEGORIES])
-  const navigate = useNavigate()
-  const location = useLocation()
   const { isAuthenticated, logout, session } = useAuth()
 
   useEffect(() => {
@@ -119,8 +119,8 @@ export default function Header({
   const isAccountPage = currentRoute.startsWith('/account')
   const isControlled = searchValue !== undefined
   useEffect(() => {
-    if (!isControlled && isCatalog) setLocalSearch(new URLSearchParams(location.search).get('q') ?? '')
-  }, [isCatalog, isControlled, location.search])
+    if (!isControlled) setLocalSearch(new URLSearchParams(location.search).get('q') ?? '')
+  }, [isControlled, location.pathname, location.search])
   const query = isControlled ? (searchValue ?? '') : localSearch
   const [updatedAccountName, setUpdatedAccountName] = useState('')
   useEffect(() => {
@@ -202,7 +202,7 @@ export default function Header({
     <header className="sticky top-0 z-50 bg-gradient-to-b from-brand-header to-brand-dim shadow-lg shadow-black/20">
       <div className="mx-auto max-w-page px-4">
         {/* -------- top bar -------- */}
-        <div className={`flex items-center justify-between gap-3 ${isCatalog ? 'h-[72px]' : 'h-16'}`}>
+        <div className="flex h-16 items-center justify-between gap-3">
           {/* logo */}
           <a
             href="/"
@@ -213,27 +213,26 @@ export default function Header({
             }}
             className="flex shrink-0 items-center gap-2"
           >
-            <span className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-deep to-blue-brand shadow-glow ${isCatalog ? 'hidden' : ''}`}>
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-deep to-blue-brand shadow-glow">
               <Ticket className="h-5 w-5 -rotate-45 text-white" />
             </span>
-            <span className={`font-black tracking-tight text-white ${isCatalog ? 'text-[30px] tracking-[-0.06em]' : 'text-2xl'}`}>
+            <span className="text-2xl font-black tracking-tight text-white">
               ticketbox
             </span>
           </a>
 
           {/* search (desktop) */}
           <div className="hidden flex-1 justify-center px-4 lg:flex">
-            <form onSubmit={submitSearch} className={`relative w-full ${isCatalog ? 'max-w-xl' : 'max-w-md'}`}>
-              <Search className={`pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 ${isCatalog ? 'text-slate-500' : 'text-white/60'}`} />
+            <form onSubmit={submitSearch} className="relative w-full max-w-md">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
               <input
                 type="text"
                 aria-label="Tìm kiếm sự kiện"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Bạn tìm gì hôm nay?"
-                className={`w-full py-2.5 pl-11 text-sm outline-none transition focus:ring-2 focus:ring-white/50 ${isCatalog ? 'rounded-xl bg-white pr-24 text-slate-800 placeholder:text-slate-500' : 'rounded-full border border-white/15 bg-white/10 pr-4 text-white placeholder-white/50 focus:border-brand focus:bg-white/15'}`}
+                className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-11 pr-4 text-sm text-white outline-none transition placeholder-white/50 focus:border-brand focus:bg-white/15 focus:ring-2 focus:ring-white/50"
               />
-              {isCatalog && <button type="submit" className="absolute inset-y-0 right-0 rounded-r-xl border-l border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Tìm kiếm</button>}
             </form>
           </div>
 
@@ -253,7 +252,7 @@ export default function Header({
                 e.preventDefault()
                 navigate('/create')
               }}
-              className={`hidden items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold transition md:inline-flex ${isCatalog ? 'border border-white/70 bg-white/5 text-white hover:bg-white/15' : 'bg-brand text-black hover:brightness-110'}`}
+              className="hidden items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-sm font-bold text-black transition hover:brightness-110 md:inline-flex"
             >
               <Plus className="h-4 w-4" strokeWidth={3} />
               Tạo sự kiện
@@ -262,14 +261,14 @@ export default function Header({
             <a
               href="/my-tickets"
               title="Vé của tôi"
+              aria-label="Vé của tôi"
               onClick={(e) => {
                 e.preventDefault()
                 navigate('/my-tickets')
               }}
-              className={`hidden h-9 place-items-center rounded-full text-white/90 transition hover:bg-white/10 sm:flex ${isCatalog ? 'w-auto gap-2 px-2 text-sm font-semibold' : 'w-9'}`}
+              className="hidden h-9 w-9 place-items-center rounded-full text-white/90 transition hover:bg-white/10 sm:flex"
             >
               <Ticket className="h-5 w-5" />
-              {isCatalog && <span>Vé của tôi</span>}
             </a>
 
             <button
@@ -283,7 +282,7 @@ export default function Header({
               className="hidden h-9 items-center gap-1 rounded-full px-3 text-sm font-semibold text-white/90 transition hover:bg-white/10 sm:flex"
             >
               <User className="h-4 w-4" />
-              {isCatalog ? 'Tài khoản' : isAuthenticated ? accountLabel : 'Đăng nhập | Đăng ký'}
+              {isAuthenticated ? accountLabel : 'Đăng nhập | Đăng ký'}
             </button>
 
             <button
@@ -373,7 +372,7 @@ export default function Header({
         </div>
 
         {/* -------- category nav (desktop) -------- */}
-        <nav className={`hidden border-t border-white/5 lg:block ${isCatalog || isAccountPage ? '!hidden' : ''}`}>
+        <nav aria-label="Danh mục sự kiện" className={`hidden border-t border-white/5 lg:block ${isAccountPage ? '!hidden' : ''}`}>
           <div className="flex items-center justify-between gap-2">
             {canScrollPrev && (
               <button

@@ -216,7 +216,7 @@ export function HomePage() {
 
   return (
     <div className="min-h-full bg-base">
-      {q !== '' && (
+      {!loading && !error && q !== '' && (
         <div className="mx-auto w-full max-w-page px-4 pt-6">
           {visibleEvents.length > 0 ? (
             <p className="text-sm text-muted">
@@ -224,8 +224,8 @@ export function HomePage() {
             </p>
           ) : (
             <div className="flex flex-col items-center gap-3 rounded-2xl bg-base-card px-6 py-14 text-center">
-              <SearchX className="h-10 w-10 text-muted" />
-              <p className="text-lg font-bold text-white">Không tìm thấy sự kiện phù hợp</p>
+              <SearchX aria-hidden="true" className="h-10 w-10 text-muted" />
+              <h1 className="text-lg font-bold text-white">Không tìm thấy sự kiện phù hợp</h1>
               <p className="text-sm text-muted">Thử tìm kiếm với từ khoá khác nhé!</p>
             </div>
           )}
@@ -244,13 +244,13 @@ export function HomePage() {
         </div>
       )}
 
-      {!loading && !error && events.length === 0 && (
+      {!loading && !error && q === '' && events.length === 0 && (
         <div className="mx-auto w-full max-w-page px-4 py-12">
           <EmptyState title="Chưa có sự kiện" hint="Vui lòng quay lại sau." />
         </div>
       )}
 
-      {!loading && !error && events.length > 0 && (
+      {!loading && !error && visibleEvents.length > 0 && (
         <>
           <HeroBanner banners={visibleEvents.slice(0, 4).map(toHeroBanner)} />
           <SpecialEvents events={specialEvents} moreHref="/catalog?featured=true" />

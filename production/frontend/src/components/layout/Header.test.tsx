@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Header from './Header';
 
@@ -27,6 +27,16 @@ function mount(url = '/') {
       </Routes>
     </MemoryRouter>
   );
+}
+
+function SearchNavigation() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return <>
+    <output aria-label="Current URL">{location.pathname}{location.search}</output>
+    <button onClick={() => navigate('/catalog?category=sport&q=catalog')}>Open catalog search</button>
+    <button onClick={() => navigate(-1)}>Go back</button>
+  </>;
 }
 
 describe('Header category navigation', () => {
@@ -83,5 +93,27 @@ describe('Header category navigation', () => {
       'href',
       '/catalog?category=live-music'
     );
+  });
+
+  it('restores the search term on home, category navigation, and browser history', async () => {
+    render(<MemoryRouter initialEntries={['/?q=home']}><Header /><SearchNavigation /></MemoryRouter>);
+    const search = screen.getByRole('textbox', { name: 'Tìm kiếm sự kiện' });
+    expect(search).toHaveValue('home');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open catalog search' }));
+    expect(search).toHaveValue('catalog');
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(search).toHaveValue('home');
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Thể thao' }));
+    expect(search).toHaveValue('');
+  });
+
+  it.each(['/', '/catalog'])('submits the shared search on %s', (route) => {
+    render(<MemoryRouter initialEntries={[`${route}?q=previous`]}><Header /><SearchNavigation /></MemoryRouter>);
+    const search = screen.getByRole('textbox', { name: 'Tìm kiếm sự kiện' });
+    fireEvent.change(search, { target: { value: '  nhạc sống  ' } });
+    fireEvent.submit(search.closest('form')!);
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent(`${route}?q=${encodeURIComponent('nhạc sống')}`);
   });
 });

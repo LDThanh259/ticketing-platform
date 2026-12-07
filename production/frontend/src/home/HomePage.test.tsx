@@ -142,10 +142,36 @@ it('restores q from the URL, filters every group, and shows a no-match state', a
   const view = mount('/?q=absent');
   expect(await screen.findByText('Không tìm thấy sự kiện phù hợp')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem tất cả sự kiện' })).not.toBeInTheDocument();
   view.unmount();
   mount('/?q=CONCERT');
   expect((await screen.findAllByText('API concert')).length).toBeGreaterThan(0);
   expect(screen.getByRole('link', { name: 'Xem tất cả sự kiện' })).toHaveAttribute('href', '/catalog?q=CONCERT');
+});
+
+it('shows one search empty state only after an empty API response finishes loading', async () => {
+  let finishRequest!: (response: Response) => void;
+  fetchStub.mockReturnValueOnce(new Promise<Response>((resolve) => { finishRequest = resolve; }));
+  mount('/?q=absent');
+
+  expect(screen.getByRole('status')).toHaveTextContent('Đang tải sự kiện');
+  expect(screen.queryByText('Không tìm thấy sự kiện phù hợp')).not.toBeInTheDocument();
+  expect(screen.queryByText('Chưa có sự kiện')).not.toBeInTheDocument();
+
+  await act(async () => finishRequest(respond([])));
+
+  expect(screen.getAllByText('Không tìm thấy sự kiện phù hợp')).toHaveLength(1);
+  expect(screen.queryByText('Chưa có sự kiện')).not.toBeInTheDocument();
+  expect(screen.queryByText('Vui lòng quay lại sau.')).not.toBeInTheDocument();
+});
+
+it('shows a search request error without claiming that there are no matching events', async () => {
+  fetchStub.mockRejectedValueOnce(new Error('offline'));
+  mount('/?q=absent');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu');
+  expect(screen.queryByText('Không tìm thấy sự kiện phù hợp')).not.toBeInTheDocument();
+  expect(screen.queryByText('Chưa có sự kiện')).not.toBeInTheDocument();
 });
 
 it('renders a multi-category event in every configured slug section', async () => {
