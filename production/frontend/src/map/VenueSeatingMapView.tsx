@@ -8,6 +8,7 @@ import { formatCurrency } from '../catalog/catalogUtils';
 import { type SupportedCurrency } from '../shared/money';
 import { computeSeatRadius, generateSeatPositions, rotatedSize } from './mapModel';
 import type { AvailabilitySnapshot } from '../shared/inventoryApi';
+import { hasPositionedSeats, hasSectionPolygon, publicMapBounds } from './publicMapGeometry';
 
 // ============================================================
 // Types
@@ -57,10 +58,10 @@ const ZOOM_MAX = 6;
 // ============================================================
 
 function generatedSeats(section: MapSectionDto, row: MapSectionDto['rows'][number]): MapSeatDto[] {
-  const fallback = () => generateSeatPositions(
+  const fallback = () => hasSectionPolygon(section) ? generateSeatPositions(
     section.points ?? [],
     section.rows.map((candidate) => ({ label: candidate.rowLabel, seatCount: candidate.seatCount })),
-  ).find((candidate) => candidate.rowLabel === row.rowLabel)?.seats ?? [];
+  ).find((candidate) => candidate.rowLabel === row.rowLabel)?.seats ?? [] : [];
 
   const looksGenerated = row.isGenerated === true || !row.seats || row.seats.length === 0
     || row.seats.every((seat, index) => seat.isActive
@@ -166,16 +167,15 @@ export default function VenueSeatingMapView({
   const rowLabelsVisible = bookingMode;
   const seatLabelsVisible = bookingMode && scale >= 0.6;
   const bookingLabelGutter = bookingMode ? 96 : 0;
-  const minScale = bookingMode ? Math.max(ZOOM_MIN, fitScale * 0.5) : ZOOM_MIN;
-  const maxScale = bookingMode ? Math.min(ZOOM_MAX, fitScale * 4) : ZOOM_MAX;
+  const minScale = Math.min(ZOOM_MIN, fitScale * 0.5);
+  const maxScale = bookingMode ? Math.min(ZOOM_MAX, Math.max(1, fitScale * 4)) : ZOOM_MAX;
 
   const canvasSize = useMemo(() => {
     // Kích thước HIỆU QUẢ của khung vẽ sau xoay — tọa độ sections đã nằm
     // trong hệ này (editor xoay sẵn polygon khi lưu).
-    const width = bgImage?.width ?? 1200;
-    const h = bgImage?.height ?? Math.round(height * 1.4);
-    return rotatedSize(width, h, bgRotation);
-  }, [bgImage, height, bgRotation]);
+    const background = bgImage ? rotatedSize(bgImage.width, bgImage.height, bgRotation) : undefined;
+    return publicMapBounds(map.sections, background);
+  }, [bgImage, map.sections, bgRotation]);
 
   // ── Fit map vào container khi load xong / resize ──
   const fitToContainer = useCallback(() => {
@@ -183,15 +183,15 @@ export default function VenueSeatingMapView({
     const cw = containerRef.current.clientWidth || 800;
     const ch = height;
     const contentWidth = Math.max(1, cw - bookingLabelGutter);
-    const s = Math.min((contentWidth - 24) / canvasSize.width, (ch - 24) / canvasSize.height, 1);
-    const fittedScale = Math.max(ZOOM_MIN, s);
+    const s = Math.min(Math.max(1, contentWidth - 24) / canvasSize.width, Math.max(1, ch - 24) / canvasSize.height, 1);
+    const fittedScale = Math.max(0.000001, s);
     setScale(fittedScale);
     setFitScale(fittedScale);
     setStagePos({
-      x: (contentWidth - canvasSize.width * fittedScale) / 2,
-      y: (ch - canvasSize.height * fittedScale) / 2,
+      x: (contentWidth - canvasSize.width * fittedScale) / 2 - canvasSize.x * fittedScale,
+      y: (ch - canvasSize.height * fittedScale) / 2 - canvasSize.y * fittedScale,
     });
-  }, [bookingLabelGutter, canvasSize.width, canvasSize.height, height]);
+  }, [bookingLabelGutter, canvasSize.x, canvasSize.y, canvasSize.width, canvasSize.height, height]);
 
   useEffect(() => {
     fitToContainer();
@@ -224,7 +224,7 @@ export default function VenueSeatingMapView({
   };
 
   const sectionsWithGeometry = useMemo(
-    () => map.sections.filter((section) => (section.points?.length ?? 0) >= 6),
+    () => map.sections.filter((section) => hasSectionPolygon(section) || hasPositionedSeats(section)),
     [map.sections],
   );
   const seatMapLabels = useMemo(() => {
@@ -258,10 +258,29 @@ export default function VenueSeatingMapView({
         rowLabel,
         y: marker.yTotal / marker.count,
       }));
-      const rightEdge = Math.max(...(section.points ?? []).filter((_, index) => index % 2 === 0));
+      const bounds = publicMapBounds([section]);
+      const rightEdge = bounds.x + bounds.width - 24;
       return { sectionId: section.id, seats, rowMarkers, rightEdge, seatRadius };
     });
   }, [bookingMode, fitScale, rowLabelsVisible, seatLabelsVisible, sectionsWithGeometry]);
+
+  const inventoryIndex = useMemo(() => {
+    const byDefinition = new Map((availability?.seats ?? []).map((seat) => [seat.seatDefinitionId, seat]));
+    const byId = new Map((availability?.seats ?? []).map((seat) => [seat.id, seat]));
+    const bySectionPosition = new Map<string, NonNullable<typeof availability>['seats'][number]>();
+    const sectionByTicket = new Map(Object.entries(ticketsBySection).flatMap(([sectionId, tickets]) =>
+      tickets.map((ticket) => [ticket.id, sectionId] as const)));
+    for (const seat of availability?.seats ?? []) {
+      const section = sectionByTicket.get(seat.ticketTypeId);
+      if (section) bySectionPosition.set(JSON.stringify([section, seat.rowLabel, seat.seatNumber]), seat);
+    }
+    const selectedByTicket = new Map<string, number>();
+    for (const id of selectedInventoryUnitIds) {
+      const seat = byId.get(id);
+      if (seat) selectedByTicket.set(seat.ticketTypeId, (selectedByTicket.get(seat.ticketTypeId) ?? 0) + 1);
+    }
+    return { byDefinition, bySectionPosition, selectedByTicket };
+  }, [availability, ticketsBySection, selectedInventoryUnitIds]);
 
   return (
     <div className={bookingMode ? 'relative h-full bg-black' : 'rounded-2xl border border-border bg-surface'}>
@@ -356,7 +375,8 @@ export default function VenueSeatingMapView({
                 (ticketsBySection[section.id]?.every((t) => t.status === 2) ?? false) &&
                 (ticketsBySection[section.id]?.length ?? 0) > 0;
               const baseFill = hexToRgba(section.color ?? '#3b82f6', isSelected ? 0.62 : 0.38);
-              const positions = generateSeatPositions(section.points ?? [], section.rows.map((row) => ({ label: row.rowLabel, seatCount: row.seatCount })));
+              const positions = hasSectionPolygon(section)
+                ? generateSeatPositions(section.points!, section.rows.map((row) => ({ label: row.rowLabel, seatCount: row.seatCount }))) : [];
               const sectionRows = section.rows.map((row) => {
                 const fallback = positions.find((position) => position.rowLabel === row.rowLabel)?.seats ?? [];
                 const rowSeats: MapSeatDto[] = (row.seats && row.seats.length > 0)
@@ -365,9 +385,8 @@ export default function VenueSeatingMapView({
                 const seatsInRow = rowSeats
                   .filter((seat) => seat.isActive)
                   .map((seat, index) => {
-                    const unit = availability?.seats.find((item) => item.seatDefinitionId === seat.id)
-                      ?? availability?.seats.find((item) => ticketsBySection[section.id]?.some((candidate) => candidate.id === item.ticketTypeId)
-                        && item.rowLabel === row.rowLabel && item.seatNumber === seat.seatNumber);
+                    const unit = inventoryIndex.byDefinition.get(seat.id)
+                      ?? inventoryIndex.bySectionPosition.get(JSON.stringify([section.id, row.rowLabel, seat.seatNumber]));
                     const x = seat.positionX ?? fallback[index]?.x;
                     const y = seat.positionY ?? fallback[index]?.y;
                     return x != null && y != null ? { id: seat.id, unit, x, y, rowLabel: row.rowLabel, seatNumber: seat.seatNumber, key: `${section.id}:${row.rowLabel}:${seat.seatNumber}` } : null;
@@ -383,7 +402,7 @@ export default function VenueSeatingMapView({
               const seats = sectionRows.flatMap((r) => r.rowSeats);
               return (
                 <Fragment key={section.id}>
-                <Line
+                {hasSectionPolygon(section) && <Line
                   key={section.id}
                   points={section.points}
                   closed
@@ -416,7 +435,7 @@ export default function VenueSeatingMapView({
                     if (stage) stage.container().style.cursor = 'grab';
                     setTooltip(null);
                   }}
-                />
+                />}
                 {seats.map(({ id, unit, x, y, rowLabel, seatNumber, key }) => {
                   const seatTicket = unit
                     ? ticketsBySection[section.id]?.find((candidate) => candidate.id === unit.ticketTypeId)
@@ -427,7 +446,7 @@ export default function VenueSeatingMapView({
                   const selected = assigning
                     ? !!selectedForAssignment
                     : !!unit && unit.status === 0 && seatTicket?.status === 1 && selectedInventoryUnitIds.includes(unit.id);
-                  const countForTicket = selectedInventoryUnitIds.filter((id) => availability?.seats.find((seat) => seat.id === id)?.ticketTypeId === seatTicket?.id).length;
+                  const countForTicket = seatTicket ? inventoryIndex.selectedByTicket.get(seatTicket.id) ?? 0 : 0;
                   const canSelect = !!unit && !!seatTicket && unit.status === 0 && seatTicket.status === 1 && (selected || countForTicket < seatTicket.maxPerOrder);
                   const canAssign = assigning && !!id && !unavailableForAssignment;
                   const reason = assigning
@@ -522,6 +541,8 @@ export default function VenueSeatingMapView({
             })}
             {rowLabelsVisible && seatMapLabels.flatMap(({ sectionId, rowMarkers, rightEdge }) => {
               if (rowMarkers.length === 0) return [];
+              const sortedY = rowMarkers.map((marker) => marker.y).sort((a, b) => a - b);
+              if (sortedY.some((y, index) => index > 0 && (y - sortedY[index - 1]) * scale < 14)) return [];
               const labelWidth = Math.max(24, ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4)) / fitScale;
               const columnX = rightEdge + 10 / fitScale;
               return rowMarkers.map(({ rowLabel, y }) => <KonvaText
