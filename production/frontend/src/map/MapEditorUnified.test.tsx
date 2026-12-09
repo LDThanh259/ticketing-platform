@@ -607,6 +607,34 @@ describe('MapEditorUnified (Task A4)', () => {
     });
   });
 
+  it('saves mapped GA with the ticket quantity and no declared physical limit', async () => {
+    const map: VenueMapDto = {
+      ...mockVenueTemplateMap,
+      sections: [{ ...mockVenueTemplateMap.sections[0], gaCapacity: 0 }],
+    };
+    vi.mocked(mapApi.getMapVersion).mockResolvedValue(map);
+    vi.mocked(catalogApi.getEventEditor).mockResolvedValue({
+      ...mockEventEditor,
+      venueTemplateMap: map,
+      shows: [{
+        ...mockShows[0],
+        ticketTypes: [{ ...mockShows[0].ticketTypes[1], capacity: 27, plannedCapacity: 27 }],
+      }],
+    });
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: /Thiết kế map/i }));
+    expect(screen.queryByLabelText(/Sức chứa \(GA\)/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Lưu cấu hình suất/i }));
+    await waitFor(() => expect(catalogApi.saveShowConfiguration).toHaveBeenCalledWith('show-1',
+      expect.objectContaining({
+        mapSnapshot: expect.objectContaining({ sections: [expect.objectContaining({ gaCapacity: 0 })] }),
+        ticketAssignments: [expect.objectContaining({
+          ticketTypeId: 'ticket-ga-1', salesMode: TicketSalesMode.Mapped, sectionId: SEC_GA_ID,
+        })],
+      })));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   // TC-09: Save server draft via catalogApi.saveEventDraft
   it('TC-09: saves server draft via saveEventDraft', async () => {
     renderEditor();

@@ -559,22 +559,31 @@ public sealed class MapEditorIntegrationTests
         Assert.Equal(BusinessErrorCodes.PhysicalSafetyLimitExceeded, ex.ErrorCode);
     }
 
-    [Fact]
-    public async Task SaveShowConfiguration_GaMap_WithinSafetyLimit_Succeeds()
+    [Theory]
+    [InlineData(100, false, 80)]
+    [InlineData(0, false, 80)]
+    [InlineData(0, true, 80)]
+    [InlineData(0, true, null)]
+    public async Task SaveShowConfiguration_GaMap_WithinSafetyLimit_Succeeds(int safetyLimit, bool includeSnapshot, int? overrideCapacity)
     {
         var (db, mapReader, snapshotCreator) = CreateHarness();
         var ev = CreateTestEvent(db);
         var show = ev.AddShow(ev.StartAt.AddDays(1), ev.StartAt.AddDays(2));
 
         var secA = Guid.NewGuid();
-        var secB = Guid.NewGuid(); // GaCapacity = 100
-        var map = CreateSampleVenueMap(VenueId, secA, secB);
+        var secB = Guid.NewGuid();
+        var sample = CreateSampleVenueMap(VenueId, secA, secB);
+        var map = sample with
+        {
+            Sections = sample.Sections.Select(section => section.Id == secB
+                ? section with { GaCapacity = safetyLimit } : section).ToArray()
+        };
         var mapId = Guid.NewGuid();
         mapReader.Seed(mapId, map);
         await new CatalogRepository(db).MaterializeLegacyShowMapAsync(show.Id, map);
 
 
-        var ticket = show.AddTicketType(null, "GA Regular", 100, 50, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1));
+        var ticket = show.AddTicketType(null, "GA Regular", 100, 27, 1, 5, null, null, ev.StartAt, ev.StartAt.AddDays(1));
         await db.SaveChangesAsync();
 
         var handler = new SaveShowConfigurationCommandHandler(db, mapReader, snapshotCreator);
@@ -583,17 +592,27 @@ public sealed class MapEditorIntegrationTests
             show.Id,
             ExpectedShowRevision: 1,
             IdempotencyKey: null,
-            MapSnapshot: null,
+            MapSnapshot: includeSnapshot ? map : null,
             TicketAssignments:
             [
-                new TicketAssignmentRequest(ticket.Id, TicketSalesMode.Mapped, secB, OverrideCapacity: 80)
+                new TicketAssignmentRequest(ticket.Id, TicketSalesMode.Mapped, secB, OverrideCapacity: overrideCapacity)
             ],
             ActorId: OrganizerId,
             OrganizationId: OrganizationId));
 
         var updatedTicket = response.Tickets.First(t => t.TicketTypeId == ticket.Id);
-        Assert.Equal(80, updatedTicket.Capacity);
+        var expectedCapacity = overrideCapacity ?? 27;
+        Assert.Equal(expectedCapacity, updatedTicket.Capacity);
         Assert.Equal(0, updatedTicket.AllocatedSeatsCount); // GA has 0 seat allocations
+        var queries = new EditorQueries(db, mapReader);
+        var preview = await queries.GetShowPreviewAsync(new GetShowPreviewQuery(show.Id, OrganizerId, OrganizationId));
+        Assert.True(preview.IsReadyForSale);
+        Assert.Empty(preview.ValidationIssues);
+        var savedMap = (await queries.GetEventEditorAsync(new GetEventEditorQuery(ev.Id, OrganizerId, OrganizationId)))
+            .Shows.Single().ShowMap!;
+        Assert.Equal(safetyLimit, savedMap.Sections.Single(section => section.Id == secB).GaCapacity);
+        Assert.True(savedMap.IsTicketCapacityValid(secB, expectedCapacity));
+        Assert.True(savedMap.AreShowTicketAllocationsValid([new ShowTicketAllocation(secB, expectedCapacity)]));
     }
 
     [Fact]

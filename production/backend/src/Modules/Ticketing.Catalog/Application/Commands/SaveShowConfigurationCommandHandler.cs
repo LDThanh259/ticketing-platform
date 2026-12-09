@@ -313,7 +313,7 @@ public sealed class SaveShowConfigurationCommandHandler
                                 ?? venueTemplateMap.Sections.FirstOrDefault(s =>
                                     string.Equals(s.Name, section.Name, StringComparison.OrdinalIgnoreCase));
 
-                            if (venueSection?.GaCapacity is { } safetyLimit)
+                            if (venueSection?.GaCapacity is { } safetyLimit && safetyLimit > 0)
                             {
                                 if (targetCapacity > safetyLimit)
                                 {
