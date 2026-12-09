@@ -3102,7 +3102,7 @@ export default function MapEditorPage() {
         const byShow = new Map<string, number>();
         for (const ticket of linked) byShow.set(ticket.showId, (byShow.get(ticket.showId) ?? 0) + ticket.capacity);
         for (const ticketsCap of byShow.values()) {
-          if (ticketsCap > zoneCap) {
+          if ((zone.type !== 0 || zoneCap > 0) && ticketsCap > zoneCap) {
             capacityIssues.push(
               `"${zone.name}": một suất cần ${ticketsCap.toLocaleString('vi-VN')} chỗ nhưng khu vực chỉ có ${zoneCap.toLocaleString('vi-VN')}`,
             );
@@ -5487,7 +5487,8 @@ function ZoneFormCard({
     }));
     onPatchRow(index, { seatCount: numberedSeats.filter((seat) => seat.active).length, seats: numberedSeats });
   };
-  const overBy = linkedCapacity - zoneCap;
+  const hasGaSafetyLimit = zone.type === 0 && zoneCap > 0;
+  const overBy = hasGaSafetyLimit || zone.type === 1 ? linkedCapacity - zoneCap : 0;
 
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
@@ -5712,7 +5713,9 @@ function ZoneFormCard({
             >
               {overBy > 0
                 ? `⚠ Vượt ${overBy.toLocaleString('vi-VN')} chỗ ở một suất — giảm capacity hạng vé hoặc thêm ghế/hàng rồi lưu lại`
-                : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} / suất · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
+                : zone.type === 0 && !hasGaSafetyLimit
+                  ? `Sức chứa bán lấy theo hạng vé: ${linkedCapacity.toLocaleString('vi-VN')} vé${linkedCapacity > 0 ? ' ✓' : ''} · địa điểm không khai báo giới hạn vật lý`
+                  : `Sức chứa ${zoneCap.toLocaleString('vi-VN')} / suất · hạng vé cần ${linkedCapacity.toLocaleString('vi-VN')}${linkedCapacity > 0 ? ' ✓' : ''}`}
             </p>
           )}
         </div>

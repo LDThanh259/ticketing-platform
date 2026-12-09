@@ -199,7 +199,7 @@ public sealed class EditorQueries(
                                 ?? map.Sections.FirstOrDefault(s =>
                                     string.Equals(s.Name, section.Name, StringComparison.OrdinalIgnoreCase));
 
-                            if (venueSec?.GaCapacity is { } limit && ticket.Capacity > limit)
+                            if (venueSec?.GaCapacity is { } limit && limit > 0 && ticket.Capacity > limit)
                             {
                                 issues.Add($"Số lượng vé GA của hạng vé \"{ticket.Name}\" ({ticket.Capacity}) vượt quá giới hạn an toàn vật lý của địa điểm ({limit}).");
                                 isReady = false;

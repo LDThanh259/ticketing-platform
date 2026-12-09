@@ -17,6 +17,8 @@ public sealed record MapSectionDto(
     [property: JsonPropertyName("type")] int Type,
     [property: JsonPropertyName("points")] double[]? Points,
     [property: JsonPropertyName("color")] string? Color,
+    // GA sales quantity belongs to TicketType.Capacity. Zero means no declared
+    // physical upper bound; positive values remain a safety limit.
     [property: JsonPropertyName("gaCapacity")] int? GaCapacity,
     [property: JsonPropertyName("seatCount")] int SeatCount,
     [property: JsonPropertyName("rows")] IReadOnlyList<MapRowDto> Rows);
@@ -138,8 +140,9 @@ public static class MapSnapshotExtensions
                 }
             }
             else if (sectionGroup.Any(ticket => ticket.SeatDefinitionIds is { Count: > 0 })
-                || layout.GaCapacity is not { } gaCapacity
-                || sectionGroup.Sum(ticket => (long)ticket.Capacity) > gaCapacity)
+                || layout.GaCapacity is int gaCapacity
+                    && gaCapacity > 0
+                    && sectionGroup.Sum(ticket => (long)ticket.Capacity) > gaCapacity)
             {
                 return false;
             }
@@ -174,8 +177,7 @@ public static class MapSnapshotExtensions
         }
 
         return seatDefinitionIds is not { Count: > 0 }
-            && layout.GaCapacity is { } limit
-            && capacity <= limit;
+            && (layout.GaCapacity is not { } limit || limit <= 0 || capacity <= limit);
     }
 
     public static int? GetSectionCapacity(this VenueMapDto? map, Guid sectionId)

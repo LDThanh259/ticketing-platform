@@ -165,9 +165,24 @@ public class EventPublishedConsumerTests(MapDefinitionTestFixture db, ITestOutpu
             EventPublishedConsumer.ConsumerName, messageId.ToString("n"), CancellationToken.None));
     }
 
-    [Fact]
-    public async Task Handle_SectionBackedGa_UsesTicketCapacity()
+    [Theory]
+    [InlineData(150)]
+    [InlineData(0)]
+    public async Task Handle_SectionBackedGa_UsesTicketCapacity(int safetyLimit)
     {
+        await using (var maps = db.CreateMapDb())
+        {
+            var snapshot = (await new DbMapVersionReader(maps).GetMapAsync(_fixtureSnapshotId))!;
+            snapshot = snapshot with
+            {
+                Sections = snapshot.Sections.Select(section => section.Type == (int)MapSectionType.Ga
+                    ? section with { GaCapacity = safetyLimit } : section).ToArray()
+            };
+            _fixtureSnapshotId = Guid.NewGuid();
+            maps.MapVersions.Add(MapVersion.Create(_fixtureSnapshotId, snapshot.VenueId, 2, 1,
+                JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web)), DateTime.UtcNow));
+            await maps.SaveChangesAsync();
+        }
         var inbox = new InMemoryInboxRepository();
         var consumer = CreateConsumer(inbox);
         var gaTicketTypeId = Guid.NewGuid();

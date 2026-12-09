@@ -1,12 +1,39 @@
 using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Core.Contracts.MapDefinition;
 using Xunit;
 
 namespace Ticketing.Catalog.Tests.Domain;
 
 public sealed class MapShowTicketDomainTests
 {
+    [Theory]
+    [InlineData(0, 27, true)]
+    [InlineData(27, 27, true)]
+    [InlineData(26, 27, false)]
+    [InlineData(0, 0, false)]
+    public void GaCapacityValidation_UsesTicketQuantityAndOptionalPositiveLimit(int limit, int quantity, bool valid)
+    {
+        var sectionId = Guid.NewGuid();
+        var map = new VenueMapDto(Guid.NewGuid(), null, 0, null, 1,
+            [new MapSectionDto(sectionId, "GA", 0, null, null, limit, 0, [])]);
+
+        Assert.Equal(valid, map.IsTicketCapacityValid(sectionId, quantity));
+        Assert.Equal(valid, map.AreShowTicketAllocationsValid([new ShowTicketAllocation(sectionId, quantity)]));
+        Assert.False(map.IsTicketCapacityValid(sectionId, quantity, [Guid.NewGuid()]));
+    }
+
+    [Fact]
+    public void GaAllocationValidation_PreservesCombinedPositiveLimit()
+    {
+        var sectionId = Guid.NewGuid();
+        var map = new VenueMapDto(Guid.NewGuid(), null, 0, null, 1,
+            [new MapSectionDto(sectionId, "GA", 0, null, null, 50, 0, [])]);
+        Assert.False(map.AreShowTicketAllocationsValid([
+            new ShowTicketAllocation(sectionId, 27), new ShowTicketAllocation(sectionId, 27)]));
+    }
+
     private static readonly DateTime EventStart = DateTime.UtcNow.AddDays(10);
     private static readonly DateTime EventEnd = DateTime.UtcNow.AddDays(20);
 
