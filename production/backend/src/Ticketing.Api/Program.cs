@@ -676,6 +676,7 @@ public class Program
         }
         RequireSecret("Notification:Email:ApiKey");
         var vnpayEnabled = configuration.GetValue<bool>("Payment:Vnpay:Enabled", false);
+        var allowPaymentSandbox = configuration.GetValue<bool>("Payment:AllowSandboxInProduction", false);
         if (vnpayEnabled)
         {
             RequireSecret("VNPay:TmnCode");
@@ -683,9 +684,6 @@ public class Program
             if (!Uri.TryCreate(configuration["VNPay:BaseUrl"], UriKind.Absolute, out var vnpayBaseUrl)
                 || vnpayBaseUrl.Scheme != Uri.UriSchemeHttps)
                 errors.Add("Enabled VNPay requires an absolute HTTPS VNPay:BaseUrl.");
-            if (isProductionTier
-                && configuration["VNPay:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
-                errors.Add("Enabled VNPay cannot use a sandbox URL in Production.");
         }
         if (!string.IsNullOrWhiteSpace(configuration["PayPal:ClientId"]))
             RequireSecret("PayPal:ClientSecret");
@@ -727,10 +725,10 @@ public class Program
                 || uri.Scheme != Uri.UriSchemeHttps
                 || uri.IsLoopback))
             errors.Add("Cors:AllowedOrigins must contain only explicit public HTTPS origins.");
-        if ((vnpayEnabled
+        if (!allowPaymentSandbox && ((vnpayEnabled
                 && configuration["VNPay:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
-            || configuration["PayPal:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true)
-            errors.Add("Payment provider sandbox URLs are not allowed outside Development.");
+            || configuration["PayPal:BaseUrl"]?.Contains("sandbox", StringComparison.OrdinalIgnoreCase) == true))
+            errors.Add("Payment provider sandbox URLs require Payment:AllowSandboxInProduction=true in Production.");
 
         // BootstrapAdminService provisions a subject/email identity and has no password setting;
         // reject the shipped sample principal rather than implying its password can be checked.

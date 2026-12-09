@@ -116,7 +116,7 @@ public sealed class PayPalApprovalUrlTests : IDisposable
     }
 
     [Fact]
-    public void ProductionStartup_RejectsEnabledVnpayWithoutLiveCredentials()
+    public void ProductionStartup_RejectsEnabledVnpayWithoutCredentialsAndSandboxOptIn()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -131,7 +131,64 @@ public sealed class PayPalApprovalUrlTests : IDisposable
             Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
 
         Assert.Contains("VNPay:HashSecret must be set to a non-default secret.", error.Message);
-        Assert.Contains("Enabled VNPay cannot use a sandbox URL in Production.", error.Message);
+        Assert.Contains("Payment:AllowSandboxInProduction=true", error.Message);
+    }
+
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, "false")]
+    [InlineData(true, true, "false")]
+    public void ProductionStartup_RejectsSandboxWithoutOptIn(bool paypalSandbox, bool vnpaySandbox, string? allowSandbox)
+    {
+        var configuration = SandboxProductionConfiguration(paypalSandbox, vnpaySandbox, allowSandbox);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+        Assert.Contains("Payment:AllowSandboxInProduction=true", error.Message);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ProductionStartup_AcceptsSandboxWithExplicitOptIn(bool paypalSandbox, bool vnpaySandbox)
+    {
+        Program.ValidateRuntimeConfiguration(
+            SandboxProductionConfiguration(paypalSandbox, vnpaySandbox, "true"), new ProductionHostEnvironment());
+    }
+
+    [Theory]
+    [InlineData("PayPal:ClientSecret", "", "PayPal:ClientSecret must be set")]
+    [InlineData("PayPal:WebhookId", "", "PayPal:WebhookId must be set")]
+    [InlineData("VNPay:HashSecret", "", "VNPay:HashSecret must be set")]
+    [InlineData("PayPal:BaseUrl", "http://api-m.sandbox.paypal.com", "PayPal:BaseUrl must be an HTTPS")]
+    [InlineData("VNPay:BaseUrl", "http://sandbox.vnpayment.vn", "Enabled VNPay requires an absolute HTTPS")]
+    [InlineData("Payment:SimulateWebhook:Enabled", "true", "Payment:SimulateWebhook:Enabled must be false")]
+    public void ProductionStartup_SandboxOptInPreservesOtherGuards(string setting, string value, string expectedError)
+    {
+        var configuration = SandboxProductionConfiguration(true, true, "true");
+        configuration[setting] = value;
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            Program.ValidateRuntimeConfiguration(configuration, new ProductionHostEnvironment()));
+        Assert.Contains(expectedError, error.Message);
+    }
+
+    private static IConfiguration SandboxProductionConfiguration(bool paypalSandbox, bool vnpaySandbox, string? allowSandbox)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return ProductionConfiguration(new Dictionary<string, string?>
+        {
+            ["Ticketing:Qr:Keys:0:Kid"] = "sandbox-test",
+            ["Ticketing:Qr:Keys:0:PrivateKeyPem"] = key.ExportPkcs8PrivateKeyPem(),
+            ["Ticketing:Qr:Keys:0:Status"] = "Active",
+            ["Payment:AllowSandboxInProduction"] = allowSandbox,
+            ["PayPal:ClientId"] = "synthetic-client",
+            ["PayPal:ClientSecret"] = "synthetic-secret",
+            ["PayPal:BaseUrl"] = paypalSandbox ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com",
+            ["Payment:Vnpay:Enabled"] = vnpaySandbox.ToString(),
+            ["VNPay:TmnCode"] = "synthetic-merchant",
+            ["VNPay:HashSecret"] = "synthetic-hash-secret",
+            ["VNPay:BaseUrl"] = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+        });
     }
 
     [Theory]

@@ -64,11 +64,21 @@ cp production/.env.vps.example production/.env.vps
 # PUBLIC_URL không có dấu / cuối. Không commit production/.env.vps.
 ```
 
-Cần domain HTTPS, PayPal live Client ID/Secret và Webhook ID, Brevo, mật khẩu mạnh cho
+Cần domain HTTPS, PayPal Client ID/Secret và Webhook ID cùng môi trường, Brevo, mật khẩu mạnh cho
 PostgreSQL/Redis/RabbitMQ và `AuthServer:MachineClientSecret`. Giữ các production
-startup guard hiện có, MFA bật, Swagger/demo/simulated webhook tắt. Nếu chỉ nghiệm
-thu PayPal sandbox, dùng cấu hình staging được kiểm thử riêng; không bỏ production
-guard để chạy sandbox với tên môi trường Production.
+startup guard hiện có, MFA bật, Swagger/demo/simulated webhook tắt. Live là mặc định;
+để kiểm thử cổng Sandbox ngay trên Production, bật cấu hình bên dưới.
+
+PayPal và VNPay có thể dùng Sandbox trong Production khi bật rõ ràng
+`PAYMENT_ALLOW_SANDBOX_IN_PRODUCTION=true` trong env file đang deploy. Đặt
+`PAYPAL_BASE_URL=https://api-m.sandbox.paypal.com` và/hoặc
+`VNPAY_BASE_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html`; VNPay vẫn cần
+`PAYMENT_VNPAY_ENABLED=true`. Client ID/Secret, merchant credentials và PayPal
+Webhook ID phải thuộc đúng môi trường Sandbox. Các callback vẫn dùng `PUBLIC_URL`
+HTTPS, xác minh webhook/chữ ký vẫn bật; không đổi ASPNETCORE_ENVIRONMENT sang
+Development. Cờ này mặc định `false`; trả URL và credentials về Live trước khi tắt.
+Sau khi deploy image backend có hỗ trợ cờ, tạo lại riêng service backend bằng đúng
+env file và các Compose override của release để nạp cấu hình.
 
 ### Phân biệt hai mẫu env
 

@@ -471,6 +471,7 @@ jobs:
           docker compose "${compose_args[@]}" config -q
           docker compose "${compose_args[@]}" -f production/docker-compose.vps.maintenance.yml config -q
           python3 production/vps/tests/test-auth-routing.py
+          python3 production/vps/tests/test-payment-sandbox.py
 
       - name: Set up Node
         uses: actions/setup-node@v5
