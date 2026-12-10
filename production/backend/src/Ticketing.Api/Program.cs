@@ -451,6 +451,33 @@ public class Program
         });
 
         app.UseMiddleware<CorrelationIdMiddleware>();
+        // Request logging phải đứng sau CorrelationId và trước CSRF/auth/rate-limit
+        // để bao quát cả request bị từ chối sớm. Chỉ ghi path đã strip query string:
+        // URL ký của media (/api/media/internal-*) chứa token xác thực không được
+        // lọt vào log — lớp Filter.ByExcluding ở cấu hình Serilog phía trên cũng
+        // chặn các dòng chứa path đó như một lớp phòng thủ thứ hai.
+        app.UseSerilogRequestLogging(options =>
+        {
+            options.MessageTemplate =
+                "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {ElapsedMs:F1} ms";
+            options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
+            {
+                diagnosticContext.Set("RequestPath", httpContext.Request.Path.Value ?? string.Empty);
+                if (httpContext.Response.Headers.TryGetValue("X-Correlation-ID", out var correlationValues)
+                    && correlationValues.Count > 0)
+                {
+                    diagnosticContext.Set("CorrelationId", correlationValues.ToString());
+                }
+            };
+            options.GetLevel = (httpContext, elapsedMs, ex) =>
+                ex is not null
+                    ? Serilog.Events.LogEventLevel.Error
+                    : httpContext.Response.StatusCode >= 500
+                        ? Serilog.Events.LogEventLevel.Error
+                        : httpContext.Response.StatusCode >= 400
+                            ? Serilog.Events.LogEventLevel.Warning
+                            : Serilog.Events.LogEventLevel.Information;
+        });
         app.UseMiddleware<CsrfMiddleware>();
         app.UseMiddleware<SessionAuthenticationMiddleware>();
         app.UseMiddleware<IdentityRateLimitMiddleware>();
