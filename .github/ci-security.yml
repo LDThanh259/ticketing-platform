@@ -1,0 +1,25 @@
+# Cấu hình quét lỗ hổng cho CI — đọc tại chỗ từ repo này.
+#
+# Mỗi cờ tắt/bật một hạng mục scan độc lập. Đổi giá trị tại đây là đủ;
+# không cần sửa workflow. Tất cả đang mặc định `false` theo yêu cầu vận hành:
+# CI không chặn release vì advisory mới, chỉ chạy test/build/smoke thông thường.
+# Đặt lại `true` cho hạng mục nào cần khôi phục gate tương ứng:
+#   nuget_audit       — scripts/check-dotnet-audit.ps1 trong job build-backend
+#                       (Critical/High ngoài baseline sẽ fail build)
+#   npm_audit         — npm audit --audit-level=moderate trong job build-frontend
+#   sbom_syft         — sinh sbom.json bằng Syft trong job security-scans
+#                       (hiện không chặn gì; chỉ tạo artifact)
+#   trivy_filesystem  — Trivy scan filesystem trong job security-scans
+#                       (hiện không đặt exit-code; chỉ in bảng)
+#   trivy_images      — Trivy scan 4 image runtime trong job publish-images
+#                       (severity CRITICAL,HIGH, exit-code 1: fail thì không publish)
+#
+# Giá trị hợp lệ: true / false (không phân biệt hoa thường). Thiếu khóa hoặc
+# thiếu toàn bộ file: mọi hạng mục coi như `false` (an toàn cho CI — không
+# chặn release). Giá trị lạ (ví dụ "yes", "1", khóa sai chính tả có giá trị):
+# script dừng CI kèm lỗi rõ ràng thay vì âm thầm chạy/tắt sai.
+nuget_audit: false
+npm_audit: false
+sbom_syft: false
+trivy_filesystem: false
+trivy_images: false
