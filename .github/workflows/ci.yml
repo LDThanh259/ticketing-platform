@@ -32,6 +32,11 @@ jobs:
       backend: ${{ steps.scope.outputs.backend }}
       frontend: ${{ steps.scope.outputs.frontend }}
       integration: ${{ steps.scope.outputs.integration }}
+      nuget_audit: ${{ steps.scope.outputs.nuget_audit }}
+      npm_audit: ${{ steps.scope.outputs.npm_audit }}
+      sbom_syft: ${{ steps.scope.outputs.sbom_syft }}
+      trivy_filesystem: ${{ steps.scope.outputs.trivy_filesystem }}
+      trivy_images: ${{ steps.scope.outputs.trivy_images }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -54,12 +59,13 @@ jobs:
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
         with:
-          dotnet-version: '10.0.405'
+          dotnet-version: '10.0.402'
 
       - name: Restore solution
         run: dotnet restore production/Ticketing.sln
 
       - name: Audit NuGet dependencies
+        if: needs.changes.outputs.nuget_audit == 'true'
         shell: pwsh
         run: ./scripts/check-dotnet-audit.ps1
 
@@ -137,7 +143,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          dotnet-version: '10.0.405'
+          dotnet-version: '10.0.402'
       - name: Restore backend tests
         run: dotnet restore production/Ticketing.sln
       - name: Build all backend test projects once
@@ -184,7 +190,7 @@ jobs:
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
         with:
-          dotnet-version: '10.0.405'
+          dotnet-version: '10.0.402'
           cache-scope: catalog
 
       - name: Restore Catalog tests
@@ -223,7 +229,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          dotnet-version: '10.0.405'
+          dotnet-version: '10.0.402'
           cache-scope: api
       - name: Require the PostgreSQL connection
         shell: pwsh
@@ -262,7 +268,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          dotnet-version: '10.0.405'
+          dotnet-version: '10.0.402'
           cache-scope: api
       - name: Prepare PostgreSQL schema for API tests
         working-directory: production/backend/src/Ticketing.Api
@@ -305,7 +311,7 @@ jobs:
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
         with:
-          dotnet-version: '10.0.405'
+          dotnet-version: '10.0.402'
           cache-scope: api
 
       - name: Apply migrations twice
@@ -382,6 +388,7 @@ jobs:
         run: npm test
 
       - name: Audit frontend dependencies
+        if: needs.changes.outputs.npm_audit == 'true'
         working-directory: production/frontend
         run: npm audit --audit-level=moderate
 
@@ -397,17 +404,23 @@ jobs:
 
   security-scans:
     needs: [changes]
+    # Job vẫn chạy (kể cả khi mọi cờ scan tắt) để kết quả là success thay vì
+    # skipped — verify-integration/publish-images/lightweight-smoke yêu cầu
+    # security-scans == success trên đường backend. Các step scan ở dưới tự
+    # kiểm tra cờ riêng trong .github/ci-security.yml.
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
       - name: Generate SBOM with Syft
+        if: needs.changes.outputs.sbom_syft == 'true'
         uses: anchore/sbom-action@v0.24.0
         with:
           output-file: 'sbom.json'
 
       - name: Run Trivy filesystem scan
+        if: needs.changes.outputs.trivy_filesystem == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
@@ -670,8 +683,9 @@ jobs:
         run: python3 scripts/frontend-runtime.py restore --outputs "$GITHUB_OUTPUT"
 
       # Full runs scan every image. FE-only runs scan only the new frontend image.
+      # Mỗi step scan tự kiểm tra cờ trivy_images trong .github/ci-security.yml.
       - name: Scan api image
-        if: needs.changes.outputs.backend == 'true'
+        if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.trivy_images == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -681,7 +695,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan worker image
-        if: needs.changes.outputs.backend == 'true'
+        if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.trivy_images == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -691,6 +705,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan frontend image
+        if: needs.changes.outputs.trivy_images == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -700,7 +715,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan qr_key_init image
-        if: needs.changes.outputs.backend == 'true'
+        if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.trivy_images == 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image

@@ -9,6 +9,15 @@ public class NotificationEntity
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
     public Guid? TemplateId { get; private set; }
+
+    /// <summary>
+    /// Event mà thông báo thuộc về (nếu có). Null với thông báo hệ thống
+    /// (identity, tài khoản...). Cột này là cơ sở để màn hình quản trị lọc
+    /// thông báo theo tổ chức sở hữu event cho ban tổ chức — trước đây
+    /// eventId chỉ dùng khi resolve template rồi bị vứt bỏ, nên không có
+    /// cách nào truy vấn ngược theo event từ bảng Notifications.
+    /// </summary>
+    public Guid? EventId { get; private set; }
     public NotificationContent Content { get; private set; } = new();
     public NotificationType Type { get; private set; }
     public Dictionary<string, object> Data { get; private set; } = new();
@@ -38,10 +47,11 @@ public class NotificationEntity
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
-        DateTime? expiredAt = null)
+        DateTime? expiredAt = null,
+        Guid? eventId = null)
         => Create(
             Guid.NewGuid(), userId, templateId, content, type, data,
-            actionCode, payload, attachments, priority, expiredAt);
+            actionCode, payload, attachments, priority, expiredAt, eventId);
 
     /// <summary>
     /// Tạo thông báo với Id cho trước. Chỉ dùng cho Id suy ra tất định từ
@@ -59,7 +69,8 @@ public class NotificationEntity
         Dictionary<string, object>? payload = null,
         List<NotificationAttachment>? attachments = null,
         NotificationPriority priority = NotificationPriority.Normal,
-        DateTime? expiredAt = null)
+        DateTime? expiredAt = null,
+        Guid? eventId = null)
     {
         var now = DateTime.UtcNow;
         var notification = new NotificationEntity
@@ -67,6 +78,7 @@ public class NotificationEntity
             Id = id,
             UserId = userId,
             TemplateId = templateId,
+            EventId = eventId,
             Content = content ?? new NotificationContent(),
             Type = type,
             Data = data ?? new Dictionary<string, object>(),

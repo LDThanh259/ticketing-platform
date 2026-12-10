@@ -23,7 +23,8 @@ public sealed class InMemoryUserStore
         DateTime? LastLoginAt,
         DateTime CreatedAt,
         DateTime UpdatedAt,
-        int RowVersion);
+        int RowVersion,
+        bool EmailConfirmed = false);
 
     private readonly InMemoryRbacStore _rbac;
     internal InMemoryRbacStore RbacStore => _rbac;
@@ -46,7 +47,8 @@ public sealed class InMemoryUserStore
         string? externalSubject = null,
         string? email = null,
         string? displayName = null,
-        string? banReason = null)
+        string? banReason = null,
+        bool? emailConfirmed = null)
     {
         var now = DateTime.UtcNow;
         var existing = Users.TryGetValue(userId, out var current) ? current : null;
@@ -63,7 +65,8 @@ public sealed class InMemoryUserStore
             existing?.LastLoginAt,
             existing?.CreatedAt ?? now,
             now,
-            (existing?.RowVersion ?? 0) + 1);
+            (existing?.RowVersion ?? 0) + 1,
+            emailConfirmed ?? existing?.EmailConfirmed ?? false);
 
         Users[userId] = row;
         _rbac.KnownUsers.TryAdd(userId, 0);

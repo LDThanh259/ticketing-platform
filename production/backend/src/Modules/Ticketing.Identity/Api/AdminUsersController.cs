@@ -11,7 +11,7 @@ namespace Ticketing.Identity.Api;
 /// Admin user management endpoints. Every action requires a permission at the
 /// global scope (org-scoped user lifecycle is intentionally not exposed yet):
 ///   identity.users.read.global    — list/get
-///   identity.users.update.global  — patch + revoke-sessions
+///   identity.users.update.global  — patch + revoke-sessions + confirm-email
 ///   identity.users.lock.global    — lock/unlock
 ///   identity.users.ban.global     — ban/unban/disable/enable
 /// </summary>
@@ -126,6 +126,14 @@ public class AdminUsersController : ControllerBase
     public async Task<IActionResult> Enable(Guid id)
     {
         var user = await _users.EnableAsync(id, ActorUserId(), HttpContext.RequestAborted);
+        return OkResponse(ApiResponse<UserDto>.Ok(user));
+    }
+
+    [HttpPost("{id:guid}/confirm-email")]
+    [RequirePermission("identity.users.update.global")]
+    public async Task<IActionResult> ConfirmEmailManually(Guid id)
+    {
+        var user = await _users.ConfirmEmailManuallyAsync(id, ActorUserId(), HttpContext.RequestAborted);
         return OkResponse(ApiResponse<UserDto>.Ok(user));
     }
 

@@ -13,6 +13,7 @@ public sealed class NotificationIdentityEmailConsumerTests
     public async Task ConfirmationConsumer_SendsFrontendLink()
     {
         var email = new RecordingEmailService();
+        var notifications = new RecordingNotificationService();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -24,7 +25,7 @@ public sealed class NotificationIdentityEmailConsumerTests
             $$"""{"userId":"{{userId}}","email":"a@example.test","token":"a+b/c","purpose":"email_confirmation"}""");
 
         var consumer = new IdentityAccountEmailConsumer(
-            email, config, new EmptyTemplateResolver(), new UnusedTemplateRenderer(),
+            email, config, new EmptyTemplateResolver(), new UnusedTemplateRenderer(), notifications,
             NullLogger<IdentityAccountEmailConsumer>.Instance);
 
         await consumer.HandleAsync(message, CancellationToken.None);
@@ -38,6 +39,9 @@ public sealed class NotificationIdentityEmailConsumerTests
             idempotencyKey);
         Assert.Equal(idempotencyKey, EmailIdempotencyKey.ForMessage(
             "notification:identity-email-confirmation", message.Id));
+        Assert.Equal(userId, notifications.RecordedUserId);
+        Assert.Equal($"identity-email-confirmation:{message.Id:N}", notifications.RecordedDedupKey);
+        Assert.DoesNotContain("token=", notifications.RecordedBody, StringComparison.OrdinalIgnoreCase);
         await consumer.HandleAsync(message, CancellationToken.None);
         Assert.Equal(idempotencyKey, email.IdempotencyKey);
     }
@@ -46,6 +50,7 @@ public sealed class NotificationIdentityEmailConsumerTests
     public async Task PasswordResetConsumer_SendsFrontendLink()
     {
         var email = new RecordingEmailService();
+        var notifications = new RecordingNotificationService();
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -57,7 +62,7 @@ public sealed class NotificationIdentityEmailConsumerTests
             $$"""{"userId":"{{userId}}","email":"b@example.test","token":"reset token","purpose":"password_reset"}""");
 
         var consumer = new IdentityPasswordResetEmailConsumer(
-            email, config, new EmptyTemplateResolver(), new UnusedTemplateRenderer(),
+            email, config, new EmptyTemplateResolver(), new UnusedTemplateRenderer(), notifications,
             NullLogger<IdentityPasswordResetEmailConsumer>.Instance);
 
         await consumer.HandleAsync(message, CancellationToken.None);
@@ -66,6 +71,9 @@ public sealed class NotificationIdentityEmailConsumerTests
         Assert.Contains("https://app.example.test/auth/reset-password", email.Body);
         Assert.Contains("token=reset+token", email.Body);
         Assert.NotNull(email.IdempotencyKey);
+        Assert.Equal(userId, notifications.RecordedUserId);
+        Assert.DoesNotContain("reset token", notifications.RecordedBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("reset token", notifications.RecordedData["ResetLink"].ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
     private static OutboxMessage Message(string eventType, string payload) =>
@@ -99,6 +107,73 @@ public sealed class NotificationIdentityEmailConsumerTests
             IdempotencyKey = idempotencyKey;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class RecordingNotificationService : INotificationService
+    {
+        public Guid? RecordedUserId { get; private set; }
+        public string? RecordedBody { get; private set; }
+        public Dictionary<string, object> RecordedData { get; private set; } = new();
+        public string? RecordedDedupKey { get; private set; }
+
+        public Task<NotificationEntity> RecordSentEmailAsync(
+            Guid userId,
+            Guid? templateId,
+            string subject,
+            string body,
+            Dictionary<string, object>? data,
+            NotificationType type,
+            string dedupKey,
+            CancellationToken cancellationToken = default)
+        {
+            RecordedUserId = userId;
+            RecordedBody = body;
+            RecordedData = data ?? new Dictionary<string, object>();
+            RecordedDedupKey = dedupKey;
+            return Task.FromResult(NotificationEntity.Create(userId, templateId,
+                NotificationContent.CreateForEmail(subject, body), type, RecordedData));
+        }
+
+        public Task<NotificationEntity> CreateNotificationAsync(Guid userId, string templateCode,
+            Dictionary<string, object> data, NotificationType type, string? actionCode = null,
+            Dictionary<string, object>? payload = null, List<NotificationAttachment>? attachments = null,
+            NotificationPriority priority = NotificationPriority.Normal, Guid? eventId = null,
+            string? dedupKey = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task SendEssentialEmailAsync(Guid userId, string templateCode,
+            Dictionary<string, object> data, Guid eventId, string dedupKey,
+            IReadOnlyList<EmailAttachment> qrImages, CancellationToken cancellationToken = default,
+            Guid? eventBannerMediaId = null, string? recipientEmail = null)
+            => throw new NotSupportedException();
+
+        public Task<NotificationEntity> CreateManualNotificationAsync(Guid userId,
+            NotificationContent content, NotificationType type, List<NotificationChannel> channels,
+            string? actionCode = null, Dictionary<string, object>? payload = null,
+            List<NotificationAttachment>? attachments = null,
+            NotificationPriority priority = NotificationPriority.Normal)
+            => throw new NotSupportedException();
+
+        public Task<ScheduledNotification> ScheduleNotificationAsync(Guid userId, string templateCode,
+            Dictionary<string, object> data, NotificationType type, DateTime scheduledAt,
+            string? actionCode = null, Dictionary<string, object>? payload = null,
+            List<NotificationAttachment>? attachments = null,
+            NotificationPriority priority = NotificationPriority.Normal)
+            => throw new NotSupportedException();
+
+        public Task<NotificationEntity> SendScheduledNotificationAsync(ScheduledNotification scheduled)
+            => throw new NotSupportedException();
+
+        public Task<NotificationPreview> PreviewNotificationAsync(string templateCode,
+            Dictionary<string, object> data)
+            => throw new NotSupportedException();
+
+        public Task MarkAsReadAsync(Guid notificationId, Guid userId)
+            => throw new NotSupportedException();
+
+        public Task<ScheduledNotificationCancellationResult> CancelScheduledNotificationAsync(
+            Guid scheduleId, Guid userId)
+            => throw new NotSupportedException();
     }
 
     private sealed class EmptyTemplateResolver : INotificationTemplateResolver

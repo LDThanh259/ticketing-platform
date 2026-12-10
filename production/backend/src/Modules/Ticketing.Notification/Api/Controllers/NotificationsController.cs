@@ -21,17 +21,20 @@ public class NotificationsController : ControllerBase
     private readonly INotificationDbContext _context;
     private readonly ICurrentUserContext _currentUser;
     private readonly ILogger<NotificationsController> _logger;
+    private readonly NotificationAdminScopeService _scopeService;
 
     public NotificationsController(
         INotificationService notificationService,
         INotificationDbContext context,
         ICurrentUserContext currentUser,
-        ILogger<NotificationsController> logger)
+        ILogger<NotificationsController> logger,
+        NotificationAdminScopeService scopeService)
     {
         _notificationService = notificationService;
         _context = context;
         _currentUser = currentUser;
         _logger = logger;
+        _scopeService = scopeService;
     }
 
     /// <summary>
@@ -190,17 +193,21 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
-    /// Thống kê thông báo của user.
+    /// Thống kê thông báo theo cùng phạm vi với danh sách quản trị (xem
+    /// <see cref="NotificationAdminScopeService"/>): toàn hệ thống cho admin,
+    /// event thuộc tổ chức cho BTC, còn lại là hộp thư cá nhân.
     /// </summary>
     [HttpGet("stats")]
-    public async Task<ActionResult<ApiResponse<NotificationStatsResponse>>> GetStats()
+    public async Task<ActionResult<ApiResponse<NotificationStatsResponse>>> GetStats(
+        CancellationToken cancellationToken = default)
     {
         if (!TryGetUserId(out var userId))
         {
             return Unauthorized();
         }
 
-        var baseQuery = _context.Notifications.Where(n => n.UserId == userId);
+        var (scope, _) = await _scopeService.ResolveAsync(userId, cancellationToken);
+        var baseQuery = await _scopeService.GetScopedQueryAsync(userId, cancellationToken);
 
         var total = await baseQuery.CountAsync();
         var unread = await baseQuery.CountAsync(n => !n.IsRead);
@@ -223,6 +230,12 @@ public class NotificationsController : ControllerBase
             UnreadCount = unread,
             SentCount = sent,
             FailedCount = failed,
+            Scope = scope switch
+            {
+                NotificationAdminScope.SystemWide => "system",
+                NotificationAdminScope.Organization => "organization",
+                _ => "personal",
+            },
             ByType = byType,
             ByStatus = byStatus
         };

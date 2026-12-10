@@ -43,6 +43,24 @@ public interface INotificationService
         string? dedupKey = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Ghi nhận một email hệ thống đã được gửi thành công vào danh sách thông báo
+    /// đã gửi của trang quản trị, mà KHÔNG gửi thêm một email nào nữa.
+    /// Dùng cho các luồng identity (xác thực/quên mật khẩu/đổi mật khẩu) vốn chỉ
+    /// gửi email thuần tới người dùng — trước đây không tạo bản ghi nên màn hình
+    /// quản trị luôn rỗng với các sự kiện này. Gọi lặp lại với cùng
+    /// <paramref name="dedupKey"/> là idempotent: trả về bản ghi cũ.
+    /// </summary>
+    Task<NotificationEntity> RecordSentEmailAsync(
+        Guid userId,
+        Guid? templateId,
+        string subject,
+        string body,
+        Dictionary<string, object>? data,
+        NotificationType type,
+        string dedupKey,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Delivers mandatory booking tickets by email, bypassing preferences and template channel flags.</summary>
     Task SendEssentialEmailAsync(
         Guid userId,

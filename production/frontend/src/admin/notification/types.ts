@@ -105,7 +105,27 @@ export interface NotificationQueryItem {
   status: number | string;
   isRead: boolean;
   actionCode?: string;
+  /** Event sở hữu thông báo (null với thông báo hệ thống/identity). */
+  eventId?: string | null;
+  /** Người nhận của thông báo — ở phạm vi quản trị đây là người dùng được gửi tới. */
+  recipientUserId?: string;
+  recipientEmail?: string | null;
+  recipientName?: string | null;
   createdAt: string;
+}
+
+/** Phạm vi dữ liệu backend trả cho màn hình quản trị (theo quyền của người gọi). */
+export type NotificationAdminScope = 'personal' | 'organization' | 'system';
+
+export function notificationScopeLabel(scope: string | undefined): string {
+  switch (scope) {
+    case 'system':
+      return 'Toàn hệ thống';
+    case 'organization':
+      return 'Sự kiện của tổ chức';
+    default:
+      return 'Tài khoản hiện tại';
+  }
 }
 
 export interface NotificationStats {
@@ -113,6 +133,8 @@ export interface NotificationStats {
   unreadCount: number;
   sentCount: number;
   failedCount: number;
+  /** Phạm vi backend áp dụng cho các số này — cùng phạm vi với danh sách. */
+  scope?: NotificationAdminScope | string;
   byType: Record<string, number>;
   byStatus: Record<string, number>;
 }

@@ -15,7 +15,7 @@
 # ---------------------------------------------------------------------------
 # Stage SDK: restore (layer cache) + publish
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.402 AS build
 WORKDIR /src
 
 # Layer 1 — chỉ copy các file *.csproj, giữ nguyên cây thư mục để
@@ -68,7 +68,7 @@ RUN for app in api ticket-issuance; do \
 # ---------------------------------------------------------------------------
 # Stage runtime — image ASP.NET nhỏ nhất phù hợp (net10.0), chạy non-root
 # ---------------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS api-runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS api-runtime
 WORKDIR /app
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA
@@ -109,7 +109,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 ENTRYPOINT ["dotnet", "Ticketing.Api.dll"]
 
 # The worker image is an explicit target; keep it before the API's default target.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS ticket-issuance-worker
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS ticket-issuance-worker
 WORKDIR /app
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.revision=$GIT_SHA

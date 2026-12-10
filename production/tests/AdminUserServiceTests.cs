@@ -260,6 +260,39 @@ public class AdminUserServiceTests
     }
 
     [Fact]
+    public async Task ConfirmEmailManually_UnconfirmedDisabledUser_ActivatesAndConfirmsEmail()
+    {
+        var id = _store.Seed(Guid.NewGuid(), "disabled", email: "pending@example.com", emailConfirmed: false).Id;
+
+        var confirmed = await _svc.ConfirmEmailManuallyAsync(id, Guid.NewGuid());
+
+        Assert.True(confirmed.EmailConfirmed);
+        Assert.Equal("active", confirmed.Status);
+        Assert.Contains(id, _cache.Invalidated);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailManually_AlreadyConfirmedUser_IsIdempotent()
+    {
+        var id = _store.Seed(Guid.NewGuid(), "active", email: "done@example.com", emailConfirmed: true).Id;
+        var before = _store.Get(id)!;
+
+        var confirmed = await _svc.ConfirmEmailManuallyAsync(id, Guid.NewGuid());
+
+        Assert.True(confirmed.EmailConfirmed);
+        Assert.Equal(before.RowVersion, confirmed.RowVersion);
+        Assert.DoesNotContain(id, _cache.Invalidated);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailManually_BannedUser_ThrowsConflict()
+    {
+        var id = _store.Seed(Guid.NewGuid(), "banned", email: "banned@example.com", emailConfirmed: false).Id;
+
+        await Assert.ThrowsAsync<ConflictException>(() => _svc.ConfirmEmailManuallyAsync(id, Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task RevokeSessions_RemovesAllSessions()
     {
         var id = NewUser();

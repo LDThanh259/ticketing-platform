@@ -69,6 +69,8 @@ public static class NotificationModuleExtensions
         services.AddScoped<ITemplateRenderingService, TemplateRenderingService>();
         services.AddScoped<IUserPreferenceService, UserPreferenceService>();
         services.AddScoped<INotificationService, NotificationService>();
+        // Phạm vi đọc của màn hình quản trị dùng chung cho list + stats.
+        services.AddScoped<NotificationAdminScopeService>();
         services.AddScoped<NotificationDataSeeder>();
         services.AddOutboxConsumer<IdentityAccountEmailConsumer>("identity.email_confirmation_requested");
         services.AddOutboxConsumer<IdentityPasswordResetEmailConsumer>("identity.password_reset_requested");

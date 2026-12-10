@@ -58,7 +58,9 @@ class WorkflowGateTests(unittest.TestCase):
             if name == "changes":
                 result[name] = {"result": "success", "outputs": {
                     "backend": str(backend).lower(), "frontend": str(frontend).lower(),
-                    "integration": str(backend).lower()}}
+                    "integration": str(backend).lower(),
+                    "nuget_audit": "false", "npm_audit": "false", "sbom_syft": "false",
+                    "trivy_filesystem": "false", "trivy_images": "false"}}
             elif name == "verify-integration":
                 result[name] = {"result": "success" if backend else "skipped"}
             elif name == "verify-frontend":
@@ -138,10 +140,33 @@ class WorkflowGateTests(unittest.TestCase):
     def test_backend_image_scans_are_gated_but_frontend_scan_is_retained(self):
         publish = self.ci["publish-images"]
         for component in ("api", "worker", "qr_key_init"):
-            self.assertIn(f"- name: Scan {component} image\n        if: needs.changes.outputs.backend == 'true'", publish)
-        self.assertIn("- name: Scan frontend image\n        uses:", publish)
+            self.assertIn(
+                f"- name: Scan {component} image\n"
+                "        if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.trivy_images == 'true'",
+                publish)
+        self.assertIn(
+            "- name: Scan frontend image\n"
+            "        if: needs.changes.outputs.trivy_images == 'true'\n"
+            "        uses:",
+            publish)
         self.assertIn("scripts/frontend-runtime.py restore", publish)
         self.assertIn("scripts/frontend-runtime.py publish", publish)
+
+    def test_every_scan_step_is_gated_by_repo_security_config(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for step, flag in (
+            ("Audit NuGet dependencies", "nuget_audit"),
+            ("Audit frontend dependencies", "npm_audit"),
+            ("Generate SBOM with Syft", "sbom_syft"),
+            ("Run Trivy filesystem scan", "trivy_filesystem"),
+        ):
+            self.assertIn(f"- name: {step}\n        if: needs.changes.outputs.{flag} == 'true'", ci)
+        for output in ("backend", "frontend", "integration", "nuget_audit", "npm_audit",
+                       "sbom_syft", "trivy_filesystem", "trivy_images"):
+            self.assertIn(f"{output}: ${{{{ steps.scope.outputs.{output} }}}}", ci)
+        action = (ROOT / ".github/actions/ci-changes/action.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 scripts/ci-security.py", action)
+        self.assertIn("test_ci_security.py", action)
 
     def test_deploy_still_requires_successful_publish_release_branch_and_opt_in(self):
         expression = condition(self.ci["deploy-vps-compose"])

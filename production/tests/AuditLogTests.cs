@@ -82,6 +82,20 @@ public class AuditLogTests
     }
 
     [Fact]
+    public async Task ConfirmEmailManually_WritesAuditEntry_WithActor()
+    {
+        var target = _store.Seed(Guid.NewGuid(), "disabled", email: "pending@example.com", emailConfirmed: false).Id;
+        var actor = Guid.NewGuid();
+
+        await _admin.ConfirmEmailManuallyAsync(target, actor);
+
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal("user.confirm_email", entry.Action);
+        Assert.Equal(actor, entry.ActorUserId);
+        Assert.Equal(target.ToString("N"), entry.TargetId);
+    }
+
+    [Fact]
     public async Task Enable_AfterDisable_WritesEnableAuditEntry()
     {
         var target = NewUser();

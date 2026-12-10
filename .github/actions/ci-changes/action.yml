@@ -10,6 +10,21 @@ outputs:
   integration:
     description: Whether the full backend integration stack is required.
     value: ${{ steps.scope.outputs.integration }}
+  nuget_audit:
+    description: Whether the NuGet vulnerability audit runs (from .github/ci-security.yml).
+    value: ${{ steps.security.outputs.nuget_audit }}
+  npm_audit:
+    description: Whether the npm vulnerability audit runs (from .github/ci-security.yml).
+    value: ${{ steps.security.outputs.npm_audit }}
+  sbom_syft:
+    description: Whether Syft generates an SBOM (from .github/ci-security.yml).
+    value: ${{ steps.security.outputs.sbom_syft }}
+  trivy_filesystem:
+    description: Whether Trivy scans the filesystem (from .github/ci-security.yml).
+    value: ${{ steps.security.outputs.trivy_filesystem }}
+  trivy_images:
+    description: Whether Trivy scans runtime images before publish (from .github/ci-security.yml).
+    value: ${{ steps.security.outputs.trivy_images }}
 runs:
   using: composite
   steps:
@@ -17,6 +32,7 @@ runs:
       shell: bash
       run: |
         python3 -m unittest discover -s scripts/tests -p test_ci_changes.py -v
+        python3 -m unittest discover -s scripts/tests -p test_ci_security.py -v
         python3 -m unittest discover -s scripts/tests -p test_ci_workflows.py -v
         python3 -m unittest discover -s scripts/tests -p test_runtime_images.py -v
         python3 -m unittest discover -s scripts/tests -p test_frontend_runtime.py -v
@@ -25,3 +41,7 @@ runs:
       id: scope
       shell: bash
       run: python3 scripts/ci-changes.py
+    - name: Read vulnerability scan configuration
+      id: security
+      shell: bash
+      run: python3 scripts/ci-security.py
