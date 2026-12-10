@@ -23,6 +23,7 @@ using Ticketing.Identity.Infrastructure.Import;
 using Ticketing.Identity.Infrastructure.Persistence;
 using Ticketing.Identity.Infrastructure.Persistence.Auth;
 using Ticketing.Infrastructure.Auditing;
+using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Identity;
 
@@ -298,11 +299,14 @@ public static class IdentityModuleExtensions
                 configuration,
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
                 sp.GetRequiredService<IAuditLogService>()));
-            services.AddSingleton<IUserAdminService>(sp => new PostgresUserAdminService(
+            services.AddScoped<IUserAdminService>(sp => new PostgresUserAdminService(
                 configuration,
                 sp.GetRequiredService<ISessionStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
-                sp.GetRequiredService<IAuditLogService>()));
+                sp.GetRequiredService<IAuditLogService>(),
+                sp.GetRequiredService<UserManager<ApplicationUser>>(),
+                sp.GetRequiredService<AuthDbContext>(),
+                sp.GetRequiredService<IOutboxRepository>()));
             services.AddDbContext<IdentityDbContext>(db =>
             {
                 db.UseNpgsql(postgresConnection, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "identity"));

@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldOff,
   UserRound,
+  UserRoundPlus,
   UserRoundX,
   UserRoundCheck,
   DoorOpen,
@@ -27,7 +28,7 @@ export interface UserDto {
   id: string;
   email: string;
   displayName: string;
-  status: 'active' | 'locked' | 'banned' | 'disabled';
+  status: 'active' | 'locked' | 'banned' | 'disabled' | 'pending';
   lockedUntil?: string;
   lastLoginAt?: string;
   failedLoginCount: number;
@@ -63,9 +64,10 @@ const STATUS_META: Record<string, { tone: Tone; label: string } | undefined> = {
   locked: { tone: 'warning', label: 'Tạm khóa' },
   banned: { tone: 'danger', label: 'Bị cấm' },
   disabled: { tone: 'neutral', label: 'Đã vô hiệu hóa' },
+  pending: { tone: 'warning', label: 'Chờ xác thực email' },
 };
 
-type ActionModal = 'details' | 'edit' | 'lock' | 'ban' | 'disable' | 'assignments';
+type ActionModal = 'details' | 'create' | 'edit' | 'lock' | 'ban' | 'disable' | 'assignments';
 
 /**
  * Phản hồi inline cho thân modal. Trước đây trang dùng alert() (chặn luồng,
@@ -121,6 +123,10 @@ export function UsersPage() {
   const [reason, setReason] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editEmail, setEditEmail] = useState('');
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createDisplayName, setCreateDisplayName] = useState('');
+  const [createEmail, setCreateEmail] = useState('');
+  const [createPassword, setCreatePassword] = useState('');
 
   // Assignments
   const [userRoles, setUserRoles] = useState<UserRoleAssignment[]>([]);
@@ -224,9 +230,19 @@ export function UsersPage() {
   const closeModal = useCallback(() => {
     setActiveModal(null);
     resetActionForm();
+    setCreatePassword('');
     setError(null);
     setNotice(null);
   }, [resetActionForm]);
+
+  const openCreateUserModal = useCallback(() => {
+    setCreateDisplayName('');
+    setCreateEmail('');
+    setCreatePassword('');
+    setError(null);
+    setNotice(null);
+    setActiveModal('create');
+  }, []);
 
   const openActionModal = useCallback(
     (modal: ActionModal, user: UserDto) => {
@@ -297,6 +313,33 @@ export function UsersPage() {
       setError(
         'Không tải được phân quyền: ' + (err instanceof Error ? err.message : 'lỗi không xác định')
       );
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creatingUser) return;
+    setCreatingUser(true);
+    try {
+      const created = await apiFetch<UserDto>('/api/v1/identity/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: createEmail.trim(),
+          password: createPassword,
+          displayName: createDisplayName.trim() || null,
+        }),
+      });
+      setCreatePassword('');
+      setActiveModal(null);
+      setNotice(
+        `Đã tạo người dùng ${created.email}. Tài khoản đang chờ xác thực email được gửi tới người dùng.`
+      );
+      resetActionForm();
+      loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tạo được người dùng');
+    } finally {
+      setCreatingUser(false);
     }
   };
 
@@ -594,10 +637,19 @@ export function UsersPage() {
           </h1>
           <p className="page-subtitle">Quản lý tài khoản, trạng thái và quyền truy cập.</p>
         </div>
-        <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
-          <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
-          {loading ? 'Đang tải…' : 'Làm mới'}
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={openCreateUserModal}
+          >
+            <UserRoundPlus className="t-ic t-ic-s" aria-hidden="true" /> Thêm người dùng
+          </button>
+          <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
+            <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
+            {loading ? 'Đang tải…' : 'Làm mới'}
+          </button>
+        </div>
       </div>
 
       <div className="t-kpis">
@@ -644,15 +696,20 @@ export function UsersPage() {
               khoản
             </div>
           </div>
-          <button
-            className="btn btn-secondary"
-            type="button"
-            onClick={loadUsers}
-            disabled={loading}
-          >
-            <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
-            {loading ? 'Đang tải…' : 'Làm mới'}
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn btn-primary" type="button" onClick={openCreateUserModal}>
+              <UserRoundPlus className="t-ic t-ic-s" aria-hidden="true" /> Thêm người dùng
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={loadUsers}
+              disabled={loading}
+            >
+              <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
+              {loading ? 'Đang tải…' : 'Làm mới'}
+            </button>
+          </div>
         </div>
         <div className="t-filters">
           <div className="t-fcell">
@@ -870,6 +927,57 @@ export function UsersPage() {
             )}
           </dl>
         )}
+      </Modal>
+
+      {/* Create User Modal */}
+      <Modal
+        open={activeModal === 'create'}
+        onClose={closeModal}
+        title="Thêm người dùng mới"
+        description="Tài khoản mới sẽ ở trạng thái chờ xác thực email."
+        size="form"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="users-create-form"
+              className="btn btn-primary"
+              disabled={creatingUser}
+            >
+              {creatingUser ? 'Đang tạo…' : 'Tạo người dùng'}
+            </button>
+          </>
+        }
+      >
+        <form id="users-create-form" onSubmit={handleCreateUser} autoComplete="off">
+          <InlineFeedback error={error} notice={notice} />
+          <InputField
+            label="Địa chỉ email"
+            type="email"
+            value={createEmail}
+            onChange={(e) => setCreateEmail(e.target.value)}
+            required
+            autoComplete="off"
+          />
+          <InputField
+            label="Tên hiển thị (không bắt buộc)"
+            value={createDisplayName}
+            onChange={(e) => setCreateDisplayName(e.target.value)}
+          />
+          <InputField
+            label="Mật khẩu tạm"
+            type="password"
+            value={createPassword}
+            onChange={(e) => setCreatePassword(e.target.value)}
+            required
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="Ít nhất 8 ký tự, gồm chữ số và ký tự đặc biệt"
+          />
+        </form>
       </Modal>
 
       {/* Edit User Modal */}
