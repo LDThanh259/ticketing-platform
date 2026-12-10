@@ -81,6 +81,10 @@ public static class NotificationFallbackDefaults
             ("Yêu cầu khôi phục mật khẩu", "Chào {{Username}}, mã xác thực khôi phục mật khẩu của bạn là: {{OtpCode}}. Vui lòng không cung cấp mã này cho bất kỳ ai.")
         },
         {
+            NotificationTemplateConstants.AccountActivatedManually,
+            ("Tài khoản đã được kích hoạt", "Chào {{Username}}, tài khoản gắn với email {{Email}} đã được kích hoạt và bạn có thể đăng nhập ngay.")
+        },
+        {
             NotificationTemplateConstants.PaymentCompleted,
             ("Thanh toán thành công", "Giao dịch {{TransactionId}} thanh toán cho gói {{PackageName}} số tiền {{Amount}} VND đã hoàn tất thành công.")
         },

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
+using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure.Persistence.Auth;
 using Ticketing.Infrastructure.Outbox;
@@ -42,17 +43,20 @@ public sealed class InMemoryUserAdminService : IUserAdminService
     private readonly ISessionStore _sessions;
     private readonly Lazy<IPermissionCache>? _cache;
     private readonly IAuditLogService? _audit;
+    private readonly IOutboxRepository? _outbox;
 
     public InMemoryUserAdminService(
         InMemoryUserStore store,
         ISessionStore sessions,
         Lazy<IPermissionCache>? cache = null,
-        IAuditLogService? audit = null)
+        IAuditLogService? audit = null,
+        IOutboxRepository? outbox = null)
     {
         _store = store;
         _sessions = sessions;
         _cache = cache;
         _audit = audit;
+        _outbox = outbox;
     }
 
     public async Task<UserDto> CreateByAdminAsync(
@@ -277,12 +281,12 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         return Task.FromResult(ToDto(updated));
     }
 
-    public Task<UserDto> ConfirmEmailManuallyAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    public async Task<UserDto> ConfirmEmailManuallyAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         var row = RequireUser(id);
         if (row.EmailConfirmed)
         {
-            return Task.FromResult(ToDto(row));
+            return ToDto(row);
         }
 
         if (row.Status == "banned")
@@ -293,13 +297,32 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         var updated = _store.Update(id, current => current with
         {
             EmailConfirmed = true,
-            Status = current.Status is "disabled" or "locked" ? "active" : current.Status,
-            LockedUntil = current.Status is "disabled" or "locked" ? null : current.LockedUntil,
-            LockReason = current.Status is "disabled" or "locked" ? null : current.LockReason
+            Status = current.Status is "disabled" or "locked" or "pending" ? "active" : current.Status,
+            LockedUntil = current.Status is "disabled" or "locked" or "pending" ? null : current.LockedUntil,
+            LockReason = current.Status is "disabled" or "locked" or "pending" ? null : current.LockReason
         });
         _cache?.Value.InvalidateUserAsync(id);
-        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.confirm_email", id), cancellationToken);
-        return Task.FromResult(ToDto(updated));
+        if (_outbox is not null && !string.IsNullOrWhiteSpace(updated.Email))
+        {
+            await _outbox.WriteAsync(
+                "identity.user",
+                updated.Id.ToString("D"),
+                IdentityEventTypes.AccountActivatedManually,
+                new
+                {
+                    userId = updated.Id,
+                    email = updated.Email,
+                    displayName = updated.DisplayName
+                },
+                cancellationToken);
+        }
+
+        if (_audit is not null)
+        {
+            await _audit.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.confirm_email", id), cancellationToken);
+        }
+
+        return ToDto(updated);
     }
 
     public async Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
@@ -835,9 +858,9 @@ public sealed class PostgresUserAdminService(
             """
             UPDATE identity.users
             SET email_confirmed = true,
-                status = CASE WHEN status IN ('disabled', 'locked') THEN 'active' ELSE status END,
-                lockout_end = CASE WHEN status IN ('disabled', 'locked') THEN NULL ELSE lockout_end END,
-                lock_reason = CASE WHEN status IN ('disabled', 'locked') THEN NULL ELSE lock_reason END,
+                status = CASE WHEN status IN ('disabled', 'locked', 'pending') THEN 'active' ELSE status END,
+                lockout_end = CASE WHEN status IN ('disabled', 'locked', 'pending') THEN NULL ELSE lockout_end END,
+                lock_reason = CASE WHEN status IN ('disabled', 'locked', 'pending') THEN NULL ELSE lock_reason END,
                 updated_at = now(),
                 row_version = row_version + 1
             WHERE id = @id AND email_confirmed = false AND status <> 'banned';
@@ -845,6 +868,27 @@ public sealed class PostgresUserAdminService(
             connection, transaction);
         cmd.Parameters.AddWithValue("id", id);
         var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && outbox is not null)
+        {
+            var updated = await GetUserOrNullAsync(connection, id, cancellationToken);
+            if (updated is not null && !string.IsNullOrWhiteSpace(updated.Email))
+            {
+                await outbox.WriteAsync(
+                    "identity.user",
+                    id.ToString("D"),
+                    IdentityEventTypes.AccountActivatedManually,
+                    new
+                    {
+                        userId = id,
+                        email = updated.Email,
+                        displayName = updated.DisplayName
+                    },
+                    connection,
+                    transaction,
+                    cancellationToken);
+            }
+        }
+
         if (affected > 0 && audit is not null)
         {
             await audit.WriteInTransactionAsync(

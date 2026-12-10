@@ -73,6 +73,8 @@ public static class NotificationModuleExtensions
         services.AddScoped<NotificationAdminScopeService>();
         services.AddScoped<NotificationDataSeeder>();
         services.AddOutboxConsumer<IdentityAccountEmailConsumer>("identity.email_confirmation_requested");
+        services.AddOutboxConsumer<IdentityAccountActivatedManuallyEmailConsumer>(
+            IdentityEventTypes.AccountActivatedManually);
         services.AddOutboxConsumer<IdentityPasswordResetEmailConsumer>("identity.password_reset_requested");
         services.AddOutboxConsumer<IdentityPasswordChangedEmailConsumer>("identity.password_changed");
 

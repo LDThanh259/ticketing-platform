@@ -11,6 +11,7 @@ public static class NotificationTemplateConstants
     public const string IdentityRegistration = "IDENTITY_REGISTRATION";
     public const string IdentityForgotPassword = "IDENTITY_FORGOT_PASSWORD";
     public const string ChangePasswordSuccess = "ChangePasswordSuccess";
+    public const string AccountActivatedManually = "identity.account_activated_manually";
 
     // Listing (RentUp)
     public const string ListingCreated = "ListingCreated";
