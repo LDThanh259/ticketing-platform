@@ -27,6 +27,7 @@ public static class SeedCatalog
     public static IReadOnlyList<SeedPermission> Permissions { get; } =
     [
         new SeedPermission("identity.users.read.global", "identity", "global", "Read any user."),
+        new SeedPermission("identity.users.create.global", "identity", "global", "Create any user."),
         new SeedPermission("identity.users.read.org", "identity", "organization", "Read users in own organization."),
         new SeedPermission("identity.users.update.global", "identity", "global", "Update any user profile."),
         new SeedPermission("identity.users.update.org", "identity", "organization", "Update users in own organization."),
@@ -114,6 +115,7 @@ public static class SeedCatalog
             ["admin"] =
             [
                 "identity.users.read.global",
+                "identity.users.create.global",
                 "identity.users.update.global",
                 "identity.users.lock.global",
                 "identity.users.ban.global",

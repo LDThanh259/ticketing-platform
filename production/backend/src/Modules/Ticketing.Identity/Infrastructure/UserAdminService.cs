@@ -1,4 +1,10 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
+using Ticketing.Identity.Application;
+using Ticketing.Identity.Infrastructure.Persistence.Auth;
+using Ticketing.Infrastructure.Outbox;
 
 namespace Ticketing.Identity.Infrastructure;
 
@@ -14,6 +20,7 @@ namespace Ticketing.Identity.Infrastructure;
 /// </summary>
 public interface IUserAdminService
 {
+    Task<UserDto> CreateByAdminAsync(string email, string password, string? displayName, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken cancellationToken = default);
     Task<UserSearchResult> SearchAsync(string query, string status, string sort, bool descending, int page, int pageSize, CancellationToken cancellationToken = default);
@@ -46,6 +53,45 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         _sessions = sessions;
         _cache = cache;
         _audit = audit;
+    }
+
+    public async Task<UserDto> CreateByAdminAsync(
+        string email,
+        string password,
+        string? displayName,
+        Guid actorUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedEmail = (email ?? string.Empty).Trim().ToLowerInvariant();
+        if (!IsValidEmail(normalizedEmail) || !IsStrongEnough(password))
+        {
+            throw new ValidationException(BusinessErrorCodes.ValidationError, "Email or password is invalid.");
+        }
+
+        InMemoryUserStore.UserRow created;
+        lock (_store)
+        {
+            if (_store.Users.Values.Any(u => string.Equals(u.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ConflictException(BusinessErrorCodes.Conflict, "A user with this email already exists.");
+            }
+
+            created = _store.Seed(
+                Guid.NewGuid(),
+                status: "pending",
+                externalSubject: normalizedEmail,
+                email: normalizedEmail,
+                displayName: DisplayName(normalizedEmail, displayName),
+                emailConfirmed: false);
+            _store.Passwords[created.Id] = password;
+        }
+
+        if (_audit is not null)
+        {
+            await _audit.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.create", created.Id), cancellationToken);
+        }
+
+        return ToDto(created);
     }
 
     public Task<UserDto?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -280,6 +326,34 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         row.Status, row.LockedUntil, row.LockReason, row.BanReason,
         row.FailedLoginCount, row.LastLoginAt, row.CreatedAt, row.UpdatedAt, row.RowVersion,
         row.EmailConfirmed);
+
+    internal static bool IsValidEmail(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 320 || email.Any(char.IsWhiteSpace))
+        {
+            return false;
+        }
+
+        var at = email.IndexOf('@');
+        return at > 0 && at == email.LastIndexOf('@') && at < email.Length - 1 && email[(at + 1)..].Contains('.');
+    }
+
+    internal static bool IsStrongEnough(string? password) =>
+        !string.IsNullOrEmpty(password)
+        && password.Length >= 8
+        && password.Any(char.IsDigit)
+        && password.Any(c => !char.IsLetterOrDigit(c));
+
+    internal static string DisplayName(string email, string? displayName)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            return displayName.Trim();
+        }
+
+        var at = email.IndexOf('@');
+        return at > 0 ? email[..at] : email;
+    }
 }
 
 /// <summary>
@@ -291,7 +365,10 @@ public sealed class PostgresUserAdminService(
     IConfiguration configuration,
     ISessionStore sessions,
     Lazy<IPermissionCache>? cache = null,
-    IAuditLogService? audit = null) : IUserAdminService
+    IAuditLogService? audit = null,
+    UserManager<ApplicationUser>? users = null,
+    AuthDbContext? db = null,
+    IOutboxRepository? outbox = null) : IUserAdminService
 {
     private const string SelectSql =
         """
@@ -306,6 +383,154 @@ public sealed class PostgresUserAdminService(
         AND (@query = '' OR strpos(lower(coalesce(display_name, '')), lower(@query)) > 0
                          OR strpos(lower(coalesce(email, '')), lower(@query)) > 0)
         """;
+
+    /// <summary>
+    /// Tạo người dùng mới từ màn quản trị. Khác luồng đăng ký công khai ở chỗ lỗi
+    /// trùng email/password yếu được trả rõ cho admin (đã có quyền xem danh sách),
+    /// thay vì accepted-result chống dò tài khoản. User vẫn ở trạng thái pending,
+    /// chưa xác thực email, được gán customer role nếu có và nhận email xác thực
+    /// qua outbox trong cùng transaction.
+    /// </summary>
+    public async Task<UserDto> CreateByAdminAsync(
+        string email,
+        string password,
+        string? displayName,
+        Guid actorUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (users is null || db is null || outbox is null)
+        {
+            throw new InvalidOperationException("PostgresUserAdminService is missing its create-user dependencies.");
+        }
+
+        var normalizedEmailInput = (email ?? string.Empty).Trim();
+        var normalizedEmail = users.NormalizeEmail(normalizedEmailInput);
+        if (!InMemoryUserAdminService.IsValidEmail(normalizedEmailInput)
+            || !InMemoryUserAdminService.IsStrongEnough(password))
+        {
+            throw new ValidationException(
+                BusinessErrorCodes.ValidationError,
+                "Email or password is invalid. Password must be at least 8 characters and include a digit and a symbol.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await using (var guard = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@normalized_email, 0));",
+            connection,
+            (NpgsqlTransaction)transaction.GetDbTransaction()))
+        {
+            guard.Parameters.AddWithValue("normalized_email", normalizedEmail);
+            await guard.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        if (await users.Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken))
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "A user with this email already exists.");
+        }
+
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = normalizedEmailInput,
+            NormalizedUserName = users.NormalizeName(normalizedEmailInput),
+            Email = normalizedEmailInput,
+            NormalizedEmail = normalizedEmail,
+            EmailConfirmed = false,
+            LockoutEnabled = true,
+            PasswordResetRequired = false,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+
+        var result = await users.CreateAsync(user, password);
+        if (!result.Succeeded)
+        {
+            if (result.Errors.Any(e => e.Code.Contains("Duplicate", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ConflictException(BusinessErrorCodes.Conflict, "A user with this email already exists.");
+            }
+
+            throw new ValidationException(
+                BusinessErrorCodes.ValidationError,
+                string.Join("; ", result.Errors.Select(e => e.Description)));
+        }
+
+        var resolvedDisplayName = InMemoryUserAdminService.DisplayName(normalizedEmailInput, displayName);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO identity.users (id, user_name, normalized_user_name, email, normalized_email, external_subject, display_name, status, created_at, updated_at)
+            VALUES ({user.Id}, {normalizedEmailInput.ToLowerInvariant()}, {normalizedEmail}, {normalizedEmailInput.ToLowerInvariant()}, {normalizedEmail}, {user.Id.ToString()}, {resolvedDisplayName}, 'pending', now(), now())
+            ON CONFLICT (id) DO UPDATE SET
+                display_name = EXCLUDED.display_name,
+                status = EXCLUDED.status,
+                external_subject = EXCLUDED.external_subject,
+                updated_at = now();
+            """,
+            cancellationToken);
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO identity.user_roles (id, user_id, role_id, org_id, assigned_by, assigned_at, row_version)
+            SELECT gen_random_uuid(), {user.Id}, r.id, NULL, NULL, now(), 1
+            FROM identity.roles r
+            WHERE r.name = 'customer' AND r.scope = 'global'
+            ON CONFLICT DO NOTHING;
+            """,
+            cancellationToken);
+
+        await EnqueueConfirmationAsync(user, transaction, cancellationToken);
+
+        if (audit is not null)
+        {
+            await audit.WriteInTransactionAsync(
+                AuditLogEntry.ForUser(actorUserId, "user.create", user.Id),
+                connection,
+                (NpgsqlTransaction)transaction.GetDbTransaction(),
+                cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return (await GetAsync(user.Id, cancellationToken))!;
+    }
+
+    private async Task EnqueueConfirmationAsync(ApplicationUser user, IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        var token = await users!.GenerateEmailConfirmationTokenAsync(user);
+        var payload = new
+        {
+            userId = user.Id,
+            email = user.Email,
+            token,
+            purpose = "email_confirmation"
+        };
+
+        await outbox!.WriteAsync(
+            "identity.user",
+            user.Id.ToString("D"),
+            "identity.email_confirmation_requested",
+            payload,
+            (NpgsqlConnection)db!.Database.GetDbConnection(),
+            (NpgsqlTransaction)transaction.GetDbTransaction(),
+            cancellationToken);
+
+        var profilePayload = new
+        {
+            userId = user.Id,
+            email = user.Email,
+            phoneNumber = user.PhoneNumber,
+            username = user.UserName
+        };
+
+        await outbox.WriteAsync(
+            "identity.user",
+            user.Id.ToString("D"),
+            AccountService.UserProfileChangedEventType,
+            profilePayload,
+            (NpgsqlConnection)db.Database.GetDbConnection(),
+            (NpgsqlTransaction)transaction.GetDbTransaction(),
+            cancellationToken);
+    }
 
     public async Task<UserSearchResult> SearchAsync(string query, string status, string sort, bool descending, int page, int pageSize, CancellationToken cancellationToken = default)
     {

@@ -595,7 +595,7 @@ public sealed class InMemoryAccountService(
     private readonly ConcurrentDictionary<string, Reset> _resetTokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, string> _mfaSecrets = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> _recoveryCodes = new();
-    private readonly ConcurrentDictionary<Guid, string> _passwords = new();
+    private ConcurrentDictionary<Guid, string> _passwords => store.Passwords;
     private readonly MfaChallengeStore _mfaChallenges = new();
     private readonly object _registerLock = new();
     public ConcurrentBag<object> Outbox { get; } = [];

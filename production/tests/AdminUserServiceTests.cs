@@ -34,6 +34,37 @@ public class AdminUserServiceTests
     }
 
     [Fact]
+    public async Task CreateByAdmin_CreatesPendingUnconfirmedUser_WithPassword()
+    {
+        var created = await _svc.CreateByAdminAsync(" Person@Example.COM ", "Temp!234", " Person ", Guid.NewGuid());
+
+        Assert.Equal("person@example.com", created.Email);
+        Assert.Equal("Person", created.DisplayName);
+        Assert.Equal("pending", created.Status);
+        Assert.False(created.EmailConfirmed);
+        Assert.True(_store.Passwords.TryGetValue(created.Id, out var password));
+        Assert.Equal("Temp!234", password);
+    }
+
+    [Fact]
+    public async Task CreateByAdmin_DuplicateEmail_ThrowsConflict()
+    {
+        await _svc.CreateByAdminAsync("duplicate@example.com", "Temp!234", null, Guid.NewGuid());
+
+        await Assert.ThrowsAsync<ConflictException>(
+            () => _svc.CreateByAdminAsync("DUPLICATE@example.com", "Temp!234", null, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task CreateByAdmin_WeakPasswordOrInvalidEmail_ThrowsValidation()
+    {
+        await Assert.ThrowsAsync<ValidationException>(
+            () => _svc.CreateByAdminAsync("weak@example.com", "weak", null, Guid.NewGuid()));
+        await Assert.ThrowsAsync<ValidationException>(
+            () => _svc.CreateByAdminAsync("not-an-email", "Temp!234", null, Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task Get_ReturnsSeededUser()
     {
         var id = NewUser("sub-1");

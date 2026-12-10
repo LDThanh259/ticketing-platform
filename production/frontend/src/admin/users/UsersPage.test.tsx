@@ -45,9 +45,55 @@ describe('UsersPage', () => {
     vi.clearAllMocks();
     apiFetch.mockImplementation(async (path: string) => {
       if (path.startsWith('/api/v1/identity/users/search?')) return pageResponse(path);
+      if (path === '/api/v1/identity/users') {
+        return {
+          id: 'user-new',
+          email: 'new@example.com',
+          displayName: 'New User',
+          status: 'pending',
+          emailConfirmed: false,
+          failedLoginCount: 0,
+          rowVersion: 1,
+          createdAt: new Date().toISOString(),
+        };
+      }
       if (path.endsWith('/confirm-email')) return {};
       throw new Error(`Unexpected user page request: ${path}`);
     });
+  });
+
+  it('creates a user from the admin modal and reloads the list', async () => {
+    render(<UsersPage />);
+    await screen.findByText('alice1@example.com');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Thêm người dùng' })[0]);
+
+    const dialog = screen.getByRole('dialog', { name: 'Thêm người dùng mới' });
+    fireEvent.change(within(dialog).getByLabelText('Địa chỉ email'), {
+      target: { value: 'new@example.com' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Tên hiển thị (không bắt buộc)'), {
+      target: { value: 'New User' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Mật khẩu tạm'), {
+      target: { value: 'Temp!234' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo người dùng' }));
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'new@example.com',
+          password: 'Temp!234',
+          displayName: 'New User',
+        }),
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Thêm người dùng mới' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/Đã tạo người dùng new@example\.com/)).toBeInTheDocument();
   });
 
   it('requests one page from the API and displays previous/next navigation', async () => {

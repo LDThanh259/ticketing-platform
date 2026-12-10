@@ -32,6 +32,13 @@ public sealed class InMemoryUserStore
     public ConcurrentDictionary<Guid, UserRow> Users { get; } = new();
     public ConcurrentDictionary<string, Guid> UsersBySubject { get; } = new();
 
+    /// <summary>
+    /// Mật khẩu dạng thử nghiệm trong bộ nhớ của tiến trình dev/test, dùng chung
+    /// giữa luồng đăng ký và admin-create để user tạo ở màn quản trị có thể đăng
+    /// nhập ở nhánh InMemory. Không bao giờ serialize trường này ra API.
+    /// </summary>
+    public ConcurrentDictionary<Guid, string> Passwords { get; } = new();
+
     public InMemoryUserStore(InMemoryRbacStore rbac) => _rbac = rbac;
 
     public UserRow? Get(Guid userId) => Users.TryGetValue(userId, out var row) ? row : null;

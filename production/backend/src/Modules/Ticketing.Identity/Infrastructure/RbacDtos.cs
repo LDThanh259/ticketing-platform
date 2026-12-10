@@ -32,6 +32,8 @@ public sealed record UserDto(
     int FailedLoginCount, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt, int RowVersion,
     bool EmailConfirmed = false);
 
+public sealed record UserCreateRequest(string Email, string Password, string? DisplayName = null);
+
 public sealed record UserUpdateRequest(string? DisplayName, string? Email, int ExpectedRowVersion);
 public sealed record UserSearchResult(
     IReadOnlyList<UserDto> Items, int Matched, int Page, int Total, int Active, int Locked, int Banned);

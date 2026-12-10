@@ -11,6 +11,7 @@ namespace Ticketing.Identity.Api;
 /// Admin user management endpoints. Every action requires a permission at the
 /// global scope (org-scoped user lifecycle is intentionally not exposed yet):
 ///   identity.users.read.global    — list/get
+///   identity.users.create.global  — create user
 ///   identity.users.update.global  — patch + revoke-sessions + confirm-email
 ///   identity.users.lock.global    — lock/unlock
 ///   identity.users.ban.global     — ban/unban/disable/enable
@@ -56,6 +57,19 @@ public class AdminUsersController : ControllerBase
 
         var result = await _users.SearchAsync(query?.Trim() ?? "", status ?? "", sort, descending, page, pageSize, HttpContext.RequestAborted);
         return OkResponse(ApiResponse<UserSearchResult>.Ok(result));
+    }
+
+    [HttpPost]
+    [RequirePermission("identity.users.create.global")]
+    public async Task<IActionResult> Create([FromBody] UserCreateRequest request)
+    {
+        var user = await _users.CreateByAdminAsync(
+            request.Email,
+            request.Password,
+            request.DisplayName,
+            ActorUserId(),
+            HttpContext.RequestAborted);
+        return CreatedAtAction(nameof(Get), new { id = user.Id }, ApiResponse<UserDto>.Ok(user));
     }
 
     [HttpGet("{id:guid}")]
