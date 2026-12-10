@@ -17,7 +17,7 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.3")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -76,6 +76,9 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("ExpiredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -113,6 +116,8 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("EventId");
 
                     b.HasIndex("ExpiredAt");
 
@@ -509,42 +514,36 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
 
                     b.OwnsOne("Ticketing.Notification.Domain.Entities.NotificationContent", "Content", b1 =>
                         {
-                            b1.Property<Guid>("NotificationEntityId")
-                                .HasColumnType("uuid");
+                            b1.Property<Guid>("NotificationEntityId");
 
                             b1.Property<string>("EmailBody")
-                                .HasMaxLength(10000)
-                                .HasColumnType("character varying(10000)");
+                                .HasMaxLength(10000);
 
                             b1.Property<string>("EmailImageUrl")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
+                                .HasMaxLength(1000);
 
                             b1.Property<string>("EmailSubject")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
+                                .HasMaxLength(500);
 
                             b1.Property<string>("PushContent")
-                                .HasMaxLength(2000)
-                                .HasColumnType("character varying(2000)");
+                                .HasMaxLength(2000);
 
                             b1.Property<string>("PushImageUrl")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
+                                .HasMaxLength(1000);
 
                             b1.Property<string>("PushTitle")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
+                                .HasMaxLength(500);
 
                             b1.Property<string>("SmsContent")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
+                                .HasMaxLength(500);
 
                             b1.HasKey("NotificationEntityId");
 
-                            b1.ToTable("Notifications", (string)null);
+                            b1.ToTable("Notifications");
 
-                            b1.ToJson("Content");
+                            b1
+                                .ToJson("Content")
+                                .HasColumnType("jsonb");
 
                             b1.WithOwner()
                                 .HasForeignKey("NotificationEntityId");
@@ -582,42 +581,36 @@ namespace Ticketing.Notification.Infrastructure.Persistence.Migrations
                 {
                     b.OwnsOne("Ticketing.Notification.Domain.Entities.NotificationContent", "Content", b1 =>
                         {
-                            b1.Property<Guid>("ScheduledNotificationId")
-                                .HasColumnType("uuid");
+                            b1.Property<Guid>("ScheduledNotificationId");
 
                             b1.Property<string>("EmailBody")
-                                .HasMaxLength(10000)
-                                .HasColumnType("character varying(10000)");
+                                .HasMaxLength(10000);
 
                             b1.Property<string>("EmailImageUrl")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
+                                .HasMaxLength(1000);
 
                             b1.Property<string>("EmailSubject")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
+                                .HasMaxLength(500);
 
                             b1.Property<string>("PushContent")
-                                .HasMaxLength(2000)
-                                .HasColumnType("character varying(2000)");
+                                .HasMaxLength(2000);
 
                             b1.Property<string>("PushImageUrl")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
+                                .HasMaxLength(1000);
 
                             b1.Property<string>("PushTitle")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
+                                .HasMaxLength(500);
 
                             b1.Property<string>("SmsContent")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
+                                .HasMaxLength(500);
 
                             b1.HasKey("ScheduledNotificationId");
 
-                            b1.ToTable("ScheduledNotifications", (string)null);
+                            b1.ToTable("ScheduledNotifications");
 
-                            b1.ToJson("Content");
+                            b1
+                                .ToJson("Content")
+                                .HasColumnType("jsonb");
 
                             b1.WithOwner()
                                 .HasForeignKey("ScheduledNotificationId");

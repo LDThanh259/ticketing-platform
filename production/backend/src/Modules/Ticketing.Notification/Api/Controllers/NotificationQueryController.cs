@@ -3,12 +3,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Notification.Api.DTOs;
 using Ticketing.Notification.Application.Interfaces;
+using Ticketing.Notification.Application.Services;
 using Ticketing.Notification.Domain.Entities;
 
 namespace Ticketing.Notification.Api.Controllers;
 
 /// <summary>
-/// Query thông báo của user trực tiếp từ DB (bỏ Elasticsearch/read model).
+/// Query thông báo trực tiếp từ DB (bỏ Elasticsearch/read model). Phạm vi do
+/// <see cref="NotificationAdminScopeService"/> quyết định: hộp thư cá nhân mặc
+/// định, thêm event thuộc tổ chức cho BTC, toàn hệ thống cho admin — stats dùng
+/// cùng service để KPI không lệch với danh sách.
 /// </summary>
 [ApiController]
 [Authorize]
@@ -17,13 +21,16 @@ public class NotificationQueryController : ControllerBase
 {
     private readonly INotificationDbContext _context;
     private readonly ICurrentUserContext _currentUser;
+    private readonly NotificationAdminScopeService _scopeService;
 
     public NotificationQueryController(
         INotificationDbContext context,
-        ICurrentUserContext currentUser)
+        ICurrentUserContext currentUser,
+        NotificationAdminScopeService scopeService)
     {
         _context = context;
         _currentUser = currentUser;
+        _scopeService = scopeService;
     }
 
     /// <summary>
@@ -43,9 +50,7 @@ public class NotificationQueryController : ControllerBase
         }
 
         var userId = _currentUser.UserId.Value;
-        var query = _context.Notifications
-            .AsNoTracking()
-            .Where(n => n.UserId == userId);
+        var query = await _scopeService.GetScopedQueryAsync(userId);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -83,6 +88,16 @@ public class NotificationQueryController : ControllerBase
                 Status = n.Status,
                 IsRead = n.IsRead,
                 ActionCode = n.ActionCode,
+                EventId = n.EventId,
+                RecipientUserId = n.UserId,
+                RecipientEmail = _context.NotificationUsers
+                    .Where(u => u.Id == n.UserId)
+                    .Select(u => u.Email)
+                    .FirstOrDefault(),
+                RecipientName = _context.NotificationUsers
+                    .Where(u => u.Id == n.UserId)
+                    .Select(u => u.Username)
+                    .FirstOrDefault(),
                 CreatedAt = n.CreatedAt
             })
             .ToListAsync();

@@ -76,12 +76,22 @@ public class NotificationStatsResponse
     public int UnreadCount { get; set; }
     public int SentCount { get; set; }
     public int FailedCount { get; set; }
+    /// <summary>
+    /// Phạm vi số liệu tuân theo: <c>personal</c> (hộp thư người dùng),
+    /// <c>organization</c> (event thuộc tổ chức của BTC) hoặc <c>system</c>
+    /// (toàn hệ thống, admin). Frontend dùng giá trị này để ghi nhãn KPI cho
+    /// đúng nghĩa thay vì luôn hiển thị "Tài khoản hiện tại".
+    /// </summary>
+    public string Scope { get; set; } = "personal";
     public required Dictionary<string, int> ByType { get; set; }
     public required Dictionary<string, int> ByStatus { get; set; }
 }
 
 /// <summary>
-/// Item dùng cho danh sách thông báo của user (query trực tiếp từ DB).
+/// Item dùng cho danh sách thông báo (query trực tiếp từ DB). Ở phạm vi quản trị
+/// item mang thêm <see cref="EventId"/> và thông tin người nhận để bảng hiển thị
+/// đúng "đã gửi cho ai"; ở hộp thư cá nhân các trường này trùng với chính
+/// người đang đăng nhập.
 /// </summary>
 public class NotificationQueryItem
 {
@@ -93,5 +103,9 @@ public class NotificationQueryItem
     public NotificationStatus Status { get; set; }
     public bool IsRead { get; set; }
     public string? ActionCode { get; set; }
+    public Guid? EventId { get; set; }
+    public Guid RecipientUserId { get; set; }
+    public string? RecipientEmail { get; set; }
+    public string? RecipientName { get; set; }
     public DateTime CreatedAt { get; set; }
 }

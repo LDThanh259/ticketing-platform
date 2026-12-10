@@ -122,7 +122,7 @@ public class NotificationService : INotificationService
         var notification = NotificationEntity.Create(
             dedupKey is null ? Guid.NewGuid() : NotificationDedupKey.ToNotificationId(dedupKey),
             userId, templateId, content, type, data, actionCode, payload, attachments,
-            priority, _dateTime.UtcNow.AddHours(72));
+            priority, _dateTime.UtcNow.AddHours(72), eventId);
 
         _context.Notifications.Add(notification);
         await _context.SaveChangesAsync(cancellationToken);
@@ -221,7 +221,8 @@ public class NotificationService : INotificationService
             notification = NotificationEntity.Create(
                 notificationId, userId, templateId,
                 NotificationContent.CreateForEmail(subject, body),
-                NotificationType.Order, data, priority: NotificationPriority.High);
+                NotificationType.Order, data, priority: NotificationPriority.High,
+                eventId: eventId);
             _context.Notifications.Add(notification);
             await _context.SaveChangesAsync(cancellationToken);
         }
@@ -264,6 +265,43 @@ public class NotificationService : INotificationService
         _context.NotificationLogs.Add(successLog);
         notification.UpdateStatus(NotificationStatus.Sent);
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<NotificationEntity> RecordSentEmailAsync(
+        Guid userId,
+        Guid? templateId,
+        string subject,
+        string body,
+        Dictionary<string, object>? data,
+        NotificationType type,
+        string dedupKey,
+        CancellationToken cancellationToken = default)
+    {
+        var notificationId = NotificationDedupKey.ToNotificationId(dedupKey);
+        var existing = await _context.Notifications
+            .Include(n => n.Logs)
+            .FirstOrDefaultAsync(n => n.Id == notificationId, cancellationToken);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var notification = NotificationEntity.Create(
+            notificationId, userId, templateId,
+            NotificationContent.CreateForEmail(subject, body),
+            type, data, priority: NotificationPriority.Normal);
+        var successLog = notification.AddLog(
+            NotificationChannel.Email, NotificationLogStatus.Success);
+
+        _context.Notifications.Add(notification);
+        _context.NotificationLogs.Add(successLog);
+        notification.UpdateStatus(NotificationStatus.Sent);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        _logger.LogInformation(
+            "Recorded sent email {NotificationId} for user {UserId} with dedup key {DedupKey}.",
+            notification.Id, userId, dedupKey);
+        return notification;
     }
 
     private static bool IsEventSpecificTemplate(NotificationTemplate? template, Guid eventId) =>

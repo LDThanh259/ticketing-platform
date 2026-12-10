@@ -15,6 +15,8 @@ public class NotificationConfiguration : IEntityTypeConfiguration<NotificationEn
 
         builder.Property(n => n.UserId).IsRequired();
         builder.Property(n => n.TemplateId);
+        // Nullable: thông báo hệ thống (identity...) không thuộc event nào.
+        builder.Property(n => n.EventId);
 
         // NotificationContent lưu dạng JSONB (owned entity).
         builder.OwnsOne(n => n.Content, content =>
@@ -54,10 +56,11 @@ public class NotificationConfiguration : IEntityTypeConfiguration<NotificationEn
         builder.Property(n => n.CreatedAt).IsRequired();
         builder.Property(n => n.UpdatedAt);
 
-        // Indexes phục vụ query của user.
+        // Indexes phục vụ query của user và màn hình quản trị theo event.
         builder.HasIndex(n => n.UserId);
         builder.HasIndex(n => n.Status);
         builder.HasIndex(n => new { n.UserId, n.IsRead });
+        builder.HasIndex(n => n.EventId);
         builder.HasIndex(n => n.CreatedAt);
         builder.HasIndex(n => n.ExpiredAt);
 

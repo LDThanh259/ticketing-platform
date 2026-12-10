@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eye, RefreshCw, Search, Send, SlidersHorizontal } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
+import { organizationHeaders } from '../../shared/organizationContext';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
@@ -10,6 +11,7 @@ import { EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   NOTIFICATION_TYPES,
   NOTIFICATION_PRIORITIES,
+  notificationScopeLabel,
   notificationTypeInfo,
   notificationStatusInfo,
   type NotificationQueryItem,
@@ -110,7 +112,9 @@ export function NotificationsPage() {
   const loadStats = useCallback(async () => {
     setStatsLoading(true);
     try {
-      const data = await apiFetch<NotificationStats>('/api/notifications/stats');
+      const data = await apiFetch<NotificationStats>('/api/notifications/stats', {
+        headers: organizationHeaders(),
+      });
       setStats(data);
     } catch {
       setStats(null);
@@ -132,7 +136,8 @@ export function NotificationsPage() {
       if (typeFilter) params.append('type', typeFilter);
 
       const res = await apiFetch<PagedResult<NotificationQueryItem>>(
-        `/api/notifications/query?${params.toString()}`
+        `/api/notifications/query?${params.toString()}`,
+        { headers: organizationHeaders() },
       );
       setItems(res.items);
       setTotalCount(res.totalCount);
@@ -169,7 +174,10 @@ export function NotificationsPage() {
   const markAsRead = async (item: NotificationQueryItem) => {
     if (item.isRead) return;
     try {
-      await apiFetch(`/api/notifications/${item.id}/read`, { method: 'PUT' });
+      await apiFetch(`/api/notifications/${item.id}/read`, {
+        method: 'PUT',
+        headers: organizationHeaders(),
+      });
       loadNotifications();
       loadStats();
     } catch (err) {
@@ -342,6 +350,21 @@ export function NotificationsPage() {
       },
     },
     {
+      key: 'recipient',
+      header: 'Người nhận',
+      render: (n) => (
+        <div>
+          <div>{n.recipientName || n.recipientEmail || '—'}</div>
+          {n.recipientName && n.recipientEmail ? (
+            <div className="ntf-message-content">{n.recipientEmail}</div>
+          ) : null}
+          {n.eventId ? (
+            <div className="ntf-message-content">Event: {n.eventId.slice(0, 8).toUpperCase()}</div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
       key: 'status',
       header: 'Trạng thái',
       render: (n) => {
@@ -442,7 +465,7 @@ export function NotificationsPage() {
         <div className="t-kpi">
           <span className="t-kpi-l">Tổng thông báo</span>
           <strong className="t-kpi-v">{formatStat(stats?.totalNotifications, statsLoading)}</strong>
-          <span className="t-kpi-d">Tài khoản hiện tại</span>
+          <span className="t-kpi-d">{notificationScopeLabel(stats?.scope)}</span>
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Chưa đọc</span>
@@ -819,6 +842,17 @@ export function NotificationsPage() {
               </span>
             </div>
             <p className="whitespace-pre-wrap text-ink">{detail.content || '—'}</p>
+            {(detail.recipientName || detail.recipientEmail || detail.eventId) && (
+              <div className="grid gap-1 text-sm text-ink-muted">
+                {(detail.recipientName || detail.recipientEmail) && (
+                  <div>
+                    Người nhận: {detail.recipientName || detail.recipientEmail}
+                    {detail.recipientName && detail.recipientEmail ? ` (${detail.recipientEmail})` : ''}
+                  </div>
+                )}
+                {detail.eventId && <div>Event: {detail.eventId}</div>}
+              </div>
+            )}
           </div>
         ) : null}
       </Modal>
