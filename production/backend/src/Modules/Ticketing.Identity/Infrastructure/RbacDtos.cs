@@ -29,7 +29,8 @@ public sealed record CreatePermissionRequest(string Key, string Module, string S
 public sealed record UserDto(
     Guid Id, string? ExternalSubject, string? Email, string? DisplayName,
     string Status, DateTime? LockedUntil, string? LockReason, string? BanReason,
-    int FailedLoginCount, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt, int RowVersion);
+    int FailedLoginCount, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt, int RowVersion,
+    bool EmailConfirmed = false);
 
 public sealed record UserUpdateRequest(string? DisplayName, string? Email, int ExpectedRowVersion);
 public sealed record UserSearchResult(

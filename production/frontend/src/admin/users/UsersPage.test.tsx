@@ -12,6 +12,7 @@ const fixtureUsers = Array.from({ length: 22 }, (_, index) => ({
   email: index === 21 ? 'bob@example.com' : `alice${index + 1}@example.com`,
   displayName: index === 21 ? 'Bob' : `Alice ${index + 1}`,
   status: index === 0 ? 'locked' : 'active',
+  emailConfirmed: index !== 1,
   failedLoginCount: index,
   rowVersion: 1,
   createdAt: new Date(Date.UTC(2026, 0, 22 - index)).toISOString(),
@@ -44,6 +45,7 @@ describe('UsersPage', () => {
     vi.clearAllMocks();
     apiFetch.mockImplementation(async (path: string) => {
       if (path.startsWith('/api/v1/identity/users/search?')) return pageResponse(path);
+      if (path.endsWith('/confirm-email')) return {};
       throw new Error(`Unexpected user page request: ${path}`);
     });
   });
@@ -128,6 +130,31 @@ describe('UsersPage', () => {
     expect(screen.getByRole('dialog', { name: 'Cấm tài khoản' }).tagName).toBe('DIALOG');
     fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows manual email activation only for unconfirmed users and calls the admin endpoint', async () => {
+    render(
+      <ConfirmProvider>
+        <UsersPage />
+      </ConfirmProvider>
+    );
+    await screen.findByText('alice2@example.com');
+
+    const pendingRow = screen.getByText('alice2@example.com').closest('tr')!;
+    fireEvent.click(within(pendingRow).getByRole('button', { name: 'Thao tác với Alice 2' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Kích hoạt thủ công' }));
+
+    expect(screen.getByRole('alertdialog', { name: 'Kích hoạt thủ công người dùng?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Kích hoạt thủ công' }));
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/api/v1/identity/users/user-2/confirm-email', {
+        method: 'POST',
+      });
+    });
+
+    const confirmedRow = screen.getByText('alice1@example.com').closest('tr')!;
+    fireEvent.click(within(confirmedRow).getByRole('button', { name: 'Thao tác với Alice 1' }));
+    expect(screen.queryByRole('menuitem', { name: 'Kích hoạt thủ công' })).not.toBeInTheDocument();
   });
 
   it('opens basic record details from existing data without an extra API request', async () => {

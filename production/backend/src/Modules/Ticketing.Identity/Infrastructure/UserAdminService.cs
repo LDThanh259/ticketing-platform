@@ -24,6 +24,7 @@ public interface IUserAdminService
     Task<UserDto> UnbanAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<UserDto> DisableAsync(Guid id, string? reason, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<UserDto> EnableAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
+    Task<UserDto> ConfirmEmailManuallyAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
     Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default);
 }
 
@@ -230,6 +231,31 @@ public sealed class InMemoryUserAdminService : IUserAdminService
         return Task.FromResult(ToDto(updated));
     }
 
+    public Task<UserDto> ConfirmEmailManuallyAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        var row = RequireUser(id);
+        if (row.EmailConfirmed)
+        {
+            return Task.FromResult(ToDto(row));
+        }
+
+        if (row.Status == "banned")
+        {
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Cannot confirm a banned user; unban them first.");
+        }
+
+        var updated = _store.Update(id, current => current with
+        {
+            EmailConfirmed = true,
+            Status = current.Status is "disabled" or "locked" ? "active" : current.Status,
+            LockedUntil = current.Status is "disabled" or "locked" ? null : current.LockedUntil,
+            LockReason = current.Status is "disabled" or "locked" ? null : current.LockReason
+        });
+        _cache?.Value.InvalidateUserAsync(id);
+        _audit?.WriteAsync(AuditLogEntry.ForUser(actorUserId, "user.confirm_email", id), cancellationToken);
+        return Task.FromResult(ToDto(updated));
+    }
+
     public async Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         RequireUser(id);
@@ -252,7 +278,8 @@ public sealed class InMemoryUserAdminService : IUserAdminService
     private static UserDto ToDto(InMemoryUserStore.UserRow row) => new(
         row.Id, row.ExternalSubject, row.Email, row.DisplayName,
         row.Status, row.LockedUntil, row.LockReason, row.BanReason,
-        row.FailedLoginCount, row.LastLoginAt, row.CreatedAt, row.UpdatedAt, row.RowVersion);
+        row.FailedLoginCount, row.LastLoginAt, row.CreatedAt, row.UpdatedAt, row.RowVersion,
+        row.EmailConfirmed);
 }
 
 /// <summary>
@@ -270,7 +297,7 @@ public sealed class PostgresUserAdminService(
         """
         SELECT id, external_subject, email, display_name, status, lockout_end AS locked_until,
                lock_reason, ban_reason, access_failed_count AS failed_login_count, last_login_at,
-               created_at, updated_at, row_version
+               created_at, updated_at, row_version, email_confirmed
         FROM identity.users
         """;
 
@@ -575,6 +602,50 @@ public sealed class PostgresUserAdminService(
         return existing;
     }
 
+    public async Task<UserDto> ConfirmEmailManuallyAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE identity.users
+            SET email_confirmed = true,
+                status = CASE WHEN status IN ('disabled', 'locked') THEN 'active' ELSE status END,
+                lockout_end = CASE WHEN status IN ('disabled', 'locked') THEN NULL ELSE lockout_end END,
+                lock_reason = CASE WHEN status IN ('disabled', 'locked') THEN NULL ELSE lock_reason END,
+                updated_at = now(),
+                row_version = row_version + 1
+            WHERE id = @id AND email_confirmed = false AND status <> 'banned';
+            """,
+            connection, transaction);
+        cmd.Parameters.AddWithValue("id", id);
+        var affected = await cmd.ExecuteNonQueryAsync(cancellationToken);
+        if (affected > 0 && audit is not null)
+        {
+            await audit.WriteInTransactionAsync(
+                AuditLogEntry.ForUser(actorUserId, "user.confirm_email", id),
+                connection, transaction, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        cache?.Value.InvalidateUserAsync(id);
+        if (affected > 0)
+        {
+            return (await GetAsync(id, cancellationToken))!;
+        }
+
+        var existing = await GetAsync(id, cancellationToken)
+            ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
+        if (existing.EmailConfirmed)
+        {
+            return existing;
+        }
+
+        throw new ConflictException(
+            BusinessErrorCodes.Conflict,
+            "Cannot confirm a banned user; unban them first.");
+    }
+
     public async Task<UserDto> RevokeSessionsAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
     {
         var existing = await GetAsync(id, cancellationToken) ?? throw new NotFoundException(BusinessErrorCodes.UserNotFound);
@@ -709,7 +780,8 @@ public sealed class PostgresUserAdminService(
         ReadNullableDateTime(reader, "last_login_at"),
         RbacGuard.Utc(reader.GetDateTime(reader.GetOrdinal("created_at"))),
         RbacGuard.Utc(reader.GetDateTime(reader.GetOrdinal("updated_at"))),
-        reader.GetInt32(reader.GetOrdinal("row_version")));
+        reader.GetInt32(reader.GetOrdinal("row_version")),
+        reader.GetBoolean(reader.GetOrdinal("email_confirmed")));
 
     private static string? ReadNullableString(NpgsqlDataReader reader, string column) =>
         reader.IsDBNull(reader.GetOrdinal(column)) ? null : reader.GetString(reader.GetOrdinal(column));

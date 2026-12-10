@@ -33,6 +33,7 @@ export interface UserDto {
   failedLoginCount: number;
   rowVersion: number;
   createdAt: string;
+  emailConfirmed?: boolean;
 }
 
 export interface UserRoleAssignment {
@@ -414,6 +415,24 @@ export function UsersPage() {
       loadUsers();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kích hoạt thất bại');
+    }
+  };
+
+  const handleConfirmEmailManually = async (user: UserDto) => {
+    if (
+      !(await confirm({
+        title: 'Kích hoạt thủ công người dùng?',
+        description: `Đánh dấu ${user.email} là đã xác thực email và cho phép đăng nhập mà không cần bấm link kích hoạt?`,
+        confirmLabel: 'Kích hoạt thủ công',
+      }))
+    )
+      return;
+    try {
+      await apiFetch(`/api/v1/identity/users/${user.id}/confirm-email`, { method: 'POST' });
+      setNotice(`Đã kích hoạt thủ công ${user.email}`);
+      loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kích hoạt thủ công thất bại');
     }
   };
 
@@ -820,6 +839,10 @@ export function UsersPage() {
               <dd>{selectedUser.email}</dd>
             </div>
             <div>
+              <dt>Xác thực email</dt>
+              <dd>{selectedUser.emailConfirmed ? 'Đã xác thực' : 'Chưa xác thực'}</dd>
+            </div>
+            <div>
               <dt>Trạng thái</dt>
               <dd>{getStatusBadge(selectedUser)}</dd>
             </div>
@@ -1203,6 +1226,19 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundX className="t-ic t-ic-s" aria-hidden="true" /> Vô hiệu hóa
+                </button>
+              )}
+              {actionMenu.user.emailConfirmed === false && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    handleConfirmEmailManually(actionMenu.user);
+                    setActionMenu(null);
+                  }}
+                >
+                  <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Kích hoạt thủ công
                 </button>
               )}
               <button
