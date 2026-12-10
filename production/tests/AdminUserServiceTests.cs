@@ -1,6 +1,8 @@
+using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Core.Exceptions;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Infrastructure.Outbox;
 using Xunit;
 
 public class AdminUserServiceTests
@@ -300,6 +302,47 @@ public class AdminUserServiceTests
         Assert.True(confirmed.EmailConfirmed);
         Assert.Equal("active", confirmed.Status);
         Assert.Contains(id, _cache.Invalidated);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailManually_PendingUser_ActivatesAndConfirmsEmail()
+    {
+        var id = _store.Seed(Guid.NewGuid(), "pending", email: "newuser@example.com", emailConfirmed: false).Id;
+
+        var confirmed = await _svc.ConfirmEmailManuallyAsync(id, Guid.NewGuid());
+
+        Assert.True(confirmed.EmailConfirmed);
+        Assert.Equal("active", confirmed.Status);
+        Assert.Contains(id, _cache.Invalidated);
+    }
+
+    [Fact]
+    public async Task ConfirmEmailManually_PendingUser_EnqueuesAccountActivatedEvent()
+    {
+        var outbox = new InMemoryOutboxRepository();
+        var svc = new InMemoryUserAdminService(
+            _store,
+            _sessions,
+            new Lazy<IPermissionCache>(() => _cache),
+            audit: null,
+            outbox);
+        var id = _store.Seed(
+            Guid.NewGuid(),
+            "pending",
+            email: "notify@example.com",
+            displayName: "Notify User",
+            emailConfirmed: false).Id;
+
+        var confirmed = await svc.ConfirmEmailManuallyAsync(id, Guid.NewGuid());
+        var messages = await outbox.ClaimPendingAsync(10);
+
+        Assert.Equal("active", confirmed.Status);
+        var message = Assert.Single(messages);
+        Assert.Equal(IdentityEventTypes.AccountActivatedManually, message.EventType);
+        Assert.Equal(id.ToString("D"), message.AggregateId);
+        Assert.Contains("notify@example.com", message.PayloadJson);
+        Assert.Contains("Notify User", message.PayloadJson);
+        Assert.DoesNotContain("token", message.PayloadJson, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

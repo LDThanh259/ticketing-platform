@@ -40,6 +40,7 @@ public class NotificationDataSeeder
         await SeedIdentityRegistrationAsync(cancellationToken);
         await SeedIdentityForgotPasswordAsync(cancellationToken);
         await SeedChangePasswordSuccessAsync(cancellationToken);
+        await SeedAccountActivatedManuallyAsync(cancellationToken);
         await SeedPaymentCompletedAsync(cancellationToken);
         await SeedPaymentFailedAsync(cancellationToken);
         await SeedEventDefaultTemplatesAsync(cancellationToken);
@@ -232,6 +233,37 @@ public class NotificationDataSeeder
             language: "vi");
 
         template.UpdateChannelConfig(push: true, email: true, sms: true);
+        _context.NotificationTemplates.Add(template);
+    }
+
+    private async Task SeedAccountActivatedManuallyAsync(CancellationToken cancellationToken)
+    {
+        if (await _context.NotificationTemplates.AnyAsync(
+            t => t.Code == NotificationTemplateConstants.AccountActivatedManually, cancellationToken))
+        {
+            return;
+        }
+
+        var template = NotificationTemplate.Create(
+            NotificationTemplateConstants.AccountActivatedManually,
+            "Tài khoản đã được kích hoạt thủ công");
+        template.AddVersion(
+            pushTitle: "Tài khoản đã được kích hoạt",
+            pushContent: "Tài khoản gắn với email {{Email}} đã được kích hoạt và bạn có thể đăng nhập ngay.",
+            pushImageUrl: string.Empty,
+            emailSubject: "Tài khoản của bạn đã được kích hoạt - RentUp",
+            emailHtmlContent: @"
+                <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;'>
+                    <h2 style='color: #2D3E50;'>Xin chào {{Username}}!</h2>
+                    <p>Tài khoản gắn với email <b>{{Email}}</b> đã được kích hoạt và bạn có thể đăng nhập ngay.</p>
+                    <p>Nếu bạn không yêu cầu thao tác này, vui lòng liên hệ bộ phận hỗ trợ.</p>
+                </div>",
+            emailInlineImageUrl: string.Empty,
+            smsTextContent: "Tai khoan RentUp gắn với email {{Email}} da duoc kich hoat va ban co the dang nhap ngay.",
+            variables: ["Username", "Email"],
+            language: "vi");
+
+        template.UpdateChannelConfig(push: false, email: true, sms: false);
         _context.NotificationTemplates.Add(template);
     }
 

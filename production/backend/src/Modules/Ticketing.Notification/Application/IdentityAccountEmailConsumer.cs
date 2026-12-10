@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Core.Resources;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Notification.Application.Interfaces;
@@ -74,6 +75,69 @@ public sealed class IdentityAccountEmailConsumer(
             $"identity-email-confirmation:{message.Id:N}",
             ct);
         logger.LogInformation("Queued identity confirmation email for user {UserId}.", evt.UserId);
+    }
+}
+
+public sealed class IdentityAccountActivatedManuallyEmailConsumer(
+    IEmailService email,
+    INotificationTemplateResolver templateResolver,
+    ITemplateRenderingService templateRendering,
+    INotificationService notifications,
+    ILogger<IdentityAccountActivatedManuallyEmailConsumer> logger) : IOutboxMessageConsumer
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public string EventType => IdentityEventTypes.AccountActivatedManually;
+
+    public string ConsumerName => "notification:identity-account-activated-manually";
+
+    public async Task HandleAsync(OutboxMessage message, CancellationToken ct)
+    {
+        var evt = JsonSerializer.Deserialize<IdentityAccountActivatedManuallyPayload>(message.PayloadJson, JsonOptions)
+            ?? throw new InvalidOperationException($"Cannot deserialize account activated payload from message {message.Id}.");
+        if (string.IsNullOrWhiteSpace(evt.Email))
+        {
+            logger.LogWarning("Account activated event {MessageId} has no recipient email; skipping.", message.Id);
+            return;
+        }
+
+        var resolution = await templateResolver.ResolveAsync(
+            NotificationTemplateConstants.AccountActivatedManually, eventId: null, ct);
+        if (resolution.Suppressed || resolution.Template is { IsEmailEnabled: false })
+        {
+            logger.LogInformation("Account activated email is disabled by notification configuration.");
+            return;
+        }
+
+        var data = new Dictionary<string, object>
+        {
+            ["Username"] = string.IsNullOrWhiteSpace(evt.DisplayName) ? evt.Email : evt.DisplayName,
+            ["Email"] = evt.Email
+        };
+        var content = resolution.Template is { } template
+            ? await templateRendering.RenderAsync(template, data)
+            : null;
+
+        var subject = content?.EmailSubject ?? "Tài khoản của bạn đã được kích hoạt";
+        var body = content?.EmailBody
+            ?? $"Chào bạn,\n\nTài khoản gắn với email {evt.Email} đã được kích hoạt và bạn có thể đăng nhập ngay. Nếu bạn không yêu cầu thao tác này, hãy liên hệ bộ phận hỗ trợ.";
+        await email.SendEmailAsync(
+            evt.Email,
+            subject,
+            body,
+            idempotencyKey: EmailIdempotencyKey.ForMessage(ConsumerName, message.Id),
+            cancellationToken: ct);
+
+        await notifications.RecordSentEmailAsync(
+            evt.UserId,
+            resolution.Template?.Id,
+            subject,
+            body,
+            data,
+            NotificationType.Security,
+            $"identity-account-activated-manually:{message.Id:N}",
+            ct);
+        logger.LogInformation("Queued account activated email for user {UserId}.", evt.UserId);
     }
 }
 
@@ -217,3 +281,4 @@ file static class IdentityEmailConsumerHelpers
 
 public sealed record IdentityEmailPayload(Guid UserId, string Email, string Token, string Purpose);
 public sealed record IdentityPasswordChangedPayload(Guid UserId, string Email, string? Username, DateTime TimeUtc);
+public sealed record IdentityAccountActivatedManuallyPayload(Guid UserId, string Email, string? DisplayName);

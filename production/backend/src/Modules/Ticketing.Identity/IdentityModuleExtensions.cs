@@ -252,7 +252,8 @@ public static class IdentityModuleExtensions
                 sp.GetRequiredService<InMemoryUserStore>(),
                 sp.GetRequiredService<ISessionStore>(),
                 new Lazy<IPermissionCache>(() => sp.GetRequiredService<IPermissionCache>()),
-                sp.GetRequiredService<IAuditLogService>()));
+                sp.GetRequiredService<IAuditLogService>(),
+                sp.GetService<IOutboxRepository>()));
             services.AddSingleton<ICutoverStateStore, InMemoryCutoverStateStore>();
             services.AddSingleton<IIdentitySeeder>(sp => new InMemoryIdentitySeeder(
                 sp.GetRequiredService<InMemoryRbacStore>(),

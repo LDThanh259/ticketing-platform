@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Ticketing.Core.Contracts.IntegrationEvents;
 using Ticketing.Infrastructure.Outbox;
 using Ticketing.Notification.Application;
 using Ticketing.Notification.Application.Interfaces;
@@ -74,6 +75,30 @@ public sealed class NotificationIdentityEmailConsumerTests
         Assert.Equal(userId, notifications.RecordedUserId);
         Assert.DoesNotContain("reset token", notifications.RecordedBody, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("reset token", notifications.RecordedData["ResetLink"].ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AccountActivatedManuallyConsumer_SendsActivationNoticeAndRecordsIt()
+    {
+        var email = new RecordingEmailService();
+        var notifications = new RecordingNotificationService();
+        var userId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+        var message = Message(
+            IdentityEventTypes.AccountActivatedManually,
+            $$"""{"userId":"{{userId}}","email":"c@example.test","displayName":"C User"}""");
+
+        var consumer = new IdentityAccountActivatedManuallyEmailConsumer(
+            email, new EmptyTemplateResolver(), new UnusedTemplateRenderer(), notifications,
+            NullLogger<IdentityAccountActivatedManuallyEmailConsumer>.Instance);
+
+        await consumer.HandleAsync(message, CancellationToken.None);
+
+        Assert.Equal("c@example.test", email.To);
+        Assert.Contains("đã được kích hoạt", email.Body);
+        Assert.Equal(userId, notifications.RecordedUserId);
+        Assert.Equal($"identity-account-activated-manually:{message.Id:N}", notifications.RecordedDedupKey);
+        Assert.Equal("C User", notifications.RecordedData["Username"].ToString());
+        Assert.Equal("c@example.test", notifications.RecordedData["Email"].ToString());
     }
 
     private static OutboxMessage Message(string eventType, string payload) =>
