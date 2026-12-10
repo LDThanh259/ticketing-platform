@@ -51,9 +51,7 @@ public sealed class IdentityConsolidationPhase2Tests
     {
         var email = $"banned-{Guid.NewGuid():N}@example.test";
         var user = _userStore.Seed(Guid.NewGuid(), status: "active", email: email);
-        var passwordField = typeof(InMemoryAccountService).GetField("_passwords", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        var passwords = (System.Collections.Concurrent.ConcurrentDictionary<Guid, string>)passwordField.GetValue(_accountService)!;
-        passwords[user.Id] = "P@ssw0rd123!";
+        _userStore.Passwords[user.Id] = "P@ssw0rd123!";
 
         // Verify active login works
         var okResult = await _accountService.LoginAsync(new LoginAccountRequest(email, "P@ssw0rd123!"));
