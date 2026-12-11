@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { CalendarDays, ChevronDown, Clock3, Filter, PlayCircle, Search, X } from 'lucide-react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { catalogApi } from '../shared/catalogApi';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useCatalogFeed } from './useCatalogFeed';
 import CatalogEventCard from './CatalogEventCard';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
-import { toDisplayEvent, type CatalogDisplayEvent } from './catalogUtils';
+import type { CatalogDisplayEvent } from './catalogUtils';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
 function boundedInteger(value: string | null, fallback: number, max: number): number {
@@ -16,9 +16,6 @@ function boundedInteger(value: string | null, fallback: number, max: number): nu
     : fallback;
 }
 
-/** Fresh mounts (reload, back navigation, deep links like ?page=N) preload pages 1..N so earlier pages stay visible when scrolling up. */
-const INITIAL_PAGE_PRELOAD_LIMIT = 10;
-
 /** Native dates represent inclusive UTC days, not the browser's local timezone. */
 function utcDay(value: string | null): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
@@ -27,17 +24,8 @@ function utcDay(value: string | null): string {
 }
 
 export default function CatalogPage() {
-  const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [pageCount, setPageCount] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasNext, setHasNext] = useState(false);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
-  const loadedPageRef = useRef(0);
-  const queryKeyRef = useRef('');
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const q = searchParams.get('q') ?? '';
@@ -54,118 +42,36 @@ export default function CatalogPage() {
   const from = utcDay(searchParams.get('from'));
   const to = utcDay(searchParams.get('to'));
   const pageSize = boundedInteger(searchParams.get('pageSize'), 12, 100);
-  const requestedPage = boundedInteger(searchParams.get('page'), 1, 10000);
   const invalidDates = Boolean(
     (searchParams.get('from') && !from) || (searchParams.get('to') && !to) || (from && to && from > to),
   );
-  const queryKey = [q, category, categoriesKey, featured, sort, uncategorized, ongoing, from, to, pageSize, invalidDates].join('|');
-
+  const query = useMemo(() => ({
+    q: q || undefined,
+    categorySlug: category || undefined,
+    categorySlugs: categoriesKey ? categoriesKey.split(',') : [],
+    featured, sort, uncategorized,
+    ongoing: ongoing || undefined,
+    from: from || undefined,
+    to: to || undefined,
+    pageSize,
+  }), [q, category, categoriesKey, featured, sort, uncategorized, ongoing, from, to, pageSize]);
+  // Legacy page links become a fresh feed; never preload 1..N or use page as navigation state.
+  const needsNormalization = searchParams.has('page')
+    || (searchParams.has('pageSize') && searchParams.get('pageSize') !== String(pageSize));
   useEffect(() => {
-    const controller = new AbortController();
-    const isNewQuery = queryKeyRef.current !== queryKey;
-    const isInitialLoad = queryKeyRef.current === '';
-    if (isNewQuery && !isInitialLoad && requestedPage !== 1) {
-      const next = new URLSearchParams(searchParams);
-      next.set('page', '1');
-      setSearchParams(next, { replace: true });
-      return () => controller.abort();
-    }
-    // Trang đã có dữ liệu (Back/Forward, hoặc effect chạy lại): giữ nguyên danh sách
-    // đang tải dở. Fetch lại ở đây sẽ thay cả danh sách bằng đúng một trang.
-    if (!isNewQuery && !isInitialLoad && requestedPage <= loadedPageRef.current) {
-      setLoading(false);
-      setLoadingMore(false);
-      return () => controller.abort();
-    }
-    const append = !isNewQuery && requestedPage > 1 && requestedPage > loadedPageRef.current;
-    // Mount mới mà URL đã ở trang > 1: tải tuần tự 1..requestedPage
-    // (giới hạn INITIAL_PAGE_PRELOAD_LIMIT trang) để các trang trước còn hiển thị
-    // khi lướt lên đầu, thay vì chỉ tải đúng trang đích.
-    const preloadFromPageOne = isInitialLoad && requestedPage > 1;
-    const pagesToLoad: number[] = preloadFromPageOne
-      ? Array.from({ length: Math.min(requestedPage, INITIAL_PAGE_PRELOAD_LIMIT) }, (_, index) => index + 1)
-      : [requestedPage];
-    if (append) setLoadingMore(true);
-    else setLoading(true);
-    setError(false);
-    const fetchPage = (page: number) => catalogApi.getPublicEventsPaged({
-      q: q || undefined,
-      categorySlug: category || undefined,
-      categorySlugs: categories,
-      featured,
-      sort,
-      uncategorized,
-      ongoing: ongoing || undefined,
-      from: from || undefined,
-      to: to || undefined,
-      page,
-      pageSize,
-      signal: controller.signal,
-    });
-    (async () => {
-      const collected: CatalogDisplayEvent[] = [];
-      let lastResult: Awaited<ReturnType<typeof fetchPage>> | null = null;
-      let loadedThrough = loadedPageRef.current;
-      try {
-        for (const page of pagesToLoad) {
-          if (controller.signal.aborted) return;
-          const result = await fetchPage(page);
-          if (controller.signal.aborted) return;
-          lastResult = result;
-          setTotalCount(result.totalCount);
-          setPageCount(result.totalPages);
-          setHasNext(result.hasNext);
-          const nextEvents = (invalidDates ? [] : result.items).map(toDisplayEvent);
-          if (preloadFromPageOne) {
-            collected.push(...nextEvents);
-            loadedThrough = page;
-            // Hiển thị dần từng trang đã tải: lướt lên đầu vẫn thấy trang trước.
-            setEvents(Array.from(new Map(collected.map((e) => [e.id, e])).values()));
-          } else if (append) {
-            setEvents((current) => {
-              const byId = new Map(current.map((event) => [event.id, event]));
-              nextEvents.forEach((event) => byId.set(event.id, event));
-              return Array.from(byId.values());
-            });
-          } else {
-            setEvents(nextEvents);
-          }
-          loadedPageRef.current = page;
-          queryKeyRef.current = queryKey;
-        }
-        if (lastResult) {
-          setHasNext(lastResult.hasNext);
-          setPageCount(lastResult.totalPages);
-        }
-      } catch {
-        if (controller.signal.aborted) return;
-        // Lỗi khi tải trang sau/preload: giữ danh sách đã có (render hiện banner +
-        // nút Thử lại) thay vì thay toàn màn hình bằng ErrorState.
-        if (preloadFromPageOne && loadedThrough > 0) {
-          loadedPageRef.current = loadedThrough;
-          queryKeyRef.current = queryKey;
-        }
-        setError(true);
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [attempt, queryKey, q, category, categories, featured, sort, uncategorized, ongoing, from, to, requestedPage, pageSize, invalidDates, searchParams, setSearchParams]);
-
-  const page = Math.min(requestedPage, Math.max(pageCount, 1));
-
-  // Keep malformed/out-of-range pagination URLs reloadable without adding history entries.
-  useEffect(() => {
-    if (loading || error) return;
+    if (!needsNormalization) return;
     const next = new URLSearchParams(searchParams);
-    if (next.has('page')) next.set('page', String(page));
+    next.delete('page');
     if (next.has('pageSize')) next.set('pageSize', String(pageSize));
-    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
-  }, [loading, error, page, pageSize, searchParams, setSearchParams]);
+    setSearchParams(next, { replace: true });
+  }, [needsNormalization, searchParams, pageSize, setSearchParams]);
+  const sessionKey = JSON.stringify([location.key, query, invalidDates]);
+  const { events, totalCount, hasNext, loading, loadingMore, error, canAutoLoad, loadNextPage, rememberPosition } =
+    useCatalogFeed(sessionKey, query, !needsNormalization, invalidDates);
+  const openEvent = (event: CatalogDisplayEvent) => {
+    rememberPosition();
+    navigate(`/event/${event.id}`);
+  };
 
   const updateParam = useCallback((key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -179,24 +85,20 @@ export default function CatalogPage() {
       next.delete('uncategorized');
       next.delete('ongoing');
     }
-    if (key !== 'page') next.set('page', '1');
+    next.delete('page');
     setSearchParams(next);
   }, [searchParams, setSearchParams]);
 
-  const loadNextPage = useCallback(() => {
-    if (!hasNext || loading || loadingMore || requestedPage >= pageCount) return;
-    updateParam('page', String(requestedPage + 1));
-  }, [hasNext, loading, loadingMore, requestedPage, pageCount, updateParam]);
-
   useEffect(() => {
     const target = loadMoreRef.current;
-    if (!target || !hasNext || loading || loadingMore || error || typeof IntersectionObserver === 'undefined') return;
+    if (!target || !hasNext || !canAutoLoad || loading || loadingMore || error || typeof IntersectionObserver === 'undefined') return;
+    let active = true;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadNextPage();
+      if (active && entries.some((entry) => entry.isIntersecting)) void loadNextPage(true);
     }, { rootMargin: '600px 0px' });
     observer.observe(target);
-    return () => observer.disconnect();
-  }, [hasNext, loading, loadingMore, error, loadNextPage]);
+    return () => { active = false; observer.disconnect(); };
+  }, [hasNext, canAutoLoad, loading, loadingMore, error, loadNextPage]);
 
   const activeCategoryNames = [category, ...categories]
     .filter((slug, index, list) => slug && list.indexOf(slug) === index)
@@ -213,13 +115,19 @@ export default function CatalogPage() {
         : from || to
         ? 'Theo ngày đã chọn'
           : activeCategoryNames;
-  const now = Date.now();
+  // Keep lifecycle headings stable while this catalog visit is open.
+  const now = useMemo(() => Date.now(), []);
   const isOngoingEvent = (event: CatalogDisplayEvent) => event.status === 2
     && event.shows.some((show) => show.status === 1 && Date.parse(show.startAt) <= now && Date.parse(show.endAt) > now);
   const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.endAt) < now;
-  const ongoingEvents = events.filter(isOngoingEvent).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-  const upcomingEvents = events.filter((event) => !isPastEvent(event) && !isOngoingEvent(event)).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-  const pastEvents = events.filter(isPastEvent).sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
+  // Group adjacent cards only. Appending a page must not sort or insert cards above existing ones.
+  const groups: Array<{ kind: 'ongoing' | 'upcoming' | 'past'; events: CatalogDisplayEvent[] }> = [];
+  for (const event of events) {
+    const kind = isOngoingEvent(event) ? 'ongoing' : isPastEvent(event) ? 'past' : 'upcoming';
+    const last = groups[groups.length - 1];
+    if (last?.kind === kind) last.events.push(event);
+    else groups.push({ kind, events: [event] });
+  }
   const dateLabel = from || to
     ? [from, to].filter(Boolean).map((value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`).join(' – ')
     : 'Tất cả các ngày';
@@ -227,7 +135,7 @@ export default function CatalogPage() {
   const clearFilters = () => {
     const next = new URLSearchParams(searchParams);
     ['q', 'category', 'categories', 'from', 'to', 'featured', 'sort', 'uncategorized', 'ongoing'].forEach((key) => next.delete(key));
-    next.set('page', '1');
+    next.delete('page');
     setSearchParams(next);
   };
   return (
@@ -278,7 +186,7 @@ export default function CatalogPage() {
                     {EVENT_CATEGORIES.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
                   </select>
                 </label>
-                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Số sự kiện mỗi trang
+                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Số sự kiện mỗi lần tải
                   <input type="number" min={1} max={100} step={1} value={pageSize}
                     onChange={(e) => updateParam('pageSize', String(boundedInteger(e.target.value, 12, 100)))} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink" />
                 </label>
@@ -289,7 +197,7 @@ export default function CatalogPage() {
               const next = new URLSearchParams(searchParams);
               next.delete('category');
               next.delete('categories');
-              next.set('page', '1');
+              next.delete('page');
               setSearchParams(next);
             }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
               <X aria-hidden="true" className="h-3.5 w-3.5" />{activeCategoryNames}
@@ -299,44 +207,34 @@ export default function CatalogPage() {
         {invalidDates && <p role="alert" className="-mt-5 text-sm font-medium text-red-400">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
 
         {loading && events.length === 0 && <LoadingState label="Đang tải sự kiện..." />}
-        {!loading && error && events.length === 0 && <ErrorState onRetry={() => setAttempt((value) => value + 1)} />}
-        {error && events.length > 0 && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-100">
-            <span>Không tải thêm được sự kiện. Danh sách bên dưới vẫn còn.</span>
-            <button type="button" onClick={() => setAttempt((value) => value + 1)} className="font-semibold underline">Thử lại</button>
-          </div>
-        )}
+        {!loading && error && events.length === 0 && <ErrorState onRetry={() => void loadNextPage()} />}
         {!loading && !error && events.length === 0 && (
           <EmptyState title="Chưa tìm thấy sự kiện phù hợp" hint="Thử đổi danh mục, ngày hoặc từ khóa tìm kiếm nhé." />
         )}
         {events.length > 0 && (
           <div className="space-y-10">
-            {ongoingEvents.length > 0 && <section aria-labelledby="ongoing-heading" className="space-y-4">
-              <h2 id="ongoing-heading" className="flex items-center gap-2 text-base font-bold text-ink"><PlayCircle aria-hidden="true" className="h-4 w-4 text-accent" />Đang diễn ra</h2>
-              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {ongoingEvents.map((event) => <CatalogEventCard key={event.id} event={event} ongoing onSelect={() => navigate(`/event/${event.id}`)} />)}
-              </div>
-            </section>}
-            {upcomingEvents.length > 0 && <section aria-labelledby="upcoming-heading" className="space-y-4">
-              <h2 id="upcoming-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-accent" />Sắp diễn ra</h2>
-              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {upcomingEvents.map((event) => <CatalogEventCard key={event.id} event={event} onSelect={() => navigate(`/event/${event.id}`)} />)}
-              </div>
-            </section>}
-            {pastEvents.length > 0 && <section aria-labelledby="past-heading" className="space-y-4 border-t border-border pt-8">
-              <h2 id="past-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-muted" />Đã diễn ra</h2>
-              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {pastEvents.map((event) => <CatalogEventCard key={event.id} event={event} past onSelect={() => navigate(`/event/${event.id}`)} />)}
-              </div>
-            </section>}
-            {hasNext && <div className="flex justify-center">
-              <button type="button" onClick={loadNextPage} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-6 text-sm font-bold text-black transition hover:bg-accent-600 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">
+            {groups.map((group, index) => {
+              const heading = group.kind === 'ongoing' ? 'Đang diễn ra' : group.kind === 'past' ? 'Đã diễn ra' : 'Sắp diễn ra';
+              const Icon = group.kind === 'ongoing' ? PlayCircle : Clock3;
+              return <section key={group.events[0].id} aria-labelledby={`catalog-group-${index}`} className="space-y-4">
+                <h2 id={`catalog-group-${index}`} className="flex items-center gap-2 text-base font-bold text-ink"><Icon aria-hidden="true" className="h-4 w-4 text-accent" />{heading}</h2>
+                <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {group.events.map((event) => <CatalogEventCard key={event.id} event={event} ongoing={group.kind === 'ongoing'} past={group.kind === 'past'} onSelect={openEvent} />)}
+                </div>
+              </section>;
+            })}
+            {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-100">
+              <span>Không tải thêm được sự kiện. Danh sách đã tải vẫn còn.</span>
+              <button type="button" onClick={() => void loadNextPage()} className="min-h-11 font-semibold underline">Thử lại</button>
+            </div>}
+            {hasNext && !error && <div className="flex justify-center">
+              <button type="button" onClick={() => void loadNextPage()} disabled={loading || loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-6 text-sm font-bold text-black transition hover:bg-accent-600 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">
                 {loadingMore ? 'Đang tải…' : 'Xem thêm sự kiện'}
                 <ChevronDown aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>}
             <div ref={loadMoreRef} className="min-h-4 text-center" aria-live="polite">
-              {loadingMore && <LoadingState label="Đang tải thêm sự kiện..." />}
+              {loadingMore ? <LoadingState label="Đang tải thêm sự kiện..." /> : !hasNext && !error && <p className="text-sm text-muted">Đã hiển thị tất cả {events.length} sự kiện.</p>}
             </div>
           </div>
         )}

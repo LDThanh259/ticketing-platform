@@ -16,6 +16,7 @@ interface CatalogEventCardProps {
 export default function CatalogEventCard({ event, past = false, ongoing = false, onSelect }: CatalogEventCardProps) {
   return (
     <article
+      data-catalog-event={event.id}
       className="group h-full cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base"
       onClick={() => onSelect?.(event)}
       role="button"
