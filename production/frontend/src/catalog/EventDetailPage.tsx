@@ -115,8 +115,9 @@ function EventDetail({
         catalogApi.getVenue(value.venueId, abort.signal).then((result) => {
           if (!abort.signal.aborted) setVenue(result);
         }).catch(() => { /* Optional public venue read. */ });
-        // Map resolution starts with the selected show's immutable snapshot below;
-        // only the explicit legacy/unassigned endpoint may return a mutable venue map.
+        // Map resolution (booking mode only) starts with the selected show's
+        // immutable snapshot below; only the explicit legacy/unassigned endpoint
+        // may return a mutable venue map.
       }
     }).catch((err: unknown) => {
       if (!abort.signal.aborted) setError(err instanceof ApiError && err.status === 404 ? 'not-found' : 'failed');
@@ -268,7 +269,9 @@ function EventDetail({
 
   useEffect(() => {
     const selectedShowId = selectedShow?.id;
-    if (!selectedShowId || event?.mode === 1) {
+    // Sơ đồ đã chuyển sang màn booking (/event/:id/booking): màn chi tiết sự kiện
+    // không hiển thị map nên không tải map nữa (tránh gọi thừa /map và /legacy-map).
+    if (!bookingMode || !selectedShowId || event?.mode === 1) {
       setMap(null);
       return;
     }
@@ -289,7 +292,7 @@ function EventDetail({
         if (!abort.signal.aborted) setMap(null);
       });
     return () => abort.abort();
-  }, [event?.mode, selectedShow?.id]);
+  }, [bookingMode, event?.mode, selectedShow?.id]);
   const minPrice = useMemo(() => {
     const prices = event?.shows.flatMap((show) => show.ticketTypes.map((ticket) => ticket.price)) ?? [];
     return prices.length ? Math.min(...prices) : null;
