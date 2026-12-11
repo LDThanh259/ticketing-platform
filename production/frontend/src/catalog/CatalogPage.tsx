@@ -16,6 +16,9 @@ function boundedInteger(value: string | null, fallback: number, max: number): nu
     : fallback;
 }
 
+/** Fresh mounts (reload, back navigation, deep links like ?page=N) preload pages 1..N so earlier pages stay visible when scrolling up. */
+const INITIAL_PAGE_PRELOAD_LIMIT = 10;
+
 /** Native dates represent inclusive UTC days, not the browser's local timezone. */
 function utcDay(value: string | null): string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
@@ -74,10 +77,17 @@ export default function CatalogPage() {
       return () => controller.abort();
     }
     const append = !isNewQuery && requestedPage > 1 && requestedPage > loadedPageRef.current;
+    // Mount mới mà URL đã ở trang > 1: tải tuần tự 1..requestedPage
+    // (giới hạn INITIAL_PAGE_PRELOAD_LIMIT trang) để các trang trước còn hiển thị
+    // khi lướt lên đầu, thay vì chỉ tải đúng trang đích.
+    const preloadFromPageOne = isInitialLoad && requestedPage > 1;
+    const pagesToLoad: number[] = preloadFromPageOne
+      ? Array.from({ length: Math.min(requestedPage, INITIAL_PAGE_PRELOAD_LIMIT) }, (_, index) => index + 1)
+      : [requestedPage];
     if (append) setLoadingMore(true);
     else setLoading(true);
     setError(false);
-    catalogApi.getPublicEventsPaged({
+    const fetchPage = (page: number) => catalogApi.getPublicEventsPaged({
       q: q || undefined,
       categorySlug: category || undefined,
       categorySlugs: categories,
@@ -86,31 +96,60 @@ export default function CatalogPage() {
       uncategorized,
       from: from || undefined,
       to: to || undefined,
-      page: requestedPage,
+      page,
       pageSize,
       signal: controller.signal,
-    })
-      .then((result) => {
+    });
+    (async () => {
+      const collected: CatalogDisplayEvent[] = [];
+      let lastResult: Awaited<ReturnType<typeof fetchPage>> | null = null;
+      let loadedThrough = loadedPageRef.current;
+      try {
+        for (const page of pagesToLoad) {
+          if (controller.signal.aborted) return;
+          const result = await fetchPage(page);
+          if (controller.signal.aborted) return;
+          lastResult = result;
+          setTotalCount(result.totalCount);
+          setPageCount(result.totalPages);
+          setHasNext(result.hasNext);
+          const nextEvents = (invalidDates ? [] : result.items).map(toDisplayEvent);
+          if (preloadFromPageOne) {
+            collected.push(...nextEvents);
+            loadedThrough = page;
+            // Hiển thị dần từng trang đã tải: lướt lên đầu vẫn thấy trang trước.
+            setEvents(Array.from(new Map(collected.map((e) => [e.id, e])).values()));
+          } else if (append) {
+            setEvents((current) => {
+              const byId = new Map(current.map((event) => [event.id, event]));
+              nextEvents.forEach((event) => byId.set(event.id, event));
+              return Array.from(byId.values());
+            });
+          } else {
+            setEvents(nextEvents);
+          }
+          loadedPageRef.current = page;
+          queryKeyRef.current = queryKey;
+        }
+        if (lastResult) {
+          setHasNext(lastResult.hasNext);
+          setPageCount(lastResult.totalPages);
+        }
+      } catch {
         if (controller.signal.aborted) return;
-        setTotalCount(result.totalCount);
-        setPageCount(result.totalPages);
-        setHasNext(result.hasNext);
-        const nextEvents = (invalidDates ? [] : result.items).map(toDisplayEvent);
-        setEvents((current) => {
-          if (!append) return nextEvents;
-          const byId = new Map(current.map((event) => [event.id, event]));
-          nextEvents.forEach((event) => byId.set(event.id, event));
-          return Array.from(byId.values());
-        });
-        loadedPageRef.current = requestedPage;
-        queryKeyRef.current = queryKey;
-      })
-      .catch(() => { if (!controller.signal.aborted) setError(true); })
-      .finally(() => {
+        // Lỗi khi tải trang sau/preload: giữ danh sách đã có (render hiện banner +
+        // nút Thử lại) thay vì thay toàn màn hình bằng ErrorState.
+        if (preloadFromPageOne && loadedThrough > 0) {
+          loadedPageRef.current = loadedThrough;
+          queryKeyRef.current = queryKey;
+        }
+        setError(true);
+      } finally {
         if (controller.signal.aborted) return;
         setLoading(false);
         setLoadingMore(false);
-      });
+      }
+    })();
     return () => controller.abort();
   }, [attempt, queryKey, q, category, categories, featured, sort, uncategorized, from, to, requestedPage, pageSize, invalidDates, searchParams, setSearchParams]);
 
@@ -247,12 +286,18 @@ export default function CatalogPage() {
         </div>
         {invalidDates && <p role="alert" className="-mt-5 text-sm font-medium text-red-400">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
 
-        {loading && <LoadingState label="Đang tải sự kiện..." />}
-        {!loading && error && <ErrorState onRetry={() => setAttempt((value) => value + 1)} />}
+        {loading && events.length === 0 && <LoadingState label="Đang tải sự kiện..." />}
+        {!loading && error && events.length === 0 && <ErrorState onRetry={() => setAttempt((value) => value + 1)} />}
+        {error && events.length > 0 && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-100">
+            <span>Không tải thêm được sự kiện. Danh sách bên dưới vẫn còn.</span>
+            <button type="button" onClick={() => setAttempt((value) => value + 1)} className="font-semibold underline">Thử lại</button>
+          </div>
+        )}
         {!loading && !error && events.length === 0 && (
           <EmptyState title="Chưa tìm thấy sự kiện phù hợp" hint="Thử đổi danh mục, ngày hoặc từ khóa tìm kiếm nhé." />
         )}
-        {!loading && !error && events.length > 0 && (
+        {events.length > 0 && (
           <div className="space-y-10">
             {upcomingEvents.length > 0 && <section aria-labelledby="upcoming-heading" className="space-y-4">
               <h2 id="upcoming-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-accent" />Sắp diễn ra</h2>

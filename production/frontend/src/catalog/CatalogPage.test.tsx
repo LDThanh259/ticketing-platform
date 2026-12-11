@@ -70,7 +70,10 @@ it('loads the real unqueried API, pages via URL, and restores back/reload state'
   view.unmount();
   mount(savedUrl);
   expect(await screen.findByText('Event 3')).toBeInTheDocument();
-  expect(screen.queryByText('Event 1')).not.toBeInTheDocument();
+  // Sau remount (reload/back từ chi tiết), các trang trước trang đích phải còn
+  // hiển thị khi lướt lên đầu — preload 1..page thay vì chỉ tải trang đích.
+  expect(await screen.findByText('Event 1')).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(['Event 1', 'Event 2', 'Event 3', 'Event 4']);
 });
 
 it.each([
@@ -90,12 +93,15 @@ it.each([
   expect(url().searchParams.get(key)).toBe(value);
   expect(url().searchParams.get('page')).toBe('1');
   expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  expect(fetchStub).toHaveBeenCalledTimes(2);
+  // Mount ?page=2 preload trang 1+2 (2 call), đổi filter về trang 1 thêm 1 call.
+  expect(fetchStub).toHaveBeenCalledTimes(3);
 });
 
 it.each([['999', 100], ['0', 1], ['-4', 1], ['2.5', 12], ['oops', 12]])(
   'normalizes pageSize=%s and out-of-range pages', async (raw, size) => {
-    fetchStub.mockResolvedValueOnce(respond([], 999, size, 5));
+    // Mount ?page=999 preload tuần tự tới 10 trang đầu: mỗi lượt tải cần Response mới
+    // (body stream chỉ đọc được một lần).
+    fetchStub.mockImplementation(async () => respond([], 1, size, 5));
     mount(`/catalog?pageSize=${raw}&page=999`);
     await waitFor(() => expect(url().searchParams.get('pageSize')).toBe(String(size)));
     expect(url().searchParams.get('page')).toBe(String(Math.ceil(5 / size)));
@@ -194,12 +200,29 @@ it.each(['from=2026-08-10&to=2026-08-01', 'from=2026-02-30', 'to=not-a-date'])(
 );
 
 it('uses server paging beyond the former client cap', async () => {
-  fetchStub.mockResolvedValueOnce(respond([event({ id: '501', title: 'Event 501' })], 6, 1, 501));
+  fetchStub.mockImplementation(async (input) => {
+    const requestUrl = new URL(String(input), 'http://localhost');
+    const page = Number(requestUrl.searchParams.get('page') ?? 1);
+    return respond([event({ id: String(100 + page), title: `Event ${100 + page}` })], page, 1, 501);
+  });
   mount('/catalog?q=Event+501&page=6&pageSize=1');
-  expect(await screen.findByText('Event 501')).toBeInTheDocument();
-  expect(new URL(fetchStub.mock.calls[0][0] as string, 'http://localhost').searchParams.get('page')).toBe('6');
+  expect(await screen.findByText('Event 106')).toBeInTheDocument();
+  // Deep-link ?page=6 preload tuần tự 1..6 để lướt lên thấy các trang trước.
+  expect(await screen.findByText('Event 101')).toBeInTheDocument();
+  expect(fetchStub).toHaveBeenCalledTimes(6);
+  const pages = fetchStub.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page'));
+  expect(pages).toEqual(['1', '2', '3', '4', '5', '6']);
   expect(screen.queryByText(/500/)).not.toBeInTheDocument();
-  expect(fetchStub).toHaveBeenCalledTimes(1);
+});
+
+it('keeps already loaded pages when a later preload page fails', async () => {
+  fetchStub
+    .mockResolvedValueOnce(respond([event({ id: '1', title: 'Event 1' })], 1, 1, 3))
+    .mockRejectedValueOnce(new Error('page 2 unavailable'));
+  mount('/catalog?pageSize=1&page=2');
+  expect(await screen.findByText('Event 1')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Danh sách bên dưới vẫn còn'));
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
 });
 
 it('filters uncategorized events honestly and searches locations', async () => {

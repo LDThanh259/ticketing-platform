@@ -59,6 +59,10 @@ it('renders the public DTO without organizer ID; optional reads cannot hide tick
   expect(screen.queryByRole('heading', { name: 'Sơ đồ địa điểm' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Sơ đồ chưa có/)).not.toBeInTheDocument();
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/map/venues/venue'))).toBe(false);
+  // Sơ đồ đã chuyển sang màn booking: màn chi tiết không gọi /map hay /legacy-map.
+  await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 50)); });
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/map'))).toBe(false);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/catalog/shows/show/legacy-map'))).toBe(false);
 });
 
 it('renders the assigned immutable map for the selected show', async () => {
