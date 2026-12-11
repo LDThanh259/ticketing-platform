@@ -3,7 +3,7 @@
 Thay đổi local ngày 11/12/2026, theo quyết định của người dùng; chưa deploy.
 
 - Chỉ vé `OnSale` còn trong khoảng mở bán, thuộc suất chưa kết thúc/không bị hủy, mới tham gia tính giá hiện tại. Giá dương hiện `Từ …` với đúng tiền tệ; giá 0 hiện nhãn `Miễn phí` ở góc.
-- Chưa mở bán, hết vé, ngừng bán, thiếu giá và đã kết thúc đều dùng nhãn góc. Không còn dòng `Từ Đang cập nhật` hoặc đổi giá thiếu thành 0. Sự kiện đang diễn ra nhưng đóng bán có cả hai nhãn.
+- Chưa mở bán, hết vé, ngừng bán, thiếu giá và đã kết thúc đều dùng nhãn góc. Không còn dòng `Từ Đang cập nhật` hoặc đổi giá thiếu thành 0. Mỗi thẻ chỉ có tối đa một nhãn trạng thái: `Đã kết thúc` ưu tiên cao nhất, sau đó đến nhãn bán vé/miễn phí, cuối cùng mới là `Đang diễn ra`. Ví dụ đang diễn ra nhưng đóng bán chỉ hiện `Đã ngừng bán`; sự kiện đang diễn ra còn vé trả phí hiện `Đang diễn ra`.
 - Home dùng chung logic với Catalog cho thẻ danh mục, cuối tuần, xu hướng, banner và poster đặc biệt. Sửa việc callback `map(toHomeEvent)` vô tình đưa chỉ số mảng vào `rank` của thẻ danh mục.
 - Ngày thẻ lấy suất đang diễn ra, hoặc suất sắp tới gần nhất; khi đã kết thúc lấy suất cuối. Không dùng ngày bắt đầu lịch sử của sự kiện nhiều suất để quảng bá suất sắp tới.
 - Backend sắp nhóm đang diễn ra → còn suất sắp tới → đã kết thúc trước `Skip/Take`. Trong nhóm sắp tới ưu tiên suất gần nhất; các khóa phụ giữ thứ tự xác định. API chung phục vụ cả Home và Catalog.
@@ -13,6 +13,7 @@ Thay đổi local ngày 11/12/2026, theo quyết định của người dùng; c
 
 ## Kiểm tra
 
+- Sau cập nhật ưu tiên một nhãn: **79/79** test liên quan Home/Catalog/presentation qua; typecheck qua production build, lint đạt; kiểm tra lại Chrome tại ba kích thước bên dưới đều đạt.
 - Frontend đầy đủ: **73 files, 745 tests passed**.
 - Backend Catalog đầy đủ qua `scripts/test.ps1`, PostgreSQL 16 riêng trên máy local: **311 passed, 0 failed, 0 skipped**. Gồm ca nhiều suất, Completed/Cancelled, ranh giới phân trang và dịch LINQ sang SQL thực tế cho cả mặc định/trending.
 - Typecheck, lint và production build đạt. Cảnh báo bundle >500 KB còn thuộc trang tạo sự kiện tải riêng.

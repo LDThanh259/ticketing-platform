@@ -35,10 +35,12 @@ export function getEventPresentation(event: EventSchedule, now = Date.now()) {
   const badges: EventBadge[] = [];
   if (lifecycle === 'past') badges.push({ label: 'Đã kết thúc', tone: 'ended' });
   else {
-    if (lifecycle === 'ongoing') badges.push({ label: 'Đang diễn ra', tone: 'live' });
     const label = { 'on-sale': '', 'not-open': 'Chưa mở bán', 'sold-out': 'Hết vé',
       closed: 'Đã ngừng bán', unknown: 'Giá chưa công bố', free: 'Miễn phí' }[salesState];
+    // One corner label: ended first, then sales/free information, then live.
+    // Sales information determines whether the visitor can still buy a ticket.
     if (label) badges.push({ label, tone: salesState === 'free' ? 'free' : 'neutral' });
+    else if (lifecycle === 'ongoing') badges.push({ label: 'Đang diễn ra', tone: 'live' });
   }
   return { lifecycle, salesState, badges,
     price: lifecycle === 'past' ? null : price,

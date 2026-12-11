@@ -68,10 +68,11 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><d
       await page.locator('[data-catalog-event="past"]').waitFor();
       assert(await anchor.evaluate((node, previous) => node === previous, anchorNode), 'Existing card was replaced during paging');
       for (const heading of ['Đang diễn ra', 'Sắp diễn ra', 'Đã diễn ra']) assert.equal(await page.getByRole('heading', { name: heading, exact: true }).count(), 1);
-      const expected = { live: ['Đang diễn ra', 'Đã ngừng bán'], soldout: ['Hết vé'], notopen: ['Chưa mở bán'], free: ['Miễn phí'], unknown: ['Giá chưa công bố'], closed: ['Đã ngừng bán'], past: ['Đã kết thúc'] };
+      const expected = { live: ['Đã ngừng bán'], soldout: ['Hết vé'], notopen: ['Chưa mở bán'], free: ['Miễn phí'], unknown: ['Giá chưa công bố'], closed: ['Đã ngừng bán'], past: ['Đã kết thúc'] };
       for (const [id, labels] of Object.entries(expected)) {
         const card = page.locator(`[data-catalog-event="${id}"]`);
         for (const label of labels) assert.equal(await card.getByText(label, { exact: true }).count(), 1, `${id}: ${label}`);
+        assert.equal(await card.getByText('Đang diễn ra', { exact: true }).count(), 0, `${id} has a second status badge`);
         assert(!/Từ|Đang cập nhật/.test(await card.innerText()), `${id} advertises an unavailable price`);
       }
       assert((await anchor.innerText()).includes('17/12'), 'Recurring card uses the old show date');
@@ -85,6 +86,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><d
       for (const [id, labels] of Object.entries(expected)) {
         const card = homeSection.locator(`a[href="/event/${id}"]`);
         for (const label of labels) assert.equal(await card.getByText(label, { exact: true }).count(), 1, `Home ${id}: ${label}`);
+        assert.equal(await card.getByText('Đang diễn ra', { exact: true }).count(), 0, `Home ${id} has a second status badge`);
         assert(!/Từ|Đang cập nhật/.test(await card.innerText()));
       }
       const recurringHome = homeSection.locator('a[href="/event/recurring"]');
