@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, Clock3, Filter, PlayCircle, Search, X } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCatalogFeed } from './useCatalogFeed';
@@ -6,6 +6,8 @@ import CatalogEventCard from './CatalogEventCard';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
+import { EventGridSkeleton } from '../components/common/EventGridSkeleton';
+import { getEventPresentation, type EventLifecycle } from './eventPresentation';
 import type { CatalogDisplayEvent } from './catalogUtils';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
@@ -29,6 +31,9 @@ export default function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const q = searchParams.get('q') ?? '';
+  const [searchDraft, setSearchDraft] = useState(q);
+  const [composing, setComposing] = useState(false);
+  useEffect(() => setSearchDraft(q), [q]);
   const category = searchParams.get('category') ?? '';
   const categories = useMemo(
     () => (searchParams.get('categories') ?? '').split(',').map((slug) => slug.trim()).filter(Boolean),
@@ -68,10 +73,10 @@ export default function CatalogPage() {
   const sessionKey = JSON.stringify([location.key, query, invalidDates]);
   const { events, totalCount, hasNext, loading, loadingMore, error, canAutoLoad, loadNextPage, rememberPosition } =
     useCatalogFeed(sessionKey, query, !needsNormalization, invalidDates);
-  const openEvent = (event: CatalogDisplayEvent) => {
+  const openEvent = useCallback((event: CatalogDisplayEvent) => {
     rememberPosition();
     navigate(`/event/${event.id}`);
-  };
+  }, [rememberPosition, navigate]);
 
   const updateParam = useCallback((key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -86,8 +91,15 @@ export default function CatalogPage() {
       next.delete('ongoing');
     }
     next.delete('page');
-    setSearchParams(next);
+    if (next.toString() === searchParams.toString()) return;
+    setSearchParams(next, { replace: key === 'q' });
   }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (composing || searchDraft.trim() === q) return;
+    const timer = window.setTimeout(() => updateParam('q', searchDraft.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, q, composing, updateParam]);
 
   useEffect(() => {
     const target = loadMoreRef.current;
@@ -117,22 +129,19 @@ export default function CatalogPage() {
           : activeCategoryNames;
   // Keep lifecycle headings stable while this catalog visit is open.
   const now = useMemo(() => Date.now(), []);
-  const isOngoingEvent = (event: CatalogDisplayEvent) => event.status === 2
-    && event.shows.some((show) => show.status === 1 && Date.parse(show.startAt) <= now && Date.parse(show.endAt) > now);
-  const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.endAt) < now;
-  // Group adjacent cards only. Appending a page must not sort or insert cards above existing ones.
-  const groups: Array<{ kind: 'ongoing' | 'upcoming' | 'past'; events: CatalogDisplayEvent[] }> = [];
-  for (const event of events) {
-    const kind = isOngoingEvent(event) ? 'ongoing' : isPastEvent(event) ? 'past' : 'upcoming';
-    const last = groups[groups.length - 1];
-    if (last?.kind === kind) last.events.push(event);
-    else groups.push({ kind, events: [event] });
-  }
+  // Backend orders lifecycle groups before pagination. Bucket each kind once;
+  // valid server pages only append within the last group or start the next one.
+  const buckets: Record<EventLifecycle, CatalogDisplayEvent[]> = { ongoing: [], upcoming: [], past: [] };
+  for (const event of events) buckets[getEventPresentation(event, now).lifecycle].push(event);
+  const groups = (['ongoing', 'upcoming', 'past'] as const)
+    .filter((kind) => buckets[kind].length > 0)
+    .map((kind) => ({ kind, events: buckets[kind] }));
   const dateLabel = from || to
     ? [from, to].filter(Boolean).map((value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`).join(' – ')
     : 'Tất cả các ngày';
   const hasFilters = Boolean(q || category || categories.length || featured || sort || uncategorized || ongoing || from || to);
   const clearFilters = () => {
+    setSearchDraft('');
     const next = new URLSearchParams(searchParams);
     ['q', 'category', 'categories', 'from', 'to', 'featured', 'sort', 'uncategorized', 'ongoing'].forEach((key) => next.delete(key));
     next.delete('page');
@@ -141,43 +150,55 @@ export default function CatalogPage() {
   return (
     <main className="min-h-full bg-base text-ink">
       <div className="mx-auto w-full max-w-page space-y-8 px-4 py-6 sm:py-8">
-        <h1 className="sr-only">Sự kiện{sectionHeading && ` · ${sectionHeading}`}</h1>
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold sm:text-3xl">Sự kiện{sectionHeading ? ` · ${sectionHeading}` : ' dành cho bạn'}</h1>
+          <form role="search" aria-label="Tìm sự kiện" action="/catalog" method="get" className="flex gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            if (!composing) updateParam('q', searchDraft.trim());
+          }}>
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">Tìm kiếm</span>
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" />
+              <input type="search" name="q" value={searchDraft} placeholder="Tên sự kiện, nghệ sĩ, địa điểm" enterKeyHint="search"
+                autoCorrect="off" spellCheck={false}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
+                onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}
+                className="h-12 w-full rounded-xl border border-border bg-base pl-10 pr-3 text-base text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent" />
+            </label>
+            <button type="submit" className="min-h-12 rounded-xl bg-accent px-4 text-sm font-bold text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base">Tìm kiếm</button>
+          </form>
+        </div>
         <div className="flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-center md:justify-between">
-          <p className="text-sm font-semibold text-accent">
+          <p aria-live="polite" className="text-sm font-semibold text-accent">
             Kết quả tìm kiếm:{' '}
-            <span className="font-medium text-ink">{q ? `“${q}”` : `${totalCount} sự kiện`}</span>
+            <span className="font-medium text-ink">{loading ? 'Đang tải…' : q ? `“${q}” · ${totalCount} sự kiện` : `${totalCount} sự kiện`}</span>
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <details className="group relative">
+          <div className="relative flex flex-wrap items-center gap-2">
+            <details className="group md:relative">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-surface-elevated px-4 text-sm font-semibold text-ink transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <CalendarDays aria-hidden="true" className="h-4 w-4" />
                 {dateLabel}
                 <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/70 transition group-open:rotate-180" />
               </summary>
-              <div className="absolute right-0 z-30 mt-2 grid w-72 gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
+              <div className="absolute left-0 z-30 mt-2 grid w-[min(18rem,calc(100vw-2rem))] gap-3 rounded-xl border border-border bg-surface p-4 shadow-card md:left-auto md:right-0">
                 <label className="grid gap-1.5 text-sm font-medium text-ink/80">Từ ngày (UTC)
-                  <input type="date" value={from} onChange={(e) => updateParam('from', e.target.value)} className="h-11 min-w-0 rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                  <input type="date" value={from} onChange={(e) => updateParam('from', e.target.value)} className="h-12 min-w-0 rounded-lg border border-border bg-base px-3 text-base sm:text-sm text-ink" />
                 </label>
                 <label className="grid gap-1.5 text-sm font-medium text-ink/80">Đến ngày (UTC)
-                  <input type="date" value={to} onChange={(e) => updateParam('to', e.target.value)} className="h-11 min-w-0 rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                  <input type="date" value={to} onChange={(e) => updateParam('to', e.target.value)} className="h-12 min-w-0 rounded-lg border border-border bg-base px-3 text-base sm:text-sm text-ink" />
                 </label>
                 <p className="text-xs leading-relaxed text-muted">Lọc theo ngày bắt đầu, tính cả hai ngày đã chọn. Giờ trên thẻ theo thiết bị.</p>
               </div>
             </details>
-            <details className="group relative">
+            <details className="group md:relative">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-accent px-4 text-sm font-bold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <Filter aria-hidden="true" className="h-4 w-4" /> Bộ lọc
                 <ChevronDown aria-hidden="true" className="h-4 w-4 text-white/80 transition group-open:rotate-180" />
               </summary>
               <div className="absolute right-0 z-30 mt-2 grid w-[min(20rem,calc(100vw-2rem))] gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
-                <label className="grid gap-1.5 text-sm font-medium text-ink/80">Tìm kiếm
-                  <span className="relative">
-                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                    <input type="search" value={q} placeholder="Tên sự kiện, nghệ sĩ, địa điểm" onChange={(e) => updateParam('q', e.target.value)} className="h-11 w-full rounded-lg border border-border bg-base pl-10 pr-3 text-sm text-ink outline-none focus:border-accent" />
-                  </span>
-                </label>
                 <label className="grid gap-1.5 text-sm font-medium text-ink/80">Danh mục
-                  <select value={category} onChange={(e) => updateParam('category', e.target.value)} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink">
+                  <select value={category} onChange={(e) => updateParam('category', e.target.value)} className="h-12 w-full rounded-lg border border-border bg-base px-3 text-base sm:text-sm text-ink">
                     <option value="">Tất cả danh mục</option>
                     {category && !EVENT_CATEGORIES.some((item) => item.slug === category) && <option value={category}>{category}</option>}
                     {EVENT_CATEGORIES.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
@@ -185,7 +206,7 @@ export default function CatalogPage() {
                 </label>
                 <label className="grid gap-1.5 text-sm font-medium text-ink/80">Số sự kiện mỗi lần tải
                   <input type="number" min={1} max={100} step={1} value={pageSize}
-                    onChange={(e) => updateParam('pageSize', String(boundedInteger(e.target.value, 12, 100)))} className="h-11 w-full rounded-lg border border-border bg-base px-3 text-sm text-ink" />
+                    onChange={(e) => updateParam('pageSize', String(boundedInteger(e.target.value, 12, 100)))} className="h-12 w-full rounded-lg border border-border bg-base px-3 text-base sm:text-sm text-ink" />
                 </label>
                 {hasFilters && <button type="button" onClick={clearFilters} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-muted transition hover:bg-white/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"><X aria-hidden="true" className="h-4 w-4" />Xóa bộ lọc</button>}
               </div>
@@ -199,11 +220,12 @@ export default function CatalogPage() {
             }} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-black transition hover:bg-accent-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
               <X aria-hidden="true" className="h-3.5 w-3.5" />{activeCategoryNames}
             </button>}
+            {hasFilters && <button type="button" onClick={clearFilters} className="min-h-11 rounded-full px-3 text-sm font-semibold text-muted underline hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Xóa tất cả bộ lọc</button>}
           </div>
         </div>
         {invalidDates && <p role="alert" className="-mt-5 text-sm font-medium text-red-400">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
 
-        {loading && events.length === 0 && <LoadingState label="Đang tải sự kiện..." />}
+        {loading && events.length === 0 && <EventGridSkeleton />}
         {!loading && error && events.length === 0 && <ErrorState onRetry={() => void loadNextPage()} />}
         {!loading && !error && events.length === 0 && (
           <EmptyState title="Chưa tìm thấy sự kiện phù hợp" hint="Thử đổi danh mục, ngày hoặc từ khóa tìm kiếm nhé." />
@@ -213,10 +235,10 @@ export default function CatalogPage() {
             {groups.map((group, index) => {
               const heading = group.kind === 'ongoing' ? 'Đang diễn ra' : group.kind === 'past' ? 'Đã diễn ra' : 'Sắp diễn ra';
               const Icon = group.kind === 'ongoing' ? PlayCircle : Clock3;
-              return <section key={group.events[0].id} aria-labelledby={`catalog-group-${index}`} className="space-y-4">
-                <h2 id={`catalog-group-${index}`} className="flex items-center gap-2 text-base font-bold text-ink"><Icon aria-hidden="true" className="h-4 w-4 text-accent" />{heading}</h2>
+              return <section key={group.kind} aria-labelledby={`catalog-group-${group.kind}`} className="space-y-4">
+                <h2 id={`catalog-group-${group.kind}`} className="flex items-center gap-2 text-base font-bold text-ink"><Icon aria-hidden="true" className="h-4 w-4 text-accent" />{heading}</h2>
                 <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {group.events.map((event) => <CatalogEventCard key={event.id} event={event} ongoing={group.kind === 'ongoing'} past={group.kind === 'past'} onSelect={openEvent} />)}
+                  {group.events.map((event, cardIndex) => <CatalogEventCard key={event.id} event={event} priority={index === 0 && cardIndex === 0} eager={index === 0 && cardIndex < 4} onSelect={openEvent} />)}
                 </div>
               </section>;
             })}

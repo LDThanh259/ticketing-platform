@@ -1,6 +1,6 @@
 import type { CatalogDisplayEvent } from './catalogUtils';
 
-const STORAGE_KEY = 'ticketing.catalog.sessions.v2';
+const STORAGE_KEY = 'ticketing.catalog.sessions.v3';
 const MAX_SESSIONS = 5;
 const MAX_STORAGE_LENGTH = 2_000_000;
 const MAX_AGE = 15 * 60 * 1000;

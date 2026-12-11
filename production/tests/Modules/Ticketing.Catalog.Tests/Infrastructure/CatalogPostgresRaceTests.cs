@@ -65,6 +65,28 @@ public sealed class CatalogPostgresRaceTests
     }
 
     [CatalogPostgresFact]
+    public async Task PublicSearch_LifecycleGroupsAndNextShowAreOrderedInPostgresBeforePaging()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        await using var db = fixture.CreateContext();
+        var expected = Application.PublicEventSearchTests.NewLifecycleOrderingEvents(DateTime.UtcNow, Organization);
+        db.Events.AddRange(expected.Reverse());
+        await db.SaveChangesAsync();
+        var repository = new CatalogRepository(db);
+        foreach (var sort in new string?[] { null, "trending" })
+        {
+            var ids = new List<Guid>();
+            for (var page = 1; page <= expected.Length; page++)
+            {
+                var result = await repository.SearchPublicEventsAsync(
+                    new Ticketing.Catalog.Application.Queries.PublicEventFilter { Page = page, PageSize = 1, Sort = sort });
+                ids.Add(Assert.Single(result.Items).Id);
+            }
+            Assert.Equal(expected.Select(e => e.Id), ids);
+        }
+    }
+
+    [CatalogPostgresFact]
     public async Task CreateTicketAndSubmit_AreSerializedAndDoNotLoseTheWinningState()
     {
         await using var fixture = await PostgresCatalogFixture.CreateAsync();

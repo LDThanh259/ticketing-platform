@@ -380,22 +380,26 @@ public sealed class CatalogRepository : ICatalogRepository
             events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
     }
 
-    // Apply before Skip/Take so live events lead every home section and catalog page.
-    // A live show determines eligibility; the event's EndAt determines which event ends first.
+    // All lifecycle groups are contiguous before Skip/Take. A multi-show event's
+    // next active show, not its first historical show, determines upcoming order.
     private static IOrderedQueryable<Event> OrderPublicEvents(IQueryable<Event> query, DateTime now, bool trending = false)
     {
         var ordered = query
-            .OrderByDescending(e => e.Status == EventStatus.Published
-                && e.Shows.Any(s => s.Status == ShowStatus.Ongoing && s.StartAt <= now && s.EndAt > now))
+            .OrderBy(e => e.Status == EventStatus.Published
+                && e.Shows.Any(s => s.Status == ShowStatus.Ongoing && s.StartAt <= now && s.EndAt > now) ? 0
+                : e.Status == EventStatus.Published
+                    && e.Shows.Any(s => (s.Status == ShowStatus.Scheduled || s.Status == ShowStatus.Ongoing) && s.EndAt > now) ? 1 : 2)
             .ThenBy(e => e.Status == EventStatus.Published
                 && e.Shows.Any(s => s.Status == ShowStatus.Ongoing && s.StartAt <= now && s.EndAt > now)
-                    ? (DateTime?)e.EndAt : null);
+                    ? (DateTime?)e.EndAt : null)
+            .ThenBy(e => e.Status == EventStatus.Published
+                ? e.Shows.Where(s => (s.Status == ShowStatus.Scheduled || s.Status == ShowStatus.Ongoing) && s.EndAt > now)
+                    .Min(s => (DateTime?)s.StartAt)
+                : null);
 
-        // Preserve the existing section ordering after live priority and end time.
-        return trending
-            ? ordered.ThenByDescending(e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Status == TicketTypeStatus.OnSale)))
-                .ThenBy(e => e.StartAt).ThenBy(e => e.Id)
-            : ordered.ThenByDescending(e => e.StartAt).ThenBy(e => e.Id);
+        if (trending)
+            ordered = ordered.ThenByDescending(e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Status == TicketTypeStatus.OnSale)));
+        return ordered.ThenByDescending(e => e.StartAt).ThenBy(e => e.Id);
     }
 
     private static IEnumerable<string> LegacyCategoryNames(string slug)

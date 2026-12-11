@@ -11,9 +11,12 @@ export default defineConfig({
     sourcemap: true,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom'],
-          konva: ['konva', 'react-konva'],
+        manualChunks(id) {
+          const path = id.replace(/\\/g, '/');
+          // Match subpaths too: otherwise shared React helpers can be pulled
+          // into the canvas chunk and make Home download the map engine.
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(path)) return 'react';
+          if (/\/node_modules\/(konva|react-konva)\//.test(path)) return 'konva';
         },
       },
     },

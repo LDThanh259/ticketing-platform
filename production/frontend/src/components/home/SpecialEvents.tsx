@@ -1,3 +1,4 @@
+import { EventStatusBadges } from '../common/EventStatusBadges'
 import { CalendarDays, Timer } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { SpecialEvent } from '../../types'
@@ -55,8 +56,12 @@ export default function SpecialEvents({ events, moreHref = '/catalog?featured=tr
                 src={ev.image}
                 alt={ev.title}
                 loading="lazy"
+                decoding="async"
+                width={450}
+                height={600}
                 className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
               />
+              <EventStatusBadges badges={ev.statusBadges} />
               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
               <div className="absolute inset-x-0 bottom-0 p-4">
                 <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-brand">

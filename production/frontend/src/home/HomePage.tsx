@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Lightbulb, Map as MapIcon, Music, SearchX, Theater, Trophy } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { Event, HeroBanner as HeroBannerItem, SpecialEvent } from '../types';
+import { getEventPresentation } from '../catalog/eventPresentation';
 import type { CatalogDisplayEvent } from '../catalog/catalogUtils';
 import HeroBanner from '../components/home/HeroBanner';
 import SpecialEvents from '../components/home/SpecialEvents';
@@ -9,6 +10,7 @@ import TrendingEvents from '../components/home/TrendingEvents';
 import WeekendEvents from '../components/home/WeekendEvents';
 import EventSection from '../components/home/EventSection';
 import { LoadingState } from '../components/ui/LoadingState';
+import { EventGridSkeleton } from '../components/common/EventGridSkeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { fetchHomeApiEvents } from './homeApi';
@@ -27,18 +29,20 @@ const sectionIcons: Record<string, JSX.Element> = {
 };
 
 function toHomeEvent(event: CatalogDisplayEvent, rank?: number): Event {
+  const presentation = getEventPresentation(event);
   return {
     id: event.id,
     title: event.title,
     image: event.image,
-    price: Number.isFinite(event.priceFrom) ? event.priceFrom : 0,
+    price: presentation.price,
+    statusBadges: presentation.badges,
     // Bắt buộc mang theo: thẻ giá sẽ gắn nhãn theo đây, không tự đoán VND.
     currency: event.currency,
     date: event.dateLabel,
     badge: event.category,
     location: event.location,
     // BE trả cả sự kiện Completed; thẻ phải nói rõ để khách không tưởng còn bán vé.
-    ended: event.status === 3 || Date.parse(event.endAt) < Date.now(),
+    ended: presentation.lifecycle === 'past',
     rank,
   };
 }
@@ -50,6 +54,7 @@ function toHeroBanner(event: Event): HeroBannerItem {
     title: event.title,
     date: event.date,
     location: event.location ?? 'Địa điểm sẽ cập nhật',
+    statusBadges: event.statusBadges,
   };
 }
 
@@ -59,6 +64,7 @@ function toSpecialEvent(event: Event): SpecialEvent {
     image: event.image,
     title: event.title,
     date: event.date,
+    statusBadges: event.statusBadges,
   };
 }
 
@@ -70,11 +76,15 @@ export function HomePage() {
   const [searchParams] = useSearchParams();
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
   const [sectionEvents, setSectionEvents] = useState<Record<string, CatalogDisplayEvent[]>>({});
+  const [initialFeed, setInitialFeed] = useState<{ query: string; items: CatalogDisplayEvent[] } | null>(null);
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const autoLoads = useRef(0);
+  const pagingRef = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const lastQueryRef = useRef('');
@@ -86,6 +96,7 @@ export function HomePage() {
       lastQueryRef.current = qTrimmed;
       setEvents([]);
       setSectionEvents({});
+      autoLoads.current = 0;
       setHasNext(false);
       if (page !== 1) {
         setPage(1);
@@ -95,6 +106,8 @@ export function HomePage() {
 
     const controller = new AbortController();
     setError(false);
+    setMoreError(false);
+    pagingRef.current = true;
     if (page === 1) setLoading(true);
     else setLoadingMore(true);
 
@@ -113,80 +126,76 @@ export function HomePage() {
           for (const event of result.items) byId.set(event.id, event);
           return Array.from(byId.values());
         });
-        if (page === 1) {
-          setSectionEvents(Object.fromEntries(HOME_SECTIONS.map((section) => [
-            section.key,
-            result.items.filter((event) => section.kind === 'category'
-              && event.categories.some((category) => section.query.categorySlugs?.includes(category.slug))),
-          ])));
-        }
+        const matchesSection = (event: CatalogDisplayEvent, section: HomeSectionDefinition) =>
+          section.kind === 'category'
+            ? event.categories.some((category) => section.query.categorySlugs?.includes(category.slug))
+            : section.kind === 'uncategorized' && event.categories.length === 0;
+        setSectionEvents((current) => Object.fromEntries(HOME_SECTIONS.map((section) => {
+          const items = new Map((page === 1 ? [] : current[section.key] ?? []).map((event) => [event.id, event]));
+          const matching = result.items.filter((event) => matchesSection(event, section));
+          (page === 1 ? matching.slice(0, 8) : matching).forEach((event) => items.set(event.id, event));
+          return [section.key, Array.from(items.values())];
+        })));
+        if (page === 1) setInitialFeed({ query: qTrimmed, items: result.items });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         if (page === 1) setError(true);
-        else setHasNext(false);
+        else setMoreError(true);
       })
       .finally(() => {
         if (controller.signal.aborted) return;
         setLoading(false);
         setLoadingMore(false);
+        pagingRef.current = false;
       });
     return () => controller.abort();
   }, [attempt, page, qTrimmed]);
 
   useEffect(() => {
-    if (loading || events.length === 0) return;
-    let active = true;
+    if (!initialFeed || initialFeed.query !== qTrimmed || initialFeed.items.length === 0) return;
     const controller = new AbortController();
-    const sectionPageSize = (section: HomeSectionDefinition) =>
-      section.kind === 'special' || section.kind === 'date-range' || section.kind === 'uncategorized'
-        ? 8
-        : section.kind === 'trending'
-          ? 4
-          : 20;
-    Promise.all(HOME_SECTIONS.map(async (section) => {
-      try {
-        const result = await fetchHomeApiEvents({
-          q: qTrimmed || undefined,
-          ...section.query,
-          pageSize: sectionPageSize(section),
-          signal: controller.signal,
+    // Publish previews independently; a slow section cannot block the others.
+    // This controller survives pagination, which only fetches the next general page.
+    for (const section of HOME_SECTIONS) {
+      void fetchHomeApiEvents({
+        q: qTrimmed || undefined, ...section.query,
+        pageSize: section.kind === 'trending' ? 4 : 8,
+        signal: controller.signal,
+      }).then((preview) => {
+        if (controller.signal.aborted) return;
+        setSectionEvents((current) => {
+          const items = new Map(preview.items.map((event) => [event.id, event]));
+          if (section.kind === 'category' || section.kind === 'uncategorized') {
+            for (const event of current[section.key] ?? []) {
+              if (!items.has(event.id)) items.set(event.id, event);
+            }
+          }
+          return { ...current, [section.key]: Array.from(items.values()) };
         });
-        return [section.key, result.items] as [string, CatalogDisplayEvent[]];
-      } catch {
-        return [
-          section.key,
-          events.filter((event) => section.kind === 'category'
-            ? event.categories.some((category) => section.query.categorySlugs?.includes(category.slug))
-            : section.kind === 'uncategorized'
-              ? event.categories.length === 0
-              : false),
-        ] as [string, CatalogDisplayEvent[]];
-      }
-    })).then((results) => {
-      if (!active) return;
-      setSectionEvents(Object.fromEntries(results));
-    });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [qTrimmed, attempt, loading, events]);
+      }).catch(() => { /* Keep initial category previews if a section is unavailable. */ });
+    }
+    return () => controller.abort();
+  }, [initialFeed, qTrimmed]);
 
   const loadNextPage = useCallback(() => {
-    if (!hasNext || loading || loadingMore) return;
+    if (!hasNext || loading || loadingMore || pagingRef.current) return;
+    pagingRef.current = true;
     setPage((value) => value + 1);
   }, [hasNext, loading, loadingMore]);
 
   useEffect(() => {
     const target = loadMoreRef.current;
-    if (!target || !hasNext || loading || loadingMore) return;
+    if (!target || !hasNext || loading || loadingMore || moreError || autoLoads.current >= 2 || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadNextPage();
+      if (entries.some((entry) => entry.isIntersecting) && !pagingRef.current && autoLoads.current < 2) {
+        autoLoads.current += 1;
+        loadNextPage();
+      }
     }, { rootMargin: '600px 0px' });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasNext, loadNextPage, loading, loadingMore]);
+  }, [hasNext, loadNextPage, loading, loadingMore, moreError]);
 
   const q = qTrimmed.toLowerCase();
 
@@ -204,18 +213,19 @@ export function HomePage() {
     if (section.kind === 'special' || section.kind === 'trending' || section.kind === 'date-range' || section.kind === 'uncategorized') continue;
     const sectionItems = (sectionEvents[section.key] ?? []).filter((event) =>
       !q || `${event.title} ${event.location} ${event.category}`.toLowerCase().includes(q));
-    if (sectionItems.length > 0) grouped.set(section.key, sectionItems.map(toHomeEvent));
+    if (sectionItems.length > 0) grouped.set(section.key, sectionItems.map((event) => toHomeEvent(event)));
   }
   const uncategorized = (sectionEvents.uncategorized ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
   if (uncategorized.length > 0) grouped.set('uncategorized', uncategorized);
-  const specialEvents = (sectionEvents.special ?? []).map(toHomeEvent).filter(match).map(toSpecialEvent);
+  const specialEvents = (sectionEvents.special ?? []).map((event) => toHomeEvent(event)).filter(match).map(toSpecialEvent);
   const trendingEvents = (sectionEvents.trending ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
-  const weekendEvents = (sectionEvents.weekend ?? []).map(toHomeEvent).filter(match);
+  const weekendEvents = (sectionEvents.weekend ?? []).map((event) => toHomeEvent(event)).filter(match);
 
   const catalogUrl = qTrimmed ? `/catalog?${new URLSearchParams({ q: qTrimmed })}` : '/catalog';
 
   return (
-    <div className="min-h-full bg-base">
+    <main className="min-h-full bg-base">
+      <h1 className="sr-only">Khám phá sự kiện</h1>
       {!loading && !error && q !== '' && (
         <div className="mx-auto w-full max-w-page px-4 pt-6">
           {visibleEvents.length > 0 ? (
@@ -225,7 +235,7 @@ export function HomePage() {
           ) : (
             <div className="flex flex-col items-center gap-3 rounded-2xl bg-base-card px-6 py-14 text-center">
               <SearchX aria-hidden="true" className="h-10 w-10 text-muted" />
-              <h1 className="text-lg font-bold text-white">Không tìm thấy sự kiện phù hợp</h1>
+              <h2 className="text-lg font-bold text-white">Không tìm thấy sự kiện phù hợp</h2>
               <p className="text-sm text-muted">Thử tìm kiếm với từ khoá khác nhé!</p>
             </div>
           )}
@@ -233,8 +243,8 @@ export function HomePage() {
       )}
 
       {loading && (
-        <div className="mx-auto w-full max-w-page px-4 py-12">
-          <LoadingState label="Đang tải sự kiện..." />
+        <div className="mx-auto w-full max-w-page px-4 pt-5 sm:pt-6">
+          <EventGridSkeleton hero />
         </div>
       )}
 
@@ -298,7 +308,11 @@ export function HomePage() {
             </Link>
             <div ref={loadMoreRef} className="mt-6 min-h-6" aria-live="polite">
               {loadingMore && <LoadingState label="Đang tải thêm sự kiện..." />}
-              {!loadingMore && hasNext && (
+              {moreError && <div role="alert" className="space-y-2 text-sm text-muted">
+                <p>Không tải thêm được sự kiện. Các sự kiện đã tải vẫn còn.</p>
+                <button type="button" className="min-h-11 font-semibold text-brand underline" onClick={() => setAttempt((value) => value + 1)}>Thử lại</button>
+              </div>}
+              {!loadingMore && hasNext && !moreError && (
                 <button
                   type="button"
                   onClick={loadNextPage}
@@ -311,6 +325,6 @@ export function HomePage() {
           </div>
         </>
       )}
-    </div>
+    </main>
   );
 }

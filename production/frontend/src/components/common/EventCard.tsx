@@ -1,13 +1,16 @@
 import { CalendarDays, MapPin } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { formatAmount, type SupportedCurrency } from '../../shared/money'
+import type { SupportedCurrency } from '../../shared/money'
 import Badge from './Badge'
+import type { EventBadge } from '../../catalog/eventPresentation'
+import { EventStatusBadges } from './EventStatusBadges'
+import { EventPrice } from './EventPrice'
 
 interface EventCardProps {
   id: string
   image: string
   title: string
-  price: number
+  price: number | null
   /** Tiền tệ của `price`; thiếu = VND. */
   currency?: SupportedCurrency
   date: string
@@ -16,9 +19,9 @@ interface EventCardProps {
   location?: string
   /** sự kiện đã kết thúc → ảnh xám + nhãn "Đã kết thúc" */
   ended?: boolean
+  statusBadges?: EventBadge[]
 }
 
-const formatPrice = (price: number, currency?: SupportedCurrency) => formatAmount(price, currency)
 
 /**
  * Reusable event card: 4:3 image (with optional rank number overlapped),
@@ -36,6 +39,7 @@ export default function EventCard({
   rank,
   location,
   ended = false,
+  statusBadges,
 }: EventCardProps) {
   return (
     <Link
@@ -47,6 +51,9 @@ export default function EventCard({
           src={image}
           alt={title}
           loading="lazy"
+          decoding="async"
+          width={640}
+          height={480}
           className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${ended ? 'opacity-60 grayscale' : ''}`}
         />
         {/* ranking number with green outline */}
@@ -62,11 +69,8 @@ export default function EventCard({
             {rank}
           </span>
         )}
-        {ended ? (
-          <Badge className="absolute right-2 top-2 !bg-orange-500/90">Đã kết thúc</Badge>
-        ) : (
-          badge && <Badge className="absolute right-2 top-2">{badge}</Badge>
-        )}
+        <EventStatusBadges badges={statusBadges ?? (ended ? [{ label: 'Đã kết thúc', tone: 'ended' }] : [])} />
+        {!statusBadges?.length && !ended && badge && <Badge className="absolute right-2 top-2">{badge}</Badge>}
         <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/60 to-transparent" />
       </div>
 
@@ -74,11 +78,7 @@ export default function EventCard({
         <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-white transition group-hover:text-brand">
           {title}
         </h3>
-        {/* `text-[16px]` chứ không `text-base`: text-base còn kéo line-height 1.5rem
-            (24px) làm dòng giá cao hơn và cách tiêu đề xa hơn. */}
-        <p className="text-sm font-bold text-brand">
-          Từ&nbsp;<span className="text-[16px]">{formatPrice(price, currency)}</span>
-        </p>
+        <EventPrice price={price} currency={currency} />
         {/* Ngày và địa điểm mỗi thứ một dòng: nhét chung một hàng thì địa điểm dài sẽ
             bóp ngày ("Chủ nhật, 02:00 · 29/11") xuống 3 dòng.
             `mt-auto` đẩy cụm này xuống đáy, để khoảng trống (nếu tiêu đề chỉ 1 dòng)

@@ -84,7 +84,12 @@ export function useCatalogFeed(key: string, query: PublicEventsQueryOptions, ena
       capture();
       saveCatalogSession(sessionRef.current);
     };
-    window.addEventListener('scroll', capture, { passive: true });
+    let scrollFrame: number | null = null;
+    const onScroll = () => {
+      if (scrollFrame !== null) return;
+      scrollFrame = requestAnimationFrame(() => { scrollFrame = null; capture(); });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pagehide', persist);
     if (!cached && !invalidDates) void fetchNext();
     return () => {
@@ -92,7 +97,8 @@ export function useCatalogFeed(key: string, query: PublicEventsQueryOptions, ena
       requestRef.current?.abort();
       requestRef.current = null;
       cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', capture);
+      window.removeEventListener('scroll', onScroll);
+      if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
       window.removeEventListener('pagehide', persist);
       // Use the last captured position: the next route may already have scrolled.
       saveCatalogSession(sessionRef.current);

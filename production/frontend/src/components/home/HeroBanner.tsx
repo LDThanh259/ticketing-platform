@@ -1,4 +1,5 @@
-import { CalendarDays, ChevronRight, MapPin, Play } from 'lucide-react'
+import { EventStatusBadges } from '../common/EventStatusBadges'
+import { CalendarDays, ChevronRight, MapPin } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { HeroBanner as HeroBannerItem } from '../../types'
 import CarouselRow from '../common/CarouselRow'
@@ -18,13 +19,12 @@ export default function HeroBanner({ banners }: HeroBannerProps) {
         slidesPerView={1}
         breakpoints={{ 1024: { slidesPerView: 2 } }}
         loop
-        autoplay
         autoplayDelay={5000}
         showArrows
         showPagination
         navClassName="hidden md:flex"
       >
-        {banners.map((banner) => (
+        {banners.map((banner, index) => (
           <div
             key={banner.id}
             className="group relative aspect-[16/10] overflow-hidden rounded-2xl sm:aspect-[16/9]"
@@ -32,8 +32,14 @@ export default function HeroBanner({ banners }: HeroBannerProps) {
             <img
               src={banner.image}
               alt={banner.title}
+              width={960}
+              height={540}
+              loading={index < 2 ? 'eager' : 'lazy'}
+              {...{ fetchpriority: index === 0 ? 'high' : index > 1 ? 'low' : 'auto' }}
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
             />
+            <EventStatusBadges badges={banner.statusBadges} />
             {/* dark gradient overlay */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
 
@@ -60,12 +66,6 @@ export default function HeroBanner({ banners }: HeroBannerProps) {
                   Xem chi tiết
                   <ChevronRight className="h-4 w-4" />
                 </Link>
-                <button
-                  aria-label="Xem video"
-                  className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand text-black shadow-glow transition hover:scale-110"
-                >
-                  <Play className="ml-0.5 h-5 w-5 fill-current" />
-                </button>
               </div>
             </div>
           </div>

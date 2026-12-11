@@ -1,5 +1,6 @@
-import type { PublicEventDto, PublicShowDto, PublicTicketTypeDto, EventStatusNumber } from '../shared/catalogApi';
+import type { PublicEventDto, PublicShowDto, EventStatusNumber } from '../shared/catalogApi';
 
+import { getEventPresentation } from './eventPresentation';
 import { apiBaseUrl } from '../shared/apiClient.v2';
 import { getCategoryName } from '../shared/eventCategories';
 import { formatAmount, formatTicketPrice, resolveCurrency, type SupportedCurrency } from '../shared/money';
@@ -28,7 +29,7 @@ export interface CatalogDisplayEvent {
   dateDay: string;
   /** "TH07" month label for the date badge */
   dateMonth: string;
-  /** min price across on-sale ticket types (0 = free) */
+  /** Current sellable price (0 = free); NaN when no price can be advertised. */
   priceFrom: number;
   /** Tiền tệ của sự kiện — `priceFrom` không có nghĩa nếu thiếu nó. */
   currency: SupportedCurrency;
@@ -122,17 +123,6 @@ export function formatDateMonth(iso: string): string {
   return MONTHS_VI[toVietnamTime(iso).getMonth()];
 }
 
-/** Min price across on-sale ticket types (status 1 = OnSale, 0 = Scheduled) */
-export function minPriceFromShows(shows: PublicShowDto[]): number {
-  const prices = shows.flatMap((show) =>
-    show.ticketTypes
-      .filter((t: PublicTicketTypeDto) => t.status === 1 || t.status === 0)
-      .map((t: PublicTicketTypeDto) => t.price),
-  );
-  if (prices.length === 0) return Number.NaN;
-  return Math.min(...prices);
-}
-
 /**
  * Địa điểm hiển thị trên card: "Tên địa điểm · Quận/Huyện" — lấy từ `venueSnapshot`.
  * Card chỉ có ~1 dòng nên KHÔNG ghép cả số nhà/đường/phường/xã (dài, bị cắt giữa dòng);
@@ -149,6 +139,7 @@ export function locationFromEvent(event: PublicEventDto): string {
 
 /** Map a backend EventDto into the display model used by the catalog UI */
 export function toDisplayEvent(event: PublicEventDto): CatalogDisplayEvent {
+  const presentation = getEventPresentation(event);
   const categories = event.categories?.length
     ? event.categories
     : (event.categorySlugs ?? (event.categorySlug ? [event.categorySlug] : []))
@@ -162,10 +153,10 @@ export function toDisplayEvent(event: PublicEventDto): CatalogDisplayEvent {
     categorySlug: slug,
     categories,
     location: locationFromEvent(event),
-    dateLabel: formatDateLabel(event.startAt),
-    dateDay: formatDateDay(event.startAt),
-    dateMonth: formatDateMonth(event.startAt),
-    priceFrom: minPriceFromShows(event.shows),
+    dateLabel: formatDateLabel(presentation.displayStartAt),
+    dateDay: formatDateDay(presentation.displayStartAt),
+    dateMonth: formatDateMonth(presentation.displayStartAt),
+    priceFrom: presentation.price ?? Number.NaN,
     currency: resolveCurrency(event.currency),
     image: mediaUrl(event.bannerMediaId) ?? placeholderImage(event.title),
     description: event.description,

@@ -1,0 +1,22 @@
+{
+  "fixtureData": true,
+  "fixedTime": "2030-12-11T13:00:00.000Z",
+  "browser": "158.0.8127.108",
+  "results": [
+    {
+      "width": 1440,
+      "passed": true,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "passed": true,
+      "errors": []
+    },
+    {
+      "width": 320,
+      "passed": true,
+      "errors": []
+    }
+  ]
+}

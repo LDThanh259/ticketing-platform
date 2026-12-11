@@ -1,22 +1,23 @@
+import { lazy } from 'react';
 import type { AppRoute } from './components/types';
-import { UsersPage } from './admin/users/UsersPage';
-import { RolesPage } from './admin/roles/RolesPage';
-import { PermissionsPage } from './admin/permissions/PermissionsPage';
-import { OrgMembersPage } from './admin/orgs/OrgMembersPage';
-import { OrganizationManagementPage } from './admin/orgs/OrganizationManagementPage';
-import { AuditLogsPage } from './admin/audit/AuditLogsPage';
-import { NotificationsPage } from './admin/notification/NotificationsPage';
-import { NotificationConfigPage } from './admin/notification/NotificationConfigPage';
-import { PreferencesPage } from './admin/notification/PreferencesPage';
-import { DeviceTokensPage } from './admin/notification/DeviceTokensPage';
-import DashboardDefault from './views/admin/default';
-import Profile from './views/admin/profile';
-import { EventReviewPage } from './admin/catalog/EventReviewPage';
-import { FeePoliciesPage } from './admin/finance/FeePoliciesPage';
-import { PaymentReviewPage } from './admin/finance/PaymentReviewPage';
-import { OrdersPage } from './operations/OrdersPage';
-import { PayoutsPage } from './admin/finance/PayoutsPage';
-import { OutboxPage } from './admin/operations/OutboxPage';
+const UsersPage = lazy(() => import('./admin/users/UsersPage').then((module) => ({ default: module.UsersPage })));
+const RolesPage = lazy(() => import('./admin/roles/RolesPage').then((module) => ({ default: module.RolesPage })));
+const PermissionsPage = lazy(() => import('./admin/permissions/PermissionsPage').then((module) => ({ default: module.PermissionsPage })));
+const OrgMembersPage = lazy(() => import('./admin/orgs/OrgMembersPage').then((module) => ({ default: module.OrgMembersPage })));
+const OrganizationManagementPage = lazy(() => import('./admin/orgs/OrganizationManagementPage').then((module) => ({ default: module.OrganizationManagementPage })));
+const AuditLogsPage = lazy(() => import('./admin/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })));
+const NotificationsPage = lazy(() => import('./admin/notification/NotificationsPage').then((module) => ({ default: module.NotificationsPage })));
+const NotificationConfigPage = lazy(() => import('./admin/notification/NotificationConfigPage').then((module) => ({ default: module.NotificationConfigPage })));
+const PreferencesPage = lazy(() => import('./admin/notification/PreferencesPage').then((module) => ({ default: module.PreferencesPage })));
+const DeviceTokensPage = lazy(() => import('./admin/notification/DeviceTokensPage').then((module) => ({ default: module.DeviceTokensPage })));
+const DashboardDefault = lazy(() => import('./views/admin/default'));
+const Profile = lazy(() => import('./views/admin/profile'));
+const EventReviewPage = lazy(() => import('./admin/catalog/EventReviewPage').then((module) => ({ default: module.EventReviewPage })));
+const FeePoliciesPage = lazy(() => import('./admin/finance/FeePoliciesPage').then((module) => ({ default: module.FeePoliciesPage })));
+const PaymentReviewPage = lazy(() => import('./admin/finance/PaymentReviewPage').then((module) => ({ default: module.PaymentReviewPage })));
+const OrdersPage = lazy(() => import('./operations/OrdersPage').then((module) => ({ default: module.OrdersPage })));
+const PayoutsPage = lazy(() => import('./admin/finance/PayoutsPage').then((module) => ({ default: module.PayoutsPage })));
+const OutboxPage = lazy(() => import('./admin/operations/OutboxPage').then((module) => ({ default: module.OutboxPage })));
 
 // Identity pages follow BE permission policies; admin tools default to the admin role.
 // The notification inbox is session-scoped, matching its backend's [Authorize] policy.
