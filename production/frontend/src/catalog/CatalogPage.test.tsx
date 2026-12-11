@@ -84,9 +84,9 @@ it('keeps URL and prior cards while loading, then restores the feed on Back and 
   expect(screen.getByText('Event 1')).toBeInTheDocument();
   expect(fetchStub).toHaveBeenCalledTimes(calls);
   view.unmount();
-  const persisted = sessionStorage.getItem('ticketing.catalog.sessions.v1');
+  const persisted = sessionStorage.getItem('ticketing.catalog.sessions.v2');
   clearCatalogSessions();
-  sessionStorage.setItem('ticketing.catalog.sessions.v1', persisted!);
+  sessionStorage.setItem('ticketing.catalog.sessions.v2', persisted!);
   mount(savedUrl);
   expect(await screen.findByText('Event 3')).toBeInTheDocument();
   expect(screen.getByText('Event 1')).toBeInTheDocument();
@@ -230,20 +230,25 @@ it('filters ongoing events via ongoing=true and groups them separately', async (
   expect(screen.queryByRole('heading', { name: 'Sắp diễn ra' })).not.toBeInTheDocument();
 });
 
-it('toggles the ongoing filter from the catalog toolbar', async () => {
-  fetchStub.mockImplementation(async (input) => {
-    const requestUrl = new URL(String(input), 'http://localhost');
-    const page = Number(requestUrl.searchParams.get('page') ?? 1);
-    const pageSize = Number(requestUrl.searchParams.get('pageSize') ?? 12);
-    return respond(events(5).slice((page - 1) * pageSize, page * pageSize), page, pageSize, 5);
+it('has no ongoing filter button while retaining lifecycle labels and API order', async () => {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const live = (id: string, title: string, end: number) => event({
+    id, title, startAt: iso(now - 60_000), endAt: iso(end),
+    shows: [{ id: `show-${id}`, status: 1, startAt: iso(now - 60_000), endAt: iso(end), ticketTypes: [] }],
   });
-  mount('/catalog');
-  await screen.findByText('Event 1');
-  fireEvent.click(screen.getByRole('button', { name: /Đang diễn ra/ }));
-  expect(url().searchParams.get('ongoing')).toBe('true');
-  expect(url().searchParams.has('page')).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: /Đang diễn ra/ }));
-  expect(url().searchParams.get('ongoing')).toBeNull();
+  fetchStub.mockResolvedValueOnce(respond([
+    live('soon', 'Live ending soon', now + 60_000),
+    live('later', 'Live ending later', now + 120_000),
+    event({ id: 'future', title: 'Upcoming event', startAt: iso(now + 3600_000), endAt: iso(now + 7200_000) }),
+  ]));
+  mount('/catalog?category=live-music');
+  await screen.findByText('Live ending soon');
+  expect(screen.queryByRole('button', { name: 'Đang diễn ra' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Đang diễn ra' })).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent))
+    .toEqual(['Live ending soon', 'Live ending later', 'Upcoming event']);
+  expect(new URL(String(fetchStub.mock.calls[0][0]), 'http://localhost').searchParams.has('ongoing')).toBe(false);
 });
 
 it('appends infinite-scroll pages and deduplicates event ids', async () => {

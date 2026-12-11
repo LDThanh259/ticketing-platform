@@ -148,9 +148,6 @@ export default function CatalogPage() {
             <span className="font-medium text-ink">{q ? `“${q}”` : `${totalCount} sự kiện`}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" aria-pressed={ongoing} onClick={() => updateParam('ongoing', ongoing ? '' : 'true')} className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${ongoing ? 'bg-accent text-black' : 'bg-surface-elevated text-ink hover:bg-surface'}`}>
-              <PlayCircle aria-hidden="true" className="h-4 w-4" /> Đang diễn ra
-            </button>
             <details className="group relative">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-surface-elevated px-4 text-sm font-semibold text-ink transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <CalendarDays aria-hidden="true" className="h-4 w-4" />
