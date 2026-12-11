@@ -71,6 +71,7 @@ public class EventsController : ControllerBase
     /// Hỗ trợ q/category/categories/from/to/featured/uncategorized/ongoing/sort/page/pageSize
     /// tại server (page≤100, page≥1). Khi uncategorized=true, category/categories
     /// bị bỏ qua.
+    /// Ưu tiên sự kiện có suất đang diễn ra, trong nhóm này EndAt gần nhất đứng trước.
     /// lọc + đếm chạy trong DB, không trả toàn bộ danh sách.
     /// </summary>
     [AllowAnonymous]

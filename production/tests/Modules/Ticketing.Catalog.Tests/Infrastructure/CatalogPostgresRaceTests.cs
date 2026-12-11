@@ -35,6 +35,36 @@ public sealed class CatalogPostgresRaceTests
     private static readonly Guid Organization = Guid.NewGuid();
 
     [CatalogPostgresFact]
+    public async Task PublicSearch_LivePriorityAndEndTimeAreOrderedInPostgresBeforePaging()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        await using var db = fixture.CreateContext();
+        var now = DateTime.UtcNow;
+        var sooner = Application.PublicEventSearchTests.NewOrderingEvent(
+            "Live sooner", now.AddHours(-2), now.AddHours(3), null,
+            now.AddHours(-1), now.AddHours(2), ShowStatus.Ongoing, Organization);
+        var later = Application.PublicEventSearchTests.NewOrderingEvent(
+            "Live later", now.AddHours(-1), now.AddHours(4), null,
+            now.AddHours(-1), now.AddMinutes(10), ShowStatus.Ongoing, Organization);
+        var upcoming = Application.PublicEventSearchTests.NewOrderingEvent(
+            "Upcoming", now.AddDays(1), now.AddDays(2), null,
+            now.AddDays(1), now.AddDays(2), ShowStatus.Scheduled, Organization);
+        db.Events.AddRange(upcoming, later, sooner);
+        await db.SaveChangesAsync();
+        var repository = new CatalogRepository(db);
+        foreach (var sort in new string?[] { null, "trending" })
+        {
+            var filter = new Ticketing.Catalog.Application.Queries.PublicEventFilter { PageSize = 1, Sort = sort };
+            var first = await repository.SearchPublicEventsAsync(filter);
+            var second = await repository.SearchPublicEventsAsync(filter with { Page = 2 });
+            var third = await repository.SearchPublicEventsAsync(filter with { Page = 3 });
+            Assert.Equal(sooner.Id, Assert.Single(first.Items).Id);
+            Assert.Equal(later.Id, Assert.Single(second.Items).Id);
+            Assert.Equal(upcoming.Id, Assert.Single(third.Items).Id);
+        }
+    }
+
+    [CatalogPostgresFact]
     public async Task CreateTicketAndSubmit_AreSerializedAndDoNotLoseTheWinningState()
     {
         await using var fixture = await PostgresCatalogFixture.CreateAsync();

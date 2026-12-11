@@ -1,7 +1,10 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CatalogPage from './CatalogPage';
+import { ScrollToTop } from '../components/scroll/ScrollToTop';
+import { clearCatalogSessions } from './catalogSession';
 import type { PublicEventDto } from '../shared/catalogApi';
 
 const fetchStub = vi.fn<typeof fetch>();
@@ -24,16 +27,19 @@ function Probe() {
   const location = useLocation();
   const navigate = useNavigate();
   return <><div data-testid="url">{location.pathname}{location.search}</div>
-    <button onClick={() => navigate(-1)}>History back</button></>;
+    <button onClick={() => navigate(-1)}>History back</button><button onClick={() => navigate(1)}>History forward</button><button onClick={() => navigate('/catalog?pageSize=2')}>Fresh catalog</button></>;
 }
-function mount(url = '/catalog') {
-  return render(<MemoryRouter initialEntries={[url]}><Probe /><CatalogPage /></MemoryRouter>);
+function mount(url = '/catalog', strict = false) {
+  const content = <MemoryRouter initialEntries={[url]}><ScrollToTop><Probe /><Routes><Route path="/catalog" element={<CatalogPage />} /><Route path="/event/:id" element={<p>Event detail</p>} /></Routes></ScrollToTop></MemoryRouter>;
+  return render(strict ? <StrictMode>{content}</StrictMode> : content);
 }
 function url() { return new URL(screen.getByTestId('url').textContent!, 'http://localhost'); }
 beforeEach(() => {
+  clearCatalogSessions();
   fetchStub.mockReset();
   triggerIntersect = undefined;
   vi.stubGlobal('fetch', fetchStub);
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: IntersectionObserverCallback) {
       triggerIntersect = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
@@ -44,42 +50,74 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it('loads the real unqueried API, pages via URL, and restores back/reload state', async () => {
+async function intersect() {
+  await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+  await act(async () => triggerIntersect?.());
+}
+
+function pagedEvents(total = 8) {
   fetchStub.mockImplementation(async (input) => {
-    const url = new URL(String(input), 'http://localhost');
-    const page = Number(url.searchParams.get('page') ?? 1);
-    const pageSize = Number(url.searchParams.get('pageSize') ?? 12);
-    return respond(events(5).slice((page - 1) * pageSize, page * pageSize), page, pageSize, 5);
+    const request = new URL(String(input), 'http://localhost');
+    const page = Number(request.searchParams.get('page') ?? 1);
+    const size = Number(request.searchParams.get('pageSize') ?? 12);
+    return respond(events(total).slice((page - 1) * size, page * size), page, size, total);
   });
+}
+
+it('keeps URL and prior cards while loading, then restores the feed on Back and reload', async () => {
+  pagedEvents();
   const view = mount('/catalog?pageSize=2');
-  expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
-  expect(screen.queryByText('Event 3')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
-  expect(url().searchParams.get('page')).toBe('2');
-  expect(await screen.findByText('Event 3')).toBeInTheDocument();
+  await screen.findByText('Event 1');
+  await intersect();
+  await screen.findByText('Event 3');
   const savedUrl = url().pathname + url().search;
+  expect(savedUrl).toBe('/catalog?pageSize=2');
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(4);
+  const calls = fetchStub.mock.calls.length;
+  await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+  vi.mocked(window.scrollTo).mockClear();
+  fireEvent.click(screen.getByRole('button', { name: /Event 3 —/ }));
+  expect(await screen.findByText('Event detail')).toBeInTheDocument();
+  expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
   fireEvent.click(screen.getByRole('button', { name: 'History back' }));
-  expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  expect(url().searchParams.has('page')).toBe(false);
-  // Quay lại trang đã tải: giữ nguyên danh sách đã có, không gọi API lần nữa
-  // (fetch lại sẽ thay cả danh sách bằng đúng trang 1 — đúng lỗi người dùng gặp).
-  expect(screen.getByText('Event 3')).toBeInTheDocument();
-  expect(fetchStub).toHaveBeenCalledTimes(2);
-  expect(fetchStub.mock.calls[0][0]).toMatch(/\/api\/catalog\/events\?/);
+  await screen.findByText('Event 3');
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
   view.unmount();
+  const persisted = sessionStorage.getItem('ticketing.catalog.sessions.v2');
+  clearCatalogSessions();
+  sessionStorage.setItem('ticketing.catalog.sessions.v2', persisted!);
   mount(savedUrl);
   expect(await screen.findByText('Event 3')).toBeInTheDocument();
-  // Sau remount (reload/back từ chi tiết), các trang trước trang đích phải còn
-  // hiển thị khi lướt lên đầu — preload 1..page thay vì chỉ tải trang đích.
-  expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(['Event 1', 'Event 2', 'Event 3', 'Event 4']);
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+});
+
+it('automatically loads only two batches and uses the button afterwards without moving scroll', async () => {
+  pagedEvents();
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  await intersect();
+  await screen.findByText('Event 2');
+  await intersect();
+  await screen.findByText('Event 3');
+  vi.mocked(window.scrollTo).mockClear();
+  const calls = fetchStub.mock.calls.length;
+  await intersect();
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+  expect(screen.queryByText('Event 4')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 4');
+  await intersect();
+  expect(fetchStub).toHaveBeenCalledTimes(calls + 1);
+  expect(window.scrollTo).not.toHaveBeenCalled();
+  expect(url().search).toBe('?pageSize=1');
 });
 
 it.each([
   ['Tìm kiếm', 'Event 1', 'q'], ['Danh mục', 'live-music', 'category'],
   ['Từ ngày (UTC)', '2026-08-01', 'from'], ['Đến ngày (UTC)', '2026-08-31', 'to'],
-  ['Số sự kiện mỗi trang', '3', 'pageSize'],
+  ['Số sự kiện mỗi lần tải', '3', 'pageSize'],
 ])('resets pagination and persists changes to %s', async (label, value, key) => {
   fetchStub.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://localhost');
@@ -88,24 +126,23 @@ it.each([
     return respond(events(5).slice((page - 1) * pageSize, page * pageSize), page, pageSize, 5);
   });
   mount('/catalog?page=2&pageSize=2');
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
   await screen.findByText('Event 3');
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
   expect(url().searchParams.get(key)).toBe(value);
-  expect(url().searchParams.get('page')).toBe('1');
+  expect(url().searchParams.has('page')).toBe(false);
   expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  // Mount ?page=2 preload trang 1+2 (2 call), đổi filter về trang 1 thêm 1 call.
-  expect(fetchStub).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(fetchStub.mock.calls.some(([input]) => new URL(String(input), 'http://localhost').searchParams.get(key) === value)).toBe(true));
 });
 
 it.each([['999', 100], ['0', 1], ['-4', 1], ['2.5', 12], ['oops', 12]])(
   'normalizes pageSize=%s and out-of-range pages', async (raw, size) => {
-    // Mount ?page=999 preload tuần tự tới 10 trang đầu: mỗi lượt tải cần Response mới
-    // (body stream chỉ đọc được một lần).
     fetchStub.mockImplementation(async () => respond([], 1, size, 5));
     mount(`/catalog?pageSize=${raw}&page=999`);
     await waitFor(() => expect(url().searchParams.get('pageSize')).toBe(String(size)));
-    expect(url().searchParams.get('page')).toBe(String(Math.ceil(5 / size)));
-    expect(screen.getByLabelText('Số sự kiện mỗi trang')).toHaveValue(size);
+    expect(url().searchParams.has('page')).toBe(false);
+    expect(screen.getByLabelText('Số sự kiện mỗi lần tải')).toHaveValue(size);
     expect(screen.queryByRole('button', { name: 'Trang sau' })).not.toBeInTheDocument();
   },
 );
@@ -117,7 +154,7 @@ it('combines URL q/category/from/to with inclusive UTC start-day boundaries', as
   ], 1, 12, 2));
   mount('/catalog?q=MATCH&category=live-music&from=2026-08-01&to=2026-08-31');
   await screen.findByText('Match first');
-  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(['Match last', 'Match first']);
+  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(['Match first', 'Match last']);
   expect(screen.getByLabelText('Từ ngày (UTC)')).toHaveAttribute('type', 'date');
   expect(screen.getByLabelText('Đến ngày (UTC)')).toHaveValue('2026-08-31');
 });
@@ -138,7 +175,7 @@ it.each([
 });
 
 it('clears semantic filters and categories when selecting a category', async () => {
-  fetchStub.mockResolvedValue(respond([event()]));
+  fetchStub.mockImplementation(async () => respond([event()]));
   mount('/catalog?featured=true&sort=trending&uncategorized=true&categories=stage-art&page=2');
   await screen.findByText('API concert');
   fireEvent.change(screen.getByLabelText('Danh mục'), { target: { value: 'live-music' } });
@@ -147,7 +184,7 @@ it('clears semantic filters and categories when selecting a category', async () 
   expect(url().searchParams.has('featured')).toBe(false);
   expect(url().searchParams.has('sort')).toBe(false);
   expect(url().searchParams.has('uncategorized')).toBe(false);
-  expect(url().searchParams.get('page')).toBe('1');
+  expect(url().searchParams.has('page')).toBe(false);
   await waitFor(() => expect(fetchStub.mock.calls.length).toBeGreaterThanOrEqual(2));
   const nextRequest = fetchStub.mock.calls
     .map(([input]) => new URL(String(input), 'http://localhost'))
@@ -193,20 +230,25 @@ it('filters ongoing events via ongoing=true and groups them separately', async (
   expect(screen.queryByRole('heading', { name: 'Sắp diễn ra' })).not.toBeInTheDocument();
 });
 
-it('toggles the ongoing filter from the catalog toolbar', async () => {
-  fetchStub.mockImplementation(async (input) => {
-    const requestUrl = new URL(String(input), 'http://localhost');
-    const page = Number(requestUrl.searchParams.get('page') ?? 1);
-    const pageSize = Number(requestUrl.searchParams.get('pageSize') ?? 12);
-    return respond(events(5).slice((page - 1) * pageSize, page * pageSize), page, pageSize, 5);
+it('has no ongoing filter button while retaining lifecycle labels and API order', async () => {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const live = (id: string, title: string, end: number) => event({
+    id, title, startAt: iso(now - 60_000), endAt: iso(end),
+    shows: [{ id: `show-${id}`, status: 1, startAt: iso(now - 60_000), endAt: iso(end), ticketTypes: [] }],
   });
-  mount('/catalog');
-  await screen.findByText('Event 1');
-  fireEvent.click(screen.getByRole('button', { name: /Đang diễn ra/ }));
-  expect(url().searchParams.get('ongoing')).toBe('true');
-  expect(url().searchParams.get('page')).toBe('1');
-  fireEvent.click(screen.getByRole('button', { name: /Đang diễn ra/ }));
-  expect(url().searchParams.get('ongoing')).toBeNull();
+  fetchStub.mockResolvedValueOnce(respond([
+    live('soon', 'Live ending soon', now + 60_000),
+    live('later', 'Live ending later', now + 120_000),
+    event({ id: 'future', title: 'Upcoming event', startAt: iso(now + 3600_000), endAt: iso(now + 7200_000) }),
+  ]));
+  mount('/catalog?category=live-music');
+  await screen.findByText('Live ending soon');
+  expect(screen.queryByRole('button', { name: 'Đang diễn ra' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Đang diễn ra' })).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent))
+    .toEqual(['Live ending soon', 'Live ending later', 'Upcoming event']);
+  expect(new URL(String(fetchStub.mock.calls[0][0]), 'http://localhost').searchParams.has('ongoing')).toBe(false);
 });
 
 it('appends infinite-scroll pages and deduplicates event ids', async () => {
@@ -218,8 +260,9 @@ it('appends infinite-scroll pages and deduplicates event ids', async () => {
     ], 2, 1, 2));
   mount('/catalog?pageSize=1');
   expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  await act(async () => triggerIntersect?.());
-  expect(await screen.findByText('Event 1 updated')).toBeInTheDocument();
+  await intersect();
+  expect(await screen.findByText('Event 1')).toBeInTheDocument();
+  expect(screen.queryByText('Event 1 updated')).not.toBeInTheDocument();
   expect(await screen.findByText('Event 2')).toBeInTheDocument();
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
   expect(fetchStub).toHaveBeenCalledTimes(2);
@@ -236,30 +279,35 @@ it.each(['from=2026-08-10&to=2026-08-01', 'from=2026-02-30', 'to=not-a-date'])(
   },
 );
 
-it('uses server paging beyond the former client cap', async () => {
-  fetchStub.mockImplementation(async (input) => {
-    const requestUrl = new URL(String(input), 'http://localhost');
-    const page = Number(requestUrl.searchParams.get('page') ?? 1);
-    return respond([event({ id: String(100 + page), title: `Event ${100 + page}` })], page, 1, 501);
-  });
-  mount('/catalog?q=Event+501&page=6&pageSize=1');
-  expect(await screen.findByText('Event 106')).toBeInTheDocument();
-  // Deep-link ?page=6 preload tuần tự 1..6 để lướt lên thấy các trang trước.
-  expect(await screen.findByText('Event 101')).toBeInTheDocument();
-  expect(fetchStub).toHaveBeenCalledTimes(6);
-  const pages = fetchStub.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page'));
-  expect(pages).toEqual(['1', '2', '3', '4', '5', '6']);
-  expect(screen.queryByText(/500/)).not.toBeInTheDocument();
+it('normalizes legacy page links and fetches only page one', async () => {
+  pagedEvents(501);
+  mount('/catalog?q=Event+501&page=999&pageSize=1');
+  expect(await screen.findByText('Event 1')).toBeInTheDocument();
+  expect(url().searchParams.has('page')).toBe(false);
+  expect(url().searchParams.get('q')).toBe('Event 501');
+  expect(fetchStub.mock.calls.every(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page') === '1')).toBe(true);
 });
 
-it('keeps already loaded pages when a later preload page fails', async () => {
-  fetchStub
-    .mockResolvedValueOnce(respond([event({ id: '1', title: 'Event 1' })], 1, 1, 3))
-    .mockRejectedValueOnce(new Error('page 2 unavailable'));
-  mount('/catalog?pageSize=1&page=2');
-  expect(await screen.findByText('Event 1')).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Danh sách bên dưới vẫn còn'));
+it('keeps previous cards on a later request failure and retries the failed page', async () => {
+  fetchStub.mockImplementation(async (input) => {
+    const page = Number(new URL(String(input), 'http://localhost').searchParams.get('page'));
+    if (page === 1) return respond([event({ id: '1', title: 'Event 1' })], 1, 1, 3);
+    throw new Error('page 2 unavailable');
+  });
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  await intersect();
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Danh sách đã tải vẫn còn'));
   expect(screen.getByText('Event 1')).toBeInTheDocument();
+  const calls = fetchStub.mock.calls.length;
+  await intersect();
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+  fetchStub.mockResolvedValueOnce(respond([event({ id: '2', title: 'Event 2' })], 2, 1, 3));
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  await screen.findByText('Event 2');
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  expect(new URL(String(fetchStub.mock.calls[fetchStub.mock.calls.length - 1][0]), 'http://localhost').searchParams.get('page')).toBe('2');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('filters uncategorized events honestly and searches locations', async () => {
@@ -288,4 +336,151 @@ it('shows loading, safe error/retry and a real empty response without fallback c
   expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(fetchStub).toHaveBeenCalledTimes(2);
+});
+
+
+it('handles StrictMode effect replay without losing pages', async () => {
+  pagedEvents();
+  mount('/catalog?pageSize=1', true);
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 2');
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  expect(url().searchParams.has('page')).toBe(false);
+});
+
+it('allows only one pending page request even with repeated clicks and intersections', async () => {
+  pagedEvents();
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  let finish!: (response: Response) => void;
+  fetchStub.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+  const calls = fetchStub.mock.calls.length;
+  await act(async () => { triggerIntersect?.(); triggerIntersect?.(); });
+  // Wait for the restoration frame if the first intersection was intentionally suppressed.
+  if (!finish) await intersect();
+  const button = screen.getByRole('button', { name: 'Đang tải…' });
+  fireEvent.click(button);
+  await act(async () => { triggerIntersect?.(); triggerIntersect?.(); });
+  expect(fetchStub).toHaveBeenCalledTimes(calls + 1);
+  await act(async () => finish(respond([event({ id: 'two', title: 'Event 2' })], 2, 1, 2)));
+  await screen.findByText('Event 2');
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Xem thêm sự kiện' })).not.toBeInTheDocument();
+});
+
+it('cancels stale requests and never mixes a previous filter response into the new list', async () => {
+  pagedEvents();
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  let finish!: (response: Response) => void;
+  let signal: AbortSignal | null | undefined;
+  fetchStub.mockImplementationOnce((_input, init) => {
+    signal = init?.signal;
+    return new Promise<Response>((resolve) => { finish = resolve; });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  fetchStub.mockResolvedValueOnce(respond([event({ id: 'filtered', title: 'Filtered result' })]));
+  fireEvent.change(screen.getByLabelText('Tìm kiếm'), { target: { value: 'filtered' } });
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByText('Event 1')).not.toBeInTheDocument();
+  await screen.findByText('Filtered result');
+  await act(async () => finish(respond([event({ id: 'stale', title: 'Stale result' })], 2, 1, 3)));
+  expect(screen.queryByText('Stale result')).not.toBeInTheDocument();
+  expect(screen.getByText('Filtered result')).toBeInTheDocument();
+});
+
+it('restores card anchor offset after Back, then continues with the next API page', async () => {
+  pagedEvents();
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 2');
+  await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.dataset.catalogEvent === '1' ? -300 : this.dataset.catalogEvent === '2' ? 25 : 0;
+    return { top, bottom: top + 200, left: 0, right: 200, width: 200, height: 200, x: 0, y: top, toJSON() {} };
+  });
+  vi.stubGlobal('scrollY', 500);
+  fireEvent.scroll(window);
+  fireEvent.click(screen.getByRole('button', { name: /Event 2 —/ }));
+  await screen.findByText('Event detail');
+  vi.stubGlobal('scrollY', 0);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.dataset.catalogEvent === '2' ? 525 : 0;
+    return { top, bottom: top + 200, left: 0, right: 200, width: 200, height: 200, x: 0, y: top, toJSON() {} };
+  });
+  const calls = fetchStub.mock.calls.length;
+  vi.mocked(window.scrollTo).mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+  await screen.findByText('Event 2');
+  await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith({ top: 500, left: 0, behavior: 'instant' }));
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 3');
+  expect(new URL(String(fetchStub.mock.calls[fetchStub.mock.calls.length - 1][0]), 'http://localhost').searchParams.get('page')).toBe('3');
+});
+
+it('starts a fresh visit to the same catalog URL from page one', async () => {
+  pagedEvents();
+  mount('/catalog?pageSize=2');
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 3');
+  fireEvent.click(screen.getByRole('button', { name: 'Fresh catalog' }));
+  await waitFor(() => expect(screen.queryByText('Event 3')).not.toBeInTheDocument());
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+  await screen.findByText('Event 3');
+});
+
+it('refetches expired session data instead of restoring an old list', async () => {
+  pagedEvents();
+  const view = mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 2');
+  view.unmount();
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now + 16 * 60 * 1000);
+  const calls = fetchStub.mock.calls.length;
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  expect(screen.queryByText('Event 2')).not.toBeInTheDocument();
+  expect(fetchStub).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('restores Back navigation from memory if session storage is blocked', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Blocked'); });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Quota'); });
+  pagedEvents();
+  mount('/catalog?pageSize=1');
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Event 2');
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  const calls = fetchStub.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: /Event 2 —/ }));
+  await screen.findByText('Event detail');
+  fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+  await screen.findByText('Event 2');
+  expect(screen.getByText('Event 1')).toBeInTheDocument();
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+});
+
+
+it('preserves API ordering across batches, including mixed lifecycle groups', async () => {
+  fetchStub.mockResolvedValueOnce(respond([
+    event({ id: 'first', title: 'First from API', startAt: '2030-08-31T00:00:00Z', endAt: '2030-09-01T00:00:00Z' }),
+    event({ id: 'second', title: 'Second from API', startAt: '2030-08-01T00:00:00Z', endAt: '2030-08-02T00:00:00Z' }),
+  ], 1, 2, 4)).mockResolvedValueOnce(respond([
+    event({ id: 'past', title: 'Past from API', status: 3 }),
+    event({ id: 'last', title: 'Last from API', startAt: '2030-07-01T00:00:00Z', endAt: '2030-07-02T00:00:00Z' }),
+  ], 2, 2, 4));
+  mount('/catalog?sort=trending&pageSize=2');
+  await screen.findByText('Second from API');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
+  await screen.findByText('Last from API');
+  expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent))
+    .toEqual(['First from API', 'Second from API', 'Past from API', 'Last from API']);
 });

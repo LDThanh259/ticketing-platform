@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HOME_SECTIONS, HomePage } from './HomePage';
@@ -123,6 +123,30 @@ it('fetches each semantic home section independently and exposes matching more l
   expect(moreLinks).toContain(`/catalog?from=${weekendQuery?.from}&to=${weekendQuery?.to}`);
   expect(moreLinks).toContain('/catalog?uncategorized=true');
   expect(moreLinks).toContain('/catalog?category=live-music');
+});
+
+it('preserves the live-first, ending-soon order returned by every home section API', async () => {
+  const now = Date.now();
+  const live = (id: string, title: string, end: number) => event({
+    id, title, startAt: new Date(now - 60_000).toISOString(), endAt: new Date(end).toISOString(),
+    shows: [{ id: `show-${id}`, status: 1, startAt: new Date(now - 60_000).toISOString(),
+      endAt: new Date(end).toISOString(), ticketTypes: [] }],
+  });
+  const titles = ['Live ending soon', 'Live ending later', 'Upcoming event'];
+  const ordered = [
+    live('soon', titles[0], now + 60_000),
+    live('later', titles[1], now + 120_000),
+    event({ id: 'future', title: titles[2], startAt: new Date(now + 3600_000).toISOString(), endAt: new Date(now + 7200_000).toISOString() }),
+  ];
+  fetchStub.mockImplementation(async () => respond(ordered));
+  mount();
+  await waitFor(() => {
+    for (const section of HOME_SECTIONS) {
+      const heading = screen.getByRole('heading', { name: new RegExp(section.title) });
+      const container = heading.closest('section')!;
+      expect(within(container).getAllByRole('heading', { level: 3 }).map((node) => node.textContent)).toEqual(titles);
+    }
+  });
 });
 
 it('shows a safe error and retries the real endpoint without mock fallback', async () => {

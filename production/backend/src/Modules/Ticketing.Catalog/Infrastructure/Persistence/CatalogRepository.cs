@@ -234,14 +234,13 @@ public sealed class CatalogRepository : ICatalogRepository
     };
 
     public async Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default)
-        => await _db.Events
+        => await OrderPublicEvents(_db.Events
             .AsNoTracking()
             .AsSplitQuery()
             .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
             .Include(e => e.Shows)
             .ThenInclude(s => s.TicketTypes)
-            .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed)
-            .OrderByDescending(e => e.StartAt)
+            .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed), DateTime.UtcNow)
             .ToListAsync(ct);
 
     public Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default)
@@ -318,6 +317,7 @@ public sealed class CatalogRepository : ICatalogRepository
     {
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.PublicEventQueries.MaxPageSize);
+        var now = DateTime.UtcNow;
         var query = _db.Events
             .AsNoTracking()
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed);
@@ -349,7 +349,6 @@ public sealed class CatalogRepository : ICatalogRepository
         }
         if (filter.Ongoing)
         {
-            var now = DateTime.UtcNow;
             query = query.Where(e => e.Status == EventStatus.Published
                 && e.Shows.Any(s => s.Status == ShowStatus.Ongoing
                     && s.StartAt <= now && s.EndAt > now));
@@ -366,13 +365,7 @@ public sealed class CatalogRepository : ICatalogRepository
         }
 
         var totalCount = await query.LongCountAsync(ct);
-        var orderedQuery = filter.Sort == "trending"
-            ? query
-                // ponytail: ticket sales are not persisted here, so OnSale is a stable trending proxy.
-                .OrderByDescending(e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Status == TicketTypeStatus.OnSale)))
-                .ThenBy(e => e.StartAt)
-                .ThenBy(e => e.Id)
-            : query.OrderByDescending(e => e.StartAt).ThenBy(e => e.Id);
+        var orderedQuery = OrderPublicEvents(query, now, filter.Sort == "trending");
 
         var events = await orderedQuery
             .Skip((page - 1) * pageSize)
@@ -385,6 +378,24 @@ public sealed class CatalogRepository : ICatalogRepository
 
         return new PagedResult<PublicEventDto>(
             events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
+    }
+
+    // Apply before Skip/Take so live events lead every home section and catalog page.
+    // A live show determines eligibility; the event's EndAt determines which event ends first.
+    private static IOrderedQueryable<Event> OrderPublicEvents(IQueryable<Event> query, DateTime now, bool trending = false)
+    {
+        var ordered = query
+            .OrderByDescending(e => e.Status == EventStatus.Published
+                && e.Shows.Any(s => s.Status == ShowStatus.Ongoing && s.StartAt <= now && s.EndAt > now))
+            .ThenBy(e => e.Status == EventStatus.Published
+                && e.Shows.Any(s => s.Status == ShowStatus.Ongoing && s.StartAt <= now && s.EndAt > now)
+                    ? (DateTime?)e.EndAt : null);
+
+        // Preserve the existing section ordering after live priority and end time.
+        return trending
+            ? ordered.ThenByDescending(e => e.Shows.Any(s => s.TicketTypes.Any(t => t.Status == TicketTypeStatus.OnSale)))
+                .ThenBy(e => e.StartAt).ThenBy(e => e.Id)
+            : ordered.ThenByDescending(e => e.StartAt).ThenBy(e => e.Id);
     }
 
     private static IEnumerable<string> LegacyCategoryNames(string slug)

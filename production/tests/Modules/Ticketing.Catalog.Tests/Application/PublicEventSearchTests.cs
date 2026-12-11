@@ -300,6 +300,118 @@ public sealed class PublicEventSearchTests
         Assert.Equal(first.Items.Select(item => item.Id), second.Items.Select(item => item.Id));
     }
 
+    [Theory]
+    [InlineData("catalog")]
+    [InlineData("category")]
+    [InlineData("trending")]
+    [InlineData("featured")]
+    [InlineData("uncategorized")]
+    [InlineData("date-range")]
+    [InlineData("ongoing")]
+    public async Task Search_PrioritizesLiveEventsEndingSoon_BeforePagingInEverySection(string section)
+    {
+        var (db, repository, _, _) = NewHarness();
+        var now = DateTime.UtcNow;
+        var category = section == "uncategorized" ? null : db.EventCategories.Single(c => c.Slug == "live-music");
+        // Show end times deliberately disagree with event end times: order by the event's EndAt.
+        var later = NewOrderingEvent("Live later", now.AddHours(-1), now.AddHours(4), category,
+            now.AddHours(-1), now.AddMinutes(10), ShowStatus.Ongoing);
+        var sooner = NewOrderingEvent("Live sooner", now.AddHours(-2), now.AddHours(3), category,
+            now.AddHours(-1), now.AddHours(2), ShowStatus.Ongoing);
+        var upcoming = NewOrderingEvent("Upcoming", now.AddDays(1), now.AddDays(2), category,
+            now.AddDays(1), now.AddDays(2), ShowStatus.Scheduled);
+        db.Events.AddRange(upcoming, later, sooner);
+        await db.SaveChangesAsync();
+        var filter = new PublicEventFilter
+        {
+            CategorySlugs = section == "category" ? ["live-music"] : [],
+            Featured = section == "featured",
+            Uncategorized = section == "uncategorized",
+            Sort = section == "trending" ? "trending" : null,
+            From = section == "date-range" ? now.AddDays(-1).Date : null,
+            To = section == "date-range" ? now.AddDays(2).Date : null,
+            Ongoing = section == "ongoing",
+            PageSize = 1
+        };
+
+        var first = await repository.SearchPublicEventsAsync(filter);
+        var second = await repository.SearchPublicEventsAsync(filter with { Page = 2 });
+        var repeat = await repository.SearchPublicEventsAsync(filter);
+        Assert.Equal(section == "ongoing" ? 2 : 3, first.TotalCount);
+        Assert.Equal(sooner.Id, Assert.Single(first.Items).Id);
+        Assert.Equal(later.Id, Assert.Single(second.Items).Id);
+        Assert.Equal(first.Items.Select(e => e.Id), repeat.Items.Select(e => e.Id));
+        if (section != "ongoing")
+        {
+            var third = await repository.SearchPublicEventsAsync(filter with { Page = 3 });
+            Assert.Equal(upcoming.Id, Assert.Single(third.Items).Id);
+        }
+    }
+
+    [Fact]
+    public async Task Search_DoesNotPromoteFutureExpiredCancelledOrCompletedShows()
+    {
+        var (db, repository, _, _) = NewHarness();
+        var now = DateTime.UtcNow;
+        var live = NewOrderingEvent("Live", now.AddHours(-2), now.AddHours(5), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Ongoing);
+        var future = NewOrderingEvent("Future marked ongoing", now.AddHours(-2), now.AddHours(5), null,
+            now.AddHours(1), now.AddHours(2), ShowStatus.Ongoing);
+        var expired = NewOrderingEvent("Expired marked ongoing", now.AddHours(-2), now.AddHours(5), null,
+            now.AddHours(-2), now.AddHours(-1), ShowStatus.Ongoing);
+        var cancelled = NewOrderingEvent("Cancelled show", now.AddHours(-2), now.AddHours(5), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Cancelled);
+        var completed = NewOrderingEvent("Completed show", now.AddHours(-2), now.AddHours(5), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Completed);
+        var scheduled = NewOrderingEvent("Scheduled show", now.AddHours(-2), now.AddHours(5), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Scheduled);
+        db.Events.AddRange(future, expired, cancelled, completed, scheduled, live);
+        await db.SaveChangesAsync();
+
+        var all = await repository.SearchPublicEventsAsync(new PublicEventFilter { PageSize = 50 });
+        var onlyLive = await repository.SearchPublicEventsAsync(new PublicEventFilter { Ongoing = true });
+        Assert.Equal(6, all.TotalCount);
+        Assert.Equal(live.Id, all.Items[0].Id);
+        Assert.Equal(live.Id, Assert.Single(onlyLive.Items).Id);
+    }
+
+    [Fact]
+    public async Task Search_LiveTiesUseStableIdsAndLegacyListUsesTheSamePriority()
+    {
+        var (db, repository, _, _) = NewHarness();
+        var now = DateTime.UtcNow;
+        var first = NewOrderingEvent("Live A", now.AddHours(-1), now.AddHours(1), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Ongoing);
+        var second = NewOrderingEvent("Live B", now.AddHours(-1), now.AddHours(1), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Ongoing);
+        var upcoming = NewOrderingEvent("Upcoming", now.AddDays(1), now.AddDays(2), null,
+            now.AddDays(1), now.AddDays(2), ShowStatus.Scheduled);
+        db.Events.AddRange(upcoming, second, first);
+        await db.SaveChangesAsync();
+        var expected = new[] { first.Id, second.Id }.OrderBy(id => id).Append(upcoming.Id).ToArray();
+        var paged = await repository.SearchPublicEventsAsync(new PublicEventFilter());
+        var legacy = await repository.GetPublicEventsAsync();
+        Assert.Equal(expected, paged.Items.Select(e => e.Id));
+        Assert.Equal(expected, legacy.Select(e => e.Id));
+    }
+
+    internal static Event NewOrderingEvent(string title, DateTime startAt, DateTime endAt,
+        EventCategory? category, DateTime showStart, DateTime showEnd, ShowStatus status, Guid? organizationId = null)
+    {
+        var aggregate = Event.Create(
+            title, null, null, EventMode.Online, null, Guid.NewGuid(), null,
+            null, null, null, null, null, null, null, null, null, null, null, null,
+            Organizer, startAt, endAt, isFeatured: true, organizationId: organizationId ?? Organization);
+        if (category is not null) aggregate.SetCategories([category]);
+        var show = aggregate.AddShow(showStart, showEnd);
+        show.AddTicketType(null, "GA", 100m, 50, 1, 4, null, null, startAt.AddDays(-1), endAt);
+        aggregate.SubmitForReview(autoApprove: true);
+        if (status is ShowStatus.Ongoing or ShowStatus.Completed) show.MarkOngoing();
+        if (status == ShowStatus.Completed) show.MarkCompleted();
+        if (status == ShowStatus.Cancelled) show.Cancel();
+        return aggregate;
+    }
+
     [Fact]
     public async Task Query_ClampsOversizedPageSize()
     {
