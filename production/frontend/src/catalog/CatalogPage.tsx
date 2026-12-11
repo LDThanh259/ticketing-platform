@@ -7,6 +7,7 @@ import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { EventGridSkeleton } from '../components/common/EventGridSkeleton';
+import { getEventPresentation, type EventLifecycle } from './eventPresentation';
 import type { CatalogDisplayEvent } from './catalogUtils';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
@@ -128,17 +129,13 @@ export default function CatalogPage() {
           : activeCategoryNames;
   // Keep lifecycle headings stable while this catalog visit is open.
   const now = useMemo(() => Date.now(), []);
-  const isOngoingEvent = (event: CatalogDisplayEvent) => event.status === 2
-    && event.shows.some((show) => show.status === 1 && Date.parse(show.startAt) <= now && Date.parse(show.endAt) > now);
-  const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.endAt) < now;
-  // Group adjacent cards only. Appending a page must not sort or insert cards above existing ones.
-  const groups: Array<{ kind: 'ongoing' | 'upcoming' | 'past'; events: CatalogDisplayEvent[] }> = [];
-  for (const event of events) {
-    const kind = isOngoingEvent(event) ? 'ongoing' : isPastEvent(event) ? 'past' : 'upcoming';
-    const last = groups[groups.length - 1];
-    if (last?.kind === kind) last.events.push(event);
-    else groups.push({ kind, events: [event] });
-  }
+  // Backend orders lifecycle groups before pagination. Bucket each kind once;
+  // valid server pages only append within the last group or start the next one.
+  const buckets: Record<EventLifecycle, CatalogDisplayEvent[]> = { ongoing: [], upcoming: [], past: [] };
+  for (const event of events) buckets[getEventPresentation(event, now).lifecycle].push(event);
+  const groups = (['ongoing', 'upcoming', 'past'] as const)
+    .filter((kind) => buckets[kind].length > 0)
+    .map((kind) => ({ kind, events: buckets[kind] }));
   const dateLabel = from || to
     ? [from, to].filter(Boolean).map((value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`).join(' – ')
     : 'Tất cả các ngày';
@@ -238,10 +235,10 @@ export default function CatalogPage() {
             {groups.map((group, index) => {
               const heading = group.kind === 'ongoing' ? 'Đang diễn ra' : group.kind === 'past' ? 'Đã diễn ra' : 'Sắp diễn ra';
               const Icon = group.kind === 'ongoing' ? PlayCircle : Clock3;
-              return <section key={group.events[0].id} aria-labelledby={`catalog-group-${index}`} className="space-y-4">
-                <h2 id={`catalog-group-${index}`} className="flex items-center gap-2 text-base font-bold text-ink"><Icon aria-hidden="true" className="h-4 w-4 text-accent" />{heading}</h2>
+              return <section key={group.kind} aria-labelledby={`catalog-group-${group.kind}`} className="space-y-4">
+                <h2 id={`catalog-group-${group.kind}`} className="flex items-center gap-2 text-base font-bold text-ink"><Icon aria-hidden="true" className="h-4 w-4 text-accent" />{heading}</h2>
                 <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {group.events.map((event, cardIndex) => <CatalogEventCard key={event.id} event={event} priority={index === 0 && cardIndex === 0} eager={index === 0 && cardIndex < 4} ongoing={group.kind === 'ongoing'} past={group.kind === 'past'} onSelect={openEvent} />)}
+                  {group.events.map((event, cardIndex) => <CatalogEventCard key={event.id} event={event} priority={index === 0 && cardIndex === 0} eager={index === 0 && cardIndex < 4} onSelect={openEvent} />)}
                 </div>
               </section>;
             })}

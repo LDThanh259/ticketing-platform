@@ -1,3 +1,4 @@
+import { EventStatusBadges } from '../common/EventStatusBadges'
 import { CalendarDays, ChevronRight, MapPin } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { HeroBanner as HeroBannerItem } from '../../types'
@@ -38,6 +39,7 @@ export default function HeroBanner({ banners }: HeroBannerProps) {
               decoding="async"
               className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
             />
+            <EventStatusBadges badges={banner.statusBadges} />
             {/* dark gradient overlay */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
 

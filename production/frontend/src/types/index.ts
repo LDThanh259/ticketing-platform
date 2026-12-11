@@ -1,3 +1,4 @@
+import type { EventBadge } from '../catalog/eventPresentation'
 import type { SupportedCurrency } from '../shared/money'
 
 /** Event card data used across all event sections */
@@ -5,7 +6,7 @@ export interface Event {
   id: string
   title: string
   image: string
-  price: number
+  price: number | null
   /**
    * Tiền tệ của giá `price`, lấy từ Catalog. Bắt buộc phải đi kèm `price`: nếu thiếu,
    * mọi thẻ giá rơi về VND và sẽ gắn nhãn sai cho sự kiện bán USD/EUR/GBP.
@@ -19,6 +20,7 @@ export interface Event {
   location?: string
   /** true = sự kiện đã kết thúc (Completed hoặc đã qua thời gian) → thẻ gắn nhãn "Đã kết thúc" */
   ended?: boolean
+  statusBadges?: EventBadge[]
 }
 
 /** Large hero banner slide */
@@ -28,6 +30,7 @@ export interface HeroBanner {
   title: string
   date: string
   location: string
+  statusBadges?: EventBadge[]
 }
 
 /** Featured artist / star row item */
@@ -44,6 +47,7 @@ export interface SpecialEvent {
   title: string
   image: string
   date: string
+  statusBadges?: EventBadge[]
   /** when true, the card shows a big date range instead of an image */
   isCountdown?: boolean
 }

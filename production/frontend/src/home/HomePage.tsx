@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Lightbulb, Map as MapIcon, Music, SearchX, Theater, Trophy } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { Event, HeroBanner as HeroBannerItem, SpecialEvent } from '../types';
+import { getEventPresentation } from '../catalog/eventPresentation';
 import type { CatalogDisplayEvent } from '../catalog/catalogUtils';
 import HeroBanner from '../components/home/HeroBanner';
 import SpecialEvents from '../components/home/SpecialEvents';
@@ -28,18 +29,20 @@ const sectionIcons: Record<string, JSX.Element> = {
 };
 
 function toHomeEvent(event: CatalogDisplayEvent, rank?: number): Event {
+  const presentation = getEventPresentation(event);
   return {
     id: event.id,
     title: event.title,
     image: event.image,
-    price: Number.isFinite(event.priceFrom) ? event.priceFrom : 0,
+    price: presentation.price,
+    statusBadges: presentation.badges,
     // Bắt buộc mang theo: thẻ giá sẽ gắn nhãn theo đây, không tự đoán VND.
     currency: event.currency,
     date: event.dateLabel,
     badge: event.category,
     location: event.location,
     // BE trả cả sự kiện Completed; thẻ phải nói rõ để khách không tưởng còn bán vé.
-    ended: event.status === 3 || Date.parse(event.endAt) < Date.now(),
+    ended: presentation.lifecycle === 'past',
     rank,
   };
 }
@@ -51,6 +54,7 @@ function toHeroBanner(event: Event): HeroBannerItem {
     title: event.title,
     date: event.date,
     location: event.location ?? 'Địa điểm sẽ cập nhật',
+    statusBadges: event.statusBadges,
   };
 }
 
@@ -60,6 +64,7 @@ function toSpecialEvent(event: Event): SpecialEvent {
     image: event.image,
     title: event.title,
     date: event.date,
+    statusBadges: event.statusBadges,
   };
 }
 
@@ -208,13 +213,13 @@ export function HomePage() {
     if (section.kind === 'special' || section.kind === 'trending' || section.kind === 'date-range' || section.kind === 'uncategorized') continue;
     const sectionItems = (sectionEvents[section.key] ?? []).filter((event) =>
       !q || `${event.title} ${event.location} ${event.category}`.toLowerCase().includes(q));
-    if (sectionItems.length > 0) grouped.set(section.key, sectionItems.map(toHomeEvent));
+    if (sectionItems.length > 0) grouped.set(section.key, sectionItems.map((event) => toHomeEvent(event)));
   }
   const uncategorized = (sectionEvents.uncategorized ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
   if (uncategorized.length > 0) grouped.set('uncategorized', uncategorized);
-  const specialEvents = (sectionEvents.special ?? []).map(toHomeEvent).filter(match).map(toSpecialEvent);
+  const specialEvents = (sectionEvents.special ?? []).map((event) => toHomeEvent(event)).filter(match).map(toSpecialEvent);
   const trendingEvents = (sectionEvents.trending ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
-  const weekendEvents = (sectionEvents.weekend ?? []).map(toHomeEvent).filter(match);
+  const weekendEvents = (sectionEvents.weekend ?? []).map((event) => toHomeEvent(event)).filter(match);
 
   const catalogUrl = qTrimmed ? `/catalog?${new URLSearchParams({ q: qTrimmed })}` : '/catalog';
 

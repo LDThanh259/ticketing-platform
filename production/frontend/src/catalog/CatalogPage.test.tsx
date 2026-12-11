@@ -84,9 +84,9 @@ it('keeps URL and prior cards while loading, then restores the feed on Back and 
   expect(screen.getByText('Event 1')).toBeInTheDocument();
   expect(fetchStub).toHaveBeenCalledTimes(calls);
   view.unmount();
-  const persisted = sessionStorage.getItem('ticketing.catalog.sessions.v2');
+  const persisted = sessionStorage.getItem('ticketing.catalog.sessions.v3');
   clearCatalogSessions();
-  sessionStorage.setItem('ticketing.catalog.sessions.v2', persisted!);
+  sessionStorage.setItem('ticketing.catalog.sessions.v3', persisted!);
   mount(savedUrl);
   expect(await screen.findByText('Event 3')).toBeInTheDocument();
   expect(screen.getByText('Event 1')).toBeInTheDocument();
@@ -469,20 +469,22 @@ it('restores Back navigation from memory if session storage is blocked', async (
 });
 
 
-it('preserves API ordering across batches, including mixed lifecycle groups', async () => {
+it('renders each lifecycle heading once and preserves ordering within each group across batches', async () => {
   fetchStub.mockResolvedValueOnce(respond([
-    event({ id: 'first', title: 'First from API', startAt: '2030-08-31T00:00:00Z', endAt: '2030-09-01T00:00:00Z' }),
-    event({ id: 'second', title: 'Second from API', startAt: '2030-08-01T00:00:00Z', endAt: '2030-08-02T00:00:00Z' }),
+    event({ id: 'first', title: 'First from API', startAt: '2030-08-31T00:00:00Z', endAt: '2030-09-01T00:00:00Z', shows: [{ id: 'a', startAt: '2030-08-31T00:00:00Z', endAt: '2030-09-01T00:00:00Z', status: 0, ticketTypes: [] }] }),
+    event({ id: 'second', title: 'Second from API', startAt: '2030-08-01T00:00:00Z', endAt: '2030-08-02T00:00:00Z', shows: [{ id: 'b', startAt: '2030-08-01T00:00:00Z', endAt: '2030-08-02T00:00:00Z', status: 0, ticketTypes: [] }] }),
   ], 1, 2, 4)).mockResolvedValueOnce(respond([
     event({ id: 'past', title: 'Past from API', status: 3 }),
-    event({ id: 'last', title: 'Last from API', startAt: '2030-07-01T00:00:00Z', endAt: '2030-07-02T00:00:00Z' }),
+    event({ id: 'last', title: 'Last from API', startAt: '2030-07-01T00:00:00Z', endAt: '2030-07-02T00:00:00Z', shows: [{ id: 'c', startAt: '2030-07-01T00:00:00Z', endAt: '2030-07-02T00:00:00Z', status: 0, ticketTypes: [] }] }),
   ], 2, 2, 4));
   mount('/catalog?sort=trending&pageSize=2');
   await screen.findByText('Second from API');
   fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
   await screen.findByText('Last from API');
   expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent))
-    .toEqual(['First from API', 'Second from API', 'Past from API', 'Last from API']);
+    .toEqual(['First from API', 'Second from API', 'Last from API', 'Past from API']);
+  expect(screen.getAllByRole('heading', { name: 'Sắp diễn ra' })).toHaveLength(1);
+  expect(screen.getAllByRole('heading', { name: 'Đã diễn ra' })).toHaveLength(1);
 });
 
 it('debounces rapid search edits into one request without adding history entries per character', async () => {

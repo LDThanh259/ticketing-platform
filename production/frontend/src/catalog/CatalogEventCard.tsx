@@ -1,12 +1,14 @@
 import { CalendarDays } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { CatalogDisplayEvent } from './catalogUtils';
-import { formatPrice, placeholderImage } from './catalogUtils';
+import { placeholderImage } from './catalogUtils';
+
+import { getEventPresentation } from './eventPresentation';
+import { EventPrice } from '../components/common/EventPrice';
+import { EventStatusBadges } from '../components/common/EventStatusBadges';
 
 interface CatalogEventCardProps {
   event: CatalogDisplayEvent;
-  past?: boolean;
-  ongoing?: boolean;
   priority?: boolean;
   eager?: boolean;
   onSelect?: (event: CatalogDisplayEvent) => void;
@@ -16,7 +18,8 @@ interface CatalogEventCardProps {
  * Ticketbox-style event card used in the Catalog grid.
  * Dark theme, green accent, date badge on thumbnail.
  */
-export default function CatalogEventCard({ event, past = false, ongoing = false, priority = false, eager = false, onSelect }: CatalogEventCardProps) {
+export default function CatalogEventCard({ event, priority = false, eager = false, onSelect }: CatalogEventCardProps) {
+  const presentation = getEventPresentation(event);
   return (
     <Link
       to={`/event/${event.id}`}
@@ -49,8 +52,7 @@ export default function CatalogEventCard({ event, past = false, ongoing = false,
             }
           }}
         />
-        {ongoing && <span className="absolute right-0 top-0 inline-flex items-center gap-1.5 rounded-bl-lg bg-red-600 px-2.5 py-1 text-xs font-bold text-white"><span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />Đang diễn ra</span>}
-        {past && <span className="absolute right-0 top-0 rounded-bl-lg bg-orange-500 px-2.5 py-1 text-xs font-bold text-white">Đã diễn ra</span>}
+        <EventStatusBadges badges={presentation.badges} />
       </div>
 
       {/* body */}
@@ -58,9 +60,7 @@ export default function CatalogEventCard({ event, past = false, ongoing = false,
         <h3 className="line-clamp-2 min-h-[2.6em] text-sm font-bold leading-snug text-ink transition-colors group-hover:text-accent">
           {event.title}
         </h3>
-        <span className="text-sm font-semibold tabular-nums text-accent">
-          Từ {formatPrice(event.priceFrom, event.currency)}
-        </span>
+        <EventPrice price={presentation.price} currency={event.currency} />
         <div className="mt-auto flex items-center gap-2 text-sm text-ink/80">
           <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-white/80" />
           <span>{event.dateLabel}</span>

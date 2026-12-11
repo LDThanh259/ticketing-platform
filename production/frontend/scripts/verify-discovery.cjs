@@ -5,7 +5,9 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const origin = process.env.DISCOVERY_PREVIEW_URL || 'http://127.0.0.1:5178';
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) throw new Error('Only local preview origins are supported.');
-const out = path.resolve(__dirname, '../../../docs/reports/home-catalog-performance-2026-12-11');
+const out = process.env.DISCOVERY_REPORT_DIR
+  ? path.resolve(process.env.DISCOVERY_REPORT_DIR)
+  : path.resolve(__dirname, '../../../docs/reports/home-catalog-performance-2026-12-11');
 fs.mkdirSync(out, { recursive: true });
 const categories = [
   { slug: 'live-music', name: 'Nhạc sống' },
@@ -20,7 +22,8 @@ const all = Array.from({ length: 80 }, (_, index) => ({
   startAt: '2030-12-14T12:00:00Z', endAt: '2030-12-14T15:00:00Z',
   venueSnapshot: { name: 'Nhà hát Thành phố', district: 'Quận 1', province: 'TP. Hồ Chí Minh' },
   shows: [{ id: `show-${index}`, status: 0, startAt: '2030-12-14T12:00:00Z', endAt: '2030-12-14T15:00:00Z',
-    ticketTypes: [{ id: `ticket-${index}`, price: 350000, name: 'Phổ thông', capacity: 100, minPerOrder: 1, maxPerOrder: 4, status: 1 }] }],
+    ticketTypes: [{ id: `ticket-${index}`, price: 350000, name: 'Phổ thông', capacity: 100, minPerOrder: 1, maxPerOrder: 4,
+      saleStartAt: '2026-01-01T00:00:00Z', saleEndAt: '2030-12-14T12:00:00Z', status: 1 }] }],
 }));
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="a"><stop stop-color="#173e47"/><stop offset="1" stop-color="#4f2358"/></linearGradient></defs><path fill="url(#a)" d="M0 0h960v540H0z"/><circle cx="700" cy="200" r="180" fill="#51cf9c" opacity=".3"/><text x="65" y="225" fill="#fff" font-family="sans-serif" font-size="54" font-weight="bold">LIVE EXPERIENCE</text><text x="65" y="295" fill="#a5f3c3" font-family="sans-serif" font-size="28">LOCAL UX VERIFICATION</text></svg>';
 (async () => {

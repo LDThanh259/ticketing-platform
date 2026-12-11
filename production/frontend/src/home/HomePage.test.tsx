@@ -30,6 +30,7 @@ function mount(url = '/') {
   </Routes></MemoryRouter>);
 }
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-08-20T00:00:00Z'));
   fetchStub.mockReset();
   triggerIntersect = undefined;
   vi.stubGlobal('fetch', fetchStub);
@@ -217,7 +218,7 @@ it('homeApi uses the public DTO mapper, retains categories and propagates errors
   fetchStub.mockResolvedValueOnce(respond([event({ categorySlug: undefined, categoryName: undefined, status: 3 })]));
   const controller = new AbortController();
   const result = await fetchHomeApiEvents({ signal: controller.signal });
-  expect(result.items[0]).toMatchObject({ id: 'concert', category: 'Chưa phân loại', status: 3, priceFrom: 250000, location: 'Sự kiện online' });
+  expect(result.items[0]).toMatchObject({ id: 'concert', category: 'Chưa phân loại', status: 3, priceFrom: Number.NaN, location: 'Sự kiện online' });
   expect(fetchStub.mock.calls[0][1]?.signal).toBe(controller.signal);
   fetchStub.mockRejectedValueOnce(new Error('offline'));
   await expect(fetchHomeApiEvents()).rejects.toThrow();

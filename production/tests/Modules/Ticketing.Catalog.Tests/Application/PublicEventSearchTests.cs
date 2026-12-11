@@ -396,7 +396,8 @@ public sealed class PublicEventSearchTests
     }
 
     internal static Event NewOrderingEvent(string title, DateTime startAt, DateTime endAt,
-        EventCategory? category, DateTime showStart, DateTime showEnd, ShowStatus status, Guid? organizationId = null)
+        EventCategory? category, DateTime showStart, DateTime showEnd, ShowStatus status, Guid? organizationId = null,
+        DateTime? nextShowStart = null)
     {
         var aggregate = Event.Create(
             title, null, null, EventMode.Online, null, Guid.NewGuid(), null,
@@ -405,11 +406,55 @@ public sealed class PublicEventSearchTests
         if (category is not null) aggregate.SetCategories([category]);
         var show = aggregate.AddShow(showStart, showEnd);
         show.AddTicketType(null, "GA", 100m, 50, 1, 4, null, null, startAt.AddDays(-1), endAt);
+        if (nextShowStart is { } nextStart)
+        {
+            var next = aggregate.AddShow(nextStart, endAt);
+            next.AddTicketType(null, "GA", 100m, 50, 1, 4, null, null, startAt.AddDays(-1), endAt);
+        }
         aggregate.SubmitForReview(autoApprove: true);
         if (status is ShowStatus.Ongoing or ShowStatus.Completed) show.MarkOngoing();
         if (status == ShowStatus.Completed) show.MarkCompleted();
         if (status == ShowStatus.Cancelled) show.Cancel();
         return aggregate;
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("trending")]
+    public async Task Search_GroupsLifecycleBeforePaging_AndUsesNextShowForRecurringEvents(string? sort)
+    {
+        var (db, repository, _, _) = NewHarness();
+        var expected = NewLifecycleOrderingEvents(DateTime.UtcNow, Organization);
+        db.Events.AddRange(expected.Reverse());
+        await db.SaveChangesAsync();
+        var ids = new List<Guid>();
+        for (var page = 1; page <= expected.Length; page++)
+        {
+            var result = await repository.SearchPublicEventsAsync(new PublicEventFilter { Page = page, PageSize = 1, Sort = sort });
+            ids.Add(Assert.Single(result.Items).Id);
+            Assert.Equal(expected.Length, result.TotalCount);
+        }
+        Assert.Equal(expected.Select(e => e.Id), ids);
+    }
+
+    internal static Event[] NewLifecycleOrderingEvents(DateTime now, Guid organizationId)
+    {
+        var live = NewOrderingEvent("Live", now.AddHours(-1), now.AddHours(1), null,
+            now.AddHours(-1), now.AddHours(1), ShowStatus.Ongoing, organizationId);
+        var near = NewOrderingEvent("Next tomorrow", now.AddDays(1), now.AddDays(1).AddHours(2), null,
+            now.AddDays(1), now.AddDays(1).AddHours(2), ShowStatus.Scheduled, organizationId);
+        var recurring = NewOrderingEvent("Old first show, next in two days", now.AddDays(-10), now.AddDays(2).AddHours(2), null,
+            now.AddDays(-10), now.AddDays(-10).AddHours(2), ShowStatus.Completed, organizationId, nextShowStart: now.AddDays(2));
+        var far = NewOrderingEvent("Next in five days", now.AddDays(5), now.AddDays(6), null,
+            now.AddDays(5), now.AddDays(6), ShowStatus.Scheduled, organizationId);
+        var past = NewOrderingEvent("Finished yesterday", now.AddDays(-1), now.AddDays(-1).AddHours(2), null,
+            now.AddDays(-1), now.AddDays(-1).AddHours(2), ShowStatus.Completed, organizationId);
+        past.MarkCompleted();
+        var stale = NewOrderingEvent("Stale event end with no remaining shows", now.AddDays(-3), now.AddDays(3), null,
+            now.AddDays(-3), now.AddDays(-3).AddHours(2), ShowStatus.Completed, organizationId);
+        var cancelled = NewOrderingEvent("Only cancelled future show", now.AddDays(-4), now.AddDays(8), null,
+            now.AddDays(7), now.AddDays(8), ShowStatus.Cancelled, organizationId);
+        return [live, near, recurring, far, past, stale, cancelled];
     }
 
     [Fact]
@@ -440,7 +485,7 @@ public sealed class PublicEventSearchTests
 
         Assert.Equal(2, result.TotalCount);
         Assert.Equal(2, result.Items.Select(item => item.Id).Distinct().Count());
-        Assert.Equal(["Sport", "Both"], result.Items.Select(item => item.Title));
+        Assert.Equal(["Both", "Sport"], result.Items.Select(item => item.Title));
     }
 
     [Fact]
@@ -469,8 +514,8 @@ public sealed class PublicEventSearchTests
         var first = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["live-music"], Page = 1, PageSize = 2 });
         var second = await repository.SearchPublicEventsAsync(new PublicEventFilter { CategorySlugs = ["live-music"], Page = 2, PageSize = 2 });
 
-        Assert.Equal(["Event 4", "Event 3"], first.Items.Select(item => item.Title));
-        Assert.Equal(["Event 2", "Event 1"], second.Items.Select(item => item.Title));
+        Assert.Equal(["Event 0", "Event 1"], first.Items.Select(item => item.Title));
+        Assert.Equal(["Event 2", "Event 3"], second.Items.Select(item => item.Title));
     }
 
     [Fact]
