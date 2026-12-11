@@ -13,6 +13,7 @@ public sealed record PublicEventFilter
     public IReadOnlyList<string> CategorySlugs { get; init; } = [];
     public bool Featured { get; init; }
     public bool Uncategorized { get; init; }
+    public bool Ongoing { get; init; }
     public string? Sort { get; init; }
     public DateTime? From { get; init; }
     public DateTime? To { get; init; }

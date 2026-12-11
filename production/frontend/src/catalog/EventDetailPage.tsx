@@ -739,7 +739,7 @@ function EventDetail({
         {event.description && (
           <section className="mt-6 rounded-2xl border border-border bg-surface p-5 sm:p-6">
             <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-ink">Thông tin sự kiện</h2>
-            <SafeDescription value={event.description} />
+            <ExpandableDescription value={event.description} />
           </section>
         )}
 
@@ -981,6 +981,52 @@ function clampGaQuantities(quantities: Record<string, number>, snapshot: Availab
     const next = Math.max(0, Math.min(quantity, ticket?.maxPerOrder ?? 0, bucket?.available ?? 0));
     return next > 0 ? [[ticketId, next]] : [];
   }));
+}
+
+/** Mô tả dài mặc định thu gọn ~5 dòng; nút chỉ hiện khi nội dung thật sự vượt mức này. */
+const DESCRIPTION_COLLAPSED_LINES = 5;
+
+function ExpandableDescription({ value }: { value: string }) {
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+    const el = contentRef.current;
+    if (!el) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(window.getComputedStyle(el).lineHeight) || 0;
+      setOverflows(lineHeight > 0 && el.scrollHeight > lineHeight * DESCRIPTION_COLLAPSED_LINES + 1);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [value]);
+
+  return (
+    <div>
+      <div
+        ref={contentRef}
+        className={!expanded && overflows ? 'overflow-hidden' : undefined}
+        style={!expanded && overflows ? { maxHeight: `calc(1.625em * ${DESCRIPTION_COLLAPSED_LINES})` } : undefined}
+      >
+        <SafeDescription value={value} />
+      </div>
+      {overflows && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+          className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-accent transition hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {expanded ? 'Thu gọn' : 'Xem thêm'}
+          {expanded ? <ChevronUp aria-hidden="true" className="h-4 w-4" /> : <ChevronDown aria-hidden="true" className="h-4 w-4" />}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function isGeneralAdmissionTicket(sectionId: string | null | undefined, map: VenueMapDto | null): boolean {

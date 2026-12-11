@@ -164,6 +164,39 @@ it('ignores a deferred legacy response after the event changes', async () => {
 // chọn khi đổi suất diễn): section đó bị ẩn có chủ ý, xem comment trong
 // EventDetailPage.tsx. Luồng tương tự hiện chạy ở /event/:id/booking.
 
+it('does not show expand toggle for short descriptions', async () => {
+  const fetch = vi.fn(async () => response({ ...event, description: '<p>Ngắn gọn.</p>' }));
+  vi.stubGlobal('fetch', fetch);
+  open();
+  expect(await screen.findByText('Ngắn gọn.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Xem thêm/ })).not.toBeInTheDocument();
+});
+
+it('expands and collapses long descriptions', async () => {
+  // jsdom không có layout thật: ép scrollHeight/lineHeight để mô tả dài bị coi là tràn.
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 1000 });
+  const originalGetComputedStyle = window.getComputedStyle;
+  window.getComputedStyle = ((el: Element) => el instanceof HTMLElement && el.innerHTML.includes('Dòng mô tả') ? { lineHeight: '20px' } as CSSStyleDeclaration : originalGetComputedStyle(el)) as typeof window.getComputedStyle;
+  const longDescription = `<p>${Array.from({ length: 30 }, (_, i) => `Dòng mô tả ${i + 1}`).join('<br>')}</p>`;
+  const fetch = vi.fn(async () => response({ ...event, description: longDescription }));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    open();
+    const toggle = await screen.findByRole('button', { name: /Xem thêm/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Thu gọn/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Thu gọn/ }));
+    expect(screen.getByRole('button', { name: /Xem thêm/ })).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    window.getComputedStyle = originalGetComputedStyle;
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', original);
+    else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+  }
+});
+
 it('shows media placeholders when anonymous media delivery fails or is absent', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response({ ...event, bannerMediaId: 'banner' })));
   open();

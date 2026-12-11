@@ -68,7 +68,7 @@ public class EventsController : ControllerBase
 
     /// <summary>
     /// GET /api/catalog/events — Public: chỉ trả Published/Completed.
-    /// Hỗ trợ q/category/categories/from/to/featured/uncategorized/sort/page/pageSize
+    /// Hỗ trợ q/category/categories/from/to/featured/uncategorized/ongoing/sort/page/pageSize
     /// tại server (page≤100, page≥1). Khi uncategorized=true, category/categories
     /// bị bỏ qua.
     /// lọc + đếm chạy trong DB, không trả toàn bộ danh sách.
@@ -85,6 +85,7 @@ public class EventsController : ControllerBase
         DateTime? to = null,
         bool featured = false,
         bool uncategorized = false,
+        bool ongoing = false,
         string? sort = null,
         int page = 1,
         int pageSize = 20,
@@ -97,6 +98,7 @@ public class EventsController : ControllerBase
                 CategorySlugs = ParseCategorySlugs(category, categories, categorySlug),
                 Featured = featured,
                 Uncategorized = uncategorized,
+                Ongoing = ongoing,
                 Sort = sort,
                 From = from,
                 To = to,
