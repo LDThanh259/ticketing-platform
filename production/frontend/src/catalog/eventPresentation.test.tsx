@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getEventPresentation } from './eventPresentation';
 import { toDisplayEvent, formatDateLabel } from './catalogUtils';
 import type { PublicEventDto, PublicShowDto, PublicTicketTypeDto } from '../shared/catalogApi';
@@ -42,12 +42,18 @@ describe('discovery presentation', () => {
     expect(result.badges.map((badge) => badge.label)).toEqual(label ? [label] : []);
   });
 
-  it('shows live and sales badges together when an ongoing show has closed sales', () => {
+  it.each([
+    [ticket(), 'Đang diễn ra'],
+    [ticket({ status: 3 }), 'Đã ngừng bán'],
+    [ticket({ status: 2 }), 'Hết vé'],
+    [ticket({ status: 0 }), 'Chưa mở bán'],
+    [ticket({ price: Number.NaN }), 'Giá chưa công bố'],
+    [ticket({ price: 0 }), 'Miễn phí'],
+  ])('selects one priority badge for an ongoing show: %s', (ticketType, label) => {
     const result = getEventPresentation(event({ shows: [show({ status: 1,
-      startAt: '2030-12-11T12:30:00Z', endAt: '2030-12-11T15:30:00Z', ticketTypes: [ticket({ status: 3 })] })] }), now);
+      startAt: '2030-12-11T12:30:00Z', endAt: '2030-12-11T15:30:00Z', ticketTypes: [ticketType] })] }), now);
     expect(result.lifecycle).toBe('ongoing');
-    expect(result.price).toBeNull();
-    expect(result.badges.map((badge) => badge.label)).toEqual(['Đang diễn ra', 'Đã ngừng bán']);
+    expect(result.badges.map((badge) => badge.label)).toEqual([label]);
   });
 
   it('picks the next show and excludes cheaper historical and cancelled tickets', () => {
@@ -60,8 +66,8 @@ describe('discovery presentation', () => {
     expect(result.price).toBe(12);
   });
 
-  it('uses only the ended label and no price for completed events', () => {
-    const result = getEventPresentation(event({ status: 3 }), now);
+  it.each([0, 1, 2, 3] as const)('prioritizes ended over ticket status %s and hides the price', (status) => {
+    const result = getEventPresentation(event({ status: 3, shows: [show({ ticketTypes: [ticket({ status })] })] }), now);
     expect(result.lifecycle).toBe('past');
     expect(result.price).toBeNull();
     expect(result.badges.map((badge) => badge.label)).toEqual(['Đã kết thúc']);
@@ -75,8 +81,9 @@ describe('discovery presentation', () => {
   });
 
   it('keeps the same corner labels and empty price line throughout Home and Catalog', () => {
-    // Future dates keep this rendering test independent of the execution date.
-    const dto = event({ shows: [show({ ticketTypes: [ticket({ status: 3 })] })] });
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const dto = event({ shows: [show({ status: 1, startAt: '2030-12-11T12:30:00Z',
+      endAt: '2030-12-11T15:30:00Z', ticketTypes: [ticket({ status: 3 })] })] });
     const mapped = toDisplayEvent(dto);
     const presentation = getEventPresentation(dto);
     const home = { id: dto.id, title: dto.title, image: mapped.image, price: presentation.price,
@@ -90,6 +97,7 @@ describe('discovery presentation', () => {
     </MemoryRouter>);
     for (const area of ['catalog', 'home', 'trending', 'hero', 'special']) {
       expect(within(screen.getByTestId(area)).getByText('Đã ngừng bán')).toBeInTheDocument();
+      expect(within(screen.getByTestId(area)).queryByText('Đang diễn ra')).not.toBeInTheDocument();
     }
     expect(screen.queryByText(/Từ|Đang cập nhật|Miễn phí/)).not.toBeInTheDocument();
     expect(mapped.dateLabel).toBe(formatDateLabel(dto.shows[0].startAt));
