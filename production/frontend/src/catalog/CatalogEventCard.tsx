@@ -1,4 +1,5 @@
 import { CalendarDays } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { CatalogDisplayEvent } from './catalogUtils';
 import { formatPrice, placeholderImage } from './catalogUtils';
 
@@ -6,6 +7,8 @@ interface CatalogEventCardProps {
   event: CatalogDisplayEvent;
   past?: boolean;
   ongoing?: boolean;
+  priority?: boolean;
+  eager?: boolean;
   onSelect?: (event: CatalogDisplayEvent) => void;
 }
 
@@ -13,16 +16,14 @@ interface CatalogEventCardProps {
  * Ticketbox-style event card used in the Catalog grid.
  * Dark theme, green accent, date badge on thumbnail.
  */
-export default function CatalogEventCard({ event, past = false, ongoing = false, onSelect }: CatalogEventCardProps) {
+export default function CatalogEventCard({ event, past = false, ongoing = false, priority = false, eager = false, onSelect }: CatalogEventCardProps) {
   return (
-    <article
+    <Link
+      to={`/event/${event.id}`}
       data-catalog-event={event.id}
       className="group h-full cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base"
-      onClick={() => onSelect?.(event)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+      onClick={(e) => {
+        if (onSelect && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
           e.preventDefault();
           onSelect?.(event);
         }
@@ -34,7 +35,11 @@ export default function CatalogEventCard({ event, past = false, ongoing = false,
         <img
           src={event.image}
           alt=""
-          loading="lazy"
+          loading={priority || eager ? 'eager' : 'lazy'}
+          {...{ fetchpriority: priority ? 'high' : 'auto' }}
+          decoding="async"
+          width={640}
+          height={360}
           className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           onError={(e) => {
             const img = e.currentTarget;
@@ -61,6 +66,6 @@ export default function CatalogEventCard({ event, past = false, ongoing = false,
           <span>{event.dateLabel}</span>
         </div>
       </div>
-    </article>
+    </Link>
   );
 }

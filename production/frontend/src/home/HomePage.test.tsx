@@ -294,3 +294,56 @@ it('falls back to VND on the trending card when a legacy event has no currency',
 
   expect(screen.getAllByText(/250\.000\s*₫/).length).toBeGreaterThan(0);
 });
+
+it('renders fast home sections without waiting for the slowest section', async () => {
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('featured') === 'true') return new Promise<Response>(() => {});
+    if (params.get('sort') === 'trending') return respond([event({ title: 'Fast trending event' })]);
+    return respond([event()]);
+  });
+  mount();
+  expect(await screen.findByText('Fast trending event')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Xem tất cả sự kiện' })).toBeInTheDocument();
+});
+
+it('does not refetch home sections when appending a page and retries the same failed page', async () => {
+  let failSecondPage = true;
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('page') === '2') {
+      if (failSecondPage) throw new Error('offline');
+      return respond([event({ id: 'second', title: 'Second page event' })], 2);
+    }
+    return respond([event()], 1, true);
+  });
+  mount();
+  await screen.findAllByRole('heading', { name: 'API concert' });
+  await waitFor(() => expect(fetchStub).toHaveBeenCalledTimes(HOME_SECTIONS.length + 1));
+  const sectionCalls = () => fetchStub.mock.calls.filter(([input]) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    return params.has('category') || params.has('from') || params.has('sort') || params.has('featured') || params.has('uncategorized');
+  }).length;
+  const calls = sectionCalls();
+  await act(async () => triggerIntersect?.());
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không tải thêm được sự kiện');
+  expect(screen.getAllByRole('heading', { name: 'API concert' }).length).toBeGreaterThan(0);
+  failSecondPage = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  await screen.findAllByRole('heading', { name: 'Second page event' });
+  expect(sectionCalls()).toBe(calls);
+  expect(fetchStub.mock.calls.filter(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page') === '2')).toHaveLength(2);
+});
+
+it('allows manual home pagination when IntersectionObserver is unavailable', async () => {
+  vi.stubGlobal('IntersectionObserver', undefined);
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    return params.get('page') === '2'
+      ? respond([event({ id: 'second', title: 'Manual next page' })], 2)
+      : respond([event()], 1, true);
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Tải thêm' }));
+  expect((await screen.findAllByRole('heading', { name: 'Manual next page' })).length).toBeGreaterThan(0);
+});

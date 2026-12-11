@@ -76,7 +76,7 @@ it('keeps URL and prior cards while loading, then restores the feed on Back and 
   const calls = fetchStub.mock.calls.length;
   await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
   vi.mocked(window.scrollTo).mockClear();
-  fireEvent.click(screen.getByRole('button', { name: /Event 3 —/ }));
+  fireEvent.click(screen.getByRole('link', { name: /Event 3 —/ }));
   expect(await screen.findByText('Event detail')).toBeInTheDocument();
   expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
   fireEvent.click(screen.getByRole('button', { name: 'History back' }));
@@ -130,7 +130,7 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
   await screen.findByText('Event 3');
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  expect(url().searchParams.get(key)).toBe(value);
+  await waitFor(() => expect(url().searchParams.get(key)).toBe(value));
   expect(url().searchParams.has('page')).toBe(false);
   expect(await screen.findByText('Event 1')).toBeInTheDocument();
   await waitFor(() => expect(fetchStub.mock.calls.some(([input]) => new URL(String(input), 'http://localhost').searchParams.get(key) === value)).toBe(true));
@@ -382,7 +382,7 @@ it('cancels stale requests and never mixes a previous filter response into the n
   fireEvent.click(screen.getByRole('button', { name: 'Xem thêm sự kiện' }));
   fetchStub.mockResolvedValueOnce(respond([event({ id: 'filtered', title: 'Filtered result' })]));
   fireEvent.change(screen.getByLabelText('Tìm kiếm'), { target: { value: 'filtered' } });
-  expect(signal?.aborted).toBe(true);
+  await waitFor(() => expect(signal?.aborted).toBe(true));
   expect(screen.queryByText('Event 1')).not.toBeInTheDocument();
   await screen.findByText('Filtered result');
   await act(async () => finish(respond([event({ id: 'stale', title: 'Stale result' })], 2, 1, 3)));
@@ -403,7 +403,7 @@ it('restores card anchor offset after Back, then continues with the next API pag
   });
   vi.stubGlobal('scrollY', 500);
   fireEvent.scroll(window);
-  fireEvent.click(screen.getByRole('button', { name: /Event 2 —/ }));
+  fireEvent.click(screen.getByRole('link', { name: /Event 2 —/ }));
   await screen.findByText('Event detail');
   vi.stubGlobal('scrollY', 0);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -460,7 +460,7 @@ it('restores Back navigation from memory if session storage is blocked', async (
   await screen.findByText('Event 2');
   expect(screen.getByText('Event 1')).toBeInTheDocument();
   const calls = fetchStub.mock.calls.length;
-  fireEvent.click(screen.getByRole('button', { name: /Event 2 —/ }));
+  fireEvent.click(screen.getByRole('link', { name: /Event 2 —/ }));
   await screen.findByText('Event detail');
   fireEvent.click(screen.getByRole('button', { name: 'History back' }));
   await screen.findByText('Event 2');
@@ -483,4 +483,52 @@ it('preserves API ordering across batches, including mixed lifecycle groups', as
   await screen.findByText('Last from API');
   expect(screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent))
     .toEqual(['First from API', 'Second from API', 'Past from API', 'Last from API']);
+});
+
+it('debounces rapid search edits into one request without adding history entries per character', async () => {
+  pagedEvents();
+  mount('/catalog');
+  await screen.findByText('Event 1');
+  const calls = fetchStub.mock.calls.length;
+  const input = screen.getByLabelText('Tìm kiếm');
+  fireEvent.change(input, { target: { value: 'm' } });
+  fireEvent.change(input, { target: { value: 'mu' } });
+  fireEvent.change(input, { target: { value: 'music' } });
+  expect(input).toHaveValue('music');
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+  await waitFor(() => expect(url().searchParams.get('q')).toBe('music'));
+  expect(fetchStub).toHaveBeenCalledTimes(calls + 1);
+  expect(new URL(String(fetchStub.mock.calls[fetchStub.mock.calls.length - 1]?.[0]), 'http://localhost').searchParams.get('q')).toBe('music');
+  fireEvent.submit(screen.getByRole('search', { name: 'Tìm sự kiện' }));
+  expect(fetchStub).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('waits until IME composition finishes before searching', async () => {
+  pagedEvents();
+  mount();
+  await screen.findByText('Event 1');
+  const calls = fetchStub.mock.calls.length;
+  const input = screen.getByLabelText('Tìm kiếm');
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: 'âm nhạc' } });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  expect(fetchStub).toHaveBeenCalledTimes(calls);
+  fireEvent.compositionEnd(input);
+  await waitFor(() => expect(url().searchParams.get('q')).toBe('âm nhạc'));
+  expect(fetchStub).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('offers native event links and leaves modified clicks to the browser', async () => {
+  pagedEvents();
+  mount();
+  const link = await screen.findByRole('link', { name: /Event 1 —/ });
+  expect(link).toHaveAttribute('href', '/event/1');
+  // Observe native cancellation before preventing jsdom's unsupported navigation.
+  let nativePrevented: boolean | undefined;
+  const observeClick = (event: MouseEvent) => { nativePrevented = event.defaultPrevented; event.preventDefault(); };
+  document.addEventListener('click', observeClick);
+  fireEvent.click(link, { ctrlKey: true });
+  document.removeEventListener('click', observeClick);
+  expect(nativePrevented).toBe(false);
+  expect(url().pathname).toBe('/catalog');
 });

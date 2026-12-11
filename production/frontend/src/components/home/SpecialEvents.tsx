@@ -55,6 +55,9 @@ export default function SpecialEvents({ events, moreHref = '/catalog?featured=tr
                 src={ev.image}
                 alt={ev.title}
                 loading="lazy"
+                decoding="async"
+                width={450}
+                height={600}
                 className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />

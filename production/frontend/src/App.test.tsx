@@ -126,13 +126,16 @@ function HistoryControls() {
     </>
   );
 }
-function open(path: string) {
-  return render(
+async function open(path: string) {
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(
     <MemoryRouter initialEntries={[path]}>
       <HistoryControls />
       <App />
     </MemoryRouter>
-  );
+  ); });
+  await waitFor(() => expect(document.querySelector('main.page > .loading-state')?.textContent).not.toBe('Đang tải...'));
+  return view;
 }
 function signIn(permissions: string[] = [], roles: string[] = []) {
   state.isAuthenticated = true;
@@ -157,33 +160,33 @@ describe('real application route matching', () => {
   it.each([
     ['/catalog?q=music', 'Catalog page'],
     ['/event/abc', 'Event detail'],
-  ])('opens public deep link %s', (path, heading) => {
-    open(path);
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+  ])('opens public deep link %s', async (path, heading) => {
+    await open(path);
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByText('Public header')).toBeInTheDocument();
   });
 
   it.each([
     ['/auth/confirm-email', 'Confirm email'],
     ['/auth/reset-password', 'Reset password'],
-  ])('opens auth deep link %s with the auth header', (path, heading) => {
-    open(path);
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+  ])('opens auth deep link %s with the auth header', async (path, heading) => {
+    await open(path);
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'ticketbox' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: 'Về trang chủ' })).toHaveAttribute('href', '/');
   });
 
-  it('replaces the legacy wallet URL with the account wallet route', () => {
+  it('replaces the legacy wallet URL with the account wallet route', async () => {
     signIn();
-    open('/my-tickets');
-    expect(screen.getByRole('heading', { name: 'Ticket wallet list' })).toBeInTheDocument();
+    await open('/my-tickets');
+    expect(await screen.findByRole('heading', { name: 'Ticket wallet list' })).toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent('/account/tickets');
   });
 
-  it('matches the direct ticket QR route inside the protected account area', () => {
+  it('matches the direct ticket QR route inside the protected account area', async () => {
     signIn();
-    open('/account/tickets/ticket-1/qr');
-    expect(screen.getByRole('heading', { name: 'Ticket QR route' })).toBeInTheDocument();
+    await open('/account/tickets/ticket-1/qr');
+    expect(await screen.findByRole('heading', { name: 'Ticket QR route' })).toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent('/account/tickets/ticket-1/qr');
   });
 
@@ -191,8 +194,8 @@ describe('real application route matching', () => {
   // auth flow thay vì thấy trạng thái thanh toán của người khác.
   it.each(['/payment/return', '/payment/paypal/cancel', '/payment/paypal/return'])(
     'guards the owner-scoped payment return at %s',
-    (path) => {
-      open(path);
+    async (path) => {
+      await open(path);
       expect(screen.getByTestId('url')).toHaveTextContent(
         `/auth?redirect=${encodeURIComponent(path)}`
       );
@@ -200,35 +203,35 @@ describe('real application route matching', () => {
   );
 
   // Chọn vé là bước giữ chỗ của phiên mua hàng: khách phải đăng nhập trước khi vào.
-  it('guards the booking screen behind login', () => {
-    open('/event/event-1/booking');
+  it('guards the booking screen behind login', async () => {
+    await open('/event/event-1/booking');
     expect(screen.getByTestId('url')).toHaveTextContent(
       `/auth?redirect=${encodeURIComponent('/event/event-1/booking')}`
     );
     expect(screen.queryByText('Event booking')).not.toBeInTheDocument();
   });
 
-  it('opens the booking screen for a signed-in buyer', () => {
+  it('opens the booking screen for a signed-in buyer', async () => {
     signIn();
-    open('/event/event-1/booking');
-    expect(screen.getByRole('heading', { name: 'Event booking' })).toBeInTheDocument();
+    await open('/event/event-1/booking');
+    expect(await screen.findByRole('heading', { name: 'Event booking' })).toBeInTheDocument();
   });
 
   it.each([
     ['/payment/return', 'Payment return'],
     ['/payment/paypal/cancel', 'PayPal return'],
-  ])('opens the signed-in payment return %s', (path, heading) => {
+  ])('opens the signed-in payment return %s', async (path, heading) => {
     signIn();
-    open(path);
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    await open(path);
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
   // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn
   // thuộc danh sách 404 — dùng một sub-path không tồn tại để giữ nguyên ý của test.
   it.each(['/missing', '/admin/not-real', '/admin/users/extra', '/not-a-real-route/extra'])(
     'shows 404 at %s without fallback navigation',
-    (path) => {
-      open(path);
+    async (path) => {
+      await open(path);
       expect(screen.getByText('404 — Không tìm thấy trang')).toBeInTheDocument();
       expect(screen.getByTestId('url')).toHaveTextContent(path);
       expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
@@ -240,36 +243,36 @@ describe('real application route matching', () => {
     ['/my-events/e-1', 'catalog.events.reports.read', 'Event overview'],
     ['/my-events/e-1/reports', 'catalog.events.reports.read', 'Event reports'],
     ['/my-events/e-1/attendees', 'catalog.events.attendees.read', 'Event attendees'],
-  ])('opens %s for a user holding %s', (path, permission, heading) => {
+  ])('opens %s for a user holding %s', async (path, permission, heading) => {
     signIn([permission]);
-    open(path);
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    await open(path);
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
   it.each([
     ['/my-events/e-1', 'catalog.events.attendees.read'],
     ['/my-events/e-1/attendees', 'catalog.events.reports.read'],
-  ])('does not open %s without the matching permission', (path, wrongPermission) => {
+  ])('does not open %s without the matching permission', async (path, wrongPermission) => {
     signIn([wrongPermission]);
-    open(path);
+    await open(path);
     expect(
       screen.queryByRole('heading', { name: /Event overview|Event reports|Event attendees/ })
     ).toBeNull();
   });
 
-  it('preserves the exact guest destination including query and hash', () => {
-    open('/my-events?status=draft#list');
+  it('preserves the exact guest destination including query and hash', async () => {
+    await open('/my-events?status=draft#list');
     expect(screen.getByTestId('url')).toHaveTextContent(
       '/auth?redirect=%2Fmy-events%3Fstatus%3Ddraft%23list'
     );
     expect(screen.queryByText('My events')).not.toBeInTheDocument();
   });
 
-  it('does not mount privileged chrome or content before session resolution', () => {
+  it('does not mount privileged chrome or content before session resolution', async () => {
     state.isAuthenticated = false;
     state.session = { permissions: ['identity.users.read.global'], roles: ['admin'], isMfa: true, privilegedMfaRequired: true };
     state.isLoading = true;
-    const view = open('/admin/users');
+    const view = await open('/admin/users');
     expect(screen.getByText('Đang kiểm tra phiên...')).toBeInTheDocument();
     expect(screen.queryByText('Admin sidebar')).not.toBeInTheDocument();
     expect(screen.queryByText('Users page')).not.toBeInTheDocument();
@@ -281,12 +284,12 @@ describe('real application route matching', () => {
         <App />
       </MemoryRouter>
     );
-    expect(screen.getByRole('heading', { name: 'Users page' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Users page' })).toBeInTheDocument();
   });
 
-  it('keeps a session outage distinct from guest and offers retry', () => {
+  it('keeps a session outage distinct from guest and offers retry', async () => {
     state.sessionError = new Error('secret backend failure');
-    open('/admin/users');
+    await open('/admin/users');
     expect(screen.getByRole('alert')).toHaveTextContent('Không thể kiểm tra phiên');
     expect(screen.getByTestId('url')).toHaveTextContent('/admin/users');
     expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
@@ -298,10 +301,10 @@ describe('real application route matching', () => {
 
   it.each(adminRoutes.filter((route) => !route.authenticatedOnly && route.path !== 'orgs'))(
     'denies unauthorized direct admin route $path',
-    ({ path }) => {
+    async ({ path }) => {
       // A different identity permission grants console entry, not this page.
       signIn(['identity.users.read.org']);
-      open(`/admin/${path}`);
+      await open(`/admin/${path}`);
       expect(screen.getByText('403 — Không có quyền truy cập')).toBeInTheDocument();
       expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
     }
@@ -309,39 +312,39 @@ describe('real application route matching', () => {
 
   it.each(adminRoutes.filter((route) => route.permissionKey))(
     'admits exactly the BE permission for $path',
-    ({ path, permissionKey }) => {
+    async ({ path, permissionKey }) => {
       signIn([permissionKey!]);
-      open(`/admin/${path}`);
+      await open(`/admin/${path}`);
       expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
-      expect(screen.getAllByRole('heading').length).toBeGreaterThan(0);
+      expect((await screen.findAllByRole('heading')).length).toBeGreaterThan(0);
       expect(screen.queryByText('Public header')).not.toBeInTheDocument();
     }
   );
 
-  it('admits the common org members route to an organization reader without an admin role', () => {
+  it('admits the common org members route to an organization reader without an admin role', async () => {
     signIn(['identity.users.read.org']);
-    open('/admin/orgs?orgId=org-1');
+    await open('/admin/orgs?orgId=org-1');
 
-    expect(screen.getByRole('heading', { name: 'Org members' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Org members' })).toBeInTheDocument();
     expect(screen.queryByText('403 — Không có quyền truy cập')).not.toBeInTheDocument();
   });
 
-  it('routes the admin index to the first permitted page, not a hidden dashboard', () => {
+  it('routes the admin index to the first permitted page, not a hidden dashboard', async () => {
     signIn(['identity.users.read.global']);
-    open('/admin');
+    await open('/admin');
     expect(screen.getByTestId('url')).toHaveTextContent('/admin/users');
-    expect(screen.getByText('Users page')).toBeInTheDocument();
+    expect(await screen.findByText('Users page')).toBeInTheDocument();
   });
 
   it.each(adminRoutes.filter((route) => route.requirePrivilegedMfa))(
     'shows MFA guidance before mounting privileged API content at $path',
-    ({ path, permissionKey, permissionKeys, roleName }) => {
+    async ({ path, permissionKey, permissionKeys, roleName }) => {
       signIn(permissionKey ? [permissionKey] : permissionKeys?.slice(0, 1), roleName ? [roleName] : []);
       state.session.isMfa = false;
 
-      open(`/admin/${path}`);
+      await open(`/admin/${path}`);
 
-      expect(screen.getByRole('heading', { name: 'Cần xác thực hai bước' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Cần xác thực hai bước' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Thiết lập xác thực hai bước' }))
         .toHaveAttribute('href', '/account/security/two-factor/setup');
       expect(screen.queryByRole('heading', { name: '403 — Không có quyền truy cập' })).not.toBeInTheDocument();
@@ -355,29 +358,29 @@ describe('real application route matching', () => {
     { required: false, isMfa: false, allowed: true },
     { required: true, isMfa: true, allowed: true },
     { required: undefined, isMfa: true, allowed: true },
-  ])('uses session MFA policy $required and evidence $isMfa for privileged routes', ({ required, isMfa, allowed }) => {
+  ])('uses session MFA policy $required and evidence $isMfa for privileged routes', async ({ required, isMfa, allowed }) => {
     signIn(['identity.roles.manage.global']);
     state.session.privilegedMfaRequired = required;
     state.session.isMfa = isMfa;
 
-    open('/admin/roles');
+    await open('/admin/roles');
 
     expect(screen.queryByRole('heading', { name: 'Roles page' }) !== null).toBe(allowed);
     expect(screen.queryByRole('heading', { name: 'Cần xác thực hai bước' }) !== null).toBe(!allowed);
   });
 
-  it.each([true, false])('checks permissions before MFA guidance when policy is %s', (required) => {
+  it.each([true, false])('checks permissions before MFA guidance when policy is %s', async (required) => {
     signIn(['identity.users.read.org'], ['admin']);
     state.session.isMfa = false;
     state.session.privilegedMfaRequired = required;
 
-    open('/admin/roles');
+    await open('/admin/roles');
 
     expect(screen.getByText('403 — Không có quyền truy cập')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Cần xác thực hai bước' })).not.toBeInTheDocument();
   });
 
-  it('keeps the MFA read gate scoped to the corresponding protected APIs', () => {
+  it('keeps the MFA read gate scoped to the corresponding protected APIs', async () => {
     expect(adminRoutes.filter((route) => route.requirePrivilegedMfa).map((route) => route.path).sort())
       .toEqual(['audit', 'orgs', 'outbox', 'payment-review', 'permissions', 'roles', 'users']);
   });
@@ -389,7 +392,7 @@ describe('real application route matching', () => {
       state.isAuthenticated = false;
       return true;
     });
-    open('/admin/roles?scope=global#list');
+    await open('/admin/roles?scope=global#list');
     expect(state.logout).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất và đăng nhập lại' }));
@@ -407,19 +410,19 @@ describe('real application route matching', () => {
     ['/my-events/abc/map', 'catalog.events.update', 'Map editor'],
   ])('checks organizer permission at %s', async (path, permission, heading) => {
     signIn();
-    const denied = open(path);
+    const denied = await open(path);
     expect(screen.getByText('403 — Không có quyền truy cập')).toBeInTheDocument();
     denied.unmount();
     signIn([permission]);
-    open(path);
+    await open(path);
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
-  it('allows a buyer account without organizer or admin permissions', () => {
+  it('allows a buyer account without organizer or admin permissions', async () => {
     signIn([], ['customer']);
     state.session.isMfa = false;
-    open('/account/security');
-    expect(screen.getByRole('heading', { name: 'Account security' })).toBeInTheDocument();
+    await open('/account/security');
+    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument();
   });
 
   it.each([
@@ -427,21 +430,21 @@ describe('real application route matching', () => {
     ['/auth?redirect=https%3A%2F%2Fevil.example', '/'],
     ['/auth?redirect=%2Fcatalog%3Fq%3D100%2525%23list', '/catalog?q=100%25#list'],
     ['/auth?redirect=%2F%252Fexample.com', '/'],
-  ])('continues login with one sanitized redirect from %s', (path, target) => {
-    open(path);
+  ])('continues login with one sanitized redirect from %s', async (path, target) => {
+    await open(path);
     fireEvent.click(screen.getByRole('button', { name: 'Continue login' }));
     expect(screen.getByTestId('url').textContent).toBe(target);
   });
 
-  it('supports event-to-catalog navigation and browser back', () => {
-    open('/event/abc');
+  it('supports event-to-catalog navigation and browser back', async () => {
+    await open('/event/abc');
     fireEvent.click(screen.getByRole('button', { name: 'Browse catalog' }));
     expect(screen.getByText('Catalog page')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByText('Event detail')).toBeInTheDocument();
+    expect(await screen.findByText('Event detail')).toBeInTheDocument();
   });
 
-  it('remounts the application at an existing browser deep link (refresh)', () => {
+  it('remounts the application at an existing browser deep link (refresh)', async () => {
     signIn(['identity.users.read.global']);
     window.history.replaceState({}, '', '/admin/users?active=true');
     const first = render(
@@ -449,27 +452,27 @@ describe('real application route matching', () => {
         <App />
       </BrowserRouter>
     );
-    expect(screen.getByText('Users page')).toBeInTheDocument();
+    expect(await screen.findByText('Users page')).toBeInTheDocument();
     first.unmount();
     render(
       <BrowserRouter>
         <App />
       </BrowserRouter>
     );
-    expect(screen.getByText('Users page')).toBeInTheDocument();
+    expect(await screen.findByText('Users page')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/admin/users');
     window.history.replaceState({}, '', '/');
   });
 
-  it('renders a safe crash fallback, retries, and resets on navigation', () => {
+  it('renders a safe crash fallback, retries, and resets on navigation', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     state.crash = true;
-    open('/event/abc');
+    await open('/event/abc');
     expect(screen.getByRole('alert')).toHaveTextContent('Không thể hiển thị trang');
     expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
     state.crash = false;
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
-    expect(screen.getByText('Event detail')).toBeInTheDocument();
+    expect(await screen.findByText('Event detail')).toBeInTheDocument();
     state.crash = true;
     fireEvent.click(screen.getByRole('button', { name: 'Catalog link' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));

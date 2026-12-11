@@ -47,6 +47,9 @@ export default function EventCard({
           src={image}
           alt={title}
           loading="lazy"
+                decoding="async"
+                width={640}
+                height={480}
           className={`h-full w-full object-cover transition duration-500 group-hover:scale-105 ${ended ? 'opacity-60 grayscale' : ''}`}
         />
         {/* ranking number with green outline */}

@@ -32,6 +32,9 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
                 src={ev.image}
                 alt={ev.title}
                 loading="lazy"
+                decoding="async"
+                width={440}
+                height={330}
                 className={`absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105 ${ev.ended ? 'opacity-60 grayscale' : ''}`}
               />
               <span

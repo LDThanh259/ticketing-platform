@@ -15,47 +15,57 @@ import Footer from './components/layout/Footer';
 import { LoadingState } from './components/ui/LoadingState';
 import { HomePage } from './home/HomePage';
 import CatalogPage from './catalog/CatalogPage';
-import EventDetailPage, { EventBookingPage } from './catalog/EventDetailPage';
-import CreateEventPage from './createEvent/CreateEventPage';
-import MyEventsPage from './organizer/MyEventsPage';
-import VenuesPage from './organizer/VenuesPage';
-import VenueDetailPage from './organizer/VenueDetailPage';
-import OrganizerPortfolioOverviewPage, { OrganizerTicketsManagementPage } from './organizer/OrganizerPortfolioOverviewPage';
-import EventOverviewPage from './organizer/EventOverviewPage';
-import EventAttendeesPage from './organizer/EventAttendeesPage';
-import EventReportsPage from './organizer/EventReportsPage';
-import OrganizerGatesPage from './organizer/OrganizerGatesPage';
-import EventTicketsPage from './organizer/EventTicketsPage';
-import OrganizerOrdersPage, { OrganizerOrderPortfolioPage } from './operations/OrdersPage';
-import EventFinancePage from './organizer/EventFinancePage';
-import EventTeamPage from './organizer/EventTeamPage';
-import EventComingSoonPage from './organizer/EventComingSoonPage';
-import { AdminLayout } from './layouts/admin';
 import { adminRoutes } from './routes';
 import { AuthPage } from './auth/AuthPage';
-import { ConfirmEmailPage, ForgotPasswordPage, ResendConfirmationPage, ResetPasswordPage } from './auth/AccountFlows';
-import { AccountSecurityPage } from './auth/AccountSecurityPage';
-import { AccountProfilePage } from './auth/AccountProfilePage';
-import { AccountDevicesPage } from './auth/AccountDevicesPage';
 import { AccountLanguageProvider } from './auth/AccountSettingsContext';
-import { AccountSettingsLayout } from './auth/AccountSettingsLayout';
-import { TwoFactorSetupPage } from './auth/TwoFactorSetupPage';
 import { safeLocalPath } from './auth/accountApi';
 import { useAuth } from './shared/auth';
 import { ProtectedRoute } from './shared/ProtectedRoute';
-import { EventWorkspaceLayout } from './organizer/EventWorkspace';
 import { RouteErrorBoundary } from './shared/ErrorBoundary';
 import { ForbiddenPage, NotFoundPage } from './shared/RouteStates';
-import { PaymentTestPage } from './payment/PaymentTestPage';
-import { PaymentReturnPage } from './payment/PaymentReturnPage';
-import { PayPalPaymentTestPage } from './payment/PayPalPaymentTestPage';
-import { PayPalReturnPage } from './payment/PayPalReturnPage';
-import { CheckoutPage } from './checkout/CheckoutPage';
-import { TermsPage } from './checkout/TermsPage';
 
-import { TicketDetailPage, TicketQrPage, TicketWalletListPage, TicketWalletPage } from './tickets/TicketWalletPage';
-import LegacyOrganizerEventRedirect from './organizer/LegacyOrganizerEventRedirect';
-import { OrganizerLocaleProvider } from './organizer/OrganizerLocaleContext';
+
+const EventDetailPage = lazy(() => import('./catalog/EventDetailPage'));
+const EventBookingPage = lazy(() => import('./catalog/EventDetailPage').then((module) => ({ default: module.EventBookingPage })));
+const CreateEventPage = lazy(() => import('./createEvent/CreateEventPage'));
+const MyEventsPage = lazy(() => import('./organizer/MyEventsPage'));
+const VenuesPage = lazy(() => import('./organizer/VenuesPage'));
+const VenueDetailPage = lazy(() => import('./organizer/VenueDetailPage'));
+const OrganizerPortfolioOverviewPage = lazy(() => import('./organizer/OrganizerPortfolioOverviewPage'));
+const OrganizerTicketsManagementPage = lazy(() => import('./organizer/OrganizerPortfolioOverviewPage').then((module) => ({ default: module.OrganizerTicketsManagementPage })));
+const EventOverviewPage = lazy(() => import('./organizer/EventOverviewPage'));
+const EventAttendeesPage = lazy(() => import('./organizer/EventAttendeesPage'));
+const EventReportsPage = lazy(() => import('./organizer/EventReportsPage'));
+const OrganizerGatesPage = lazy(() => import('./organizer/OrganizerGatesPage'));
+const EventTicketsPage = lazy(() => import('./organizer/EventTicketsPage'));
+const OrganizerOrdersPage = lazy(() => import('./operations/OrdersPage'));
+const OrganizerOrderPortfolioPage = lazy(() => import('./operations/OrdersPage').then((module) => ({ default: module.OrganizerOrderPortfolioPage })));
+const EventFinancePage = lazy(() => import('./organizer/EventFinancePage'));
+const EventTeamPage = lazy(() => import('./organizer/EventTeamPage'));
+const EventComingSoonPage = lazy(() => import('./organizer/EventComingSoonPage'));
+const AdminLayout = lazy(() => import('./layouts/admin').then((module) => ({ default: module.AdminLayout })));
+const ConfirmEmailPage = lazy(() => import('./auth/AccountFlows').then((module) => ({ default: module.ConfirmEmailPage })));
+const ForgotPasswordPage = lazy(() => import('./auth/AccountFlows').then((module) => ({ default: module.ForgotPasswordPage })));
+const ResendConfirmationPage = lazy(() => import('./auth/AccountFlows').then((module) => ({ default: module.ResendConfirmationPage })));
+const ResetPasswordPage = lazy(() => import('./auth/AccountFlows').then((module) => ({ default: module.ResetPasswordPage })));
+const AccountSecurityPage = lazy(() => import('./auth/AccountSecurityPage').then((module) => ({ default: module.AccountSecurityPage })));
+const AccountProfilePage = lazy(() => import('./auth/AccountProfilePage').then((module) => ({ default: module.AccountProfilePage })));
+const AccountDevicesPage = lazy(() => import('./auth/AccountDevicesPage').then((module) => ({ default: module.AccountDevicesPage })));
+const AccountSettingsLayout = lazy(() => import('./auth/AccountSettingsLayout').then((module) => ({ default: module.AccountSettingsLayout })));
+const TwoFactorSetupPage = lazy(() => import('./auth/TwoFactorSetupPage').then((module) => ({ default: module.TwoFactorSetupPage })));
+const EventWorkspaceLayout = lazy(() => import('./organizer/EventWorkspace').then((module) => ({ default: module.EventWorkspaceLayout })));
+const PaymentTestPage = lazy(() => import('./payment/PaymentTestPage').then((module) => ({ default: module.PaymentTestPage })));
+const PaymentReturnPage = lazy(() => import('./payment/PaymentReturnPage').then((module) => ({ default: module.PaymentReturnPage })));
+const PayPalPaymentTestPage = lazy(() => import('./payment/PayPalPaymentTestPage').then((module) => ({ default: module.PayPalPaymentTestPage })));
+const PayPalReturnPage = lazy(() => import('./payment/PayPalReturnPage').then((module) => ({ default: module.PayPalReturnPage })));
+const CheckoutPage = lazy(() => import('./checkout/CheckoutPage').then((module) => ({ default: module.CheckoutPage })));
+const TermsPage = lazy(() => import('./checkout/TermsPage').then((module) => ({ default: module.TermsPage })));
+const TicketDetailPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketDetailPage })));
+const TicketQrPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketQrPage })));
+const TicketWalletListPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketWalletListPage })));
+const TicketWalletPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketWalletPage })));
+const LegacyOrganizerEventRedirect = lazy(() => import('./organizer/LegacyOrganizerEventRedirect'));
+const OrganizerLocaleProvider = lazy(() => import('./organizer/OrganizerLocaleContext').then((module) => ({ default: module.OrganizerLocaleProvider })));
 
 function EventSettingsRedirect() {
   const { eventId = '' } = useParams();
@@ -82,7 +92,7 @@ function PublicLayout() {
     );
   }
   const isBookingPage = /^\/event\/[^/]+\/booking\/?$/.test(pathname);
-  return <><Header /><Outlet />{!isBookingPage && <Footer />}</>;
+  return <><Header /><Suspense fallback={<main className="page"><LoadingState /></main>}><Outlet /></Suspense>{!isBookingPage && <Footer />}</>;
 }
 
 function AuthPageWithRedirect() {
