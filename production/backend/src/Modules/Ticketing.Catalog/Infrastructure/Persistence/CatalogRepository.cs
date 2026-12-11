@@ -347,6 +347,13 @@ public sealed class CatalogRepository : ICatalogRepository
         {
             query = query.Where(e => e.IsFeatured);
         }
+        if (filter.Ongoing)
+        {
+            var now = DateTime.UtcNow;
+            query = query.Where(e => e.Status == EventStatus.Published
+                && e.Shows.Any(s => s.Status == ShowStatus.Ongoing
+                    && s.StartAt <= now && s.EndAt > now));
+        }
         if (filter.From is { } from)
         {
             query = query.Where(e => e.StartAt >= from.ToUniversalTime());

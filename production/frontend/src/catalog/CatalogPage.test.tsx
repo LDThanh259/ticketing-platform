@@ -172,6 +172,43 @@ it('passes category slugs from URL to the public API and displays response names
   expect(screen.getByRole('heading', { name: /Nhạc sống/ })).toBeInTheDocument();
 });
 
+it('filters ongoing events via ongoing=true and groups them separately', async () => {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  fetchStub.mockImplementation(async (input) => {
+    const requestUrl = new URL(String(input), 'http://localhost');
+    expect(requestUrl.searchParams.get('ongoing')).toBe('true');
+    return respond([
+      event({
+        id: 'live', title: 'Live now', status: 2,
+        startAt: iso(now - 60_000), endAt: iso(now + 60_000),
+        shows: [{ id: 'show-live', status: 1, startAt: iso(now - 60_000), endAt: iso(now + 60_000), ticketTypes: [] }],
+      }),
+    ]);
+  });
+  mount('/catalog?ongoing=true');
+  expect(await screen.findByRole('heading', { name: 'Đang diễn ra' })).toBeInTheDocument();
+  expect(screen.getByText('Live now')).toBeInTheDocument();
+  expect(screen.getAllByText('Đang diễn ra').length).toBeGreaterThan(0);
+  expect(screen.queryByRole('heading', { name: 'Sắp diễn ra' })).not.toBeInTheDocument();
+});
+
+it('toggles the ongoing filter from the catalog toolbar', async () => {
+  fetchStub.mockImplementation(async (input) => {
+    const requestUrl = new URL(String(input), 'http://localhost');
+    const page = Number(requestUrl.searchParams.get('page') ?? 1);
+    const pageSize = Number(requestUrl.searchParams.get('pageSize') ?? 12);
+    return respond(events(5).slice((page - 1) * pageSize, page * pageSize), page, pageSize, 5);
+  });
+  mount('/catalog');
+  await screen.findByText('Event 1');
+  fireEvent.click(screen.getByRole('button', { name: /Đang diễn ra/ }));
+  expect(url().searchParams.get('ongoing')).toBe('true');
+  expect(url().searchParams.get('page')).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: /Đang diễn ra/ }));
+  expect(url().searchParams.get('ongoing')).toBeNull();
+});
+
 it('appends infinite-scroll pages and deduplicates event ids', async () => {
   fetchStub
     .mockResolvedValueOnce(respond([event({ id: 'one', title: 'Event 1' })], 1, 1, 2))

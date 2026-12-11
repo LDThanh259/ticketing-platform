@@ -383,6 +383,7 @@ export interface PublicEventsQueryOptions {
   categorySlugs?: string[];
   uncategorized?: boolean;
   featured?: boolean;
+  ongoing?: boolean;
   sort?: 'trending';
   from?: string;
   to?: string;
@@ -421,6 +422,7 @@ export const catalogApi = {
     categorySlugs,
     uncategorized,
     featured,
+    ongoing,
     sort,
     from,
     to,
@@ -443,6 +445,7 @@ export const catalogApi = {
     if (pageSize) params.set('pageSize', String(pageSize));
     if (featured) params.set('featured', 'true');
     if (uncategorized) params.set('uncategorized', 'true');
+    if (ongoing) params.set('ongoing', 'true');
     if (sort) params.set('sort', sort);
     const query = params.toString();
     return apiFetch<PagedResult<PublicEventDto>>(`${BASE}/events${query ? `?${query}` : ''}`, {

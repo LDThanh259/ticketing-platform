@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, Clock3, Filter, Search, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, Clock3, Filter, PlayCircle, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { catalogApi } from '../shared/catalogApi';
 import CatalogEventCard from './CatalogEventCard';
@@ -50,6 +50,7 @@ export default function CatalogPage() {
   const featured = searchParams.get('featured') === 'true';
   const sort = searchParams.get('sort') === 'trending' ? 'trending' as const : undefined;
   const uncategorized = searchParams.get('uncategorized') === 'true';
+  const ongoing = searchParams.get('ongoing') === 'true';
   const from = utcDay(searchParams.get('from'));
   const to = utcDay(searchParams.get('to'));
   const pageSize = boundedInteger(searchParams.get('pageSize'), 12, 100);
@@ -57,7 +58,7 @@ export default function CatalogPage() {
   const invalidDates = Boolean(
     (searchParams.get('from') && !from) || (searchParams.get('to') && !to) || (from && to && from > to),
   );
-  const queryKey = [q, category, categoriesKey, featured, sort, uncategorized, from, to, pageSize, invalidDates].join('|');
+  const queryKey = [q, category, categoriesKey, featured, sort, uncategorized, ongoing, from, to, pageSize, invalidDates].join('|');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,6 +95,7 @@ export default function CatalogPage() {
       featured,
       sort,
       uncategorized,
+      ongoing: ongoing || undefined,
       from: from || undefined,
       to: to || undefined,
       page,
@@ -145,13 +147,14 @@ export default function CatalogPage() {
         }
         setError(true);
       } finally {
-        if (controller.signal.aborted) return;
-        setLoading(false);
-        setLoadingMore(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     })();
     return () => controller.abort();
-  }, [attempt, queryKey, q, category, categories, featured, sort, uncategorized, from, to, requestedPage, pageSize, invalidDates, searchParams, setSearchParams]);
+  }, [attempt, queryKey, q, category, categories, featured, sort, uncategorized, ongoing, from, to, requestedPage, pageSize, invalidDates, searchParams, setSearchParams]);
 
   const page = Math.min(requestedPage, Math.max(pageCount, 1));
 
@@ -174,6 +177,7 @@ export default function CatalogPage() {
       next.delete('featured');
       next.delete('sort');
       next.delete('uncategorized');
+      next.delete('ongoing');
     }
     if (key !== 'page') next.set('page', '1');
     setSearchParams(next);
@@ -198,7 +202,9 @@ export default function CatalogPage() {
     .filter((slug, index, list) => slug && list.indexOf(slug) === index)
     .map((slug) => EVENT_CATEGORIES.find((item) => item.slug === slug)?.name ?? slug)
     .join(', ');
-  const sectionHeading = featured
+  const sectionHeading = ongoing
+    ? 'Đang diễn ra'
+    : featured
     ? 'Sự kiện đặc biệt'
     : sort === 'trending'
       ? 'Xu hướng'
@@ -208,16 +214,19 @@ export default function CatalogPage() {
         ? 'Theo ngày đã chọn'
           : activeCategoryNames;
   const now = Date.now();
-  const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.startAt) < now;
-  const upcomingEvents = events.filter((event) => !isPastEvent(event)).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const isOngoingEvent = (event: CatalogDisplayEvent) => event.status === 2
+    && event.shows.some((show) => show.status === 1 && Date.parse(show.startAt) <= now && Date.parse(show.endAt) > now);
+  const isPastEvent = (event: CatalogDisplayEvent) => event.status === 3 || Date.parse(event.endAt) < now;
+  const ongoingEvents = events.filter(isOngoingEvent).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const upcomingEvents = events.filter((event) => !isPastEvent(event) && !isOngoingEvent(event)).sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
   const pastEvents = events.filter(isPastEvent).sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
   const dateLabel = from || to
     ? [from, to].filter(Boolean).map((value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`).join(' – ')
     : 'Tất cả các ngày';
-  const hasFilters = Boolean(q || category || categories.length || featured || sort || uncategorized || from || to);
+  const hasFilters = Boolean(q || category || categories.length || featured || sort || uncategorized || ongoing || from || to);
   const clearFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ['q', 'category', 'categories', 'from', 'to', 'featured', 'sort', 'uncategorized'].forEach((key) => next.delete(key));
+    ['q', 'category', 'categories', 'from', 'to', 'featured', 'sort', 'uncategorized', 'ongoing'].forEach((key) => next.delete(key));
     next.set('page', '1');
     setSearchParams(next);
   };
@@ -231,6 +240,9 @@ export default function CatalogPage() {
             <span className="font-medium text-ink">{q ? `“${q}”` : `${totalCount} sự kiện`}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            <button type="button" aria-pressed={ongoing} onClick={() => updateParam('ongoing', ongoing ? '' : 'true')} className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${ongoing ? 'bg-accent text-black' : 'bg-surface-elevated text-ink hover:bg-surface'}`}>
+              <PlayCircle aria-hidden="true" className="h-4 w-4" /> Đang diễn ra
+            </button>
             <details className="group relative">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full bg-surface-elevated px-4 text-sm font-semibold text-ink transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 <CalendarDays aria-hidden="true" className="h-4 w-4" />
@@ -299,6 +311,12 @@ export default function CatalogPage() {
         )}
         {events.length > 0 && (
           <div className="space-y-10">
+            {ongoingEvents.length > 0 && <section aria-labelledby="ongoing-heading" className="space-y-4">
+              <h2 id="ongoing-heading" className="flex items-center gap-2 text-base font-bold text-ink"><PlayCircle aria-hidden="true" className="h-4 w-4 text-accent" />Đang diễn ra</h2>
+              <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {ongoingEvents.map((event) => <CatalogEventCard key={event.id} event={event} ongoing onSelect={() => navigate(`/event/${event.id}`)} />)}
+              </div>
+            </section>}
             {upcomingEvents.length > 0 && <section aria-labelledby="upcoming-heading" className="space-y-4">
               <h2 id="upcoming-heading" className="flex items-center gap-2 text-base font-bold text-ink"><Clock3 aria-hidden="true" className="h-4 w-4 text-accent" />Sắp diễn ra</h2>
               <div className="grid grid-cols-1 gap-x-3 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

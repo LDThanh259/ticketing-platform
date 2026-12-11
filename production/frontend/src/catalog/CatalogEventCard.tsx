@@ -5,6 +5,7 @@ import { formatPrice, placeholderImage } from './catalogUtils';
 interface CatalogEventCardProps {
   event: CatalogDisplayEvent;
   past?: boolean;
+  ongoing?: boolean;
   onSelect?: (event: CatalogDisplayEvent) => void;
 }
 
@@ -12,7 +13,7 @@ interface CatalogEventCardProps {
  * Ticketbox-style event card used in the Catalog grid.
  * Dark theme, green accent, date badge on thumbnail.
  */
-export default function CatalogEventCard({ event, past = false, onSelect }: CatalogEventCardProps) {
+export default function CatalogEventCard({ event, past = false, ongoing = false, onSelect }: CatalogEventCardProps) {
   return (
     <article
       className="group h-full cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-base"
@@ -42,6 +43,7 @@ export default function CatalogEventCard({ event, past = false, onSelect }: Cata
             }
           }}
         />
+        {ongoing && <span className="absolute right-0 top-0 inline-flex items-center gap-1.5 rounded-bl-lg bg-red-600 px-2.5 py-1 text-xs font-bold text-white"><span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />Đang diễn ra</span>}
         {past && <span className="absolute right-0 top-0 rounded-bl-lg bg-orange-500 px-2.5 py-1 text-xs font-bold text-white">Đã diễn ra</span>}
       </div>
 
