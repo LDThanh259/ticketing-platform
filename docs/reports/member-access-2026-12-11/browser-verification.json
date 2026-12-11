@@ -1,0 +1,38 @@
+{
+  "illustrativeData": true,
+  "browser": "158.0.8127.108",
+  "results": [
+    {
+      "width": 1440,
+      "overflow": false,
+      "controls": true,
+      "columns": "519px 519px",
+      "interactionsPassed": true,
+      "errors": []
+    },
+    {
+      "width": 1024,
+      "overflow": false,
+      "controls": true,
+      "columns": "646px",
+      "interactionsPassed": true,
+      "errors": []
+    },
+    {
+      "width": 390,
+      "overflow": false,
+      "controls": true,
+      "columns": "316px",
+      "interactionsPassed": true,
+      "errors": []
+    },
+    {
+      "width": 320,
+      "overflow": false,
+      "controls": true,
+      "columns": "246px",
+      "interactionsPassed": true,
+      "errors": []
+    }
+  ]
+}

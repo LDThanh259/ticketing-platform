@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Loader2, RefreshCw, Users } from 'lucide-react';
+import {
+  Check,
+  KeyRound,
+  Loader2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { AppLink } from '../../components/common/AppLink';
 import { apiFetch } from '../../shared/apiClient.v2';
@@ -12,6 +22,7 @@ import {
 } from '../../shared/organizationContext';
 import { DataState, PageHeader } from '../ui';
 import '../workspace-identity.css';
+import './member-access.css';
 
 type Org = { id: string; displayName: string; status: string };
 type Member = {
@@ -33,6 +44,14 @@ type PermissionAssignment = {
   effect: 'allow' | 'deny';
 };
 
+const roleLabels: Record<string, string> = {
+  org_owner: 'Chủ sở hữu',
+  org_admin: 'Quản trị tổ chức',
+  organizer: 'Nhà tổ chức',
+  org_staff: 'Nhân viên',
+  customer: 'Khách hàng',
+};
+const roleLabel = (name: string) => roleLabels[name] ?? name;
 const field = 'form-select';
 
 /** id của panel phân quyền; nút "Vai trò và quyền" trỏ vào đây bằng aria-controls. */
@@ -88,6 +107,7 @@ export function OrgMembersPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const editorRef = useRef<HTMLElement>(null);
+  const editorTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -286,6 +306,12 @@ export function OrgMembersPage() {
     return () => controller.abort();
   }, [canManageOrg, loadAssignments, selected]);
 
+  useEffect(() => {
+    setRoleId('');
+    setPermissionId('');
+    setEffect('allow');
+  }, [selected?.userId, orgId]);
+
   // Chỉ coi là thành viên của tổ chức đang chọn: danh sách cũ vẫn hiện trong
   // lúc tải nhưng không được dùng cho kiểm tra "thêm lại" của tổ chức mới.
   const memberByUserId = useMemo(
@@ -429,6 +455,12 @@ export function OrgMembersPage() {
     void mutateAssignment('permissions', 'POST', { permissionId: nextPermissionId, effect });
   };
 
+  const availableRoles = roles.filter(
+    (role) => !assignedRoles.some((assigned) => assigned.roleId === role.id)
+  );
+  const availablePermissions = permissions.filter(
+    (permission) => !assignedPermissions.some((assigned) => assigned.permissionId === permission.id)
+  );
   const selectedOrg = orgs.find((org) => org.id === orgId);
   const membersReady = membersOrgId === orgId;
   // Hàng của tổ chức trước vẫn nằm đó trong lúc tải tổ chức mới (không nhảy
@@ -669,11 +701,12 @@ export function OrgMembersPage() {
                             aria-controls={
                               selected?.userId === member.userId ? MEMBER_EDITOR_ID : undefined
                             }
-                            onClick={() =>
+                            onClick={(event) => {
+                              editorTriggerRef.current = event.currentTarget;
                               setSelected((current) =>
                                 current?.userId === member.userId ? null : member
-                              )
-                            }
+                              );
+                            }}
                           >
                             {selected?.userId === member.userId
                               ? 'Đóng phân quyền'
@@ -697,168 +730,281 @@ export function OrgMembersPage() {
 
       {selected && canManageOrg && (
         <section
-          className="t-panel"
+          className="t-panel member-access"
           id={MEMBER_EDITOR_ID}
           ref={editorRef}
           aria-labelledby="member-access-title"
+          aria-busy={loadingAssignments || busy || undefined}
         >
-          <div className="t-panel-hd">
-            <div>
-              <h3 className="t-panel-t" id="member-access-title">
+          <header className="member-access-header">
+            <span className="member-access-emblem">
+              <ShieldCheck aria-hidden="true" />
+            </span>
+            <div className="member-access-heading">
+              <p className="member-access-eyebrow">Phân quyền thành viên</p>
+              <h3 id="member-access-title">
                 Quyền truy cập · {selected.displayName || selected.email || selected.userId}
               </h3>
-              <div className="t-panel-x">
-                Vai trò và quyền riêng chỉ áp dụng trong tổ chức đang chọn.
-              </div>
+              <p>Vai trò và quyền riêng chỉ áp dụng trong tổ chức đang chọn.</p>
+              {selectedOrg && <span className="member-access-org">{selectedOrg.displayName}</span>}
             </div>
-          </div>
-          <div className="t-panel-bd">
-            {catalogError && (
+            <button
+              type="button"
+              className="btn member-access-close"
+              aria-label="Đóng phân quyền"
+              onClick={() => {
+                setSelected(null);
+                editorTriggerRef.current?.focus();
+              }}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </header>
+          <div className="member-access-body">
+            {(catalogError || assignmentError) && (
               <p className="ui-error-banner" role="alert">
-                {catalogError}
-              </p>
-            )}
-            {assignmentError && (
-              <p className="ui-error-banner" role="alert">
-                {assignmentError}
+                {catalogError || assignmentError}
               </p>
             )}
             {loadingAssignments ? (
-              <p role="status">Đang tải quyền thành viên…</p>
+              <p className="member-access-loading" role="status">
+                <Loader2 aria-hidden="true" className="t-spin" />
+                Đang tải quyền thành viên…
+              </p>
+            ) : assignmentError ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void loadAssignments(selected)}
+              >
+                Thử tải lại quyền
+              </button>
             ) : (
-              <>
-                <h4>Vai trò</h4>
-                {assignedRoles.length === 0 ? (
-                  <p className="t-hint">Chưa được gán vai trò.</p>
-                ) : (
-                  assignedRoles.map((role) => (
-                    <div className="filter-row" key={role.roleId}>
-                      <span>{role.roleName}</span>
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void mutateAssignment(
-                            `roles/${encodeURIComponent(role.roleId)}`,
-                            'DELETE',
-                            undefined
-                          )
-                        }
-                      >
-                        Gỡ vai trò
-                      </button>
+              <div className="member-access-grid">
+                <section className="member-access-card" aria-labelledby="member-roles-title">
+                  <div className="member-access-card-heading">
+                    <span className="member-access-icon">
+                      <Users aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h4 id="member-roles-title">Vai trò</h4>
+                      <p>Cấp quyền theo nhóm công việc.</p>
                     </div>
-                  ))
-                )}
-                <form className="filter-row" onSubmit={handleRoleSubmit}>
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="member-role">
+                    <span
+                      className="member-access-count"
+                      aria-label={`${assignedRoles.length} vai trò`}
+                    >
+                      {assignedRoles.length}
+                    </span>
+                  </div>
+                  {assignedRoles.length === 0 ? (
+                    <div className="member-access-empty">
+                      <ShieldCheck aria-hidden="true" />
+                      <p>Chưa được gán vai trò.</p>
+                    </div>
+                  ) : (
+                    <ul className="member-access-list" aria-label="Vai trò đã gán">
+                      {assignedRoles.map((role) => (
+                        <li key={role.roleId}>
+                          <span className="member-access-copy">
+                            <strong>{roleLabel(role.roleName)}</strong>
+                            <code>{role.roleName}</code>
+                          </span>
+                          <button
+                            className="btn member-access-remove"
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Gỡ vai trò ${roleLabel(role.roleName)}`}
+                            onClick={() =>
+                              void mutateAssignment(
+                                `roles/${encodeURIComponent(role.roleId)}`,
+                                'DELETE',
+                                undefined
+                              )
+                            }
+                          >
+                            <Trash2 aria-hidden="true" />
+                            <span>Gỡ</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <form
+                    className="member-access-form"
+                    aria-label="Gán vai trò"
+                    onSubmit={handleRoleSubmit}
+                  >
+                    <label className="member-access-label" htmlFor="member-role">
                       Vai trò tổ chức
                     </label>
-                    <select
-                      id="member-role"
-                      className="form-select"
-                      value={roleId}
-                      onChange={(event) => setRoleId(event.target.value)}
-                      disabled={busy || !!catalogError}
-                      required
-                    >
-                      <option value="">Chọn vai trò…</option>
-                      {roles
-                        .filter(
-                          (role) => !assignedRoles.some((assigned) => assigned.roleId === role.id)
-                        )
-                        .map((role) => (
+                    <div className="member-access-add-row">
+                      <select
+                        id="member-role"
+                        name="roleId"
+                        className="form-select"
+                        value={roleId}
+                        onChange={(event) => setRoleId(event.target.value)}
+                        disabled={busy || !!catalogError || availableRoles.length === 0}
+                        required
+                      >
+                        <option value="">
+                          {availableRoles.length ? 'Chọn vai trò…' : 'Không còn vai trò để gán'}
+                        </option>
+                        {availableRoles.map((role) => (
                           <option key={role.id} value={role.id}>
-                            {role.name}
+                            {roleLabel(role.name)}
+                            {roleLabel(role.name) !== role.name ? ` (${role.name})` : ''}
                           </option>
                         ))}
-                    </select>
-                  </div>
-                  <button className="btn btn-accent self-end" disabled={!roleId || busy}>
-                    Gán vai trò
-                  </button>
-                </form>
-
-                <h4 className="mt-5">Quyền riêng</h4>
-                {assignedPermissions.length === 0 ? (
-                  <p className="t-hint">
-                    Chưa có quyền riêng. Quyền hiện tại được kế thừa từ vai trò.
-                  </p>
-                ) : (
-                  assignedPermissions.map((permission) => (
-                    <div className="filter-row" key={permission.permissionId}>
-                      <span>
-                        <code>{permission.permissionKey}</code> ·{' '}
-                        {permission.effect === 'allow' ? 'Cho phép' : 'Từ chối'}
-                      </span>
+                      </select>
                       <button
-                        className="btn btn-ghost btn-sm"
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void mutateAssignment(
-                            `permissions/${encodeURIComponent(permission.permissionId)}`,
-                            'DELETE',
-                            undefined
-                          )
-                        }
+                        type="submit"
+                        className="btn member-access-submit"
+                        disabled={!roleId || busy || !!catalogError}
                       >
-                        Gỡ quyền
+                        <Plus aria-hidden="true" />
+                        Gán vai trò
                       </button>
                     </div>
-                  ))
-                )}
-                <form className="filter-row" onSubmit={handlePermissionSubmit}>
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="member-permission">
+                  </form>
+                </section>
+
+                <section className="member-access-card" aria-labelledby="member-permissions-title">
+                  <div className="member-access-card-heading">
+                    <span className="member-access-icon">
+                      <KeyRound aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h4 id="member-permissions-title">Quyền riêng</h4>
+                      <p>Điều chỉnh quyền cho riêng thành viên này.</p>
+                    </div>
+                    <span
+                      className="member-access-count"
+                      aria-label={`${assignedPermissions.length} quyền riêng`}
+                    >
+                      {assignedPermissions.length}
+                    </span>
+                  </div>
+                  {assignedPermissions.length === 0 ? (
+                    <div className="member-access-empty">
+                      <KeyRound aria-hidden="true" />
+                      <div>
+                        <p>Chưa có quyền riêng</p>
+                        <span>
+                          {assignedRoles.length
+                            ? 'Quyền hiện tại được kế thừa từ vai trò.'
+                            : 'Gán vai trò hoặc thêm quyền riêng để cấp quyền truy cập.'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <ul className="member-access-list" aria-label="Quyền riêng đã gán">
+                      {assignedPermissions.map((permission) => (
+                        <li key={permission.permissionId}>
+                          <span className="member-access-copy">
+                            <strong>
+                              {permissions.find((item) => item.id === permission.permissionId)
+                                ?.description || permission.permissionKey}
+                            </strong>
+                            <code>{permission.permissionKey}</code>
+                            <span
+                              className={`member-access-effect member-access-effect-${permission.effect}`}
+                            >
+                              {permission.effect === 'allow' ? (
+                                <Check aria-hidden="true" />
+                              ) : (
+                                <X aria-hidden="true" />
+                              )}
+                              {permission.effect === 'allow' ? 'Cho phép' : 'Từ chối'}
+                            </span>
+                          </span>
+                          <button
+                            className="btn member-access-remove"
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Gỡ quyền ${permission.permissionKey}`}
+                            onClick={() =>
+                              void mutateAssignment(
+                                `permissions/${encodeURIComponent(permission.permissionId)}`,
+                                'DELETE',
+                                undefined
+                              )
+                            }
+                          >
+                            <Trash2 aria-hidden="true" />
+                            <span>Gỡ</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <form
+                    className="member-access-form"
+                    aria-label="Gán quyền riêng"
+                    onSubmit={handlePermissionSubmit}
+                  >
+                    <label className="member-access-label" htmlFor="member-permission">
                       Quyền tổ chức
                     </label>
                     <select
                       id="member-permission"
+                      name="permissionId"
                       className="form-select"
                       value={permissionId}
                       onChange={(event) => setPermissionId(event.target.value)}
-                      disabled={busy || !!catalogError}
+                      disabled={busy || !!catalogError || availablePermissions.length === 0}
                       required
                     >
-                      <option value="">Chọn quyền…</option>
-                      {permissions
-                        .filter(
-                          (permission) =>
-                            !assignedPermissions.some(
-                              (assigned) => assigned.permissionId === permission.id
-                            )
-                        )
-                        .map((permission) => (
-                          <option key={permission.id} value={permission.id}>
-                            {permission.key}
-                            {permission.description ? ` — ${permission.description}` : ''}
-                          </option>
+                      <option value="">
+                        {availablePermissions.length
+                          ? 'Chọn quyền…'
+                          : 'Không còn quyền riêng để gán'}
+                      </option>
+                      {availablePermissions.map((permission) => (
+                        <option key={permission.id} value={permission.id}>
+                          {permission.description || permission.key}
+                        </option>
+                      ))}
+                    </select>
+                    {permissionId && (
+                      <p className="member-access-selected-key">
+                        <code>
+                          {permissions.find((permission) => permission.id === permissionId)?.key}
+                        </code>
+                      </p>
+                    )}
+                    <fieldset className="member-access-effect-picker" disabled={busy}>
+                      <legend>Áp dụng</legend>
+                      <div>
+                        {(['allow', 'deny'] as const).map((value) => (
+                          <label key={value}>
+                            <input
+                              type="radio"
+                              name="permission-effect"
+                              value={value}
+                              checked={effect === value}
+                              onChange={() => setEffect(value)}
+                            />
+                            <span>{value === 'allow' ? 'Cho phép' : 'Từ chối'}</span>
+                          </label>
                         ))}
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="permission-effect">
-                      Áp dụng
-                    </label>
-                    <select
-                      id="permission-effect"
-                      className="form-select"
-                      value={effect}
-                      onChange={(event) => setEffect(event.target.value as 'allow' | 'deny')}
-                      disabled={busy}
-                    >
-                      <option value="allow">Cho phép</option>
-                      <option value="deny">Từ chối</option>
-                    </select>
-                  </div>
-                  <button className="btn btn-accent self-end" disabled={!permissionId || busy}>
-                    Gán quyền
-                  </button>
-                </form>
-              </>
+                      </div>
+                    </fieldset>
+                    <div className="member-access-form-footer">
+                      <span>Chỉ áp dụng cho thành viên này.</span>
+                      <button
+                        type="submit"
+                        className="btn member-access-submit"
+                        disabled={!permissionId || busy || !!catalogError}
+                      >
+                        <Plus aria-hidden="true" />
+                        Gán quyền
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
             )}
           </div>
         </section>
