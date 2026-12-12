@@ -748,6 +748,37 @@ export function CheckoutPage() {
     }
   };
 
+  const isStep4Return =
+    checkoutQuery.get('step') === '4' ||
+    Boolean(paypalReturn && !paypalReturn.cancelled);
+
+  if (load.phase === 'loading' && isStep4Return)
+    return (
+      <main className="checkout-page mx-auto w-full max-w-page px-4 pb-14 pt-6 text-ink sm:pt-8">
+        <div className="space-y-6">
+          <CheckoutProgress activeStep={4} completed={false} />
+          <section
+            aria-label="Đang xác nhận thanh toán"
+            className="flex min-w-0 flex-col items-center gap-5 rounded-[14px] border border-[var(--checkout-line)] bg-[var(--checkout-panel)] px-5 py-6 sm:gap-6 sm:p-10"
+          >
+            <div className="relative grid h-20 w-20 place-items-center">
+              <progress
+                aria-hidden="true"
+                className="checkout-spinner absolute h-[72px] w-[72px]"
+              />
+              <CreditCard
+                className="h-[26px] w-[26px] text-[var(--checkout-supporting)]"
+                aria-hidden="true"
+              />
+            </div>
+            <p className="text-sm leading-[1.5] text-muted">
+              Hệ thống đang chờ kết quả từ cổng thanh toán. Vé sẽ được cấp khi giao dịch được xác nhận.
+            </p>
+          </section>
+        </div>
+      </main>
+    );
+
   if (load.phase === 'loading')
     return (
       <main className="page">
