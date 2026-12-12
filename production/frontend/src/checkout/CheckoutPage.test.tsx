@@ -3,7 +3,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CheckoutPage } from './CheckoutPage';
 import { checkoutStorage } from './checkoutStorage';
-import { bookingApi } from '../shared/bookingApi';
+import { bookingApi, paymentApi } from '../shared/bookingApi';
+import { ticketApi } from '../shared/ticketApi';
 import { ConfirmProvider } from '../components/ui/ConfirmDialog';
 
 const redirect = vi.hoisted(() => ({ calls: [] as string[] }));
@@ -50,9 +51,39 @@ const FEE_QUOTE = {
 };
 
 const fetchMock = vi.fn();
+
+it('keeps a paid order distinct from an issued ticket and does not show a QR before issuance', async () => {
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, { ...ORDER, status: 'Paid' }));
+  vi.spyOn(ticketApi, 'list').mockResolvedValue({ items: [], hasMore: false });
+  vi.spyOn(bookingApi, 'getOrderReceipt').mockResolvedValue({ buyerFullName: 'Nguyễn Văn A', buyerEmail: 'a@example.com', buyerPhone: null });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  expect(await screen.findByRole('heading', { name: 'Thanh toán đã được xác nhận' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /Mã QR/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tải vé PDF' })).toBeDisabled();
+});
+
+it('finds issued tickets beyond the first wallet page and uses the order venue snapshot', async () => {
+  const paid = { ...ORDER, status: 'Paid', venueAddress: 'Địa chỉ đã lưu khi đặt vé' };
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, paid));
+  const ticket = { ticketId: 'ticket-1', orderId: 'order-1', orderItemId: 'item-1', ordinal: 1, showId: 'show-1', status: 'Issued' as const, tokenVersion: 1, seatLabel: 'A-11', createdAt: ORDER.createdAt };
+  const list = vi.spyOn(ticketApi, 'list').mockResolvedValueOnce({ items: [], nextCursor: 'next-page', hasMore: true }).mockResolvedValue({ items: [ticket], hasMore: false });
+  vi.spyOn(ticketApi, 'qr').mockResolvedValue({ ticketId: 'ticket-1', showId: 'show-1', token: 'demo-token', kid: 'demo', expiresAt: new Date(Date.now() + 120000).toISOString() });
+  vi.spyOn(bookingApi, 'getOrderReceipt').mockResolvedValue({ buyerFullName: 'Nguyễn Văn A', buyerEmail: 'a@example.com', buyerPhone: null });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  expect(await screen.findByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' })).toBeInTheDocument();
+  expect(list).toHaveBeenCalledWith(expect.any(AbortSignal), 'next-page', 100);
+  expect(screen.getByText('Địa chỉ đã lưu khi đặt vé')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /Mã QR/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tải vé PDF' })).toBeEnabled();
+});
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
   redirect.calls = [];
+  vi.spyOn(paymentApi, 'getOrderConfirmation').mockResolvedValue({ paymentProvider: null });
+  vi.spyOn(bookingApi, 'getOrderCheckout').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
   vi.spyOn(bookingApi, 'getFeeQuote').mockResolvedValue(FEE_QUOTE);
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
   vi.stubGlobal('fetch', fetchMock);
@@ -143,15 +174,16 @@ it('sends the verified checkout contract: buyer, terms, termsVersion and the con
   expect(keyOf(orderCalls()[0])).toBeTruthy();
 });
 
-it('blocks submit until terms are accepted and validates buyer fields before calling the API', async () => {
+it('validates incomplete buyer fields on submit and focuses the first error before calling the API', async () => {
   fetchMock.mockImplementation(defaultRoutes());
   open();
   await waitForPrice();
 
   const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
-  expect(submit).toBeDisabled();
+  expect(submit).toBeEnabled();
   fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
+  expect(screen.getByLabelText(/Họ và tên/)).toHaveFocus();
 
   fireEvent.change(screen.getByLabelText(/Họ và tên/), { target: { value: 'Nguyễn Văn A' } });
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0987654321' } });
@@ -159,7 +191,7 @@ it('blocks submit until terms are accepted and validates buyer fields before cal
   fireEvent.blur(screen.getByLabelText(/Email nhận vé/));
   fireEvent.click(screen.getByRole('checkbox'));
   expect(await screen.findByText('Email không hợp lệ.')).toBeInTheDocument();
-  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
 });
 
@@ -405,8 +437,8 @@ it('lets the buyer manually refresh the order after an unresolved payment', asyn
   fireEvent.click(screen.getByRole('button', { name: /Tiếp tục thanh toán/ }));
   fireEvent.click(await paymentButton('VNPay'));
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra trạng thái' }));
-  expect(await screen.findByText('Thanh toán đã được xác nhận.')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại trạng thái' }));
+  expect(await screen.findByRole('heading', { name: 'Thanh toán đã được xác nhận' })).toBeInTheDocument();
   expect(screen.getByText('Đã thanh toán')).toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/booking/orders/order-1'))).toBe(true);
   expect(redirect.calls).toEqual([]);
@@ -562,7 +594,7 @@ it('stops the checkout on an expired hold without creating an order', async () =
 
   expect(await screen.findByText(/Thời gian giữ vé đã hết/)).toBeInTheDocument();
   expect(orderCalls()).toHaveLength(0);
-  expect(screen.getByRole('link', { name: 'Chọn vé lại' })).toHaveAttribute('href', '/event/event-1');
+  expect(screen.getByRole('link', { name: 'Chọn vé lại' })).toHaveAttribute('href', '/event/event-1/booking');
 });
 
 it('reports an availability conflict and never claims an order was created', async () => {
@@ -716,7 +748,7 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     });
     open();
 
-    expect(await screen.findByText('Không thể tiếp tục thanh toán')).toBeInTheDocument();
+    expect(await screen.findByText('Phiên đặt vé không khả dụng')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
   });
 
@@ -816,6 +848,71 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
 
     // Thông báo phải nói rõ CỔNG nào không dùng được và vì sao, không phải lỗi chung.
     expect(await screen.findByRole('alert')).toHaveTextContent(/VNPay/);
-    expect(screen.getByText(/USD/)).toBeInTheDocument();
+    expect(screen.getAllByText(/USD/).length).toBeGreaterThan(0);
   });
+});
+
+
+it('maps each issued ticket to its own order line in a mixed-category order', async () => {
+  const paid = { ...ORDER, status: 'Paid', items: [
+    { orderItemId: 'item-vip', ticketTypeId: 'tt-vip', ticketTypeName: 'VIP category', quantity: 1, unitPriceMinor: 300000 },
+    { orderItemId: 'item-ga', ticketTypeId: 'tt-ga', ticketTypeName: 'GA category', quantity: 1, unitPriceMinor: 200000 },
+  ] };
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, paid));
+  vi.spyOn(ticketApi, 'list').mockResolvedValue({ items: [
+    { ticketId: 'ticket-ga', orderId: 'order-1', orderItemId: 'item-ga', ordinal: 1, showId: 'show-1', status: 'Issued', tokenVersion: 1, createdAt: ORDER.createdAt },
+  ], hasMore: false });
+  vi.spyOn(ticketApi, 'qr').mockResolvedValue({ ticketId: 'ticket-ga', showId: 'show-1', token: 'demo', kid: 'demo', expiresAt: new Date(Date.now() + 120000).toISOString() });
+  vi.spyOn(bookingApi, 'getOrderReceipt').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  await screen.findByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' });
+  expect(screen.getByText('GA category')).toBeInTheDocument();
+  expect(screen.queryByText('Thông tin hạng vé chưa khả dụng')).not.toBeInTheDocument();
+});
+
+
+it('restores reserved seat labels from the order snapshot without catalog pricing', async () => {
+  const restored = { ...ORDER, items: [{ ...ORDER.items[0], seats: [
+    { ticketOrdinal: 1, inventoryUnitId: 'unit-1', seatLabel: 'Snapshot-A12', sectionId: 'section-1' },
+  ] }] };
+  fetchMock.mockImplementation(withOrderLookup(undefined, restored));
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  expect(await screen.findByText(/Snapshot-A12/)).toBeInTheDocument();
+});
+
+
+it('restores recipient contact for a pending checkout without persisting PII', async () => {
+  fetchMock.mockImplementation(withOrderLookup());
+  vi.mocked(bookingApi.getOrderCheckout).mockResolvedValue({ buyerFullName: 'Restored Buyer', buyerEmail: 'restore@example.test', buyerPhone: '0901234567' });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  expect(await screen.findByText('Restored Buyer')).toBeInTheDocument();
+  expect(screen.getByText(/restore@example.test/)).toBeInTheDocument();
+  expect(JSON.stringify(sessionStorage)).not.toContain('restore@example.test');
+});
+
+
+it('restores event links and schedule from the order without a stored hold pointer', async () => {
+  const restored = { ...ORDER, eventId: 'event-from-order', showId: 'show-from-order', eventName: 'Snapshot title', showStartAt: '2030-10-01T10:00:00Z', showEndAt: '2030-10-01T12:00:00Z' };
+  fetchMock.mockImplementation(withOrderLookup(undefined, restored));
+  checkoutStorage.forgetHold();
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  renderCheckout();
+  expect(await screen.findByText('Snapshot title')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Quay lại chọn vé/ })).toHaveAttribute('href', '/event/event-from-order');
+});
+
+
+it('uses the confirmed payment provider on a paid receipt even when the return URL names another gateway', async () => {
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, { ...ORDER, status: 'Paid' }));
+  vi.mocked(paymentApi.getOrderConfirmation).mockResolvedValue({ paymentProvider: 'VNPay' });
+  vi.spyOn(ticketApi, 'list').mockResolvedValue({ items: [], hasMore: false });
+  vi.spyOn(bookingApi, 'getOrderReceipt').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  render(<ConfirmProvider><MemoryRouter initialEntries={['/checkout/hold-1?step=4&provider=paypal']}><Routes><Route path="/checkout/:holdId" element={<CheckoutPage />} /></Routes></MemoryRouter></ConfirmProvider>);
+  expect(await screen.findByText('VNPay')).toBeInTheDocument();
+  expect(screen.queryByText('Cổng vừa sử dụng')).not.toBeInTheDocument();
+  expect(screen.queryByText('PayPal')).not.toBeInTheDocument();
 });

@@ -123,6 +123,8 @@ export interface FeeQuote {
 
 /** `OrderItemView` — snapshot giá gom theo TicketTypeId. */
 export interface OrderItemView {
+  orderItemId?: string | null;
+  seats?: { ticketOrdinal: number; inventoryUnitId: string; seatLabel: string; sectionId: string }[] | null;
   ticketTypeId: string;
   quantity: number;
   unitPriceMinor: number;
@@ -143,9 +145,13 @@ export interface OrderView {
   createdAt: string;
   paidAt?: string | null;
   items: OrderItemView[];
+  eventId?: string | null;
+  showId?: string | null;
+  showEndAt?: string | null;
   eventName?: string | null;
   showStartAt?: string | null;
   venueName?: string | null;
+  venueAddress?: string | null;
   ticketSubtotalMinor: number;
   platformFeeMinor: number;
   vatOnFeeMinor: number;
@@ -418,6 +424,10 @@ export const bookingApi = {
     return apiFetch<OrderView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}`, { signal });
   },
 
+  getOrderCheckout(orderId: string, signal?: AbortSignal) {
+    return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/checkout`, { signal, cache: 'no-store' });
+  },
+
   getOrderReceipt(orderId: string, signal?: AbortSignal) {
     return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/receipt`, { signal, cache: 'no-store' });
   },
@@ -428,6 +438,9 @@ export const bookingApi = {
 };
 
 export const paymentApi = {
+  getOrderConfirmation(orderId: string, signal?: AbortSignal) {
+    return apiFetch<{ paymentProvider: string | null }>(`/api/payments/orders/${encodeURIComponent(orderId)}/confirmation`, { signal, cache: 'no-store' });
+  },
   /** VNPay. 409 `{ error: 'order_not_payable' | 'payment_attempt_active' }`. */
   createVnpayAttempt(orderId: string, idempotencyKey: string) {
     return json<VnpayAttemptResult>('POST', '/api/payments/attempts', { orderId }, idempotencyKey);

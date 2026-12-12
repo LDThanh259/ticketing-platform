@@ -67,7 +67,7 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
             on catalogEvent.VenueId equals (Guid?)venueRow.Id into venueRows
         from venue in venueRows.DefaultIfEmpty()
         select new TicketTypeWithCurrency(
-            ticketType, catalogEvent.Currency, catalogEvent.Title, show.StartAt,
+            ticketType, catalogEvent.Currency, catalogEvent.Title, show.StartAt, catalogEvent.Id, show.EndAt,
             catalogEvent.VenueName ?? (venue == null ? null : venue.Name),
             catalogEvent.VenueName != null ? catalogEvent.VenueProvince : venue == null ? null : venue.Province,
             catalogEvent.VenueName != null ? catalogEvent.VenueDistrict : venue == null ? null : venue.District,
@@ -82,6 +82,8 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
         string currency,
         string eventName,
         DateTime showStartAt,
+        Guid eventId,
+        DateTime showEndAt,
         string? venueName,
         string? venueProvince,
         string? venueDistrict,
@@ -92,6 +94,8 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
         public string Currency { get; } = currency;
         public string EventName { get; } = eventName;
         public DateTime ShowStartAt { get; } = showStartAt;
+        public Guid EventId { get; } = eventId;
+        public DateTime ShowEndAt { get; } = showEndAt;
         public string? VenueName { get; } = venueName;
         public string? VenueProvince { get; } = venueProvince;
         public string? VenueDistrict { get; } = venueDistrict;
@@ -121,6 +125,8 @@ public sealed class CatalogTicketTypeReader : ICatalogTicketTypeReader
             IsOnSale: tt.Status == TicketTypeStatus.OnSale,
             EventName: row.EventName,
             ShowStartAt: row.ShowStartAt,
+            EventId: row.EventId,
+            ShowEndAt: row.ShowEndAt,
             VenueName: row.VenueName,
             VenueProvince: row.VenueProvince,
             VenueDistrict: row.VenueDistrict,

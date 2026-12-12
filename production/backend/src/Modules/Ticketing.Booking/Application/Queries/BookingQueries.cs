@@ -14,7 +14,7 @@ namespace Ticketing.Booking.Application.Queries;
 ///   2. "không tồn tại" và "thuộc actor khác" trả CÙNG một kết quả null ⇒ cùng 404,
 ///      cùng body ⇒ không rò ra sự tồn tại của tài nguyên.
 ///   3. Chỉ SELECT đúng các field được phép trả; buyer PII tồn tại trên Order nhưng không
-///      được đưa vào các projection response ở đây.
+///      được đưa vào OrderView; contact chỉ có trong checkout/receipt owner-scoped.
 /// </summary>
 public sealed class BookingQueries(BookingDbContext db)
 {
@@ -54,7 +54,8 @@ public sealed class BookingQueries(BookingDbContext db)
     {
         var order = await db.Orders
             .AsNoTracking()
-            .Include(o => o.Items)
+            .Include(o => o.Hold)
+            .Include(o => o.Items).ThenInclude(i => i.SeatAllocations)
             .FirstOrDefaultAsync(o => o.Id == orderId && o.ActorId == actorId, ct);
         return order is null ? null : ToView(order, await ReadDbNowAsync(ct));
     }
@@ -62,6 +63,13 @@ public sealed class BookingQueries(BookingDbContext db)
     public Task<OrderReceiptView?> GetPaidOrderReceiptAsync(Guid orderId, Guid actorId, CancellationToken ct) =>
         db.Orders.AsNoTracking()
             .Where(order => order.Id == orderId && order.ActorId == actorId && order.Status == OrderStatus.Paid)
+            .Select(order => new OrderReceiptView(order.BuyerFullName, order.BuyerEmail, order.BuyerPhone))
+            .SingleOrDefaultAsync(ct);
+
+    // Only the dedicated owner checkout endpoint exposes this contact snapshot, never order/list projections.
+    public Task<OrderReceiptView?> GetOrderCheckoutAsync(Guid orderId, Guid actorId, CancellationToken ct) =>
+        db.Orders.AsNoTracking()
+            .Where(order => order.Id == orderId && order.ActorId == actorId)
             .Select(order => new OrderReceiptView(order.BuyerFullName, order.BuyerEmail, order.BuyerPhone))
             .SingleOrDefaultAsync(ct);
 
@@ -111,13 +119,18 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.FeeBearer,
                     o.FeePolicyId,
                     o.FeePolicyVersion,
+                    o.EventId,
+                    o.ShowId ?? (o.Hold == null ? (Guid?)null : o.Hold.ShowId),
+                    o.ShowEndAt,
                     o.EventName,
                     o.ShowStartAt,
                     o.VenueName,
                     o.VenueAddress,
                     o.Items
                         .OrderBy(i => i.TicketTypeId)
-                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id,
+                            i.SeatAllocations.OrderBy(seat => seat.TicketOrdinal)
+                                .Select(seat => new OrderSeatView(seat.TicketOrdinal, seat.InventoryUnitId, seat.SeatLabel, seat.SectionId)).ToList()))
                         .ToList()))
                 .ToListAsync(ct);
         }
@@ -151,7 +164,7 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(row.ExpiresAt),
         Utc(row.CreatedAt),
         row.Items
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.OrderItemId, i.Seats))
             .ToList(),
         row.TicketSubtotalMinor,
         row.PlatformFeeMinor,
@@ -164,7 +177,8 @@ public sealed class BookingQueries(BookingDbContext db)
         row.ShowStartAt is { } showStart ? Utc(showStart) : null,
         row.VenueName,
         row.VenueAddress,
-        row.PaidAt is { } paidAt ? Utc(paidAt) : null);
+        row.PaidAt is { } paidAt ? Utc(paidAt) : null,
+        row.EventId, row.ShowId, row.ShowEndAt is { } endAt ? Utc(endAt) : null);
 
     private static OrderView ToView(Order order, DateTime dbNow) => new(
         order.Id,
@@ -176,7 +190,9 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(order.CreatedAt),
         order.Items
             .OrderBy(i => i.TicketTypeId)
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id,
+                i.SeatAllocations.OrderBy(seat => seat.TicketOrdinal)
+                    .Select(seat => new OrderSeatView(seat.TicketOrdinal, seat.InventoryUnitId, seat.SeatLabel, seat.SectionId)).ToList()))
             .ToList(),
         order.TicketSubtotalMinor,
         order.PlatformFeeMinor,
@@ -189,7 +205,8 @@ public sealed class BookingQueries(BookingDbContext db)
         order.ShowStartAt is { } showStart ? Utc(showStart) : null,
         order.VenueName,
         order.VenueAddress,
-        order.PaidAt is { } paidAt ? Utc(paidAt) : null);
+        order.PaidAt is { } paidAt ? Utc(paidAt) : null,
+        order.EventId, order.ShowId ?? order.Hold?.ShowId, order.ShowEndAt is { } endAt ? Utc(endAt) : null);
 
     private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
     {
@@ -226,11 +243,14 @@ public sealed class BookingQueries(BookingDbContext db)
         string FeeBearer,
         Guid FeePolicyId,
         int FeePolicyVersion,
+        Guid? EventId,
+        Guid? ShowId,
+        DateTime? ShowEndAt,
         string? EventName,
         DateTime? ShowStartAt,
         string? VenueName,
         string? VenueAddress,
         List<OrderItemRow> Items);
 
-    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName);
+    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName, Guid OrderItemId, List<OrderSeatView> Seats);
 }

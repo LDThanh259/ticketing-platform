@@ -224,6 +224,9 @@ describe('real application route matching', () => {
     signIn();
     await open(path);
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.getByText('Public header')).toBeInTheDocument();
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+    expect(screen.getByText('Public footer')).toBeInTheDocument();
   });
 
   // `/my-events/:eventId` GIỜ là route thật (Tổng quan của một sự kiện), nên nó không còn

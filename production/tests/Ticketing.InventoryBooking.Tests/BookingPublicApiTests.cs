@@ -869,6 +869,9 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal("PendingPayment", body.RootElement.GetProperty("status").GetString());
         Assert.Equal(expected, body.RootElement.GetProperty("amountMinor").GetInt64());
         Assert.Equal("VND", body.RootElement.GetProperty("currency").GetString());
+        Assert.Equal(Guid.Parse("aaaaaaaa-1111-2222-3333-444444444444"), body.RootElement.GetProperty("eventId").GetGuid());
+        Assert.Equal(Guid.Parse(BookingPublicApiFixture.ShowId), body.RootElement.GetProperty("showId").GetGuid());
+        Assert.Equal(new DateTime(2027, 5, 1, 21, 30, 0, DateTimeKind.Utc), body.RootElement.GetProperty("showEndAt").GetDateTime());
         Assert.Equal("Snapshot Event", body.RootElement.GetProperty("eventName").GetString());
         Assert.Equal(new DateTime(2027, 5, 1, 18, 30, 0, DateTimeKind.Utc),
             body.RootElement.GetProperty("showStartAt").GetDateTime());
@@ -877,6 +880,21 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal(2, body.RootElement.GetProperty("items").GetArrayLength());
 
         var items = body.RootElement.GetProperty("items");
+        await using var db = fixture.CreateBookingDb();
+        var savedItems = await db.OrderItems.AsNoTracking().ToListAsync();
+        foreach (var item in items.EnumerateArray())
+            Assert.Equal(savedItems.Single(saved => saved.TicketTypeId == item.GetProperty("ticketTypeId").GetGuid()).Id,
+                item.GetProperty("orderItemId").GetGuid());
+        var reserved = items.EnumerateArray().Single(item => item.GetProperty("quantity").GetInt32() == 1);
+        var seats = reserved.GetProperty("seats");
+        Assert.Equal(1, seats.GetArrayLength());
+        Assert.Equal(u1, seats[0].GetProperty("inventoryUnitId").GetGuid());
+        Assert.Equal(1, seats[0].GetProperty("ticketOrdinal").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(seats[0].GetProperty("seatLabel").GetString()));
+        Assert.Empty(items.EnumerateArray().Single(item => item.GetProperty("quantity").GetInt32() == 2).GetProperty("seats").EnumerateArray());
+        using var restored = await client.GetAsync($"/api/booking/orders/{body.RootElement.GetProperty("orderId").GetGuid()}");
+        var restoredItems = (await ReadJsonAsync(restored)).RootElement.GetProperty("items");
+        Assert.Equal(items.GetRawText(), restoredItems.GetRawText());
         Assert.Equal(BookingPublicApiFixture.SeatPrice, Single(items, "unitPriceMinor", 1));
         Assert.Equal(BookingPublicApiFixture.GaPrice, Single(items, "unitPriceMinor", 2));
         Assert.Equal("VIP Seat", items.EnumerateArray()

@@ -1004,10 +1004,77 @@ paths:
               schema: { $ref: '#/components/schemas/OrderView' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/booking/orders/{orderId}/checkout:
+    servers: [{ url: / }]
+    get:
+      tags: [Booking]
+      operationId: getOrderCheckout
+      security: [{ sessionCookie: [] }]
+      description: 'Contact snapshot for the owner at any order status, including PendingPayment. Unknown and foreign orders return identical 404 responses. Buyer PII is never included in OrderView.'
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      responses:
+        '200':
+          description: Owner contact snapshot
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderReceiptView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/booking/orders/{orderId}/receipt:
+    servers: [{ url: / }]
+    get:
+      tags: [Booking]
+      operationId: getOrderReceipt
+      security: [{ sessionCookie: [] }]
+      description: 'Contact snapshot for the owner of a Paid order only. Unknown and foreign orders return identical 404 responses. Buyer PII is never included in OrderView.'
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      responses:
+        '200':
+          description: Owner contact snapshot
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderReceiptView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   # REMOVED: /orders/{orderId}/payment-attempts did not exist in the backend and is
   # deliberately not part of Booking. Payment initiation is owned by the Payments
   # module and is mounted at POST /api/payments/attempts (and the PayPal
   # variants); Booking never calls a gateway.
+  /api/payments/orders/{orderId}/confirmation:
+    servers: [{ url: / }]
+    get:
+      tags: [Payments]
+      operationId: getOrderPaymentConfirmation
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only confirmed payment provider from the unique settled Paid attempt with paidAt.
+        Returns null when no settled payment exists. Redirect parameters and unverified capture
+        results never establish this value. No gateway references or secrets are returned.
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      responses:
+        '200':
+          description: Confirmed provider or null
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paymentProvider]
+                properties:
+                  paymentProvider: { type: [string, 'null'], examples: [PayPal, VNPay] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Unknown and foreign orders return the same not_found response
   /api/payments/attempts:
     servers: [{ url: / }]
     post:
@@ -4629,8 +4696,8 @@ components:
         name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor
         id, the idempotency key, and any payment instrument or gateway secret/token/
         signature. The buyer snapshot and consent evidence exist in the database for
-        internal reconciliation and are readable by no public Booking endpoint; this
-        task intentionally opens no endpoint that returns them.
+        internal reconciliation. Buyer contact is available only through the dedicated
+        owner-scoped, no-store checkout and paid receipt endpoints. Consent evidence stays internal.
       properties:
         orderId: { type: string, format: uuid }
         holdId: { type: string, format: uuid }
@@ -4639,12 +4706,33 @@ components:
         currency: { $ref: '#/components/schemas/Currency' }
         expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
         createdAt: { type: string, format: date-time }
+        eventId: { type: [string, 'null'], format: uuid }
+        showId: { type: [string, 'null'], format: uuid }
+        showEndAt: { type: [string, 'null'], format: date-time, description: 'End time snapshot at checkout; null for legacy orders.' }
+        eventName: { type: [string, 'null'] }
+        showStartAt: { type: [string, 'null'], format: date-time }
+        venueName: { type: [string, 'null'] }
+        venueAddress: { type: [string, 'null'] }
+        paidAt: { type: [string, 'null'], format: date-time }
         items:
           type: array
           items:
             type: object
             required: [ticketTypeId, quantity, unitPriceMinor]
             properties:
+              orderItemId: { type: [string, 'null'], format: uuid, description: 'Stable line ID matching TicketView.orderItemId.' }
+              seats:
+                type: [array, 'null']
+                description: 'Checkout seat snapshots in ticket ordinal order; empty for GA.'
+                items:
+                  type: object
+                  required: [ticketOrdinal, inventoryUnitId, seatLabel, sectionId]
+                  properties:
+                    ticketOrdinal: { type: integer, minimum: 1 }
+                    inventoryUnitId: { type: string, format: uuid }
+                    seatLabel: { type: string }
+                    sectionId: { type: string, format: uuid }
+              ticketTypeName: { type: [string, 'null'] }
               ticketTypeId: { type: string, format: uuid }
               quantity: { type: integer, minimum: 1 }
               unitPriceMinor: { type: integer, format: int64, minimum: 0 }
@@ -4655,6 +4743,13 @@ components:
         feeBearer: { type: string, enum: [Organizer] }
         feePolicyId: { type: string, format: uuid }
         feePolicyVersion: { type: integer, minimum: 0 }
+    OrderReceiptView:
+      type: object
+      required: [buyerFullName, buyerEmail, buyerPhone]
+      properties:
+        buyerFullName: { type: [string, 'null'] }
+        buyerEmail: { type: [string, 'null'] }
+        buyerPhone: { type: [string, 'null'] }
     OrderPageResponse:
       type: object
       required: [items, totalCount, page, pageSize]

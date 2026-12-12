@@ -12,7 +12,7 @@ namespace Ticketing.Booking.Api;
 //   - Response : KHÔNG có buyer PII (tên/email/điện thoại), không có payment instrument,
 //                gateway reference/secret/token/signature, không có idempotency key và
 //                không có actorId nội bộ. Hold không lưu PII; Order lưu buyer snapshot và
-//                consent nội bộ, nhưng không trả các trường đó trong response.
+//                consent nội bộ. Chỉ checkout/receipt owner-scoped trả buyer contact, no-store.
 // =====================================================================================
 
 // -------------------------------------------------------------------------------------
@@ -113,16 +113,21 @@ public sealed record OrderView(
     DateTime? ShowStartAt = null,
     string? VenueName = null,
     string? VenueAddress = null,
-    DateTime? PaidAt = null);
+    DateTime? PaidAt = null,
+    Guid? EventId = null,
+    Guid? ShowId = null,
+    DateTime? ShowEndAt = null);
 
 /// <summary>
-/// Contact details for the paid order's own receipt view. This PII is returned only by the
-/// owner-scoped, no-store receipt endpoint; it is intentionally excluded from OrderView.
+/// Contact snapshot returned only by the owner-scoped, no-store checkout endpoint (any status)
+/// and receipt endpoint (Paid only). Intentionally excluded from OrderView and order lists.
 /// </summary>
 public sealed record OrderReceiptView(string? BuyerFullName, string? BuyerEmail, string? BuyerPhone);
 
 /// <summary>Snapshot giá tại thời điểm checkout, gom theo TicketTypeId.</summary>
-public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null);
+public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null, Guid? OrderItemId = null, IReadOnlyList<OrderSeatView>? Seats = null);
+
+public sealed record OrderSeatView(int TicketOrdinal, Guid InventoryUnitId, string SeatLabel, Guid SectionId);
 
 /// <summary>
 /// GET /api/booking/orders — envelope phẳng {items,totalCount,page,pageSize}.
