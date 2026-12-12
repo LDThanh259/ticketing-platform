@@ -406,12 +406,13 @@ export const catalogApi = {
     id: string,
     approve: boolean,
     reason?: string,
-    expectedUpdatedAt?: string
+    expectedUpdatedAt?: string,
+    isFeatured?: boolean
   ): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${encodeURIComponent(id)}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ approve, reason, expectedUpdatedAt }),
+      body: JSON.stringify({ approve, reason, expectedUpdatedAt, isFeatured }),
     });
   },
 

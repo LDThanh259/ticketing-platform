@@ -1201,6 +1201,53 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
+    public async Task Review_ApproveWithIsFeatured_PublishesAsFeatured()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        h.Options.AutoApproveEvents = false;
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        var reviewed = await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null,
+            ReviewerId: OrganizerB, IsFeatured: true));
+
+        Assert.Equal(EventStatus.Published, reviewed.Status);
+        Assert.True(reviewed.IsFeatured);
+    }
+
+    [Fact]
+    public async Task Review_ApproveWithoutIsFeatured_KeepsCurrentFlag()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        var aggregate = await h.Repository.GetEventByIdAsync(eventId);
+        aggregate!.SetFeatured(true);
+        await h.Repository.SaveChangesAsync();
+
+        h.Options.AutoApproveEvents = false;
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var reviewed = await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: true, Reason: null, ExpectedUpdatedAt: null, ReviewerId: OrganizerB));
+
+        Assert.Equal(EventStatus.Published, reviewed.Status);
+        Assert.True(reviewed.IsFeatured);
+    }
+
+    [Fact]
+    public async Task Review_Reject_IgnoresIsFeatured()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        h.Options.AutoApproveEvents = false;
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+
+        var reviewed = await ReviewEvent(h).HandleAsync(new ReviewEventCommand(
+            eventId, Approve: false, Reason: "Thiếu thông tin", ExpectedUpdatedAt: null,
+            ReviewerId: OrganizerB, IsFeatured: true));
+
+        Assert.Equal(EventStatus.Draft, reviewed.Status);
+        Assert.False(reviewed.IsFeatured);
+    }
+
+    [Fact]
     public async Task Submit_AlreadyPublished_Conflicts()
     {
         var (h, eventId, _, _, _) = await BuildPublishableEventAsync();

@@ -390,6 +390,12 @@ export function EventDetailView({
                   {event.cancelReason}
                 </p>
               )}
+              {event.isFeatured && (
+                <p className="t-hint" style={{ marginTop: 12, marginBottom: 0 }}>
+                  ★ <strong style={{ color: 'var(--t-ink)' }}>Sự kiện nổi bật</strong> — đang hiện trên
+                  slide trang chủ.
+                </p>
+              )}
             </div>
           </div>
 
