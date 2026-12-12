@@ -1,5 +1,5 @@
 import { createElement, forwardRef, type MouseEvent, type MouseEventHandler, type ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import VenueSeatingMapView from './VenueSeatingMapView';
 import type { VenueMapDto } from '../shared/mapApi';
@@ -10,6 +10,10 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 vi.mock('react-konva', () => {
@@ -42,6 +46,39 @@ describe('VenueSeatingMapView', () => {
       ],
     }] }],
   };
+
+  it('renders the public court background for a guest without an organization', async () => {
+    localStorage.removeItem('ticketing.currentOrganizationId');
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(new Blob(['court'], { type: 'image/png' }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:public-court');
+      static revokeObjectURL = vi.fn();
+    });
+    const loadedUrls: string[] = [];
+    vi.stubGlobal('Image', class {
+      width = 1830;
+      height = 1621;
+      onload?: () => void;
+      onerror?: () => void;
+      set src(url: string) {
+        loadedUrls.push(url);
+        setTimeout(() => this.onload?.(), 0);
+      }
+    });
+
+    const { container } = render(<VenueSeatingMapView map={{
+      ...seatsOnlyMap,
+      mapImageUrl: '/api/media/b6de036f-3ab9-4965-acdc-faed2436ab1a/download',
+    }} variant="booking" />);
+
+    await waitFor(() => expect(container.querySelector('[data-konva="Image"]')).toBeInTheDocument());
+    expect(loadedUrls).toContain('blob:public-court');
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).has('X-Organization-Id')).toBe(false);
+    expect(container.querySelectorAll('[data-konva="Circle"]')).toHaveLength(2);
+  });
 
   it.each(['default', 'booking'] as const)('renders positioned seats without a polygon in %s mode and fits the whole map', async (variant) => {
     const { container, getByRole } = render(<VenueSeatingMapView map={seatsOnlyMap} variant={variant} />);
