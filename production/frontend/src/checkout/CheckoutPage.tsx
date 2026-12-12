@@ -134,6 +134,8 @@ export function CheckoutPage() {
   const [ticketLines, setTicketLines] = useState<CheckoutTicketLine[]>([]);
 
   const pointer = useMemo(() => checkoutStorage.hold(), []);
+  const eventId = order?.eventId ?? pointer?.eventId;
+  const showId = order?.showId ?? pointer?.showId;
   const orderKey = useRef(new IdempotencyKey());
   const paymentKey = useRef<Record<'vnpay' | 'paypal', IdempotencyKey>>({
     vnpay: new IdempotencyKey(),
@@ -238,12 +240,12 @@ export function CheckoutPage() {
   }, [location.search, order?.status]);
 
   useEffect(() => {
-    if (!pointer) return;
+    if (!eventId || !showId) return;
     const abort = new AbortController();
     catalogApi
-      .getPublicEvent(pointer.eventId, abort.signal)
+      .getPublicEvent(eventId, abort.signal)
       .then(async (event) => {
-        const show = event.shows.find((candidate) => candidate.id === pointer.showId);
+        const show = event.shows.find((candidate) => candidate.id === showId);
         let locationName = event.mode === 1 ? 'Sự kiện trực tuyến' : 'Địa điểm đang cập nhật';
         let locationAddress = '';
         if (event.venueId) {
@@ -271,7 +273,7 @@ export function CheckoutPage() {
         /* The payment flow remains usable if event metadata is unavailable. */
       });
     return () => abort.abort();
-  }, [pointer]);
+  }, [eventId, showId]);
 
   // Định giá lại lựa chọn từ đúng nguồn server dùng: inventory → ticket type → giá Catalog.
   // Không đọc được (mất sessionStorage, sự kiện không còn công khai…) thì báo thay vì đoán.
@@ -658,12 +660,12 @@ export function CheckoutPage() {
     try {
       await bookingApi.cancelHold(holdId);
       checkoutStorage.forgetHold();
-      navigate(pointer ? `/event/${pointer.eventId}` : '/catalog', { replace: true });
+      navigate(eventId ? `/event/${eventId}` : '/catalog', { replace: true });
     } catch (error: unknown) {
       setNotice(cancelMessage(error));
       setCancelling(false);
     }
-  }, [cancelling, holdId, navigate, pointer]);
+  }, [cancelling, holdId, navigate, eventId]);
 
   const cancelOrder = useCallback(async () => {
     if (!order || order.status !== 'PendingPayment' || cancelling) return;
@@ -673,9 +675,9 @@ export function CheckoutPage() {
       await bookingApi.cancelOrder(order.orderId);
       checkoutStorage.forgetOrder();
       checkoutStorage.forgetHold();
-      navigate(pointer ? `/event/${pointer.eventId}/booking` : '/catalog', {
+      navigate(eventId ? `/event/${eventId}/booking` : '/catalog', {
         replace: true,
-        state: pointer ? { showId: pointer.showId } : undefined,
+        state: showId ? { showId } : undefined,
       });
     } catch (error: unknown) {
       setNotice(cancelOrderMessage(error));
@@ -688,7 +690,7 @@ export function CheckoutPage() {
     } finally {
       setCancelling(false);
     }
-  }, [cancelling, navigate, order, pointer]);
+  }, [cancelling, navigate, order, eventId, showId]);
 
   const requestCancelHold = async () => {
     if (cancelling) return;
@@ -760,7 +762,7 @@ export function CheckoutPage() {
         description={load.message}
         onRetry={load.retryable ? () => setReload((value) => value + 1) : undefined}
         primaryLabel={pointer ? 'Chọn vé lại' : 'Mở ví vé'}
-        primaryHref={pointer ? `/event/${pointer.eventId}/booking` : '/account/tickets'}
+        primaryHref={eventId ? `/event/${eventId}/booking` : '/account/tickets'}
       />
     );
 
@@ -780,7 +782,7 @@ export function CheckoutPage() {
         notice="Nếu tài khoản đã bị trừ tiền, kiểm tra trạng thái với ban tổ chức."
         orderId={order.orderId}
         primaryLabel="Chọn vé lại"
-        primaryHref={pointer ? `/event/${pointer.eventId}/booking` : '/catalog'}
+        primaryHref={eventId ? `/event/${eventId}/booking` : '/catalog'}
       />
     );
   }
@@ -791,7 +793,7 @@ export function CheckoutPage() {
         description="Đơn hàng này đã được hủy. Ghế đang giữ đã được mở bán lại."
         orderId={order.orderId}
         primaryLabel="Chọn vé lại"
-        primaryHref={pointer ? `/event/${pointer.eventId}/booking` : '/catalog'}
+        primaryHref={eventId ? `/event/${eventId}/booking` : '/catalog'}
       />
     );
   if (order?.status === 'LateSuccessRefundPending')
@@ -804,9 +806,9 @@ export function CheckoutPage() {
       />
     );
 
-  const eventHref = pointer ? `/event/${pointer.eventId}` : '/catalog';
+  const eventHref = eventId ? `/event/${eventId}` : '/catalog';
   const eventTitle = order?.eventName || eventContext?.title || 'Sự kiện';
-  const eventEndTime = eventContext?.showTime.split('–')[1]?.trim();
+  const eventEndTime = order?.showEndAt ? formatTimeOnly(order.showEndAt) : eventContext?.showTime.split('–')[1]?.trim();
   const showTime = order?.showStartAt
     ? `${formatDateOnly(order.showStartAt)} · ${formatTimeOnly(order.showStartAt)}${eventEndTime ? ` – ${eventEndTime}` : ''}`
     : eventContext?.showTime || '';
@@ -859,7 +861,7 @@ export function CheckoutPage() {
             ) : (
               <Link
                 to={eventHref}
-                state={pointer ? { showId: pointer.showId } : undefined}
+                state={showId ? { showId } : undefined}
                 className="inline-flex min-h-10 items-center gap-2 text-sm text-muted hover:text-ink"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />

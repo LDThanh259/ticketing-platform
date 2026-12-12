@@ -281,6 +281,9 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasDefaultValue("VND");
 
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("EventName")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -349,6 +352,12 @@ namespace Ticketing.Booking.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("RefundFeeRulesJson")
                         .HasColumnType("jsonb");
+
+                    b.Property<DateTime?>("ShowEndAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ShowId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("ShowStartAt")
                         .HasColumnType("timestamp with time zone");

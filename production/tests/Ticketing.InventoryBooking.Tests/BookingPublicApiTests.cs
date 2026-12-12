@@ -869,6 +869,9 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal("PendingPayment", body.RootElement.GetProperty("status").GetString());
         Assert.Equal(expected, body.RootElement.GetProperty("amountMinor").GetInt64());
         Assert.Equal("VND", body.RootElement.GetProperty("currency").GetString());
+        Assert.Equal(Guid.Parse("aaaaaaaa-1111-2222-3333-444444444444"), body.RootElement.GetProperty("eventId").GetGuid());
+        Assert.Equal(Guid.Parse(BookingPublicApiFixture.ShowId), body.RootElement.GetProperty("showId").GetGuid());
+        Assert.Equal(new DateTime(2027, 5, 1, 21, 30, 0, DateTimeKind.Utc), body.RootElement.GetProperty("showEndAt").GetDateTime());
         Assert.Equal("Snapshot Event", body.RootElement.GetProperty("eventName").GetString());
         Assert.Equal(new DateTime(2027, 5, 1, 18, 30, 0, DateTimeKind.Utc),
             body.RootElement.GetProperty("showStartAt").GetDateTime());

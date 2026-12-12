@@ -254,6 +254,9 @@ public sealed class CreateOrderHandler(
                 // Currency chụp từ Catalog cùng lúc với giá. Order là bản ghi tài chính
                 // tự đủ: đổi Event.Currency về sau không được làm nó sai nghĩa.
                 Currency = priced.Currency,
+                EventId = catalogSnapshot.EventId,
+                ShowId = hold.ShowId,
+                ShowEndAt = catalogSnapshot.ShowEndAt,
                 EventName = catalogSnapshot.EventName,
                 ShowStartAt = catalogSnapshot.ShowStartAt,
                 VenueName = catalogSnapshot.VenueName,

@@ -145,6 +145,9 @@ export interface OrderView {
   createdAt: string;
   paidAt?: string | null;
   items: OrderItemView[];
+  eventId?: string | null;
+  showId?: string | null;
+  showEndAt?: string | null;
   eventName?: string | null;
   showStartAt?: string | null;
   venueName?: string | null;

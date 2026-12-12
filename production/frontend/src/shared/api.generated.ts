@@ -2657,6 +2657,15 @@ export interface components {
             expiresAt: string;
             /** Format: date-time */
             createdAt: string;
+            /** Format: uuid */
+            eventId?: string | null;
+            /** Format: uuid */
+            showId?: string | null;
+            /**
+             * Format: date-time
+             * @description End time snapshot at checkout; null for legacy orders.
+             */
+            showEndAt?: string | null;
             eventName?: string | null;
             /** Format: date-time */
             showStartAt?: string | null;

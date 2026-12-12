@@ -113,7 +113,10 @@ public sealed record OrderView(
     DateTime? ShowStartAt = null,
     string? VenueName = null,
     string? VenueAddress = null,
-    DateTime? PaidAt = null);
+    DateTime? PaidAt = null,
+    Guid? EventId = null,
+    Guid? ShowId = null,
+    DateTime? ShowEndAt = null);
 
 /// <summary>
 /// Contact snapshot returned only by the owner-scoped, no-store checkout endpoint (any status)

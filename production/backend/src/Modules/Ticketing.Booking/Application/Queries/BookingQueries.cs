@@ -54,6 +54,7 @@ public sealed class BookingQueries(BookingDbContext db)
     {
         var order = await db.Orders
             .AsNoTracking()
+            .Include(o => o.Hold)
             .Include(o => o.Items).ThenInclude(i => i.SeatAllocations)
             .FirstOrDefaultAsync(o => o.Id == orderId && o.ActorId == actorId, ct);
         return order is null ? null : ToView(order, await ReadDbNowAsync(ct));
@@ -118,6 +119,9 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.FeeBearer,
                     o.FeePolicyId,
                     o.FeePolicyVersion,
+                    o.EventId,
+                    o.ShowId ?? (o.Hold == null ? (Guid?)null : o.Hold.ShowId),
+                    o.ShowEndAt,
                     o.EventName,
                     o.ShowStartAt,
                     o.VenueName,
@@ -173,7 +177,8 @@ public sealed class BookingQueries(BookingDbContext db)
         row.ShowStartAt is { } showStart ? Utc(showStart) : null,
         row.VenueName,
         row.VenueAddress,
-        row.PaidAt is { } paidAt ? Utc(paidAt) : null);
+        row.PaidAt is { } paidAt ? Utc(paidAt) : null,
+        row.EventId, row.ShowId, row.ShowEndAt is { } endAt ? Utc(endAt) : null);
 
     private static OrderView ToView(Order order, DateTime dbNow) => new(
         order.Id,
@@ -200,7 +205,8 @@ public sealed class BookingQueries(BookingDbContext db)
         order.ShowStartAt is { } showStart ? Utc(showStart) : null,
         order.VenueName,
         order.VenueAddress,
-        order.PaidAt is { } paidAt ? Utc(paidAt) : null);
+        order.PaidAt is { } paidAt ? Utc(paidAt) : null,
+        order.EventId, order.ShowId ?? order.Hold?.ShowId, order.ShowEndAt is { } endAt ? Utc(endAt) : null);
 
     private async Task<DateTime> ReadDbNowAsync(CancellationToken ct)
     {
@@ -237,6 +243,9 @@ public sealed class BookingQueries(BookingDbContext db)
         string FeeBearer,
         Guid FeePolicyId,
         int FeePolicyVersion,
+        Guid? EventId,
+        Guid? ShowId,
+        DateTime? ShowEndAt,
         string? EventName,
         DateTime? ShowStartAt,
         string? VenueName,

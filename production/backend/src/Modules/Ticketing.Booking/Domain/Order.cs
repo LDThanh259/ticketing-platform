@@ -37,6 +37,9 @@ public class Order
     public DateTime CreatedAt { get; set; }
 
     /// <summary>Catalog details captured at checkout for durable order and email history.</summary>
+    public Guid? EventId { get; set; }
+    public Guid? ShowId { get; set; }
+    public DateTime? ShowEndAt { get; set; }
     public string? EventName { get; set; }
     public DateTime? ShowStartAt { get; set; }
     public string? VenueName { get; set; }

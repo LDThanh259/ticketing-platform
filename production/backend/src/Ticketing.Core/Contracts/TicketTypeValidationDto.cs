@@ -35,7 +35,9 @@ public sealed record TicketTypeValidationDto(
     string? VenueProvince = null,
     string? VenueDistrict = null,
     string? VenueWard = null,
-    string? VenueAddressDetail = null)
+    string? VenueAddressDetail = null,
+    Guid? EventId = null,
+    DateTime? ShowEndAt = null)
 {
     public bool IsSellableAt(DateTime utcNow) => IsOnSale
         && (!SalesStartAt.HasValue || utcNow >= SalesStartAt.Value.ToUniversalTime())

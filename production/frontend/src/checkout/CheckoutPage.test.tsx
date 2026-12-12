@@ -891,3 +891,14 @@ it('restores recipient contact for a pending checkout without persisting PII', a
   expect(screen.getByText(/restore@example.test/)).toBeInTheDocument();
   expect(JSON.stringify(sessionStorage)).not.toContain('restore@example.test');
 });
+
+
+it('restores event links and schedule from the order without a stored hold pointer', async () => {
+  const restored = { ...ORDER, eventId: 'event-from-order', showId: 'show-from-order', eventName: 'Snapshot title', showStartAt: '2030-10-01T10:00:00Z', showEndAt: '2030-10-01T12:00:00Z' };
+  fetchMock.mockImplementation(withOrderLookup(undefined, restored));
+  checkoutStorage.forgetHold();
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  renderCheckout();
+  expect(await screen.findByText('Snapshot title')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Quay lại chọn vé/ })).toHaveAttribute('href', '/event/event-from-order');
+});

@@ -18,7 +18,7 @@ public sealed class BookingCheckoutQueryTests
         line.SeatAllocations.Add(new() { Id = Guid.NewGuid(), TicketOrdinal = 2, InventoryUnitId = Guid.NewGuid(), SeatLabel = "A-12" });
         line.SeatAllocations.Add(new() { Id = Guid.NewGuid(), TicketOrdinal = 1, InventoryUnitId = Guid.NewGuid(), SeatLabel = "A-11" });
         var ga = new OrderItem { Id = Guid.NewGuid(), TicketTypeId = Guid.NewGuid(), Quantity = 1 };
-        var order = new Order { Id = Guid.NewGuid(), ActorId = actor, Status = OrderStatus.PendingPayment,
+        var order = new Order { Id = Guid.NewGuid(), ActorId = actor, Hold = new Hold { Id = Guid.NewGuid(), ActorId = actor, ShowId = Guid.NewGuid() }, Status = OrderStatus.PendingPayment,
             FeeBearer = "Organizer", ExpiresAt = DateTime.UtcNow.AddMinutes(15), Items = [line, ga] };
         db.Orders.Add(order);
         await db.SaveChangesAsync();
@@ -36,6 +36,34 @@ public sealed class BookingCheckoutQueryTests
         Assert.Null(await queries.GetOrderAsync(order.Id, Guid.NewGuid(), default));
         Assert.Empty((await queries.ListOrdersAsync(Guid.NewGuid(), 1, 20, default)).Items);
     }
+    [Fact]
+    public async Task OrderContext_UsesDurableSnapshotsAndLegacyHoldShowId()
+    {
+        await using var db = NewDb();
+        var actor = Guid.NewGuid();
+        var hold = new Hold { Id = Guid.NewGuid(), ActorId = actor, ShowId = Guid.NewGuid() };
+        var order = new Order { Id = Guid.NewGuid(), ActorId = actor, Hold = hold, FeeBearer = "Organizer",
+            EventId = Guid.NewGuid(), ShowId = hold.ShowId, ShowEndAt = DateTime.UtcNow.AddHours(3) };
+        db.Orders.Add(order);
+        await db.SaveChangesAsync();
+        var queries = new BookingQueries(db);
+        var detail = await queries.GetOrderAsync(order.Id, actor, default);
+        var listed = Assert.Single((await queries.ListOrdersAsync(actor, 1, 20, default)).Items);
+        foreach (var view in new[] { detail!, listed })
+        {
+            Assert.Equal(order.EventId, view.EventId);
+            Assert.Equal(hold.ShowId, view.ShowId);
+            Assert.Equal(order.ShowEndAt, view.ShowEndAt);
+        }
+        order.EventId = null; order.ShowId = null; order.ShowEndAt = null;
+        await db.SaveChangesAsync();
+        var legacy = await queries.GetOrderAsync(order.Id, actor, default);
+        Assert.Equal(hold.ShowId, legacy!.ShowId);
+        Assert.Null(legacy.EventId);
+        Assert.Null(legacy.ShowEndAt);
+        Assert.Equal(hold.ShowId, Assert.Single((await queries.ListOrdersAsync(actor, 1, 20, default)).Items).ShowId);
+    }
+
     [Theory]
     [InlineData(OrderStatus.PendingPayment)]
     [InlineData(OrderStatus.Paid)]
@@ -43,7 +71,7 @@ public sealed class BookingCheckoutQueryTests
     public async Task CheckoutContact_IsOwnerScopedAndExcludedFromOrderViews(OrderStatus status)
     {
         await using var db = NewDb();
-        var order = new Order { Id = Guid.NewGuid(), ActorId = Guid.NewGuid(), FeeBearer = "Organizer",
+        var order = new Order { Id = Guid.NewGuid(), Hold = new Hold { Id = Guid.NewGuid(), ShowId = Guid.NewGuid() }, ActorId = Guid.NewGuid(), FeeBearer = "Organizer",
             Status = status, BuyerFullName = "Buyer", BuyerEmail = "buyer@example.test", BuyerPhone = "0901234567" };
         db.Orders.Add(order);
         await db.SaveChangesAsync();

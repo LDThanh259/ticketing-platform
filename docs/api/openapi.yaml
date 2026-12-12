@@ -4679,6 +4679,9 @@ components:
         currency: { $ref: '#/components/schemas/Currency' }
         expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
         createdAt: { type: string, format: date-time }
+        eventId: { type: [string, 'null'], format: uuid }
+        showId: { type: [string, 'null'], format: uuid }
+        showEndAt: { type: [string, 'null'], format: date-time, description: 'End time snapshot at checkout; null for legacy orders.' }
         eventName: { type: [string, 'null'] }
         showStartAt: { type: [string, 'null'], format: date-time }
         venueName: { type: [string, 'null'] }
