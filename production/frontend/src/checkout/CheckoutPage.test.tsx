@@ -849,3 +849,22 @@ describe('khôi phục đơn đã tạo khi mở lại checkout', () => {
     expect(screen.getAllByText(/USD/).length).toBeGreaterThan(0);
   });
 });
+
+
+it('maps each issued ticket to its own order line in a mixed-category order', async () => {
+  const paid = { ...ORDER, status: 'Paid', items: [
+    { orderItemId: 'item-vip', ticketTypeId: 'tt-vip', ticketTypeName: 'VIP category', quantity: 1, unitPriceMinor: 300000 },
+    { orderItemId: 'item-ga', ticketTypeId: 'tt-ga', ticketTypeName: 'GA category', quantity: 1, unitPriceMinor: 200000 },
+  ] };
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, paid));
+  vi.spyOn(ticketApi, 'list').mockResolvedValue({ items: [
+    { ticketId: 'ticket-ga', orderId: 'order-1', orderItemId: 'item-ga', ordinal: 1, showId: 'show-1', status: 'Issued', tokenVersion: 1, createdAt: ORDER.createdAt },
+  ], hasMore: false });
+  vi.spyOn(ticketApi, 'qr').mockResolvedValue({ ticketId: 'ticket-ga', showId: 'show-1', token: 'demo', kid: 'demo', expiresAt: new Date(Date.now() + 120000).toISOString() });
+  vi.spyOn(bookingApi, 'getOrderReceipt').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  await screen.findByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' });
+  expect(screen.getByText('GA category')).toBeInTheDocument();
+  expect(screen.queryByText('Thông tin hạng vé chưa khả dụng')).not.toBeInTheDocument();
+});

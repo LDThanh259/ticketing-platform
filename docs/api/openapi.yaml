@@ -4639,12 +4639,19 @@ components:
         currency: { $ref: '#/components/schemas/Currency' }
         expiresAt: { type: string, format: date-time, description: 'Inherited from the hold; checkout does not extend the TTL.' }
         createdAt: { type: string, format: date-time }
+        eventName: { type: [string, 'null'] }
+        showStartAt: { type: [string, 'null'], format: date-time }
+        venueName: { type: [string, 'null'] }
+        venueAddress: { type: [string, 'null'] }
+        paidAt: { type: [string, 'null'], format: date-time }
         items:
           type: array
           items:
             type: object
             required: [ticketTypeId, quantity, unitPriceMinor]
             properties:
+              orderItemId: { type: [string, 'null'], format: uuid, description: 'Stable line ID matching TicketView.orderItemId.' }
+              ticketTypeName: { type: [string, 'null'] }
               ticketTypeId: { type: string, format: uuid }
               quantity: { type: integer, minimum: 1 }
               unitPriceMinor: { type: integer, format: int64, minimum: 0 }

@@ -877,6 +877,14 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         Assert.Equal(2, body.RootElement.GetProperty("items").GetArrayLength());
 
         var items = body.RootElement.GetProperty("items");
+        await using var db = fixture.CreateBookingDb();
+        var savedItems = await db.OrderItems.AsNoTracking().ToListAsync();
+        foreach (var item in items.EnumerateArray())
+            Assert.Equal(savedItems.Single(saved => saved.TicketTypeId == item.GetProperty("ticketTypeId").GetGuid()).Id,
+                item.GetProperty("orderItemId").GetGuid());
+        using var restored = await client.GetAsync($"/api/booking/orders/{body.RootElement.GetProperty("orderId").GetGuid()}");
+        var restoredItems = (await ReadJsonAsync(restored)).RootElement.GetProperty("items");
+        Assert.Equal(items.GetRawText(), restoredItems.GetRawText());
         Assert.Equal(BookingPublicApiFixture.SeatPrice, Single(items, "unitPriceMinor", 1));
         Assert.Equal(BookingPublicApiFixture.GaPrice, Single(items, "unitPriceMinor", 2));
         Assert.Equal("VIP Seat", items.EnumerateArray()

@@ -117,7 +117,7 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.VenueAddress,
                     o.Items
                         .OrderBy(i => i.TicketTypeId)
-                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id))
                         .ToList()))
                 .ToListAsync(ct);
         }
@@ -151,7 +151,7 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(row.ExpiresAt),
         Utc(row.CreatedAt),
         row.Items
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.OrderItemId))
             .ToList(),
         row.TicketSubtotalMinor,
         row.PlatformFeeMinor,
@@ -176,7 +176,7 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(order.CreatedAt),
         order.Items
             .OrderBy(i => i.TicketTypeId)
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName))
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id))
             .ToList(),
         order.TicketSubtotalMinor,
         order.PlatformFeeMinor,
@@ -232,5 +232,5 @@ public sealed class BookingQueries(BookingDbContext db)
         string? VenueAddress,
         List<OrderItemRow> Items);
 
-    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName);
+    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName, Guid OrderItemId);
 }

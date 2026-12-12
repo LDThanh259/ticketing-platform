@@ -2623,7 +2623,20 @@ export interface components {
             expiresAt: string;
             /** Format: date-time */
             createdAt: string;
+            eventName?: string | null;
+            /** Format: date-time */
+            showStartAt?: string | null;
+            venueName?: string | null;
+            venueAddress?: string | null;
+            /** Format: date-time */
+            paidAt?: string | null;
             items: {
+                /**
+                 * Format: uuid
+                 * @description Stable line ID matching TicketView.orderItemId.
+                 */
+                orderItemId?: string | null;
+                ticketTypeName?: string | null;
                 /** Format: uuid */
                 ticketTypeId: string;
                 quantity: number;

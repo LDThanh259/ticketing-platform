@@ -1479,9 +1479,8 @@ function PaidTicketReceipt({
                   <div>
                     <p className="text-[11px] text-[var(--checkout-paper-muted)]">HẠNG VÉ</p>
                     <p className="mt-1 text-[13px] font-semibold">
-                      {order.items.length === 1
-                        ? ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử'
-                        : 'Thông tin hạng vé chưa khả dụng'}
+                      {order.items.find((item) => item.orderItemId === ticket?.orderItemId)?.ticketTypeName
+                        || (order.items.length === 1 ? ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử' : 'Thông tin hạng vé chưa khả dụng')}
                     </p>
                   </div>
                 </div>
