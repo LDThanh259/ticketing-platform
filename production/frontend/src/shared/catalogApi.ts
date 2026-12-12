@@ -515,22 +515,6 @@ export const catalogApi = {
     }
   },
 
-  /**
-   * Public: explicit mutable legacy/unassigned compatibility read for a public offline,
-   * non-cancelled show with MapVersionId == null; no age cutoff.
-   */
-  async getPublicLegacyShowMap(showId: string, signal?: AbortSignal): Promise<VenueMapDto | null> {
-    try {
-      return await apiFetch<VenueMapDto>(`${BASE}/shows/${encodeURIComponent(showId)}/legacy-map`, {
-        cache: 'no-store',
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) return null;
-      throw err;
-    }
-  },
-
   /** Venue detail */
   getVenue(id: string, signal?: AbortSignal): Promise<VenueDto> {
     return apiFetch<VenueDto>(`/api/catalog/venues/${id}`, { signal });

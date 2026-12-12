@@ -717,34 +717,6 @@ paths:
               schema: { $ref: '#/components/schemas/ShowMapResponse' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
-  /catalog/shows/{showId}/legacy-map:
-    get:
-      tags: [Catalog]
-      operationId: getLegacyShowMap
-      description: >-
-        Deprecated alias of the show-owned public map. Never reads the mutable venue
-        template or map_versions. Returns 404 when no copied show map exists.
-      servers:
-        - url: /api
-      security: []
-      parameters: [{ $ref: '#/components/parameters/ShowId' }]
-      responses:
-        '200':
-          description: Existing independent show map for a public offline show
-          headers:
-            Cache-Control:
-              schema: { type: string, example: 'no-store' }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/MapResponse' }
-        '404':
-          description: Resource not found or hidden by scope
-          headers:
-            Cache-Control:
-              schema: { type: string, example: 'no-store' }
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
   /map/venues/{venueId}:
     get:
       tags: [MapDefinition]

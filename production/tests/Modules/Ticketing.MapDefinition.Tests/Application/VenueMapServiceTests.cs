@@ -952,7 +952,6 @@ public sealed class VenueMapServiceTests : IDisposable
         public bool Published { get; set; }
         public bool PublicVenue { get; set; }
         public HashSet<Guid> PublicVersionIds { get; } = [];
-        public Dictionary<Guid, Guid> LegacyPublicShowVenues { get; } = [];
         public Func<Task>? BeforeExecute { get; set; }
         public HashSet<Guid> ReferencedSections { get; } = [];
         public Dictionary<Guid, int> MaxCapacities { get; } = [];
@@ -969,9 +968,6 @@ public sealed class VenueMapServiceTests : IDisposable
             => Task.FromResult(PublicVenue);
         public Task<bool> IsVersionAssignedToPublicShowAsync(Guid versionId, CancellationToken ct = default)
             => Task.FromResult(PublicVersionIds.Contains(versionId));
-        public Task<bool> IsLegacyPublicShowAsync(Guid showId, Guid venueId, CancellationToken ct = default)
-            => Task.FromResult(LegacyPublicShowVenues.TryGetValue(showId, out var mappedVenueId)
-                && mappedVenueId == venueId);
         public Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default)
             => Task.FromResult(MaxCapacities.TryGetValue(sectionId, out var capacity) ? capacity : (int?)null);
         public async Task<T> ExecuteWithVenueWriteLockAsync<T>(Guid venueId, Func<Task<T>> action, CancellationToken ct = default)
@@ -1104,7 +1100,6 @@ public sealed class VenueMapServiceTests : IDisposable
     public async Task PublicReads_RequireTheirNarrowScopes()
     {
         var venueId = Guid.NewGuid();
-        var showId = Guid.NewGuid();
         var scope = new FakeVenueScope(TestOwner);
         var service = new VenueMapService(_db, scope, new DbMapVersionReader(_db), new FakeMediaReader());
         await service.SaveVenueMapAsync(venueId, SampleRequest(), TestOwner, TestOrganization);
@@ -1113,17 +1108,12 @@ public sealed class VenueMapServiceTests : IDisposable
 
         Assert.Null(await service.GetPublicVenueMapAsync(venueId));
         Assert.Null(await service.GetPublicMapVersionAsync(version.VersionId));
-        Assert.Null(await service.GetPublicLegacyShowMapAsync(showId, venueId));
 
-        scope.LegacyPublicShowVenues[showId] = venueId;
         scope.PublicVenue = true;
         scope.PublicVersionIds.Add(version.VersionId);
-        scope.LegacyPublicShowVenues[showId] = venueId;
 
         Assert.Null(await service.GetPublicVenueMapAsync(venueId));
         Assert.NotNull(await service.GetPublicMapVersionAsync(version.VersionId));
-        Assert.Null(await service.GetPublicLegacyShowMapAsync(showId, Guid.NewGuid()));
-        Assert.NotNull(await service.GetPublicLegacyShowMapAsync(showId, venueId));
     }
 
     [Fact]

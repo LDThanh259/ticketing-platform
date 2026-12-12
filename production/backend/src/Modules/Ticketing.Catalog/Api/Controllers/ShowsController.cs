@@ -65,24 +65,6 @@ public class ShowsController : ControllerBase
         return Ok(ApiResponse<VenueMapDto>.Ok(map));
     }
 
-    /// <summary>GET /api/catalog/shows/{showId}/legacy-map — explicit mutable legacy/unassigned compatibility path.</summary>
-    [AllowAnonymous]
-    [HttpGet("shows/{showId:guid}/legacy-map")]
-    public async Task<ActionResult<ApiResponse<VenueMapDto>>> GetPublicLegacyShowMap(
-        Guid showId,
-        [FromServices] PublicEventQueries queries,
-        [FromServices] ILegacyShowMapReader venueMaps,
-        CancellationToken ct)
-    {
-        Response.Headers.CacheControl = "no-store";
-        var map = await queries.GetPublicLegacyShowMapAsync(showId, venueMaps, ct);
-        if (map is null)
-        {
-            return Problem(statusCode: 404, title: "Show map not found.");
-        }
-        return Ok(ApiResponse<VenueMapDto>.Ok(map));
-    }
-
     /// <summary>
     /// POST /api/catalog/events/{eventId}/shows — tạo Show (chỉ khi Event còn Draft).
     /// </summary>

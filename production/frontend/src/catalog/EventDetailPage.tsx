@@ -275,7 +275,7 @@ function EventDetail({
   useEffect(() => {
     const selectedShowId = selectedShow?.id;
     // Sơ đồ đã chuyển sang màn booking (/event/:id/booking): màn chi tiết sự kiện
-    // không hiển thị map nên không tải map nữa (tránh gọi thừa /map và /legacy-map).
+    // không hiển thị map nên không tải map nữa (tránh gọi thừa /map).
     if (!bookingMode || !selectedShowId || event?.mode === 1) {
       setMap(null);
       return;
@@ -283,15 +283,8 @@ function EventDetail({
     const abort = new AbortController();
     setMap(null);
     catalogApi.getPublicShowMap(selectedShowId, abort.signal)
-      .then(async (snapshot) => {
-        if (abort.signal.aborted) return;
-        if (snapshot) {
-          setMap(snapshot);
-          return;
-        }
-        // Suất diễn chưa gắn map (legacy): dùng bản trực tiếp của địa điểm.
-        const legacyMap = await catalogApi.getPublicLegacyShowMap(selectedShowId, abort.signal);
-        if (!abort.signal.aborted) setMap(legacyMap);
+      .then((snapshot) => {
+        if (!abort.signal.aborted) setMap(snapshot);
       })
       .catch(() => {
         if (!abort.signal.aborted) setMap(null);

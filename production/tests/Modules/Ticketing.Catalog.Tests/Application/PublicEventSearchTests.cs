@@ -749,11 +749,11 @@ public sealed class PublicEventSearchTests
     }
 
     [Fact]
-    public async Task PublicLegacyShowMap_DoesNotExposeMutableVenueForUnassignedShow()
+    public async Task PublicShowMap_ReturnsNullForUnassignedPublishedShow()
     {
         var (db, repository, media, _) = NewHarness();
         var venueId = Guid.NewGuid();
-        db.Venues.Add(Venue.Create("Legacy Map Hall", null, null, null, null, Organizer, Organization, venueId));
+        db.Venues.Add(Venue.Create("Unassigned Map Hall", null, null, null, null, Organizer, Organization, venueId));
         await db.SaveChangesAsync();
         var (venueMaps, _, sectionId) = await CreateLiveMapAsync(db, venueId);
         var compatibilityVersion = await venueMaps.CreateMapVersionAsync(
@@ -761,35 +761,24 @@ public sealed class PublicEventSearchTests
 
         var eventAggregate = NewCapacityEvent(venueId, 1, media.AddReadyBanner());
         var show = eventAggregate.Shows[0];
-        show.AddTicketType(sectionId, "Legacy GA", 100m, 20, 1, 4, null, null,
+        show.AddTicketType(sectionId, "Unassigned GA", 100m, 20, 1, 4, null, null,
             BaseDate.AddDays(-1), BaseDate.AddDays(2));
         show.AssignMapVersion(compatibilityVersion.VersionId);
         eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
         db.Events.Add(eventAggregate);
         await db.SaveChangesAsync();
 
-        // Exercise the legacy/unassigned compatibility predicate with a published public show.
+        // Detach the show from its assigned snapshot: the public show map must
+        // stay empty instead of falling back to the mutable venue live map.
         show.ClearMapVersion();
         await db.SaveChangesAsync();
 
-        var scope = new CatalogMapDefinitionVenueScope(db);
         var queries = new PublicEventQueries(repository);
         Assert.Null(await queries.GetPublicShowMapAsync(show.Id, new StubMapVersionReader()));
-        Assert.False(await scope.IsVenuePublicAsync(venueId));
-        Assert.True(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
-        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, Guid.NewGuid()));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
 
-        show.AssignMapVersion(compatibilityVersion.VersionId);
-        await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
-
-        show.ClearMapVersion();
         show.Cancel(BaseDate.AddHours(2));
         await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
+        Assert.Null(await queries.GetPublicShowMapAsync(show.Id, new StubMapVersionReader()));
 
         var online = NewCapacityEvent(venueId, 1, media.AddReadyBanner(), EventMode.Online);
         online.Shows[0].AddTicketType(null, "Online GA", 100m, 20, 1, 4, null, null,
@@ -797,14 +786,13 @@ public sealed class PublicEventSearchTests
         online.SubmitForReview(autoApprove: true, now: BaseDate);
         db.Events.Add(online);
         await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(online.Shows[0].Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(online.Shows[0].Id, venueMaps));
+        Assert.Null(await queries.GetPublicShowMapAsync(online.Shows[0].Id, new StubMapVersionReader()));
 
         var draft = NewCapacityEvent(venueId, 1);
         db.Events.Add(draft);
         await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(draft.Shows[0].Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(draft.Shows[0].Id, venueMaps));
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => queries.GetPublicShowMapAsync(draft.Shows[0].Id, new StubMapVersionReader()));
     }
 
     [Fact]

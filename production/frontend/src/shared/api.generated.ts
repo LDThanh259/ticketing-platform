@@ -348,23 +348,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/catalog/shows/{showId}/legacy-map": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Explicit mutable legacy/unassigned compatibility read for a public offline, non-cancelled show with MapVersionId == null (no age cutoff). This is the current venue live map, not an immutable show snapshot, and returns 404 for assigned, cancelled, online, missing, or non-public shows. */
-        get: operations["getLegacyShowMap"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/map/venues/{venueId}": {
         parameters: {
             query?: never;
@@ -2360,7 +2343,7 @@ export interface components {
             /** Format: date-time */
             timestamp: string;
         };
-        /** @description VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned getLegacyShowMap compatibility read returns the current mutable venue map. */
+        /** @description VenueMapDto payload. Immutable show snapshot returned by getShowMap. */
         MapSnapshot: {
             /** Format: uuid */
             venueId: string;
@@ -3743,39 +3726,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapResponse"];
-                };
-            };
-        };
-    };
-    getLegacyShowMap: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                showId: components["parameters"]["ShowId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current mutable venue map for an eligible legacy/unassigned show */
-            200: {
-                headers: {
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapResponse"];
-                };
-            };
-            /** @description Resource not found or hidden by scope */
-            404: {
-                headers: {
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

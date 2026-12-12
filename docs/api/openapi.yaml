@@ -647,36 +647,6 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MapResponse' }
-  /catalog/shows/{showId}/legacy-map:
-    get:
-      tags: [Catalog]
-      operationId: getLegacyShowMap
-      description: >-
-        Explicit mutable legacy/unassigned compatibility read for a public offline,
-        non-cancelled show with MapVersionId == null (no age cutoff). This is the current
-        venue live map, not an immutable show snapshot, and returns 404 for assigned,
-        cancelled, online, missing, or non-public shows.
-      servers:
-        - url: /api
-      security: []
-      parameters: [{ $ref: '#/components/parameters/ShowId' }]
-      responses:
-        '200':
-          description: Current mutable venue map for an eligible legacy/unassigned show
-          headers:
-            Cache-Control:
-              schema: { type: string, example: 'no-store' }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/MapResponse' }
-        '404':
-          description: Resource not found or hidden by scope
-          headers:
-            Cache-Control:
-              schema: { type: string, example: 'no-store' }
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
   /map/venues/{venueId}:
     get:
       tags: [MapDefinition]
@@ -4365,8 +4335,7 @@ components:
         timestamp: { type: string, format: date-time }
     MapSnapshot:
       description: >-
-        VenueMapDto payload. It is immutable for getShowMap; the legacy/unassigned
-        getLegacyShowMap compatibility read returns the current mutable venue map.
+        VenueMapDto payload. Immutable show snapshot returned by getShowMap.
       type: object
       required: [venueId, mapImageRotation, version, sections]
       properties:

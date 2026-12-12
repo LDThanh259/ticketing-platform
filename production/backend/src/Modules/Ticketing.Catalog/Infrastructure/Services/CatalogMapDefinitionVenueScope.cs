@@ -71,20 +71,6 @@ public sealed class CatalogMapDefinitionVenueScope(CatalogDbContext db) : IMapDe
                 && e.Shows.Any(show => show.MapVersionId == versionId
                     && show.Status != Domain.Enums.ShowStatus.Cancelled), ct);
 
-    // Legacy/unassigned compatibility is based on public offline, non-cancelled,
-    // MapVersionId == null; it is not an age-based rule.
-    public Task<bool> IsLegacyPublicShowAsync(
-        Guid showId, Guid venueId, CancellationToken ct = default)
-        => db.Events.AsNoTracking()
-            .AnyAsync(e => e.VenueId == venueId
-                && e.Mode == Domain.Enums.EventMode.Offline
-                && (e.Status == Domain.Enums.EventStatus.Published
-                    || e.Status == Domain.Enums.EventStatus.Completed)
-                && e.Shows.Any(show => show.Id == showId
-                    && show.MapVersionId == null
-                    && !db.ShowMaps.Any(sm => sm.ShowId == show.Id)
-                    && show.Status != Domain.Enums.ShowStatus.Cancelled), ct);
-
     public async Task<T> ExecuteWithVenueWriteLockAsync<T>(
         Guid venueId,
         Func<Task<T>> action,
