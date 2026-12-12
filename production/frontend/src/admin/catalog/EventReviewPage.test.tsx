@@ -77,8 +77,30 @@ describe('EventReviewPage', () => {
       true,
       undefined,
       '2026-09-23T09:30:00Z',
+      false,
     ));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã phê duyệt');
+  });
+
+  it('sends isFeatured when the reviewer puts the event on the home slide', async () => {
+    authState.isMfa = true;
+    render(<EventReviewPage />);
+
+    await screen.findByText('Concert');
+    fireEvent.click(screen.getByRole('button', { name: 'Phê duyệt' }));
+    const checkbox = screen.getByRole('checkbox', { name: /slide trang chủ/ });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phê duyệt' }));
+
+    await waitFor(() => expect(reviewEvent).toHaveBeenCalledWith(
+      'event-1',
+      true,
+      undefined,
+      '2026-09-23T09:30:00Z',
+      true,
+    ));
+    expect(await screen.findByRole('status')).toHaveTextContent('đưa lên slide trang chủ');
   });
 
   it('requires and sends a rejection reason', async () => {
@@ -98,6 +120,15 @@ describe('EventReviewPage', () => {
       false,
       'Thiếu thông tin pháp lý',
       '2026-09-23T09:30:00Z',
+      undefined,
     ));
+  });
+
+  it('shows a featured badge on already-featured events', async () => {
+    // Mặc định lọc "Chờ duyệt" (status 1) nên dùng pendingEvent + cờ featured.
+    getAdminEvents.mockResolvedValue([{ ...pendingEvent, isFeatured: true }]);
+    render(<EventReviewPage />);
+
+    expect(await screen.findByText('★ Nổi bật')).toBeInTheDocument();
   });
 });

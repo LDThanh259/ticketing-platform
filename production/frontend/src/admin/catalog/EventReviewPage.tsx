@@ -70,6 +70,9 @@ export function EventReviewPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending');
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
   const [reason, setReason] = useState('');
+  // Admin quyết tại lúc duyệt: có đưa sự kiện lên slide trang chủ (featured) không.
+  // Khởi tạo từ cờ hiện tại của sự kiện; chỉ gửi lên khi phê duyệt.
+  const [featured, setFeatured] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const submitting = useRef(false);
@@ -168,6 +171,7 @@ export function EventReviewPage() {
     if (!canReview) return;
     setDialog({ event, action });
     setReason('');
+    setFeatured(event.isFeatured === true);
     setDialogError(null);
     setNotice(null);
   };
@@ -196,13 +200,16 @@ export function EventReviewPage() {
         dialog.event.id,
         dialog.action === 'approve',
         dialog.action === 'reject' ? trimmedReason : undefined,
-        dialog.event.updatedAt
+        dialog.event.updatedAt,
+        dialog.action === 'approve' ? featured : undefined
       );
       setDialog(null);
       setReason('');
       setNotice(
         dialog.action === 'approve'
-          ? `Đã phê duyệt “${dialog.event.title}”.`
+          ? featured
+            ? `Đã phê duyệt “${dialog.event.title}” và đưa lên slide trang chủ.`
+            : `Đã phê duyệt “${dialog.event.title}”.`
           : `Đã trả “${dialog.event.title}” về trạng thái nháp.`
       );
       await load();
@@ -516,6 +523,11 @@ export function EventReviewPage() {
                         <StatusBadge tone={STATUS_TONES[event.status]}>
                           {statusLabel(event.status)}
                         </StatusBadge>
+                        {event.isFeatured && (
+                          <span className="t-bd bd-plain" data-kind="featured" title="Đang hiện trên slide trang chủ">
+                            ★ Nổi bật
+                          </span>
+                        )}
                       </td>
                       <td data-label="Hình thức">
                         <span className="t-bd bd-plain" data-kind="mode" data-st={event.mode}>
@@ -670,9 +682,29 @@ export function EventReviewPage() {
             {formatDateTime(dialog.event.startAt)} · {eventModeLabel(dialog.event.mode)}
           </p>
           {dialog.action === 'approve' ? (
-            <p className="event-review-dialog-note">
-              Sau khi phê duyệt, sự kiện sẽ chuyển sang trạng thái <strong>Đã xuất bản</strong>.
-            </p>
+            <>
+              <p className="event-review-dialog-note">
+                Sau khi phê duyệt, sự kiện sẽ chuyển sang trạng thái <strong>Đã xuất bản</strong>.
+              </p>
+              <label className="form-group" htmlFor="event-review-featured">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input
+                    id="event-review-featured"
+                    type="checkbox"
+                    checked={featured}
+                    onChange={(inputEvent) => setFeatured(inputEvent.target.checked)}
+                    disabled={busyId !== null}
+                  />
+                  <span className="form-label" style={{ margin: 0 }}>
+                    Đưa lên slide trang chủ (sự kiện nổi bật)
+                  </span>
+                </span>
+                <span className="event-review-field-hint">
+                  Sự kiện nổi bật xuất hiện ở slide đầu trang chủ và mục “Sự kiện đặc biệt”.
+                  Bỏ chọn để chỉ xuất bản bình thường.
+                </span>
+              </label>
+            </>
           ) : (
             <label className="form-group" htmlFor="event-review-reason">
               <span className="form-label">

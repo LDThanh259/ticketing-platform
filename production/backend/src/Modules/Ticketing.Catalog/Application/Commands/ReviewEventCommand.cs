@@ -12,7 +12,7 @@ using Npgsql;
 
 namespace Ticketing.Catalog.Application.Commands;
 
-public sealed record ReviewEventCommand(Guid EventId, bool Approve, string? Reason, DateTime? ExpectedUpdatedAt, Guid ReviewerId);
+public sealed record ReviewEventCommand(Guid EventId, bool Approve, string? Reason, DateTime? ExpectedUpdatedAt, Guid ReviewerId, bool? IsFeatured = null);
 
 public sealed class ReviewEventCommandHandler
 {
@@ -70,6 +70,9 @@ public sealed class ReviewEventCommandHandler
                         await ValidateMapSnapshotsAsync(current, ct);
                         EventCurrencyPolicy.EnsureSupportedForPublishing(current.Currency, _paymentCurrencySupport);
                         current.Approve();
+                        // Admin quyết định tại lúc duyệt: đưa sự kiện lên slide trang chủ
+                        // hay không. Null = giữ nguyên cờ hiện tại (organizer/dữ liệu cũ).
+                        if (command.IsFeatured is { } featured) current.SetFeatured(featured);
                     }
                     else current.RejectReview(command.Reason ?? string.Empty);
                 }
@@ -101,7 +104,9 @@ public sealed class ReviewEventCommandHandler
                     command.Approve ? "catalog.event.approve" : "catalog.event.reject",
                     "event",
                     current.Id.ToString("N"),
-                    AuditLog.Metadata(("organizerId", current.OrganizerId), ("reason", command.Reason)),
+                    AuditLog.Metadata(
+                        ("organizerId", current.OrganizerId), ("reason", command.Reason),
+                        ("isFeatured", command.Approve && command.IsFeatured is { } f ? f.ToString() : null)),
                     null,
                     null,
                     DateTime.UtcNow);

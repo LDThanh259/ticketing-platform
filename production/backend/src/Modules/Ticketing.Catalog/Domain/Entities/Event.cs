@@ -527,6 +527,16 @@ public class Event
         UpdatedAt = utcNow;
     }
 
+    /// <summary>
+    /// Đánh dấu sự kiện nổi bật (lên slide trang chủ / section "Sự kiện đặc biệt")
+    /// hoặc bỏ đánh dấu. Chỉ có tác dụng hiển thị danh sách công khai — không đổi
+    /// trạng thái vòng đời nào.
+    /// </summary>
+    public void SetFeatured(bool featured)
+    {
+        IsFeatured = featured;
+    }
+
     public void RejectReview(string reason, DateTime? now = null)
     {
         if (Status != EventStatus.PendingReview)

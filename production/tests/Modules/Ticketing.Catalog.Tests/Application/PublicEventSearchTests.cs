@@ -300,6 +300,71 @@ public sealed class PublicEventSearchTests
         Assert.Equal(first.Items.Select(item => item.Id), second.Items.Select(item => item.Id));
     }
 
+    [Fact]
+    public async Task Search_TrendingViaQueries_OrdersByTicketSalesScoreBeforePaging()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Quiet", ["sport"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Hot", ["sport"], BaseDate.AddDays(2));
+        await PublishEventAsync(repository, media, outbox, "Warm", ["sport"], BaseDate.AddDays(1));
+
+        var scores = new StubTrendingScores();
+        var queries = new PublicEventQueries(repository, scores);
+        // Mặc định: Earlier ("Quiet") trước "Warm" trước "Hot". Điểm bán vé phải đảo ngược thứ tự đó.
+        var all = await queries.SearchPublicEventsAsync(
+            new PublicEventFilter { Sort = "trending", PageSize = 50 });
+        // Điểm tra theo show Id: gán điểm cho mọi show của sự kiện tương ứng.
+        foreach (var item in all.Items)
+        {
+            var score = item.Title switch { "Hot" => 100d, "Warm" => 10d, _ => 0d };
+            foreach (var show in item.Shows)
+            {
+                scores.Scores[show.Id] = score;
+            }
+        }
+
+        var ranked = await queries.SearchPublicEventsAsync(
+            new PublicEventFilter { Sort = "trending", PageSize = 50 });
+        Assert.Equal(["Hot", "Warm", "Quiet"], ranked.Items.Select(e => e.Title));
+
+        // Điểm được áp trước phân trang: trang 1 (size 2) lấy đúng top-2 theo điểm.
+        var page1 = await queries.SearchPublicEventsAsync(
+            new PublicEventFilter { Sort = "trending", Page = 1, PageSize = 2 });
+        Assert.Equal(["Hot", "Warm"], page1.Items.Select(e => e.Title));
+        Assert.Equal(3, page1.TotalCount);
+    }
+
+    [Fact]
+    public async Task Search_TrendingViaQueries_FallsBackToDefaultOrderWhenScoresUnavailable()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Later", ["sport"], BaseDate.AddDays(2));
+        await PublishEventAsync(repository, media, outbox, "Earlier", ["sport"], BaseDate);
+
+        // Reader lỗi phải ném ra ngoài nhưng danh sách vẫn trả theo thứ tự mặc định.
+        var queries = new PublicEventQueries(repository, new ThrowingTrendingScores());
+        var result = await queries.SearchPublicEventsAsync(
+            new PublicEventFilter { Sort = "trending", PageSize = 50 });
+
+        Assert.Equal(["Earlier", "Later"], result.Items.Select(item => item.Title));
+    }
+
+    private sealed class StubTrendingScores : Ticketing.Core.Contracts.IShowTrendingScoreReader
+    {
+        public Dictionary<Guid, double> Scores { get; } = new();
+
+        public Task<IReadOnlyDictionary<Guid, double>> GetScoresAsync(
+            IReadOnlyCollection<Guid> showIds, DateTime asOfUtc, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyDictionary<Guid, double>>(Scores);
+    }
+
+    private sealed class ThrowingTrendingScores : Ticketing.Core.Contracts.IShowTrendingScoreReader
+    {
+        public Task<IReadOnlyDictionary<Guid, double>> GetScoresAsync(
+            IReadOnlyCollection<Guid> showIds, DateTime asOfUtc, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("scores unavailable");
+    }
+
     [Theory]
     [InlineData("catalog")]
     [InlineData("category")]
