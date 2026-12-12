@@ -1,6 +1,7 @@
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Core.Contracts;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Core.Contracts.MapDefinition;
 
@@ -27,8 +28,15 @@ public sealed record PublicEventFilter
 public sealed class PublicEventQueries
 {
     private readonly ICatalogRepository _repository;
+    private readonly IShowTrendingScoreReader? _trendingScores;
 
-    public PublicEventQueries(ICatalogRepository repository) => _repository = repository;
+    public PublicEventQueries(
+        ICatalogRepository repository,
+        IShowTrendingScoreReader? trendingScores = null)
+    {
+        _repository = repository;
+        _trendingScores = trendingScores;
+    }
 
     /// <summary>Giới hạn cứng bất kể client truyền gì — chống unbounded response.</summary>
     public const int MaxPageSize = 100;
@@ -46,14 +54,63 @@ public sealed class PublicEventQueries
         var sort = string.IsNullOrWhiteSpace(filter.Sort)
             ? null
             : filter.Sort.Trim().ToLowerInvariant();
-        return await _repository.SearchPublicEventsAsync(
-            filter with
+        var normalized = filter with
+        {
+            CategorySlugs = filter.Uncategorized ? [] : categorySlugs,
+            Sort = sort,
+            Page = page,
+            PageSize = pageSize
+        };
+
+        if (sort != "trending" || _trendingScores is null)
+        {
+            return await _repository.SearchPublicEventsAsync(normalized, ct);
+        }
+
+        // Trending sắp xếp theo điểm bán vé thật (Booking) TRƯỚC khi phân trang:
+        // repository trả toàn bộ tập đã khớp theo thứ tự mặc định, ta gán điểm cho
+        // từng sự kiện (tổng điểm các show của nó), sắp xếp lại ổn định rồi mới cắt trang.
+        // Lỗi đọc điểm không được làm hỏng danh sách công khai — thiếu điểm thì mọi
+        // sự kiện bằng 0 và thứ tự mặc định vẫn nguyên vẹn (xem IShowTrendingScoreReader).
+        var asOf = DateTime.UtcNow;
+        var all = await _repository.SearchPublicEventsAsync(
+            normalized with { Page = 1, PageSize = PublicEventQueries.MaxPageSize * 100 }, ct);
+        IReadOnlyDictionary<Guid, double> scores;
+        try
+        {
+            var showIds = all.Items
+                .SelectMany(e => e.Shows.Select(s => s.Id))
+                .Distinct()
+                .ToArray();
+            scores = showIds.Length == 0
+                ? new Dictionary<Guid, double>()
+                : await _trendingScores.GetScoresAsync(showIds, asOf, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            scores = new Dictionary<Guid, double>();
+        }
+
+        var ranked = all.Items
+            .Select((item, index) => new
             {
-                CategorySlugs = filter.Uncategorized ? [] : categorySlugs,
-                Sort = sort,
-                Page = page,
-                PageSize = pageSize
-            }, ct);
+                Item = item,
+                Index = index,
+                Score = item.Shows.Sum(s => scores.GetValueOrDefault(s.Id)),
+            })
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Item)
+            .ToArray();
+        return new PagedResult<PublicEventDto>(
+            ranked.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+            ranked.Length,
+            page,
+            pageSize);
     }
 
     public async Task<List<PublicEventDto>> GetPublicEventsAsync(CancellationToken ct = default)
