@@ -52,7 +52,7 @@ public class Order
     // CreateOrderHandler chốt trước khi ghi và do CHECK constraint ở DB bảo vệ lần nữa.
     //
     // KHÔNG đưa các trường này vào OrderView/response: chúng là PII, chỉ dùng cho
-    // đối soát/thuế nội bộ. Xem docs/module-booking/02-ky-thuat.md.
+    // đối soát/thuế nội bộ và checkout/receipt owner-scoped, no-store. Xem docs/module-booking/02-ky-thuat.md.
     // ------------------------------------------------------------------
     public string? BuyerFullName { get; set; }
     public string? BuyerEmail { get; set; }

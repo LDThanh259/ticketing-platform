@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Persistence;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -348,6 +351,39 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
     }
 
     [Fact]
+    public async Task CheckoutContact_RequiresOwnerAndNeverCachesBuyerPii()
+    {
+        await using var factory = LimitedFactory();
+        var owner = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            db.Orders.Add(new Order { Id = orderId, ActorId = owner, FeeBearer = "Organizer",
+                Status = OrderStatus.PendingPayment, BuyerFullName = "Buyer", BuyerEmail = "owner@example.test" });
+            await db.SaveChangesAsync();
+        }
+        using var ownerClient = await ClientAsync(factory, owner);
+        using var contact = await ownerClient.GetAsync($"/api/booking/orders/{orderId}/checkout");
+        Assert.Equal(HttpStatusCode.OK, contact.StatusCode);
+        Assert.True(contact.Headers.CacheControl?.NoStore);
+        Assert.Contains("owner@example.test", await contact.Content.ReadAsStringAsync());
+        using var receipt = await ownerClient.GetAsync($"/api/booking/orders/{orderId}/receipt");
+        Assert.Equal(HttpStatusCode.NotFound, receipt.StatusCode);
+        using var otherClient = await ClientAsync(factory, Guid.NewGuid());
+        foreach (var id in new[] { orderId, Guid.NewGuid() })
+        {
+            using var hidden = await otherClient.GetAsync($"/api/booking/orders/{id}/checkout");
+            Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+            Assert.True(hidden.Headers.CacheControl?.NoStore);
+            Assert.DoesNotContain("owner@example.test", await hidden.Content.ReadAsStringAsync());
+        }
+        using var anonymous = factory.CreateClient();
+        using var unauth = await anonymous.GetAsync($"/api/booking/orders/{orderId}/checkout");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+    }
+
+    [Fact]
     public async Task AllBookingRoutes_CarryALimitPolicy()
     {
         await using var factory = LimitedFactory();
@@ -367,6 +403,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
             "POST:/api/booking/orders/{id:guid}/cancel",
             "GET:/api/booking/orders",
             "GET:/api/booking/orders/{id:guid}",
+            "GET:/api/booking/orders/{id:guid}/checkout",
             "GET:/api/booking/orders/{id:guid}/receipt"
         };
 

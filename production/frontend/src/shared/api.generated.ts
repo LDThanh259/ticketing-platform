@@ -502,6 +502,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/booking/orders/{orderId}/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Contact snapshot for the owner at any order status, including PendingPayment. Unknown and foreign orders return identical 404 responses. Buyer PII is never included in OrderView. */
+        get: operations["getOrderCheckout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/booking/orders/{orderId}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Contact snapshot for the owner of a Paid order only. Unknown and foreign orders return identical 404 responses. Buyer PII is never included in OrderView. */
+        get: operations["getOrderReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/payments/attempts": {
         parameters: {
             query?: never;
@@ -2602,7 +2636,7 @@ export interface components {
         };
         /**
          * @description One shape shared by POST /orders, GET /orders/{id}, and each element of GET /orders. `amountMinor` keeps its original meaning: ticket subtotal. `buyerTotalMinor` is the amount charged to the buyer, in the minor units of `currency`. (VND has 0 decimals, so 1 đồng = 1 minor unit; a 2-decimal currency stores cents). Both values are captured server-side from the event's currency and are never taken from the request.
-         *     Deliberately ABSENT and must not be added without a contract revision: buyer name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor id, the idempotency key, and any payment instrument or gateway secret/token/ signature. The buyer snapshot and consent evidence exist in the database for internal reconciliation and are readable by no public Booking endpoint; this task intentionally opens no endpoint that returns them.
+         *     Deliberately ABSENT and must not be added without a contract revision: buyer name/email/phone, `termsAccepted`/`termsVersion`/`termsAcceptedAt`, the actor id, the idempotency key, and any payment instrument or gateway secret/token/ signature. The buyer snapshot and consent evidence exist in the database for internal reconciliation. Buyer contact is available only through the dedicated owner-scoped, no-store checkout and paid receipt endpoints. Consent evidence stays internal.
          */
         OrderView: {
             /** Format: uuid */
@@ -2665,6 +2699,11 @@ export interface components {
             /** Format: uuid */
             feePolicyId: string;
             feePolicyVersion: number;
+        };
+        OrderReceiptView: {
+            buyerFullName: string | null;
+            buyerEmail: string | null;
+            buyerPhone: string | null;
         };
         /** @description Flat envelope, NOT wrapped in ApiResponse and NOT the Ticketing.Core PagedResult (which names the field pageNumber). `totalCount` counts only the requesting actor's orders. */
         OrderPageResponse: {
@@ -4191,6 +4230,58 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getOrderCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owner contact snapshot */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReceiptView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getOrderReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owner contact snapshot */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReceiptView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     createVnpayPaymentAttempt: {

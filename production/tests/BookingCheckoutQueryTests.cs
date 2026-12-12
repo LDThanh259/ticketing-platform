@@ -36,4 +36,30 @@ public sealed class BookingCheckoutQueryTests
         Assert.Null(await queries.GetOrderAsync(order.Id, Guid.NewGuid(), default));
         Assert.Empty((await queries.ListOrdersAsync(Guid.NewGuid(), 1, 20, default)).Items);
     }
+    [Theory]
+    [InlineData(OrderStatus.PendingPayment)]
+    [InlineData(OrderStatus.Paid)]
+    [InlineData(OrderStatus.Expired)]
+    public async Task CheckoutContact_IsOwnerScopedAndExcludedFromOrderViews(OrderStatus status)
+    {
+        await using var db = NewDb();
+        var order = new Order { Id = Guid.NewGuid(), ActorId = Guid.NewGuid(), FeeBearer = "Organizer",
+            Status = status, BuyerFullName = "Buyer", BuyerEmail = "buyer@example.test", BuyerPhone = "0901234567" };
+        db.Orders.Add(order);
+        await db.SaveChangesAsync();
+        var queries = new BookingQueries(db);
+        var contact = await queries.GetOrderCheckoutAsync(order.Id, order.ActorId, default);
+        Assert.Equal("buyer@example.test", contact!.BuyerEmail);
+        Assert.Null(await queries.GetOrderCheckoutAsync(order.Id, Guid.NewGuid(), default));
+        Assert.Null(await queries.GetOrderCheckoutAsync(Guid.NewGuid(), order.ActorId, default));
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var detail = System.Text.Json.JsonSerializer.Serialize(await queries.GetOrderAsync(order.Id, order.ActorId, default), options);
+        var list = System.Text.Json.JsonSerializer.Serialize(await queries.ListOrdersAsync(order.ActorId, 1, 20, default), options);
+        foreach (var json in new[] { detail, list })
+            foreach (var field in new[] { "buyerEmail", "buyerFullName", "buyerPhone", "termsVersion" })
+                Assert.DoesNotContain(field, json);
+        var receipt = await queries.GetPaidOrderReceiptAsync(order.Id, order.ActorId, default);
+        Assert.Equal(status == OrderStatus.Paid, receipt is not null);
+    }
+
 }

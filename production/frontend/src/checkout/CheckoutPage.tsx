@@ -142,6 +142,16 @@ export function CheckoutPage() {
   const holdRef = useRef<{ expiresAt: string; serverTime: string } | null>(null);
   const paymentStatusRequestInFlight = useRef(false);
   const orderId = order?.orderId;
+  useEffect(() => {
+    if (!orderId) return;
+    const controller = new AbortController();
+    void bookingApi.getOrderCheckout(orderId, controller.signal).then((contact) => {
+      if (!controller.signal.aborted) setBuyer({
+        fullName: contact.buyerFullName ?? '', email: contact.buyerEmail ?? '', phone: contact.buyerPhone ?? '',
+      });
+    }).catch(() => { /* Keep the order visible if contact details are temporarily unavailable. */ });
+    return () => controller.abort();
+  }, [orderId]);
 
   useEffect(() => {
     if (!paypalReturn) return;

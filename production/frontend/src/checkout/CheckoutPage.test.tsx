@@ -82,6 +82,7 @@ it('finds issued tickets beyond the first wallet page and uses the order venue s
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
   redirect.calls = [];
+  vi.spyOn(bookingApi, 'getOrderCheckout').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
   vi.spyOn(bookingApi, 'getFeeQuote').mockResolvedValue(FEE_QUOTE);
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
   vi.stubGlobal('fetch', fetchMock);
@@ -878,4 +879,15 @@ it('restores reserved seat labels from the order snapshot without catalog pricin
   checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
   open();
   expect(await screen.findByText(/Snapshot-A12/)).toBeInTheDocument();
+});
+
+
+it('restores recipient contact for a pending checkout without persisting PII', async () => {
+  fetchMock.mockImplementation(withOrderLookup());
+  vi.mocked(bookingApi.getOrderCheckout).mockResolvedValue({ buyerFullName: 'Restored Buyer', buyerEmail: 'restore@example.test', buyerPhone: '0901234567' });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  expect(await screen.findByText('Restored Buyer')).toBeInTheDocument();
+  expect(screen.getByText(/restore@example.test/)).toBeInTheDocument();
+  expect(JSON.stringify(sessionStorage)).not.toContain('restore@example.test');
 });

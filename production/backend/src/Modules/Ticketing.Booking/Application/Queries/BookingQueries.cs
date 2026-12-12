@@ -14,7 +14,7 @@ namespace Ticketing.Booking.Application.Queries;
 ///   2. "không tồn tại" và "thuộc actor khác" trả CÙNG một kết quả null ⇒ cùng 404,
 ///      cùng body ⇒ không rò ra sự tồn tại của tài nguyên.
 ///   3. Chỉ SELECT đúng các field được phép trả; buyer PII tồn tại trên Order nhưng không
-///      được đưa vào các projection response ở đây.
+///      được đưa vào OrderView; contact chỉ có trong checkout/receipt owner-scoped.
 /// </summary>
 public sealed class BookingQueries(BookingDbContext db)
 {
@@ -62,6 +62,13 @@ public sealed class BookingQueries(BookingDbContext db)
     public Task<OrderReceiptView?> GetPaidOrderReceiptAsync(Guid orderId, Guid actorId, CancellationToken ct) =>
         db.Orders.AsNoTracking()
             .Where(order => order.Id == orderId && order.ActorId == actorId && order.Status == OrderStatus.Paid)
+            .Select(order => new OrderReceiptView(order.BuyerFullName, order.BuyerEmail, order.BuyerPhone))
+            .SingleOrDefaultAsync(ct);
+
+    // Only the dedicated owner checkout endpoint exposes this contact snapshot, never order/list projections.
+    public Task<OrderReceiptView?> GetOrderCheckoutAsync(Guid orderId, Guid actorId, CancellationToken ct) =>
+        db.Orders.AsNoTracking()
+            .Where(order => order.Id == orderId && order.ActorId == actorId)
             .Select(order => new OrderReceiptView(order.BuyerFullName, order.BuyerEmail, order.BuyerPhone))
             .SingleOrDefaultAsync(ct);
 

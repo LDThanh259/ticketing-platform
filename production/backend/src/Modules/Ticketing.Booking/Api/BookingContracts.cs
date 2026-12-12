@@ -12,7 +12,7 @@ namespace Ticketing.Booking.Api;
 //   - Response : KHÔNG có buyer PII (tên/email/điện thoại), không có payment instrument,
 //                gateway reference/secret/token/signature, không có idempotency key và
 //                không có actorId nội bộ. Hold không lưu PII; Order lưu buyer snapshot và
-//                consent nội bộ, nhưng không trả các trường đó trong response.
+//                consent nội bộ. Chỉ checkout/receipt owner-scoped trả buyer contact, no-store.
 // =====================================================================================
 
 // -------------------------------------------------------------------------------------
@@ -116,8 +116,8 @@ public sealed record OrderView(
     DateTime? PaidAt = null);
 
 /// <summary>
-/// Contact details for the paid order's own receipt view. This PII is returned only by the
-/// owner-scoped, no-store receipt endpoint; it is intentionally excluded from OrderView.
+/// Contact snapshot returned only by the owner-scoped, no-store checkout endpoint (any status)
+/// and receipt endpoint (Paid only). Intentionally excluded from OrderView and order lists.
 /// </summary>
 public sealed record OrderReceiptView(string? BuyerFullName, string? BuyerEmail, string? BuyerPhone);
 

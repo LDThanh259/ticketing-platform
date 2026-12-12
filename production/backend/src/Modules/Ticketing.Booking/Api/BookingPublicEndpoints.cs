@@ -49,6 +49,7 @@ public static class BookingPublicEndpoints
         group.MapPost("/orders/{id:guid}/cancel", CancelOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Write);
         group.MapGet("/orders", ListOrdersAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}", GetOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/orders/{id:guid}/checkout", GetOrderCheckoutAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}/receipt", GetOrderReceiptAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
 
         return app;
@@ -353,6 +354,15 @@ public static class BookingPublicEndpoints
 
         var order = await queries.GetOrderAsync(id, actor, ct);
         return order is null ? BookingProblem.NotFound(http) : Results.Ok(order);
+    }
+
+    private static async Task<IResult> GetOrderCheckoutAsync(
+        HttpContext http, Guid id, BookingQueries queries, ICurrentUserContext currentUser, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+        var checkout = await queries.GetOrderCheckoutAsync(id, actor, ct);
+        return checkout is null ? BookingProblem.NotFound(http) : Results.Ok(checkout);
     }
 
     private static async Task<IResult> GetOrderReceiptAsync(

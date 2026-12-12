@@ -421,6 +421,10 @@ export const bookingApi = {
     return apiFetch<OrderView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}`, { signal });
   },
 
+  getOrderCheckout(orderId: string, signal?: AbortSignal) {
+    return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/checkout`, { signal, cache: 'no-store' });
+  },
+
   getOrderReceipt(orderId: string, signal?: AbortSignal) {
     return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/receipt`, { signal, cache: 'no-store' });
   },
