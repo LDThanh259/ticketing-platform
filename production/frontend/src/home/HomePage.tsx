@@ -76,6 +76,10 @@ export function HomePage() {
   const [searchParams] = useSearchParams();
   const [events, setEvents] = useState<CatalogDisplayEvent[]>([]);
   const [sectionEvents, setSectionEvents] = useState<Record<string, CatalogDisplayEvent[]>>({});
+  // Sections whose preview fetch has settled (success or failure). Hero selection
+  // waits for the featured preview to settle before falling back, so a slow
+  // featured response cannot flash trending/feed banners first.
+  const [settledSections, setSettledSections] = useState<Record<string, boolean>>({});
   const [initialFeed, setInitialFeed] = useState<{ query: string; items: CatalogDisplayEvent[] } | null>(null);
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
@@ -96,6 +100,7 @@ export function HomePage() {
       lastQueryRef.current = qTrimmed;
       setEvents([]);
       setSectionEvents({});
+      setSettledSections({});
       autoLoads.current = 0;
       setHasNext(false);
       if (page !== 1) {
@@ -173,7 +178,12 @@ export function HomePage() {
           }
           return { ...current, [section.key]: Array.from(items.values()) };
         });
-      }).catch(() => { /* Keep initial category previews if a section is unavailable. */ });
+        setSettledSections((current) => ({ ...current, [section.key]: true }));
+      }).catch(() => {
+        // Keep initial category previews if a section is unavailable; still mark
+        // settled so hero fallback does not block on a failed featured fetch.
+        setSettledSections((current) => ({ ...current, [section.key]: true }));
+      });
     }
     return () => controller.abort();
   }, [initialFeed, qTrimmed]);
@@ -219,6 +229,26 @@ export function HomePage() {
   if (uncategorized.length > 0) grouped.set('uncategorized', uncategorized);
   const specialEvents = (sectionEvents.special ?? []).map((event) => toHomeEvent(event)).filter(match).map(toSpecialEvent);
   const trendingEvents = (sectionEvents.trending ?? []).map((event, index) => toHomeEvent(event, index + 1)).filter(match);
+  // Hero slides share the section pipeline: featured (admin-curated) first, then
+  // trending, then the general feed. Wait until the featured preview settles —
+  // success or failure — before picking a fallback source, so the slide never
+  // flashes the wrong pool while the curated fetch is still in flight.
+  const heroSource = !settledSections.special
+    ? 'pending'
+    : sectionEvents.special?.length
+      ? 'featured'
+      : sectionEvents.trending?.length
+        ? 'trending'
+        : 'feed';
+  const heroEvents = (
+    heroSource === 'featured'
+      ? (sectionEvents.special ?? [])
+      : heroSource === 'trending'
+        ? (sectionEvents.trending ?? [])
+        : heroSource === 'feed'
+          ? events
+          : []
+  ).map((event) => toHomeEvent(event)).filter(match);
   const weekendEvents = (sectionEvents.weekend ?? []).map((event) => toHomeEvent(event)).filter(match);
 
   const catalogUrl = qTrimmed ? `/catalog?${new URLSearchParams({ q: qTrimmed })}` : '/catalog';
@@ -262,7 +292,7 @@ export function HomePage() {
 
       {!loading && !error && visibleEvents.length > 0 && (
         <>
-          <HeroBanner banners={visibleEvents.slice(0, 4).map(toHeroBanner)} />
+          <HeroBanner banners={heroEvents.slice(0, 4).map(toHeroBanner)} />
           <SpecialEvents events={specialEvents} moreHref="/catalog?featured=true" />
           {visibleEvents.length > 0 && trendingEvents.length > 0 && (
             <TrendingEvents events={trendingEvents} moreHref="/catalog?sort=trending" />

@@ -103,7 +103,9 @@ it('fetches each semantic home section independently and exposes matching more l
   });
 
   mount();
-  expect(await screen.findByText('Special event')).toBeInTheDocument();
+  // Featured events now also feed the hero slide, so the title appears twice
+  // (hero banner + "Sự kiện đặc biệt" carousel) instead of once.
+  expect((await screen.findAllByText('Special event')).length).toBeGreaterThan(0);
   expect(await screen.findByText('Trending event')).toBeInTheDocument();
   expect(await screen.findByText('Weekend event')).toBeInTheDocument();
   expect((await screen.findAllByText('Uncategorized event')).length).toBeGreaterThan(0);
@@ -335,6 +337,71 @@ it('does not refetch home sections when appending a page and retries the same fa
   expect(sectionCalls()).toBe(calls);
   expect(fetchStub.mock.calls.filter(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page') === '2')).toHaveLength(2);
 });
+
+it('hero slides use featured events first, then fall back to trending, then the general feed', async () => {
+  const featured = event({ id: 'hero-featured', title: 'Featured hero event' });
+  const trending = event({ id: 'hero-trending', title: 'Trending hero event' });
+  const feed = event({ id: 'hero-feed', title: 'Feed hero event' });
+  const heroImages = () => screen.getAllByRole('img').filter((img) => img.getAttribute('width') === '960').map((img) => img.getAttribute('alt'));
+  const slideTitles = () => screen.getAllByRole('heading', { level: 3 }).filter((h) => within(h.closest('section')!).queryByRole('link', { name: /Xem chi tiết/ })).map((h) => h.textContent);
+
+  // Featured present: the slide mirrors the featured pool, not the feed/trending pools.
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('featured') === 'true') return respond([featured]);
+    if (params.get('sort') === 'trending') return respond([trending]);
+    return respond([feed]);
+  });
+  const first = mount();
+  await waitFor(() => expect(slideTitles()).toEqual(['Featured hero event']));
+  first.unmount();
+
+  // No featured events: the slide falls back to the trending pool.
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('featured') === 'true') return respond([]);
+    if (params.get('sort') === 'trending') return respond([trending]);
+    return respond([feed]);
+  });
+  const second = mount();
+  await waitFor(() => expect(slideTitles()).toEqual(['Trending hero event']));
+  expect(heroImages()).not.toContain('Feed hero event');
+  second.unmount();
+
+  // Neither featured nor trending: the slide falls back to the general feed.
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('featured') === 'true' || params.get('sort') === 'trending') return respond([]);
+    return respond([feed]);
+  });
+  const third = mount();
+  await waitFor(() => expect(slideTitles()).toEqual(['Feed hero event']));
+  third.unmount();
+}, 30000);
+
+it('does not flash feed banners while the featured preview is still pending', async () => {
+  let finishFeatured!: (response: Response) => void;
+  const featured = event({ id: 'slow-featured', title: 'Slow featured event' });
+  fetchStub.mockImplementation(async (input) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    if (params.get('featured') === 'true') return new Promise<Response>((resolve) => { finishFeatured = resolve; });
+    if (params.get('sort') === 'trending') return respond([event({ id: 'fast-trending', title: 'Fast trending event' })]);
+    return respond([event({ id: 'fast-feed', title: 'Fast feed event' })]);
+  });
+  mount();
+  // Feed and trending are ready, featured is not: no slide titles at all yet.
+  expect(await screen.findByText('Fast trending event')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem chi tiết' })).not.toBeInTheDocument();
+
+  await act(async () => finishFeatured(respond([featured])));
+
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Xem chi tiết' })).toBeInTheDocument());
+  // Featured pool feeds both the hero slide and the "Sự kiện đặc biệt" carousel.
+  expect(screen.getAllByRole('heading', { name: 'Slow featured event' }).length).toBeGreaterThan(0);
+  // The feed event still renders in its category sections (mock returns it for
+  // every section), but it must not appear as a hero slide.
+  expect(screen.getAllByRole('link', { name: 'Xem chi tiết' }).map((link) => link.getAttribute('href'))).not.toContain('/event/fast-feed');
+}, 15000);
 
 it('allows manual home pagination when IntersectionObserver is unavailable', async () => {
   vi.stubGlobal('IntersectionObserver', undefined);
