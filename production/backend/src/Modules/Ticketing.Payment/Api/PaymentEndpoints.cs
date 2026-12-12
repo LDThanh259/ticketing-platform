@@ -45,6 +45,7 @@ public static class PaymentEndpoints
             app.MapPost("/api/payments/attempts", CreateAttempt).RequireAuthorization();
             app.MapMethods("/api/payments/webhooks/vnpay/ipn", ["GET", "POST"], VnpayIpn);
         }
+        app.MapGet("/api/payments/orders/{orderId:guid}/confirmation", GetOrderPaymentConfirmation).RequireAuthorization();
         app.MapPost("/api/payments/paypal/attempts", CreatePayPalAttempt).RequireAuthorization();
         app.MapPost("/api/payments/paypal/capture", CapturePayPalPayment).RequireAuthorization();
         app.MapPost("/api/payments/webhooks/paypal", PayPalWebhook)
@@ -76,6 +77,23 @@ public static class PaymentEndpoints
             .RequireAuthorization("RequirePermission")
             .WithMetadata(new RequirePermissionAttribute(PaymentReviewPermission));
         return app;
+    }
+
+    // Only settled attempts establish the provider; redirect parameters and capture requests are not proof.
+    private static async Task<IResult> GetOrderPaymentConfirmation(
+        HttpContext http, Guid orderId, ICurrentUserContext currentUser,
+        IBookingPaymentState bookingState, PaymentDbContext db, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (currentUser.UserId is not Guid actor) return Results.Unauthorized();
+        if (await bookingState.GetPaymentAttemptSnapshotAsync(orderId, actor, ct) is null)
+            return Results.NotFound(new { error = "not_found" });
+        var confirmation = await db.PaymentAttempts.AsNoTracking()
+            .Where(attempt => attempt.OrderId == orderId && attempt.ActorId == actor
+                && attempt.Status == PaymentStatus.Paid && attempt.PaidAt != null)
+            .Select(attempt => new { paymentProvider = attempt.Provider })
+            .SingleOrDefaultAsync(ct);
+        return Results.Ok(new { paymentProvider = confirmation?.paymentProvider });
     }
 
     private static async Task<IResult> ListExceptions(

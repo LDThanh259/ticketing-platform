@@ -931,7 +931,6 @@ export function CheckoutPage() {
               locationName={locationName}
               locationAddress={locationAddress}
               ticketName={summaryLines[0]?.name}
-              provider={paymentProvider}
               onReady={setTicketsReady}
             />
           ) : isWaiting ? (
@@ -1312,7 +1311,6 @@ function PaidTicketReceipt({
   locationName,
   locationAddress,
   ticketName,
-  provider,
   onReady,
 }: {
   order: OrderView;
@@ -1321,12 +1319,12 @@ function PaidTicketReceipt({
   locationName: string;
   locationAddress: string;
   ticketName?: string;
-  provider?: string;
   onReady: (ready: boolean) => void;
 }) {
   const [tickets, setTickets] = useState<TicketView[]>([]);
   const [qr, setQr] = useState<TicketQr | null>(null);
   const [receipt, setReceipt] = useState<OrderReceiptView | null>(null);
+  const [confirmedProvider, setConfirmedProvider] = useState<string | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'pending' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const [selectedTicket, setSelectedTicket] = useState(0);
@@ -1338,6 +1336,10 @@ function PaidTicketReceipt({
     setTickets([]);
     setQr(null);
     setReceipt(null);
+    setConfirmedProvider(null);
+    void paymentApi.getOrderConfirmation(order.orderId, controller.signal)
+      .then((value) => { if (!controller.signal.aborted) setConfirmedProvider(value.paymentProvider); })
+      .catch(() => { /* Display an unavailable method until settlement data can be read. */ });
 
     void bookingApi
       .getOrderReceipt(order.orderId, controller.signal)
@@ -1605,7 +1607,7 @@ function PaidTicketReceipt({
           <dl className="space-y-4 text-sm">
             <ReceiptRow label="Mã đơn hàng" value={order.orderId} />
             <ReceiptRow label="Trạng thái" value="Đã thanh toán" />
-            <ReceiptRow label={provider ? 'Cổng vừa sử dụng' : 'Phương thức'} value={provider || 'Chưa có thông tin'} />
+            <ReceiptRow label="Phương thức" value={confirmedProvider || 'Chưa có thông tin'} />
             <ReceiptRow label="Người nhận" value={receipt?.buyerFullName || 'Đang cập nhật'} />
             {receipt?.buyerPhone && <ReceiptRow label="Số điện thoại" value={receipt.buyerPhone} />}
           </dl>

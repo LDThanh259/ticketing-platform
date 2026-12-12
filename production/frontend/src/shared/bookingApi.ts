@@ -438,6 +438,9 @@ export const bookingApi = {
 };
 
 export const paymentApi = {
+  getOrderConfirmation(orderId: string, signal?: AbortSignal) {
+    return apiFetch<{ paymentProvider: string | null }>(`/api/payments/orders/${encodeURIComponent(orderId)}/confirmation`, { signal, cache: 'no-store' });
+  },
   /** VNPay. 409 `{ error: 'order_not_payable' | 'payment_attempt_active' }`. */
   createVnpayAttempt(orderId: string, idempotencyKey: string) {
     return json<VnpayAttemptResult>('POST', '/api/payments/attempts', { orderId }, idempotencyKey);

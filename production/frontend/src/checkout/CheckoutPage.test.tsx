@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CheckoutPage } from './CheckoutPage';
 import { checkoutStorage } from './checkoutStorage';
-import { bookingApi } from '../shared/bookingApi';
+import { bookingApi, paymentApi } from '../shared/bookingApi';
 import { ticketApi } from '../shared/ticketApi';
 import { ConfirmProvider } from '../components/ui/ConfirmDialog';
 
@@ -82,6 +82,7 @@ it('finds issued tickets beyond the first wallet page and uses the order venue s
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
   redirect.calls = [];
+  vi.spyOn(paymentApi, 'getOrderConfirmation').mockResolvedValue({ paymentProvider: null });
   vi.spyOn(bookingApi, 'getOrderCheckout').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
   vi.spyOn(bookingApi, 'getFeeQuote').mockResolvedValue(FEE_QUOTE);
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
@@ -901,4 +902,17 @@ it('restores event links and schedule from the order without a stored hold point
   renderCheckout();
   expect(await screen.findByText('Snapshot title')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Quay lại chọn vé/ })).toHaveAttribute('href', '/event/event-from-order');
+});
+
+
+it('uses the confirmed payment provider on a paid receipt even when the return URL names another gateway', async () => {
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, { ...ORDER, status: 'Paid' }));
+  vi.mocked(paymentApi.getOrderConfirmation).mockResolvedValue({ paymentProvider: 'VNPay' });
+  vi.spyOn(ticketApi, 'list').mockResolvedValue({ items: [], hasMore: false });
+  vi.spyOn(bookingApi, 'getOrderReceipt').mockResolvedValue({ buyerFullName: null, buyerEmail: null, buyerPhone: null });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  render(<ConfirmProvider><MemoryRouter initialEntries={['/checkout/hold-1?step=4&provider=paypal']}><Routes><Route path="/checkout/:holdId" element={<CheckoutPage />} /></Routes></MemoryRouter></ConfirmProvider>);
+  expect(await screen.findByText('VNPay')).toBeInTheDocument();
+  expect(screen.queryByText('Cổng vừa sử dụng')).not.toBeInTheDocument();
+  expect(screen.queryByText('PayPal')).not.toBeInTheDocument();
 });

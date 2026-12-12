@@ -1048,6 +1048,33 @@ paths:
   # deliberately not part of Booking. Payment initiation is owned by the Payments
   # module and is mounted at POST /api/payments/attempts (and the PayPal
   # variants); Booking never calls a gateway.
+  /api/payments/orders/{orderId}/confirmation:
+    servers: [{ url: / }]
+    get:
+      tags: [Payments]
+      operationId: getOrderPaymentConfirmation
+      security: [{ sessionCookie: [] }]
+      description: >-
+        Owner-only confirmed payment provider from the unique settled Paid attempt with paidAt.
+        Returns null when no settled payment exists. Redirect parameters and unverified capture
+        results never establish this value. No gateway references or secrets are returned.
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      responses:
+        '200':
+          description: Confirmed provider or null
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paymentProvider]
+                properties:
+                  paymentProvider: { type: [string, 'null'], examples: [PayPal, VNPay] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Unknown and foreign orders return the same not_found response
   /api/payments/attempts:
     servers: [{ url: / }]
     post:

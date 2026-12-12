@@ -109,6 +109,71 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
             scope.ServiceProvider.GetRequiredService<IAcceptedTicketLookup>());
     }
 
+    [Theory]
+    [InlineData("PayPal")]
+    [InlineData("VNPay")]
+    public async Task PaymentConfirmation_UsesSettledAttemptInsteadOfLatestAttempt(string provider)
+    {
+        var id = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)), provider: provider);
+        Guid orderId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            var paid = await db.PaymentAttempts.SingleAsync(a => a.Id == id);
+            orderId = paid.OrderId;
+            db.PaymentAttempts.Add(new PaymentAttempt { Id = Guid.NewGuid(), OrderId = orderId, ActorId = ActorId,
+                Provider = "UnconfirmedGateway", Status = PaymentStatus.Pending, CreatedAt = DateTime.UtcNow.AddMinutes(1) });
+            await db.SaveChangesAsync();
+        }
+        using var client = await NewAdminClientAsync();
+        using var result = await client.GetAsync($"/api/payments/orders/{orderId}/confirmation?provider=UnconfirmedGateway");
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.True(result.Headers.CacheControl?.NoStore);
+        var body = await ReadJsonAsync(result);
+        Assert.Equal(provider, body.GetProperty("paymentProvider").GetString());
+        Assert.Single(body.EnumerateObject());
+    }
+
+    [Theory]
+    [InlineData(PaymentStatus.Pending)]
+    [InlineData(PaymentStatus.UnknownPendingReconciliation)]
+    [InlineData(PaymentStatus.Expired)]
+    public async Task PaymentConfirmation_DoesNotTreatCaptureReferenceAsVerifiedPayment(PaymentStatus status)
+    {
+        var id = await SeedAttemptAsync(status, OrderExpiry(TimeSpan.FromMinutes(15)), providerTransactionReference: "capture-without-settlement");
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var orderId = await scope.ServiceProvider.GetRequiredService<PaymentDbContext>().PaymentAttempts
+            .Where(a => a.Id == id).Select(a => a.OrderId).SingleAsync();
+        using var client = await NewAdminClientAsync();
+        using var result = await client.GetAsync($"/api/payments/orders/{orderId}/confirmation");
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await ReadJsonAsync(result)).GetProperty("paymentProvider").ValueKind);
+    }
+
+    [Fact]
+    public async Task PaymentConfirmation_HidesUnknownAndForeignOrdersAndRequiresAuthentication()
+    {
+        var id = await SeedAttemptAsync(PaymentStatus.Paid, OrderExpiry(TimeSpan.FromMinutes(15)));
+        Guid orderId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var booking = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+            var order = await booking.Orders.SingleAsync();
+            orderId = order.Id;
+            order.ActorId = Guid.NewGuid();
+            await booking.SaveChangesAsync();
+        }
+        using var client = await NewAdminClientAsync();
+        using var foreign = await client.GetAsync($"/api/payments/orders/{orderId}/confirmation");
+        using var missing = await client.GetAsync($"/api/payments/orders/{Guid.NewGuid()}/confirmation");
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(await foreign.Content.ReadAsStringAsync(), await missing.Content.ReadAsStringAsync());
+        using var anonymous = NewClient();
+        using var unauth = await anonymous.GetAsync($"/api/payments/orders/{orderId}/confirmation");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+    }
+
     [Fact]
     public async Task CreatePayPalAttempt_ForValidOrder_CreatesCheckout()
     {
