@@ -121,7 +121,28 @@ public static class CatalogDtoMapper
         }
         : null;
 
-    public static PublicEventDto ToPublicDto(this Event e) => new()
+    /// <summary>
+    /// Thứ tự suất diễn public: đang diễn ra trước, sắp diễn ra (gần nhất) tiếp theo,
+    /// đã qua xuống cuối (mới nhất trong nhóm đã qua lên trước). Xếp theo cửa sổ thời gian
+    /// thực so với <paramref name="nowUtc"/>, không chỉ theo Show.Status, vì worker nền
+    /// chuyển trạng thái theo chu kỳ nên trạng thái lưu có thể trễ hơn thời gian thực.
+    /// Tie-break bằng Id; vé trong mỗi suất theo giá tăng dần.
+    /// </summary>
+    private static IOrderedEnumerable<Show> OrderShowsForPublic(IEnumerable<Show> shows, DateTime now)
+    {
+        static int LifecycleRank(Show show, DateTime utcNow) =>
+            show.Status == Domain.Enums.ShowStatus.Completed || show.EndAt <= utcNow ? 2
+            : show.StartAt <= utcNow ? 0
+            : 1;
+
+        return shows
+            .OrderBy(show => LifecycleRank(show, now))
+            .ThenBy(show => LifecycleRank(show, now) == 2 ? -show.EndAt.Ticks : show.StartAt.Ticks)
+            .ThenBy(show => show.EndAt.Ticks)
+            .ThenBy(show => show.Id);
+    }
+
+    public static PublicEventDto ToPublicDto(this Event e, DateTime? nowUtc = null) => new()
     {
         // Keep legacy rows visible and filterable while assignments are being backfilled.
         CategorySlugs = CategoriesFor(e).Select(c => c.Slug).ToList(),
@@ -142,19 +163,26 @@ public static class CatalogDtoMapper
         // Cancelled shows are not sellable anywhere else either (public map scope,
         // publish payload, booking hold); keeping them here would advertise a
         // schedule nobody can buy. Completed shows stay as event history.
-        Shows = e.Shows
-            .Where(s => s.Status != Domain.Enums.ShowStatus.Cancelled)
+        // `now` được ghim một lần cho toàn bộ mapper để mọi suất trong cùng một
+        // response dùng cùng mốc thời gian.
+        Shows = OrderShowsForPublic(
+                e.Shows.Where(s => s.Status != Domain.Enums.ShowStatus.Cancelled),
+                (nowUtc ?? DateTime.UtcNow).ToUniversalTime())
             .Select(s => new PublicShowDto
             {
                 Id = s.Id, StartAt = s.StartAt, EndAt = s.EndAt, Status = s.Status,
-                TicketTypes = s.TicketTypes.Select(t => new PublicTicketTypeDto
-                {
-                    Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, SalesMode = t.SalesMode, Name = t.Name, Price = t.Price,
-                    Currency = e.Currency, Capacity = t.Capacity,
-                    MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
-                    Description = t.Description, ImageMediaId = t.ImageMediaId,
-                    SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status
-                }).ToList()
+                TicketTypes = s.TicketTypes
+                    .OrderBy(t => t.Price)
+                    .ThenBy(t => t.Name, StringComparer.Ordinal)
+                    .ThenBy(t => t.Id)
+                    .Select(t => new PublicTicketTypeDto
+                    {
+                        Id = t.Id, SeatMapSectionId = t.SeatMapSectionId, SalesMode = t.SalesMode, Name = t.Name, Price = t.Price,
+                        Currency = e.Currency, Capacity = t.Capacity,
+                        MinPerOrder = t.MinPerOrder, MaxPerOrder = t.MaxPerOrder,
+                        Description = t.Description, ImageMediaId = t.ImageMediaId,
+                        SaleStartAt = t.SaleStartAt, SaleEndAt = t.SaleEndAt, Status = t.Status
+                    }).ToList()
             }).ToList()
     };
 }
