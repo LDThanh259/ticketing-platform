@@ -1213,37 +1213,57 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             await inventory.Database.MigrateAsync();
             await booking.GetService<IMigrator>().MigrateAsync("20261021125947_PreserveHistoricalSeatAllocations");
             await ticketing.Database.MigrateAsync();
-            var now = DateTime.UtcNow.AddMinutes(-1);
+            var now = DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(-1), DateTimeKind.Utc);
             var allocations = new List<OrderItemSeatAllocation>();
             Guid expiredOrderId = default;
             Guid expiredTicketTypeId = default;
             foreach (var status in new[] { OrderStatus.Paid, OrderStatus.Expired, OrderStatus.Refunded })
             {
-                var hold = new Hold { Id = Guid.NewGuid(), ActorId = Guid.NewGuid(), ShowId = Guid.NewGuid(),
-                    Status = HoldStatus.Converted, ExpiresAt = now, CreatedAt = now };
-                var item = new OrderItem { Id = Guid.NewGuid(), TicketTypeId = Guid.NewGuid(), Quantity = 1, UnitPriceMinor = AmountMinor };
-                var order = LegacyZeroOrderSnapshot.Apply(new Order { Id = Guid.NewGuid(), HoldId = hold.Id,
-                    ActorId = hold.ActorId, Status = status, AmountMinor = AmountMinor, Currency = Currency,
-                    CreatedAt = now, ExpiresAt = now, PaidAt = status == OrderStatus.Expired ? null : now, Items = [item] });
-                booking.Holds.Add(hold);
-                booking.Orders.Add(order);
-                await booking.SaveChangesAsync();
-                var allocation = new OrderItemSeatAllocation { Id = Guid.NewGuid(), OrderItemId = item.Id,
-                    ShowId = hold.ShowId, InventoryUnitId = Guid.NewGuid(), TicketOrdinal = 1,
+                var holdId = Guid.NewGuid();
+                var actorId = Guid.NewGuid();
+                var showId = Guid.NewGuid();
+                var itemId = Guid.NewGuid();
+                var orderId = Guid.NewGuid();
+                var ticketTypeId = Guid.NewGuid();
+                var feePolicyId = Guid.Parse("a4f13f63-8128-4cbe-a3df-4cb173ff1c20");
+                // The database is migrated only to 20261021125947_PreserveHistoricalSeatAllocations,
+                // which predates the current EF model (orders.EventId/ShowId/ShowEndAt were added by
+                // 20261212095439_AddOrderShowContext). Write the historical rows with SQL that matches
+                // the schema actually present at this migration target instead of SaveChangesAsync,
+                // whose INSERT would reference columns that do not exist yet.
+                await booking.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO holds ("Id", "ShowId", "ActorId", "Status", "ExpiresAt", "IdempotencyKey", "CreatedAt")
+                    VALUES ({holdId}, {showId}, {actorId}, {nameof(HoldStatus.Converted)}, {now}, NULL, {now});
+                    """);
+                await booking.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO orders ("Id", "HoldId", "ActorId", "Status", "AmountMinor", "Currency",
+                        "TicketSubtotalMinor", "PlatformFeeMinor", "PlatformFeeRefundedMinor", "VatOnFeeMinor",
+                        "BuyerTotalMinor", "FeeBearer", "FeePolicyId", "FeePolicyVersion", "ExpiresAt", "PaidAt", "CreatedAt")
+                    VALUES ({orderId}, {holdId}, {actorId}, {status.ToString()}, {AmountMinor}, {Currency},
+                        {AmountMinor}, 0, 0, 0, {AmountMinor}, {nameof(FeeBearer.Organizer)},
+                        {feePolicyId}, 0, {now},
+                        {(status == OrderStatus.Expired ? (DateTime?)null : now)}, {now});
+                    """);
+                await booking.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO order_items ("Id", "OrderId", "TicketTypeId", "TicketTypeName", "UnitPriceMinor", "Quantity")
+                    VALUES ({itemId}, {orderId}, {ticketTypeId}, NULL, {AmountMinor}, 1);
+                    """);
+                var allocation = new OrderItemSeatAllocation { Id = Guid.NewGuid(), OrderItemId = itemId,
+                    ShowId = showId, InventoryUnitId = Guid.NewGuid(), TicketOrdinal = 1,
                     SeatLabel = "A-1", SectionId = Guid.NewGuid(), MapVersionId = Guid.NewGuid() };
                 allocations.Add(allocation);
-                inventory.InventoryUnits.Add(new InventoryUnit { Id = allocation.InventoryUnitId, ShowId = hold.ShowId,
-                    TicketTypeId = item.TicketTypeId, SeatDefinitionId = Guid.NewGuid(), RowLabel = "A", SeatNumber = "1",
+                inventory.InventoryUnits.Add(new InventoryUnit { Id = allocation.InventoryUnitId, ShowId = allocation.ShowId,
+                    TicketTypeId = ticketTypeId, SeatDefinitionId = Guid.NewGuid(), RowLabel = "A", SeatNumber = "1",
                     Status = status == OrderStatus.Expired ? InventoryUnitStatus.Available : InventoryUnitStatus.Sold });
                 await inventory.SaveChangesAsync();
                 // Write the real pre-expand schema: ShowId/ReleasedAt do not exist yet.
                 await booking.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO order_item_seat_allocations ("Id", "OrderItemId", "TicketOrdinal", "InventoryUnitId", "SeatLabel", "SectionId", "MapVersionId")
-                    VALUES ({allocation.Id}, {item.Id}, 1, {allocation.InventoryUnitId}, {allocation.SeatLabel}, {allocation.SectionId}, {allocation.MapVersionId});
+                    VALUES ({allocation.Id}, {itemId}, 1, {allocation.InventoryUnitId}, {allocation.SeatLabel}, {allocation.SectionId}, {allocation.MapVersionId});
                     """);
-                if (status == OrderStatus.Expired) { expiredOrderId = order.Id; expiredTicketTypeId = item.TicketTypeId; }
-                else ticketing.Tickets.Add(new Ticket { Id = Guid.NewGuid(), OrderItemId = item.Id, Ordinal = 1,
-                    ActorId = hold.ActorId, ShowId = hold.ShowId, InventoryUnitId = allocation.InventoryUnitId,
+                if (status == OrderStatus.Expired) { expiredOrderId = orderId; expiredTicketTypeId = ticketTypeId; }
+                else ticketing.Tickets.Add(new Ticket { Id = Guid.NewGuid(), OrderItemId = itemId, Ordinal = 1,
+                    ActorId = actorId, ShowId = showId, InventoryUnitId = allocation.InventoryUnitId,
                     SeatLabel = allocation.SeatLabel, SectionId = allocation.SectionId, MapVersionId = allocation.MapVersionId,
                     Status = status == OrderStatus.Paid ? TicketStatus.Issued : TicketStatus.Revoked, TokenVersion = 1, CreatedAt = now });
             }
