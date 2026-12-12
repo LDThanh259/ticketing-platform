@@ -146,6 +146,7 @@ export interface OrderView {
   eventName?: string | null;
   showStartAt?: string | null;
   venueName?: string | null;
+  venueAddress?: string | null;
   ticketSubtotalMinor: number;
   platformFeeMinor: number;
   vatOnFeeMinor: number;

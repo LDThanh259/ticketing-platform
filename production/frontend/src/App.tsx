@@ -165,10 +165,12 @@ export function App() {
               nên cần phiên. ProtectedRoute đưa buyer qua /auth rồi quay lại đúng URL;
               sessionStorage giữ mã đơn/hold (chỉ resource id) xuyên suốt. */}
           <Route element={<ProtectedRoute />}>
-            <Route path="/checkout/:holdId" element={<CheckoutPage />} />
-            <Route path="/payment/return" element={<PaymentReturnPage />} />
-            <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
-            <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
+            <Route element={<PublicLayout />}>
+              <Route path="/checkout/:holdId" element={<CheckoutPage />} />
+              <Route path="/payment/return" element={<PaymentReturnPage />} />
+              <Route path="/payment/paypal/return" element={<PayPalReturnPage />} />
+              <Route path="/payment/paypal/cancel" element={<PayPalReturnPage />} />
+            </Route>
           </Route>
 
           <Route element={<ProtectedRoute />}>

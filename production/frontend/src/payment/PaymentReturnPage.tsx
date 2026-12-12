@@ -1,7 +1,7 @@
-import { useSearchParams } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { checkoutStorage } from '../checkout/checkoutStorage';
-import { OrderStatusCard } from './OrderStatusCard';
-import './payment.css';
+import { CheckoutResult } from '../checkout/CheckoutResult';
+import '../checkout/checkout.css';
 
 /**
  * VNPay browser return — CHỈ hiển thị, KHÔNG capture.
@@ -12,33 +12,19 @@ import './payment.css';
  * nhận và xử lý. Trang này chỉ đọc trạng thái đơn từ `GET /api/booking/orders/{id}`.
  */
 export function PaymentReturnPage() {
-  const [params] = useSearchParams();
-  const orderId = checkoutStorage.order()?.orderId ?? '';
-
+  const pointer = checkoutStorage.order();
+  if (pointer?.holdId)
+    return (
+      <Navigate
+        to={`/checkout/${encodeURIComponent(pointer.holdId)}?step=4&provider=vnpay`}
+        replace
+      />
+    );
   return (
-    <main className="payment-page">
-      <section className="payment-panel">
-        <p className="payment-eyebrow">VNPay</p>
-        <h1>Đã quay lại từ VNPay</h1>
-        <p className="payment-muted">
-          Kết quả trên trình duyệt chỉ mang tính thông báo. Máy chủ xác nhận thanh toán qua IPN của VNPay nên trạng
-          thái dưới đây được đọc lại từ máy chủ, không suy ra từ tham số URL.
-        </p>
-
-        {orderId ? (
-          <OrderStatusCard orderId={orderId} />
-        ) : (
-          <p role="alert" className="payment-error">
-            Không có thông tin đơn hàng trong phiên trình duyệt này. Vui lòng mở danh sách đơn để kiểm tra trạng
-            thái thanh toán.
-          </p>
-        )}
-
-        <dl className="payment-fields">
-          <div><dt>Mã giao dịch VNPay</dt><dd>{params.get('vnp_TxnRef') ?? '-'}</dd></div>
-          <div><dt>Mã giao dịch</dt><dd>{params.get('vnp_TransactionNo') ?? '-'}</dd></div>
-        </dl>
-      </section>
-    </main>
+    <CheckoutResult
+      title="Chưa tìm thấy đơn hàng"
+      description="Liên kết thanh toán chưa đủ thông tin để tìm đơn hàng. Hãy mở ví vé bằng tài khoản đã đặt."
+      notice="Nếu đã bị trừ tiền, liên hệ ban tổ chức kèm thông tin giao dịch."
+    />
   );
 }

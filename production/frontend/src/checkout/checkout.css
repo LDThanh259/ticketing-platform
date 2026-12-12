@@ -1,0 +1,76 @@
+.checkout-page {
+  --checkout-panel: #191e1b;
+  --checkout-inset: #121814;
+  --checkout-line: #38423c;
+  --checkout-control: #727e79;
+  --checkout-soft: #152b1e;
+  --checkout-neutral: #25362c;
+  --checkout-green: #81d6a1;
+  --checkout-supporting: #bed0c5;
+  --checkout-paper: #ffffff;
+  --checkout-paper-ink: #132c1d;
+  --checkout-paper-muted: #526159;
+  --checkout-paper-soft: #ecf7ef;
+}
+
+.checkout-page {
+  font-family: Inter, sans-serif;
+  line-height: 1.5;
+}
+
+.checkout-page :where(a, button, input, summary):focus-visible {
+  outline: 2px solid var(--tbx-accent);
+  outline-offset: 3px;
+}
+
+.checkout-spinner {
+  appearance: none;
+  border: 3px solid var(--checkout-line);
+  border-top-color: var(--tbx-accent);
+  border-right-color: var(--tbx-accent);
+  border-radius: 50%;
+  background: transparent;
+  animation: checkout-spin 1.6s linear infinite;
+}
+.checkout-spinner::-webkit-progress-bar,
+.checkout-spinner::-webkit-progress-value {
+  display: none;
+}
+.checkout-spinner::-moz-progress-bar {
+  background: transparent;
+}
+@keyframes checkout-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .checkout-spinner {
+    animation-duration: 6s;
+  }
+}
+@media (forced-colors: active) {
+  .checkout-spinner {
+    border-color: GrayText;
+    border-top-color: Highlight;
+  }
+}
+@media print {
+  body:has(.checkout-ticket-paper) {
+    background: white;
+  }
+  body:has(.checkout-ticket-paper) header,
+  body:has(.checkout-ticket-paper) footer,
+  .checkout-page > div > nav,
+  .checkout-no-print {
+    display: none !important;
+  }
+  .checkout-page {
+    max-width: none;
+    padding: 0;
+  }
+  .checkout-ticket-paper {
+    break-inside: avoid;
+    color-scheme: light;
+  }
+}

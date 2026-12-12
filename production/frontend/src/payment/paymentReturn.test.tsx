@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentReturnPage } from './PaymentReturnPage';
 import { PayPalReturnPage } from './PayPalReturnPage';
 import { checkoutStorage } from '../checkout/checkoutStorage';
+import { CheckoutPage } from '../checkout/CheckoutPage';
+import { ConfirmProvider } from '../components/ui/ConfirmDialog';
 
 const raw = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -11,6 +13,7 @@ const raw = (body: unknown, status = 200) =>
 const order = (status: string) => ({
   orderId: 'order-1', holdId: 'hold-1', status,
   amountMinor: 500000, currency: 'VND',
+  buyerTotalMinor: 500000, ticketSubtotalMinor: 500000, platformFeeMinor: 0, vatOnFeeMinor: 0,
   expiresAt: '2026-10-01T10:15:00Z', createdAt: '2026-10-01T10:01:00Z',
   items: [{ ticketTypeId: 'tt-vip', quantity: 1, unitPriceMinor: 500000 }],
 });
@@ -32,12 +35,13 @@ const methodOf = (call: unknown[]) => (call[1] as RequestInit).method;
 
 function renderAt(path: string, element: JSX.Element) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <ConfirmProvider><MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path={path.split('?')[0]} element={element} />
+        <Route path="/checkout/:holdId" element={element.type === PaymentReturnPage ? <CheckoutPage /> : <RouteProbe />} />
         <Route path="*" element={<RouteProbe />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter></ConfirmProvider>,
   );
 }
 
@@ -68,9 +72,9 @@ describe('VNPay browser return', () => {
     });
     renderAt('/payment/return?vnp_ResponseCode=00', <PaymentReturnPage />);
 
-    expect(await screen.findByText('Chờ thanh toán')).toBeInTheDocument();
-    expect(screen.getByText(/Đang xác minh thanh toán/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Tải lại trạng thái' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Đang xác nhận thanh toán' })).toBeInTheDocument();
+    expect(screen.getByText(/Hệ thống đang chờ kết quả từ cổng thanh toán/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kiểm tra lại trạng thái' })).toBeInTheDocument();
     // Không tuyên bố Paid dù provider báo mã 00.
     expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
   });
@@ -85,9 +89,9 @@ describe('VNPay browser return', () => {
       throw new Error(`unexpected request ${url}`);
     });
     renderAt('/payment/return', <PaymentReturnPage />);
-    await screen.findByText('Chờ thanh toán');
+    await screen.findByRole('heading', { name: 'Đang xác nhận thanh toán' });
 
-    (await screen.findByRole('button', { name: 'Tải lại trạng thái' })).click();
+    (await screen.findByRole('button', { name: 'Kiểm tra lại trạng thái' })).click();
     expect(await screen.findByText('Đã thanh toán')).toBeInTheDocument();
     expect(orderCalls()).toHaveLength(2);
   });
@@ -96,7 +100,7 @@ describe('VNPay browser return', () => {
     fetchMock.mockImplementation(async () => { throw new TypeError('offline'); });
     renderAt('/payment/return', <PaymentReturnPage />);
 
-    expect(await screen.findByText(/Không tải được trạng thái đơn/)).toBeInTheDocument();
+    expect(await screen.findByText('Tạm thời chưa tải được đơn hàng')).toBeInTheDocument();
     expect(screen.queryByText('Đã thanh toán')).not.toBeInTheDocument();
   });
 
@@ -105,7 +109,7 @@ describe('VNPay browser return', () => {
     checkoutStorage.forgetOrder();
     renderAt('/payment/return', <PaymentReturnPage />);
 
-    expect(await screen.findByText(/Không có thông tin đơn hàng/)).toBeInTheDocument();
+    expect(await screen.findByText('Chưa tìm thấy đơn hàng')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -206,12 +210,12 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/return?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    expect(await screen.findByText(/Không tìm thấy đơn hàng trong phiên này/)).toBeInTheDocument();
+    expect(await screen.findByText('Chưa tìm thấy đơn hàng')).toBeInTheDocument();
     const capture = fetchMock.mock.calls.find(([url]) => paths(url).endsWith('/capture'))!;
     expect(bodyOf(capture)).toEqual({ orderToken: 'PAYPAL-ORDER-1' });
     // Chỉ bước đọc trạng thái đơn mới thiếu được, và phải nói rõ là thiếu mã đơn.
     expect(orderCalls()).toHaveLength(0);
-    expect(screen.getByText(/không còn mã đơn/)).toBeInTheDocument();
+    expect(screen.getByText(/chưa đủ thông tin để tìm đơn hàng/)).toBeInTheDocument();
   });
 
   it('does not capture on cancel even when the order id is missing', async () => {
@@ -221,7 +225,7 @@ describe('PayPal browser return', () => {
     });
     renderAt('/payment/paypal/cancel?token=PAYPAL-ORDER-1', <PayPalReturnPage />);
 
-    await screen.findByText(/Không tìm thấy đơn hàng trong phiên này/);
+    await screen.findByText('Bạn đã rời bước thanh toán');
     expect(fetchMock.mock.calls.some(([url]) => paths(url).includes('/capture'))).toBe(false);
   });
 });
