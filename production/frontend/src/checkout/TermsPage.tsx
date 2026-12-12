@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom';
 
 export function TermsPage() {
   return (
-    <main className="page">
-      <article className="mx-auto max-w-3xl space-y-6 rounded-2xl border border-border bg-surface p-5 sm:p-8">
+    <main className="mx-auto w-full max-w-page px-4 py-6 sm:py-8">
+      <article className="space-y-6 rounded-2xl border border-border bg-surface p-5 sm:p-8">
         <header className="space-y-2">
           <p className="text-sm font-semibold text-accent">Ticketbox · Dành cho người mua vé</p>
           <h1 className="text-2xl font-bold text-ink">Điều khoản mua vé</h1>
