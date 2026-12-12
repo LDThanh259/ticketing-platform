@@ -54,7 +54,7 @@ public sealed class BookingQueries(BookingDbContext db)
     {
         var order = await db.Orders
             .AsNoTracking()
-            .Include(o => o.Items)
+            .Include(o => o.Items).ThenInclude(i => i.SeatAllocations)
             .FirstOrDefaultAsync(o => o.Id == orderId && o.ActorId == actorId, ct);
         return order is null ? null : ToView(order, await ReadDbNowAsync(ct));
     }
@@ -117,7 +117,9 @@ public sealed class BookingQueries(BookingDbContext db)
                     o.VenueAddress,
                     o.Items
                         .OrderBy(i => i.TicketTypeId)
-                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id))
+                        .Select(i => new OrderItemRow(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id,
+                            i.SeatAllocations.OrderBy(seat => seat.TicketOrdinal)
+                                .Select(seat => new OrderSeatView(seat.TicketOrdinal, seat.InventoryUnitId, seat.SeatLabel, seat.SectionId)).ToList()))
                         .ToList()))
                 .ToListAsync(ct);
         }
@@ -151,7 +153,7 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(row.ExpiresAt),
         Utc(row.CreatedAt),
         row.Items
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.OrderItemId))
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.OrderItemId, i.Seats))
             .ToList(),
         row.TicketSubtotalMinor,
         row.PlatformFeeMinor,
@@ -176,7 +178,9 @@ public sealed class BookingQueries(BookingDbContext db)
         Utc(order.CreatedAt),
         order.Items
             .OrderBy(i => i.TicketTypeId)
-            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id))
+            .Select(i => new OrderItemView(i.TicketTypeId, i.Quantity, i.UnitPriceMinor, i.TicketTypeName, i.Id,
+                i.SeatAllocations.OrderBy(seat => seat.TicketOrdinal)
+                    .Select(seat => new OrderSeatView(seat.TicketOrdinal, seat.InventoryUnitId, seat.SeatLabel, seat.SectionId)).ToList()))
             .ToList(),
         order.TicketSubtotalMinor,
         order.PlatformFeeMinor,
@@ -232,5 +236,5 @@ public sealed class BookingQueries(BookingDbContext db)
         string? VenueAddress,
         List<OrderItemRow> Items);
 
-    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName, Guid OrderItemId);
+    private sealed record OrderItemRow(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName, Guid OrderItemId, List<OrderSeatView> Seats);
 }

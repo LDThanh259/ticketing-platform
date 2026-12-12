@@ -4651,6 +4651,17 @@ components:
             required: [ticketTypeId, quantity, unitPriceMinor]
             properties:
               orderItemId: { type: [string, 'null'], format: uuid, description: 'Stable line ID matching TicketView.orderItemId.' }
+              seats:
+                type: [array, 'null']
+                description: 'Checkout seat snapshots in ticket ordinal order; empty for GA.'
+                items:
+                  type: object
+                  required: [ticketOrdinal, inventoryUnitId, seatLabel, sectionId]
+                  properties:
+                    ticketOrdinal: { type: integer, minimum: 1 }
+                    inventoryUnitId: { type: string, format: uuid }
+                    seatLabel: { type: string }
+                    sectionId: { type: string, format: uuid }
               ticketTypeName: { type: [string, 'null'] }
               ticketTypeId: { type: string, format: uuid }
               quantity: { type: integer, minimum: 1 }

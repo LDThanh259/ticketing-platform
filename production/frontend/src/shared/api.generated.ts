@@ -2636,6 +2636,15 @@ export interface components {
                  * @description Stable line ID matching TicketView.orderItemId.
                  */
                 orderItemId?: string | null;
+                /** @description Checkout seat snapshots in ticket ordinal order; empty for GA. */
+                seats?: {
+                    ticketOrdinal: number;
+                    /** Format: uuid */
+                    inventoryUnitId: string;
+                    seatLabel: string;
+                    /** Format: uuid */
+                    sectionId: string;
+                }[] | null;
                 ticketTypeName?: string | null;
                 /** Format: uuid */
                 ticketTypeId: string;

@@ -882,6 +882,13 @@ public sealed class BookingPublicApiTests(BookingPublicApiFixture fixture) : IAs
         foreach (var item in items.EnumerateArray())
             Assert.Equal(savedItems.Single(saved => saved.TicketTypeId == item.GetProperty("ticketTypeId").GetGuid()).Id,
                 item.GetProperty("orderItemId").GetGuid());
+        var reserved = items.EnumerateArray().Single(item => item.GetProperty("quantity").GetInt32() == 1);
+        var seats = reserved.GetProperty("seats");
+        Assert.Equal(1, seats.GetArrayLength());
+        Assert.Equal(u1, seats[0].GetProperty("inventoryUnitId").GetGuid());
+        Assert.Equal(1, seats[0].GetProperty("ticketOrdinal").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(seats[0].GetProperty("seatLabel").GetString()));
+        Assert.Empty(items.EnumerateArray().Single(item => item.GetProperty("quantity").GetInt32() == 2).GetProperty("seats").EnumerateArray());
         using var restored = await client.GetAsync($"/api/booking/orders/{body.RootElement.GetProperty("orderId").GetGuid()}");
         var restoredItems = (await ReadJsonAsync(restored)).RootElement.GetProperty("items");
         Assert.Equal(items.GetRawText(), restoredItems.GetRawText());

@@ -124,6 +124,7 @@ export interface FeeQuote {
 /** `OrderItemView` — snapshot giá gom theo TicketTypeId. */
 export interface OrderItemView {
   orderItemId?: string | null;
+  seats?: { ticketOrdinal: number; inventoryUnitId: string; seatLabel: string; sectionId: string }[] | null;
   ticketTypeId: string;
   quantity: number;
   unitPriceMinor: number;

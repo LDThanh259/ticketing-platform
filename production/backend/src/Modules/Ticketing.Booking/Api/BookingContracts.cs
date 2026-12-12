@@ -122,7 +122,9 @@ public sealed record OrderView(
 public sealed record OrderReceiptView(string? BuyerFullName, string? BuyerEmail, string? BuyerPhone);
 
 /// <summary>Snapshot giá tại thời điểm checkout, gom theo TicketTypeId.</summary>
-public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null, Guid? OrderItemId = null);
+public sealed record OrderItemView(Guid TicketTypeId, int Quantity, long UnitPriceMinor, string? TicketTypeName = null, Guid? OrderItemId = null, IReadOnlyList<OrderSeatView>? Seats = null);
+
+public sealed record OrderSeatView(int TicketOrdinal, Guid InventoryUnitId, string SeatLabel, Guid SectionId);
 
 /// <summary>
 /// GET /api/booking/orders — envelope phẳng {items,totalCount,page,pageSize}.

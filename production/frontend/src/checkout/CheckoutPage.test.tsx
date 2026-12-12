@@ -868,3 +868,14 @@ it('maps each issued ticket to its own order line in a mixed-category order', as
   expect(screen.getByText('GA category')).toBeInTheDocument();
   expect(screen.queryByText('Thông tin hạng vé chưa khả dụng')).not.toBeInTheDocument();
 });
+
+
+it('restores reserved seat labels from the order snapshot without catalog pricing', async () => {
+  const restored = { ...ORDER, items: [{ ...ORDER.items[0], seats: [
+    { ticketOrdinal: 1, inventoryUnitId: 'unit-1', seatLabel: 'Snapshot-A12', sectionId: 'section-1' },
+  ] }] };
+  fetchMock.mockImplementation(withOrderLookup(undefined, restored));
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  expect(await screen.findByText(/Snapshot-A12/)).toBeInTheDocument();
+});

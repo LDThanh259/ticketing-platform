@@ -810,7 +810,8 @@ export function CheckoutPage() {
         name: item.ticketTypeName || 'Vé',
         quantity: item.quantity,
         unitPriceMinor: item.unitPriceMinor,
-        seats: ticketLines.find((line) => line.ticketTypeId === item.ticketTypeId)?.seats ?? [],
+        seats: item.seats?.map((seat) => seat.seatLabel)
+          ?? ticketLines.find((line) => line.ticketTypeId === item.ticketTypeId)?.seats ?? [],
       }))
     : ticketLines;
   const canPay = Boolean(order && isAwaitingVerification(order.status) && !expired);
