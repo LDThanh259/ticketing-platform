@@ -4,7 +4,7 @@ import { apiBaseUrl } from './apiClient.v2';
 import { getCurrentOrganizationId } from './organizationContext';
 
 /**
- * Resolve a private media asset with the same organization context as API calls.
+ * Resolve media with organization context when available, including public assets for guests.
  * Browsers do not let <img> attach X-Organization-Id, so a blob URL is used
  * after the authenticated fetch succeeds.
  */
@@ -39,12 +39,14 @@ export function useScopedMediaResource(mediaId?: string): ScopedMediaResource {
     let objectUrl: string | undefined;
     let active = true;
     setResource(mediaId ? { status: 'loading' } : { status: 'idle' });
-    if (!mediaId || !organizationId) return () => { active = false; };
+    if (!mediaId) return () => { active = false; };
 
     const controller = new AbortController();
     void fetch(`${apiBaseUrl}/api/media/${encodeURIComponent(mediaId)}/download`, {
       credentials: 'include',
-      headers: { 'X-Organization-Id': organizationId },
+      // Public map images are available without organization context. The API
+      // still enforces ownership and organization permissions for private media.
+      headers: organizationId ? { 'X-Organization-Id': organizationId } : undefined,
       signal: controller.signal,
     })
       .then((response) => {

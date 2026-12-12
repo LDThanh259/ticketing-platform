@@ -121,16 +121,4 @@ public sealed class PublicEventQueries
         var map = await _repository.GetShowMapAsync(showId, ct);
         return map is not null && map.VenueId == aggregate.VenueId ? map : null;
     }
-
-    /// <summary>Retired mutable alias: only already-copied show maps can be returned.</summary>
-    public async Task<VenueMapDto?> GetPublicLegacyShowMapAsync(
-        Guid showId, ILegacyShowMapReader venueMaps, CancellationToken ct = default)
-    {
-        var aggregate = await _repository.GetEventByShowIdAsync(showId, ct);
-        if (aggregate is null || !aggregate.Status.IsPubliclyVisible()
-            || aggregate.Mode != Domain.Enums.EventMode.Offline || aggregate.VenueId is null
-            || aggregate.Shows.Single(s => s.Id == showId).Status == Domain.Enums.ShowStatus.Cancelled)
-            return null;
-        return await _repository.GetShowMapAsync(showId, ct);
-    }
 }

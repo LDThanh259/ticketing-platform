@@ -147,7 +147,6 @@ export default function VenueSeatingMapView({
     const img = new window.Image();
     // Không đặt crossOrigin: ảnh chỉ được vẽ lên canvas (không đọc pixel),
     // để tránh fail khi media endpoint không trả CORS header.
-    img.src = resolvedImageUrl;
     img.onload = () => {
       if (!cancelled) setBgImage(img);
     };
@@ -157,6 +156,7 @@ export default function VenueSeatingMapView({
         setImageError('Ảnh nền không tải được hoặc asset đã hết hạn (404).');
       }
     };
+    img.src = resolvedImageUrl;
     return () => {
       cancelled = true;
     };

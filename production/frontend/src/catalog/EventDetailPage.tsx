@@ -6,6 +6,7 @@ import { ApiError } from '../shared/apiTypes';
 import { type VenueMapDto } from '../shared/mapApi';
 import VenueSeatingMapView from '../map/VenueSeatingMapView';
 import { formatCurrency, formatEventTimeRange, mediaUrl } from './catalogUtils';
+import { orderPublicEventShows } from './eventPresentation';
 import { resolveCurrency } from '../shared/money';
 import { LoadingState } from '../components/ui/LoadingState';
 import { ErrorState } from '../shared/ErrorState';
@@ -104,11 +105,15 @@ function EventDetail({
         setError('not-found');
         return;
       }
-      setEvent(value);
+      // Backend đã sắp xếp (đang diễn ra > sắp diễn ra > đã qua, vé theo giá); chuẩn hoá
+      // lại cùng quy tắc tại client với mốc thời gian hiện tại để trang không phụ thuộc
+      // thứ tự payload và chọn suất mặc định đúng suất đang/sắp diễn ra.
+      const orderedEvent = orderPublicEventShows(value);
+      setEvent(orderedEvent);
       const requestedShowId = initialSelection?.showId;
-      setShowId(requestedShowId && value.shows.some((show) => show.id === requestedShowId)
+      setShowId(requestedShowId && orderedEvent.shows.some((show) => show.id === requestedShowId)
         ? requestedShowId
-        : value.shows[0]?.id ?? '');
+        : orderedEvent.shows[0]?.id ?? '');
       if (value.venueSnapshot) {
         setVenue(value.venueSnapshot);
       } else if (value.venueId) {
@@ -270,7 +275,7 @@ function EventDetail({
   useEffect(() => {
     const selectedShowId = selectedShow?.id;
     // Sơ đồ đã chuyển sang màn booking (/event/:id/booking): màn chi tiết sự kiện
-    // không hiển thị map nên không tải map nữa (tránh gọi thừa /map và /legacy-map).
+    // không hiển thị map nên không tải map nữa (tránh gọi thừa /map).
     if (!bookingMode || !selectedShowId || event?.mode === 1) {
       setMap(null);
       return;
@@ -278,15 +283,8 @@ function EventDetail({
     const abort = new AbortController();
     setMap(null);
     catalogApi.getPublicShowMap(selectedShowId, abort.signal)
-      .then(async (snapshot) => {
-        if (abort.signal.aborted) return;
-        if (snapshot) {
-          setMap(snapshot);
-          return;
-        }
-        // Suất diễn chưa gắn map (legacy): dùng bản trực tiếp của địa điểm.
-        const legacyMap = await catalogApi.getPublicLegacyShowMap(selectedShowId, abort.signal);
-        if (!abort.signal.aborted) setMap(legacyMap);
+      .then((snapshot) => {
+        if (!abort.signal.aborted) setMap(snapshot);
       })
       .catch(() => {
         if (!abort.signal.aborted) setMap(null);

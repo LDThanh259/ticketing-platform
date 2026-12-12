@@ -16,8 +16,7 @@ namespace Ticketing.MapDefinition.Application;
 /// <summary>
 /// Application service cho view cài đặt sơ đồ (Map Editor):
 ///   - <see cref="GetVenueMapAsync"/>: đọc live map của venue (ảnh nền + sections + rows)
-///     cho Map Editor; public viewer dùng show snapshot bất biến, trừ phương thức tương thích
-///     legacy/unassigned live-map <see cref="GetPublicLegacyShowMapAsync"/> được gate rõ ràng.
+///     cho Map Editor; public viewer dùng show snapshot bất biến của show.
 ///   - <see cref="SaveVenueMapAsync"/>: lưu replace-all kiểu PoC MapEditor, nhưng giữ
 ///     STABLE ID: section khớp theo Id (hoặc tên), row khớp theo RowLabel, seat tái sử
 ///     dụng theo vị trí trong row — vì Catalog TicketType và Inventory đã tham chiếu
@@ -31,7 +30,7 @@ public sealed class VenueMapService(
     MapDefinitionDbContext db,
     IMapDefinitionVenueScope scope,
     IMapVersionReader versions,
-    IMediaReader media) : ILegacyShowMapReader
+    IMediaReader media)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -44,23 +43,10 @@ public sealed class VenueMapService(
 
     /// <summary>
     /// Anonymous callers cannot read a mutable venue-wide live map. Public viewers
-    /// must use a show-scoped immutable snapshot or the explicit legacy route.
+    /// must use a show-scoped immutable snapshot.
     /// </summary>
     public Task<VenueMapDto?> GetPublicVenueMapAsync(Guid venueId, CancellationToken ct = default)
         => Task.FromResult<VenueMapDto?>(null);
-
-    /// <summary>
-    /// Explicit mutable compatibility path for a public offline, non-cancelled show with
-    /// <c>MapVersionId == null</c> (legacy/unassigned compatibility; no age cutoff).
-    /// This is not an immutable show snapshot and must not broaden anonymous venue-map access.
-    /// </summary>
-    public async Task<VenueMapDto?> GetPublicLegacyShowMapAsync(
-        Guid showId, Guid venueId, CancellationToken ct = default)
-    {
-        if (!await scope.IsLegacyPublicShowAsync(showId, venueId, ct))
-            return null;
-        return await GetVenueMapCoreAsync(venueId, ct);
-    }
 
     private async Task<VenueMapDto?> GetVenueMapCoreAsync(Guid venueId, CancellationToken ct = default)
     {

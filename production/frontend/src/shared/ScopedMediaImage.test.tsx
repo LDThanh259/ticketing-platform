@@ -17,6 +17,7 @@ describe('ScopedMediaImage', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    localStorage.removeItem('ticketing.currentOrganizationId');
   });
 
   it('resolves a private asset with the organization header', async () => {
@@ -29,6 +30,31 @@ describe('ScopedMediaImage', () => {
 
     await waitFor(() => expect(screen.getByAltText('Banner')).toHaveAttribute('src', 'blob:scoped-media'));
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('X-Organization-Id')).toBe('org-1');
+  });
+
+  it('loads a public map image without a selected organization', async () => {
+    localStorage.removeItem('ticketing.currentOrganizationId');
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(new Blob(['court'], { type: 'image/png' }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<ScopedMediaImage mediaId="public-court" alt="Sân bóng rổ" />);
+
+    await waitFor(() => expect(screen.getByAltText('Sân bóng rổ')).toHaveAttribute('src', 'blob:scoped-media'));
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(/\/api\/media\/public-court\/download$/);
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).has('X-Organization-Id')).toBe(false);
+  });
+
+  it('reports denied private media for guests instead of leaving it loading', async () => {
+    localStorage.removeItem('ticketing.currentOrganizationId');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
+
+    render(<ScopedMediaImage mediaId="private-court" alt="Sân riêng" />);
+
+    const placeholder = await screen.findByRole('img', { name: /Sân riêng: không tải được ảnh/ });
+    expect(placeholder).toHaveAttribute('title', expect.stringContaining('organization'));
+    expect(screen.queryByAltText('Sân riêng')).not.toBeInTheDocument();
   });
 
   it('giữ khung ảnh ổn định và nói rõ khi tải lỗi, không lộ lỗi kỹ thuật', async () => {

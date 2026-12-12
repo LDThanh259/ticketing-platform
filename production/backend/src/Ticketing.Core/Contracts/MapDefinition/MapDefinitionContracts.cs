@@ -94,17 +94,9 @@ public interface IMapDefinitionVenueScope
     Task<bool> HasTicketTypeReferenceAsync(Guid sectionId, CancellationToken ct = default);
     Task<bool> IsVenuePublicAsync(Guid venueId, CancellationToken ct = default);
     Task<bool> IsVersionAssignedToPublicShowAsync(Guid versionId, CancellationToken ct = default);
-    Task<bool> IsLegacyPublicShowAsync(Guid showId, Guid venueId, CancellationToken ct = default);
     Task<int?> GetMaxTicketTypeCapacityAsync(Guid sectionId, CancellationToken ct = default);
     Task<T> ExecuteWithVenueWriteLockAsync<T>(
         Guid venueId, Func<Task<T>> action, CancellationToken ct = default);
-}
-
-/// <summary>MapDefinition-owned read path for explicitly supported legacy show maps.</summary>
-public interface ILegacyShowMapReader
-{
-    Task<VenueMapDto?> GetPublicLegacyShowMapAsync(
-        Guid showId, Guid venueId, CancellationToken ct = default);
 }
 
 public static class MapSnapshotExtensions

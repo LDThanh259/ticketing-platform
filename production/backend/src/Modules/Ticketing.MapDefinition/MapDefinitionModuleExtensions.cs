@@ -45,7 +45,6 @@ public static class MapDefinitionModuleExtensions
 
         // Map Editor / customer viewer application service
         services.AddScoped<VenueMapService>();
-        services.AddScoped<ILegacyShowMapReader>(sp => sp.GetRequiredService<VenueMapService>());
 
         return services;
     }

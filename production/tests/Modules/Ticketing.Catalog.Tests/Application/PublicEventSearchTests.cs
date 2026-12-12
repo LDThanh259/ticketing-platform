@@ -567,6 +567,96 @@ public sealed class PublicEventSearchTests
     }
 
     [Fact]
+    public void PublicDto_OrdersShowsOngoingFirstThenUpcomingThenPast_AndTicketsByPrice()
+    {
+        var now = new DateTime(2030, 3, 10, 12, 0, 0, DateTimeKind.Utc);
+        var eventAggregate = Event.Create(
+            title: "Ordering event", description: null, category: null, mode: EventMode.Online,
+            venueId: null, bannerMediaId: Guid.NewGuid(), bannerMobileMediaId: null,
+            deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
+            seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+            bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer, startAt: now.AddDays(-10), endAt: now.AddDays(10),
+            organizationId: Organization);
+
+        // Deliberately add out of display order: past first, then the nearest upcoming,
+        // then a still-Scheduled show whose window already started.
+        var pastOlder = eventAggregate.AddShow(now.AddDays(-5), now.AddDays(-5).AddHours(2));
+        var pastRecent = eventAggregate.AddShow(now.AddDays(-1), now.AddDays(-1).AddHours(2));
+        var upcomingFar = eventAggregate.AddShow(now.AddDays(3), now.AddDays(3).AddHours(2));
+        var upcomingNear = eventAggregate.AddShow(now.AddDays(1), now.AddDays(1).AddHours(2));
+        var liveScheduled = eventAggregate.AddShow(now.AddHours(-1), now.AddHours(2));
+        var liveOngoing = eventAggregate.AddShow(now.AddHours(-2), now.AddHours(1));
+        var cancelled = eventAggregate.AddShow(now.AddHours(5), now.AddDays(1));
+
+        // Scheduled with a window in the past: past by clock even without Completed status.
+        var expiredScheduled = eventAggregate.AddShow(now.AddDays(-2), now.AddDays(-2).AddHours(2));
+
+        // Vé phải thêm trước khi chuyển trạng thái đóng: Completed/Cancelled chặn AddTicketType,
+        // và SubmitForReview yêu cầu mọi suất active đều có ít nhất một hạng vé.
+        foreach (var show in new[] { liveScheduled, upcomingNear, pastRecent })
+        {
+            show.AddTicketType(null, "VIP", 500m, 10, 1, 4, null, null, now.AddDays(-20), now.AddDays(20));
+            show.AddTicketType(null, "Standard", 200m, 10, 1, 4, null, null, now.AddDays(-20), now.AddDays(20));
+            show.AddTicketType(null, "Early bird", 100m, 10, 1, 4, null, null, now.AddDays(-20), now.AddDays(20));
+        }
+        foreach (var show in new[] { pastOlder, upcomingFar, liveOngoing, expiredScheduled, cancelled })
+        {
+            show.AddTicketType(null, "GA", 100m, 10, 1, 4, null, null, now.AddDays(-20), now.AddDays(20));
+        }
+
+        eventAggregate.SubmitForReview(autoApprove: true, now: now.AddDays(-11));
+
+        liveOngoing.MarkOngoing();
+        pastRecent.MarkOngoing();
+        pastRecent.MarkCompleted();
+        cancelled.Cancel(now.AddDays(-1));
+
+        var dto = eventAggregate.ToPublicDto(now);
+
+        // Ongoing window first (earliest StartAt wins the tie), then upcoming by StartAt,
+        // then past with the most recent EndAt first. Cancelled is excluded entirely.
+        Assert.Equal(
+            [liveOngoing.Id, liveScheduled.Id, upcomingNear.Id, upcomingFar.Id,
+             pastRecent.Id, expiredScheduled.Id, pastOlder.Id],
+            dto.Shows!.Select(show => show.Id).ToArray());
+        Assert.DoesNotContain(dto.Shows!, show => show.Id == cancelled.Id);
+
+        // Within each show, ticket types are cheapest first.
+        Assert.Equal(["Early bird", "Standard", "VIP"],
+            dto.Shows!.Single(show => show.Id == liveScheduled.Id).TicketTypes!.Select(ticket => ticket.Name).ToArray());
+        Assert.Equal([100m, 200m, 500m],
+            dto.Shows!.Single(show => show.Id == upcomingNear.Id).TicketTypes!.Select(ticket => ticket.Price).ToArray());
+        Assert.All(dto.Shows!, show =>
+            Assert.Equal(show.TicketTypes!.OrderBy(ticket => ticket.Price).Select(ticket => ticket.Id),
+                show.TicketTypes!.Select(ticket => ticket.Id)));
+    }
+
+    [Fact]
+    public void PublicDto_OrganizerOrderIsUnchanged()
+    {
+        // Guard the boundary of the change: only the public projection is reordered.
+        var now = new DateTime(2030, 3, 10, 12, 0, 0, DateTimeKind.Utc);
+        var eventAggregate = Event.Create(
+            title: "Organizer order", description: null, category: null, mode: EventMode.Online,
+            venueId: null, bannerMediaId: Guid.NewGuid(), bannerMobileMediaId: null,
+            deliveryMode: null, refundPolicy: null, supportContactName: null, supportContactPhone: null,
+            seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+            bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+            organizerId: Organizer, startAt: now.AddDays(-1), endAt: now.AddDays(5),
+            organizationId: Organization);
+        var first = eventAggregate.AddShow(now.AddDays(2), now.AddDays(2).AddHours(2));
+        var second = eventAggregate.AddShow(now.AddDays(1), now.AddDays(1).AddHours(2));
+        first.AddTicketType(null, "Expensive", 900m, 10, 1, 4, null, null, now.AddDays(-10), now.AddDays(10));
+        first.AddTicketType(null, "Cheap", 100m, 10, 1, 4, null, null, now.AddDays(-10), now.AddDays(10));
+
+        var organizerDto = eventAggregate.ToDto();
+        Assert.Equal([first.Id, second.Id], organizerDto.Shows.Select(show => show.Id).ToArray());
+        Assert.Equal(["Expensive", "Cheap"],
+            organizerDto.Shows[0].TicketTypes.Select(ticket => ticket.Name).ToArray());
+    }
+
+    [Fact]
     public async Task PublicShowMap_UsesAssignedSnapshotOnlyForPublicEvents()
     {
         var (db, repository, media, _) = NewHarness();
@@ -659,11 +749,11 @@ public sealed class PublicEventSearchTests
     }
 
     [Fact]
-    public async Task PublicLegacyShowMap_DoesNotExposeMutableVenueForUnassignedShow()
+    public async Task PublicShowMap_ReturnsNullForUnassignedPublishedShow()
     {
         var (db, repository, media, _) = NewHarness();
         var venueId = Guid.NewGuid();
-        db.Venues.Add(Venue.Create("Legacy Map Hall", null, null, null, null, Organizer, Organization, venueId));
+        db.Venues.Add(Venue.Create("Unassigned Map Hall", null, null, null, null, Organizer, Organization, venueId));
         await db.SaveChangesAsync();
         var (venueMaps, _, sectionId) = await CreateLiveMapAsync(db, venueId);
         var compatibilityVersion = await venueMaps.CreateMapVersionAsync(
@@ -671,35 +761,24 @@ public sealed class PublicEventSearchTests
 
         var eventAggregate = NewCapacityEvent(venueId, 1, media.AddReadyBanner());
         var show = eventAggregate.Shows[0];
-        show.AddTicketType(sectionId, "Legacy GA", 100m, 20, 1, 4, null, null,
+        show.AddTicketType(sectionId, "Unassigned GA", 100m, 20, 1, 4, null, null,
             BaseDate.AddDays(-1), BaseDate.AddDays(2));
         show.AssignMapVersion(compatibilityVersion.VersionId);
         eventAggregate.SubmitForReview(autoApprove: true, now: BaseDate);
         db.Events.Add(eventAggregate);
         await db.SaveChangesAsync();
 
-        // Exercise the legacy/unassigned compatibility predicate with a published public show.
+        // Detach the show from its assigned snapshot: the public show map must
+        // stay empty instead of falling back to the mutable venue live map.
         show.ClearMapVersion();
         await db.SaveChangesAsync();
 
-        var scope = new CatalogMapDefinitionVenueScope(db);
         var queries = new PublicEventQueries(repository);
         Assert.Null(await queries.GetPublicShowMapAsync(show.Id, new StubMapVersionReader()));
-        Assert.False(await scope.IsVenuePublicAsync(venueId));
-        Assert.True(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
-        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, Guid.NewGuid()));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
 
-        show.AssignMapVersion(compatibilityVersion.VersionId);
-        await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
-
-        show.ClearMapVersion();
         show.Cancel(BaseDate.AddHours(2));
         await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(show.Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(show.Id, venueMaps));
+        Assert.Null(await queries.GetPublicShowMapAsync(show.Id, new StubMapVersionReader()));
 
         var online = NewCapacityEvent(venueId, 1, media.AddReadyBanner(), EventMode.Online);
         online.Shows[0].AddTicketType(null, "Online GA", 100m, 20, 1, 4, null, null,
@@ -707,14 +786,13 @@ public sealed class PublicEventSearchTests
         online.SubmitForReview(autoApprove: true, now: BaseDate);
         db.Events.Add(online);
         await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(online.Shows[0].Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(online.Shows[0].Id, venueMaps));
+        Assert.Null(await queries.GetPublicShowMapAsync(online.Shows[0].Id, new StubMapVersionReader()));
 
         var draft = NewCapacityEvent(venueId, 1);
         db.Events.Add(draft);
         await db.SaveChangesAsync();
-        Assert.False(await scope.IsLegacyPublicShowAsync(draft.Shows[0].Id, venueId));
-        Assert.Null(await queries.GetPublicLegacyShowMapAsync(draft.Shows[0].Id, venueMaps));
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => queries.GetPublicShowMapAsync(draft.Shows[0].Id, new StubMapVersionReader()));
     }
 
     [Fact]
