@@ -78,8 +78,13 @@ public class Program
                     metrics.AddOtlpExporter();
             });
 
+        // Validate optional Seq settings before the sink is registered. A disabled
+        // Seq leaves Console/File logging unchanged; an enabled but invalid Seq
+        // configuration fails startup without exposing the API key.
+        var seqLogging = SeqLoggingConfiguration.Resolve(builder.Configuration);
         builder.Host.UseSerilog((context, services, loggerConfiguration) =>
-            loggerConfiguration
+        {
+            var configuration = loggerConfiguration
                 .ReadFrom.Configuration(context.Configuration)
                 .ReadFrom.Services(services)
                 .Enrich.FromLogContext()
@@ -88,7 +93,15 @@ public class Program
                     (p.Key is "RequestPath" or "Path" or "RequestUri") &&
                     p.Value.ToString().Contains("/api/media/internal-", StringComparison.OrdinalIgnoreCase)))
                 .Enrich.WithMachineName()
-                .Enrich.WithThreadId());
+                .Enrich.WithThreadId();
+
+            if (seqLogging is not null)
+            {
+                configuration = SeqLoggingConfiguration.AddSeqSink(configuration, seqLogging);
+            }
+
+            return configuration;
+        });
 
         // Core Controllers
         builder.Services.AddControllers(options => options.Filters.Add<BaseExceptionFilter>());

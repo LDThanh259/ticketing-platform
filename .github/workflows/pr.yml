@@ -9,5 +9,10 @@ jobs:
     name: Checks
     permissions:
       contents: read
-      packages: read
+      # The reusable workflow declares packages: write for publish-images.
+      # A called workflow cannot exceed the caller's permissions, and GitHub
+      # validates this at startup even when that job is skipped for PRs.
+      # Granting write here is safe because publish-images itself is gated
+      # by github.event_name != 'pull_request' in ci.yml.
+      packages: write
     uses: ./.github/workflows/ci.yml

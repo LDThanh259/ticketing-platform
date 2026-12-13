@@ -22,6 +22,40 @@ services:
   alertmanager:
     profiles: ["extras"]
 
+  # Optional centralized structured-log pilot. Keep the profile off until the
+  # license, API key and capacity gates in docs/ops/seq-vps-plan.md are closed.
+  seq:
+    profiles: ["seq"]
+    image: ${SEQ_IMAGE:-datalust/seq:latest}
+    container_name: !reset null
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      SEQ_FIRSTRUN_ADMINPASSWORDHASH: "${SEQ_FIRSTRUN_ADMINPASSWORDHASH:-}"
+      SEQ_FIRSTRUN_REQUIREAUTHENTICATIONFORHTTPINGESTION: "True"
+      SEQ_API_CANONICALURI: "${SEQ_API_CANONICALURI:-}"
+    ports:
+      # UI/API only. Use an SSH tunnel or another authenticated admin channel;
+      # never publish Seq directly on a public interface.
+      - "127.0.0.1:${SEQ_HOST_UI_PORT:-18081}:80"
+    volumes:
+      - seq-data:/data
+    mem_limit: 512m
+    mem_reservation: 256m
+    memswap_limit: 512m
+    cpus: 0.5
+    cpu_shares: 256
+    networks:
+      seq-ingest:
+        aliases:
+          - seq
+    healthcheck:
+      # Seq's container image does not imply curl/wget. The deployment runbook
+      # must verify the exact probe supported by the pinned digest before the
+      # profile is enabled; keep the healthcheck explicit rather than assumed.
+      disable: true
+    logging: *vps-logging
+
   postgres:
     container_name: !reset null
     environment:
@@ -120,6 +154,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       Deployment__Tier: ${DEPLOYMENT_TIER:-production}
+      # Opt-in only. Empty URL disables the Seq sink and preserves Console/File.
+      Seq__ServerUrl: "${SEQ_SERVER_URL:-}"
+      Seq__ApiKey: "${SEQ_API_KEY:-}"
+      Seq__MinimumLevel: "${SEQ_MINIMUM_LEVEL:-Warning}"
       # Environment GC numbers are HEX: 0x46 = 70% of this container's memory.
       DOTNET_GCHeapHardLimitPercent: "0x46"
       DOTNET_gcServer: "0"
@@ -192,6 +230,9 @@ services:
     networks:
       admission-proxy:
         ipv4_address: 172.31.253.3
+      seq-ingest:
+        aliases:
+          - backend
     healthcheck:
       interval: 30s
     logging: *vps-logging
@@ -238,8 +279,13 @@ services:
         ipv4_address: 172.31.253.2
     logging: *vps-logging
 
+volumes:
+  seq-data:
+
 networks:
   admission-proxy:
     ipam:
       config: !override
         - subnet: 172.31.253.0/29
+  seq-ingest:
+    driver: bridge

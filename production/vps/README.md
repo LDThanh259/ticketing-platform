@@ -141,6 +141,11 @@ docker compose --env-file production/.env.vps -p ticketing-vps \
 Đặt repository variable `DEPLOY_PRODUCTION=true`. GitHub environment `production`
 cần variables `VPS_HOST`, `VPS_USER`, `VPS_DEPLOY_PATH`, `GHCR_USERNAME`;
 secrets `VPS_SSH_PRIVATE_KEY`, `VPS_SSH_KNOWN_HOSTS`, `GHCR_PULL_TOKEN`.
+Seq pilot là opt-in trong cùng job deploy: đặt **repository variables**
+`SEQ_DEPLOY_ENABLED=true` và `SEQ_IMAGE=datalust/seq@sha256:<digest>` để CI
+truyền gate và digest xuống `deploy.sh`; để mặc định trống/false thì Seq
+không được pull hay khởi động. Admin password hash và API key ingest vẫn chỉ
+nằm trong `.env.vps` trên VPS, không đặt trong GitHub và CI không ghi đè file env này.
 Token pull cần quyền đọc cả bốn package
 `backend`, `ticket-issuance-worker`, `frontend`, `qr-key-init`. VPS user phải dùng
 Docker không cần sudo. Không cần Telegram token cho cấu hình VPS này.
