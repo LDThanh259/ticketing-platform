@@ -188,6 +188,17 @@ class WorkflowGateTests(unittest.TestCase):
         self.assertNotIn("npm ", caller)
         self.assertIn("  workflow_call:", ci)
         self.assertNotIn("  pull_request:", ci)
+        # Regression guard for "Startup failure" on every PR: a reusable
+        # workflow cannot exceed the caller's GITHUB_TOKEN permissions, and
+        # GitHub validates this at startup even when the job that needs the
+        # higher permission (publish-images: packages: write) is skipped for
+        # pull_request events. The caller must therefore grant at least the
+        # maximum permission requested anywhere in ci.yml.
+        self.assertIn("packages: write", self.ci["publish-images"])
+        caller_block = re.search(r"permissions:\n((?:      .+\n)+)", caller)
+        self.assertIsNotNone(caller_block, "pr.yml caller must declare permissions")
+        self.assertIn("packages: write", caller_block.group(1))
+        self.assertIn("contents: read", caller_block.group(1))
 
     def test_frontend_compiles_only_inside_docker_and_retains_all_checks(self):
         checks = self.ci["build-frontend"]

@@ -238,6 +238,11 @@ run_case() {
   mkdir -p "$VPS_DEPLOY_PATH/production"
   : > "$TEST_COMMAND_LOG"
   printf 'TEST_FIXTURE=not-a-production-secret\n' > "$VPS_DEPLOY_PATH/production/.env.vps"
+  if [[ "$TEST_SCENARIO" = seq-enabled ]]; then
+    printf 'SEQ_DEPLOY_ENABLED=true\nSEQ_IMAGE=datalust/seq@sha256:%064d\n' 0 >> "$VPS_DEPLOY_PATH/production/.env.vps"
+  elif [[ "$TEST_SCENARIO" = seq-enabled-invalid-image ]]; then
+    printf 'SEQ_DEPLOY_ENABLED=true\nSEQ_IMAGE=datalust/seq:latest\n' >> "$VPS_DEPLOY_PATH/production/.env.vps"
+  fi
   if [[ "$TEST_SCENARIO" != missing-maintenance-override ]]; then
     printf 'services: {}\n' > "$VPS_DEPLOY_PATH/production/docker-compose.vps.maintenance.yml"
   fi
@@ -345,4 +350,16 @@ assert_absent "$TEST_COMMAND_LOG" ' build '
 if compgen -G "$VPS_DEPLOY_PATH/releases/*.partial" >/dev/null; then fail 'Temporary release draft was not cleaned'; fi
 printf 'PASS: config-only deploy recreates services while retaining distinct source SHAs\n'
 
-printf 'All 15 VPS deploy regression scenarios passed.\n'
+run_case seq-enabled success
+assert_contains "$TEST_COMMAND_LOG" 'pull seq'
+assert_contains "$TEST_COMMAND_LOG" 'up -d --no-build seq'
+assert_before "$TEST_COMMAND_LOG" 'up -d --no-build seq' ' stop '
+assert_absent "$TEST_COMMAND_LOG" 'up -d postgres'
+printf 'PASS: Seq pilot gate pulls and starts Seq before application downtime\n'
+
+run_case seq-enabled-invalid-image failure
+assert_absent "$TEST_COMMAND_LOG" 'docker '
+assert_absent "$TEST_COMMAND_LOG" ' stop '
+printf 'PASS: Seq pilot gate rejects a mutable Seq image before any Docker command\n'
+
+printf 'All 17 VPS deploy regression scenarios passed.\n'

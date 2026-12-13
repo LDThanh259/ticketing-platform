@@ -798,6 +798,8 @@ jobs:
           VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH }}
           GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
           GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          SEQ_DEPLOY_ENABLED: ${{ vars.SEQ_DEPLOY_ENABLED }}
+          SEQ_IMAGE: ${{ vars.SEQ_IMAGE }}
           API_IMAGE: ${{ needs.publish-images.outputs.api_image_digest }}
           TICKET_ISSUANCE_WORKER_IMAGE: ${{ needs.publish-images.outputs.worker_image_digest }}
           FRONTEND_IMAGE: ${{ needs.publish-images.outputs.frontend_image_digest }}
@@ -812,11 +814,25 @@ jobs:
           set -euo pipefail
           test -n "$GHCR_USERNAME" && test -n "$GHCR_PULL_TOKEN" && test -n "$API_IMAGE"
           test -n "$TICKET_ISSUANCE_WORKER_IMAGE" && test -n "$FRONTEND_IMAGE" && test -n "$QR_KEY_INIT_IMAGE"
+          # Seq is opt-in. The workflow passes only the pilot gate and digest;
+          # admin hash/API key remain in the VPS-only .env.vps and are never
+          # copied from GitHub into the server by CI.
+          case "${SEQ_DEPLOY_ENABLED:-false}" in
+            true|false) ;;
+            *) echo "SEQ_DEPLOY_ENABLED must be true or false." >&2; exit 1 ;;
+          esac
+          if [[ "${SEQ_DEPLOY_ENABLED:-false}" == true ]]; then
+            if [[ ! "${SEQ_IMAGE:-}" =~ ^datalust/seq@sha256:[a-f0-9]{64}$ ]]; then
+              echo "SEQ_IMAGE must be an immutable datalust/seq@sha256 digest when Seq is enabled." >&2
+              exit 1
+            fi
+          fi
           printf -v login_command 'docker login ghcr.io --username %q --password-stdin' "$GHCR_USERNAME"
           printf '%s' "$GHCR_PULL_TOKEN" | ssh -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$login_command"
-          printf -v remote_command 'VPS_DEPLOY_PATH=%q API_IMAGE=%q TICKET_ISSUANCE_WORKER_IMAGE=%q FRONTEND_IMAGE=%q QR_KEY_INIT_IMAGE=%q RELEASE_GIT_SHA=%q API_GIT_SHA=%q WORKER_GIT_SHA=%q FRONTEND_GIT_SHA=%q QR_KEY_INIT_GIT_SHA=%q bash %q' \
+          printf -v remote_command 'VPS_DEPLOY_PATH=%q API_IMAGE=%q TICKET_ISSUANCE_WORKER_IMAGE=%q FRONTEND_IMAGE=%q QR_KEY_INIT_IMAGE=%q RELEASE_GIT_SHA=%q API_GIT_SHA=%q WORKER_GIT_SHA=%q FRONTEND_GIT_SHA=%q QR_KEY_INIT_GIT_SHA=%q SEQ_DEPLOY_ENABLED=%q SEQ_IMAGE=%q bash %q' \
             "$VPS_DEPLOY_PATH" "$API_IMAGE" "$TICKET_ISSUANCE_WORKER_IMAGE" "$FRONTEND_IMAGE" "$QR_KEY_INIT_IMAGE" \
             "$RELEASE_GIT_SHA" "$API_GIT_SHA" "$WORKER_GIT_SHA" "$FRONTEND_GIT_SHA" "$QR_KEY_INIT_GIT_SHA" \
+            "${SEQ_DEPLOY_ENABLED:-false}" "${SEQ_IMAGE:-}" \
             "$VPS_DEPLOY_PATH/production/vps/deploy.sh"
           # The script is a remote file; child commands cannot consume its source.
           ssh -n -i "$HOME/.ssh/id_ed25519" -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$remote_command"

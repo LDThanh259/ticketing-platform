@@ -26,6 +26,8 @@ export GIT_SHA="$API_GIT_SHA"
 export ASPNETCORE_ENVIRONMENT=Production DEPLOYMENT_TIER=production MIGRATIONS_APPLY_ON_STARTUP=false
 # Do not inherit local-db/extras profiles from a caller or dotenv file.
 export COMPOSE_PROFILES=
+# Seq remains an explicit opt-in; its gate is evaluated only after .env.vps is
+# verified below, so the default deployment never enables the Seq profile.
 
 cd "$VPS_DEPLOY_PATH/production"
 exec 9>"$VPS_DEPLOY_PATH/.deploy.lock"
@@ -35,6 +37,45 @@ if [[ ! -s .env.vps ]]; then
   exit 1
 fi
 chmod 600 .env.vps
+
+# Read only the whitelisted Seq gate values from .env.vps. Do not source the
+# whole file: it contains unrelated production secrets. Values already present
+# in the process environment take precedence over the dotenv file.
+read_env_vps_value() {
+  local key="$1" value=""
+  value="$(grep -E "^${key}=" .env.vps | tail -n 1 | cut -d= -f2- || true)"
+  value="${value%$'\r'}"
+  # Remove one pair of surrounding single or double quotes, matching dotenv.
+  if [[ ( ${#value} -ge 2 && "$value" == \'*\' ) || ( ${#value} -ge 2 && "$value" == \"*\" ) ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "$value"
+}
+if [[ -z "${SEQ_DEPLOY_ENABLED:-}" ]]; then
+  SEQ_DEPLOY_ENABLED="$(read_env_vps_value SEQ_DEPLOY_ENABLED)"
+fi
+if [[ -z "${SEQ_IMAGE:-}" ]]; then
+  SEQ_IMAGE="$(read_env_vps_value SEQ_IMAGE)"
+fi
+export SEQ_DEPLOY_ENABLED SEQ_IMAGE
+
+# Seq stays opt-in even if a Seq variable is present in .env.vps. Operators must
+# explicitly set SEQ_DEPLOY_ENABLED=true to request the pilot; the default
+# deployment never pulls or starts Seq.
+SEQ_DEPLOY_ENABLED="${SEQ_DEPLOY_ENABLED:-false}"
+case "$SEQ_DEPLOY_ENABLED" in
+  true|false) ;;
+  *) echo "SEQ_DEPLOY_ENABLED must be true or false." >&2; exit 1 ;;
+esac
+if [[ "$SEQ_DEPLOY_ENABLED" == true ]]; then
+  export COMPOSE_PROFILES=seq
+  # The Compose fallback exists only so configuration can be validated while
+  # the pilot remains off. A real pilot must supply an immutable digest.
+  if [[ ! "${SEQ_IMAGE:-}" =~ ^datalust/seq@sha256:[a-f0-9]{64}$ ]]; then
+    echo "SEQ_IMAGE must be an immutable datalust/seq@sha256 digest when Seq is enabled." >&2
+    exit 1
+  fi
+fi
 
 mkdir -p "$VPS_DEPLOY_PATH/releases"
 chmod 700 "$VPS_DEPLOY_PATH/releases"
@@ -90,6 +131,18 @@ dc config -q
 dc_backend_maintenance config -q
 dc pull backend ticket-issuance-worker frontend qr-key-init \
   data-protection-keys-init auth-certificate-store-init redis rabbitmq db-backup
+# Pull the optional Seq image only under the explicit pilot gate above. In the
+# default production deployment COMPOSE_PROFILES remains empty and Seq is not
+# pulled, validated as a required service, or started.
+if [[ "$SEQ_DEPLOY_ENABLED" == true ]]; then
+  dc pull seq
+  # Start Seq before the application services are recreated so the backend sink
+  # has its ingestion endpoint available. Seq has no dependable healthcheck in
+  # the pinned image yet, so do not use --wait here; only confirm Compose has
+  # created the container. Backend startup must not depend on Seq availability.
+  dc up -d --no-build seq
+  test -n "$(dc ps -q seq)"
+fi
 
 # Validate the pulled immutable image metadata before overriding any container env.
 # This rejects a mismatched manifest instead of hiding it behind the new release SHA.
