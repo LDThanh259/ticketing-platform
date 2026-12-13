@@ -97,10 +97,10 @@ public class Program
 
             if (seqLogging is not null)
             {
-                configuration = SeqLoggingConfiguration.AddSeqSink(configuration, seqLogging);
+                // Serilog's LoggerConfiguration is mutable: WriteTo.Seq registers
+                // the sink in place. UseSerilog expects a void delegate here.
+                SeqLoggingConfiguration.AddSeqSink(configuration, seqLogging);
             }
-
-            return configuration;
         });
 
         // Core Controllers
