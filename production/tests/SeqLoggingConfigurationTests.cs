@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Ticketing.Api;
+using Xunit;
 
 namespace Ticketing.Api.Tests;
 
