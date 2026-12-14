@@ -80,6 +80,17 @@ if [[ "$1" = inspect ]]; then
   exit
 fi
 
+if [[ "$1" = image && "$2" = rm ]]; then
+  shift 2
+  [[ "$*" != *latest* && "$*" != *postgres* ]] || exit 98
+  printf 'removed %s\n' "$*"
+  exit 0
+fi
+if [[ "$1" = system && "$2" = df ]]; then
+  printf 'TYPE TOTAL SIZE\nImages 8 2.615GB\n'
+  exit 0
+fi
+
 [[ "$1" = compose ]] || exit 93
 shift
 # Every operation must retain one env file, project and the external DB override.
@@ -249,6 +260,27 @@ run_case() {
   if [[ "$TEST_SCENARIO" = active-backend ]]; then
     touch "$TEST_RUNTIME_ACTIVE_FILE"
   fi
+  if [[ "$TEST_SCENARIO" = release-retention ]]; then
+    mkdir -p "$VPS_DEPLOY_PATH/releases"
+    cat > "$VPS_DEPLOY_PATH/releases/previous-images.yml" <<'YAML'
+services:
+  backend:
+    image: "ghcr.io/example/previous-backend@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  ticket-issuance-worker:
+    image: "ghcr.io/example/previous-worker@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+YAML
+    cat > "$VPS_DEPLOY_PATH/releases/old-images.yml" <<'YAML'
+services:
+  backend:
+    image: "ghcr.io/example/old-backend@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+  ticket-issuance-worker:
+    image: "ghcr.io/example/old-worker@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+  frontend:
+    image: "ghcr.io/example/old-frontend@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+YAML
+    touch -d '2 hours ago' "$VPS_DEPLOY_PATH/releases/old-images.yml"
+    touch -d '1 hour ago' "$VPS_DEPLOY_PATH/releases/previous-images.yml"
+  fi
   # Match the VPS's original permissive umask. The deploy must secure new backups.
   set +e
   (umask 002
@@ -362,4 +394,16 @@ assert_absent "$TEST_COMMAND_LOG" 'docker '
 assert_absent "$TEST_COMMAND_LOG" ' stop '
 printf 'PASS: Seq pilot gate rejects a mutable Seq image before any Docker command\n'
 
-printf 'All 17 VPS deploy regression scenarios passed.\n'
+run_case release-retention success
+assert_contains "$TEST_COMMAND_LOG" 'docker image rm ghcr.io/example/old-backend@sha256:3333333333333333333333333333333333333333333333333333333333333333'
+assert_contains "$TEST_COMMAND_LOG" 'docker image rm ghcr.io/example/old-worker@sha256:4444444444444444444444444444444444444444444444444444444444444444'
+assert_contains "$TEST_COMMAND_LOG" 'docker image rm ghcr.io/example/old-frontend@sha256:5555555555555555555555555555555555555555555555555555555555555555'
+assert_absent "$TEST_COMMAND_LOG" 'docker image rm ghcr.io/example/previous-backend@sha256:1111111111111111111111111111111111111111111111111111111111111111'
+assert_absent "$TEST_COMMAND_LOG" 'docker image rm ghcr.io/example/previous-worker@sha256:2222222222222222222222222222222222222222222222222222222222222222'
+assert_absent "$TEST_COMMAND_LOG" "docker image rm $API_IMAGE"
+assert_absent "$TEST_COMMAND_LOG" "docker image rm $TICKET_ISSUANCE_WORKER_IMAGE"
+assert_contains "$VPS_DEPLOY_PATH/output.log" 'Release image retention: removed 3 old image(s)'
+assert_before "$TEST_COMMAND_LOG" 'curl http://127.0.0.1:3000/health/ready' 'docker image rm ghcr.io/example/old-backend@sha256:3333333333333333333333333333333333333333333333333333333333333333'
+printf 'PASS: release retention keeps current and previous release images, prunes older releases after smoke\n'
+
+printf 'All 18 VPS deploy regression scenarios passed.\n'

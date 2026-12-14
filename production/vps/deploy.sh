@@ -231,3 +231,66 @@ curl "${curl_args[@]}" "$smoke_url/health/ready" >/dev/null
 frontend_html="$(curl "${curl_args[@]}" "$smoke_url/")"
 grep -q '<div id="root"></div>' <<< "$frontend_html"
 echo "Production smoke passed for release $RELEASE_GIT_SHA using API source $API_GIT_SHA ($API_IMAGE)"
+
+# Retention: keep images for the current release and immediate previous
+# release, delete only images referenced by older release overrides. The
+# override files themselves are retained for audit/recovery. This runs only
+# after smoke has passed; a failed deployment must not prune anything.
+prune_old_release_images() {
+  local releases_dir="$VPS_DEPLOY_PATH/releases"
+  local -a release_files=()
+  local release_file=""
+  local index=0
+  local image=""
+  local removed=0
+  local failed=0
+
+  shopt -s nullglob
+  # Newest first. The current release override was just (re)written above, so
+  # it is normally the newest file; the next newest is the rollback target.
+  while IFS= read -r -d '' release_file; do
+    release_files+=("$release_file")
+  done < <(find "$releases_dir" -maxdepth 1 -type f -name '*-images.yml' -printf '%T@ %p\0' \
+    | sort -z -nr | cut -z -d' ' -f2-)
+  shopt -u nullglob
+
+  if (( ${#release_files[@]} <= 2 )); then
+    echo "Release image retention: ${#release_files[@]} release(s) present; nothing to prune."
+    return 0
+  fi
+
+  echo "Release image retention: keeping current + previous release, pruning ${#release_files[@]} total release file(s)."
+
+  local -A keep_images=()
+  local -A seen_images=()
+  for ((index = 0; index < 2; index++)); do
+    while IFS= read -r image; do
+      [[ -n "$image" ]] || continue
+      keep_images["$image"]=1
+    done < <(grep -E '^[[:space:]]*image:' "${release_files[$index]}" \
+      | sed -E 's/^[[:space:]]*image:[[:space:]]*"?([^" ]+)"?.*/\1/' || true)
+  done
+
+  for ((index = 2; index < ${#release_files[@]}; index++)); do
+    while IFS= read -r image; do
+      [[ -n "$image" ]] || continue
+      # Never remove an image still referenced by current/previous release.
+      [[ -z "${keep_images[$image]:-}" ]] || continue
+      # Release overrides can reuse the same digest for several components.
+      [[ -z "${seen_images[$image]:-}" ]] || continue
+      seen_images["$image"]=1
+      echo "Release image retention: removing old release image $image"
+      if docker image rm "$image" >/dev/null 2>&1; then
+        removed=$((removed + 1))
+      else
+        failed=$((failed + 1))
+      fi
+    done < <(grep -E '^[[:space:]]*image:' "${release_files[$index]}" \
+      | sed -E 's/^[[:space:]]*image:[[:space:]]*"?([^" ]+)"?.*/\1/' || true)
+  done
+
+  echo "Release image retention: removed $removed old image(s), $failed already absent/in-use."
+  docker system df || true
+}
+
+prune_old_release_images
