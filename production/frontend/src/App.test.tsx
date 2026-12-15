@@ -134,7 +134,9 @@ async function open(path: string) {
       <App />
     </MemoryRouter>
   ); });
-  await waitFor(() => expect(document.querySelector('main.page > .loading-state')?.textContent).not.toBe('Đang tải...'));
+  // Route event-review lazy-load module thật (không mock) — từ khi trang này dùng
+  // Arc (motion/Radix) module nặng hơn nên cần chờ lâu hơn ngưỡng mặc định 1s.
+  await waitFor(() => expect(document.querySelector('main.page > .loading-state')?.textContent).not.toBe('Đang tải...'), { timeout: 10000 });
   return view;
 }
 function signIn(permissions: string[] = [], roles: string[] = []) {
