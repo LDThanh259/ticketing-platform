@@ -19,6 +19,7 @@ import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
+import { AdminButton, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 const USER_PAGE_SIZE = 20;
@@ -638,17 +639,13 @@ export function UsersPage() {
           <p className="page-subtitle">Quản lý tài khoản, trạng thái và quyền truy cập.</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={openCreateUserModal}
-          >
+          <AdminButton variant="primary" type="button" onClick={openCreateUserModal}>
             <UserRoundPlus className="t-ic t-ic-s" aria-hidden="true" /> Thêm người dùng
-          </button>
-          <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
+          </AdminButton>
+          <AdminButton variant="secondary" type="button" onClick={loadUsers} disabled={loading}>
             <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
             {loading ? 'Đang tải…' : 'Làm mới'}
-          </button>
+          </AdminButton>
         </div>
       </div>
 
@@ -697,28 +694,25 @@ export function UsersPage() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn btn-primary" type="button" onClick={openCreateUserModal}>
+            <AdminButton variant="primary" type="button" onClick={openCreateUserModal}>
               <UserRoundPlus className="t-ic t-ic-s" aria-hidden="true" /> Thêm người dùng
-            </button>
-            <button
-              className="btn btn-secondary"
+            </AdminButton>
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={loadUsers}
               disabled={loading}
             >
               <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
               {loading ? 'Đang tải…' : 'Làm mới'}
-            </button>
+            </AdminButton>
           </div>
         </div>
         <div className="t-filters">
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="users-search">
-              Tìm người dùng
-            </label>
-            <input
+            <AdminTextField
               id="users-search"
-              className="form-input"
+              label="Tìm người dùng"
               type="search"
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
@@ -776,8 +770,9 @@ export function UsersPage() {
             </select>
           </div>
           <div className="t-fcell t-fcell-act">
-            <button
-              className="btn btn-sm"
+            <AdminButton
+              variant="secondary"
+              size="sm"
               type="button"
               disabled={!searchDraft && !statusFilter}
               onClick={() => {
@@ -788,7 +783,7 @@ export function UsersPage() {
               }}
             >
               Xóa bộ lọc
-            </button>
+            </AdminButton>
           </div>
         </div>
         <div className="t-tbl-wrap">
@@ -823,14 +818,15 @@ export function UsersPage() {
                           ? 'Không tìm thấy người dùng phù hợp'
                           : 'Chưa có người dùng'}
                       </p>
-                      <button
-                        className="btn btn-secondary btn-sm"
+                      <AdminButton
+                        variant="secondary"
+                        size="sm"
                         type="button"
                         onClick={loadUsers}
                       >
                         <RefreshCw className="t-ic t-ic-s" aria-hidden="true" />
                         Làm mới
-                      </button>
+                      </AdminButton>
                     </div>
                   </td>
                 </tr>
@@ -844,14 +840,15 @@ export function UsersPage() {
                     <td data-label="Ngày tạo">{columns[4].render(user)}</td>
                     <td data-label="Thao tác">
                       <div className="ws-user-record-actions">
-                        <button
-                          className="btn btn-secondary ws-user-view-details"
+                        <AdminButton
+                          variant="secondary"
+                          className="ws-user-view-details"
                           type="button"
                           aria-label={`Xem chi tiết ${user.displayName || user.email}`}
                           onClick={() => openActionModal('details', user)}
                         >
                           Xem chi tiết
-                        </button>
+                        </AdminButton>
                         {columns[5].render(user)}
                       </div>
                     </td>
