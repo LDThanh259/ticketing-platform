@@ -72,6 +72,7 @@ jobs:
         run: dotnet build production/Ticketing.sln --configuration Release --no-restore
 
       - name: Run DB-independent backend suites
+        shell: pwsh
         run: |
           ./scripts/test.ps1 -NoBuild -Project @(
             'Ticketing.Admission.Tests',

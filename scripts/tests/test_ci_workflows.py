@@ -236,6 +236,10 @@ class WorkflowGateTests(unittest.TestCase):
             self.assertNotIn("-Filter", self.ci[job])
         self.assertIn("scripts/test.ps1 -NoBuild\n", self.ci["backend-full-postgres"])
         self.assertIn("./scripts/test.ps1 -NoBuild -Project @(", self.ci["build-backend"])
+        # The @(...) array literal is PowerShell syntax: dropping shell: pwsh
+        # makes bash fail with "syntax error near unexpected token `('".
+        self.assertIn("Run DB-independent backend suites\n        shell: pwsh\n",
+                      self.ci["build-backend"])
         action = (ROOT / ".github/actions/setup-dotnet/action.yml").read_text(encoding="utf-8")
         self.assertNotIn("cache-scope", action)
 
