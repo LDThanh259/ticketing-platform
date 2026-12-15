@@ -56,6 +56,7 @@ def parser():
         target.add_argument("--base-url")
         target.add_argument("--target", choices=["local", "staging", "production"],
                             help="Use TICKETBOX_<TARGET>_BASE_URL")
+        sub.add_argument("--as-admin", action="store_true", help="Import for verified owners using the admin login")
         sub.add_argument("--attempts", type=int, default=10)
         sub.add_argument("--retries", type=int, default=2)
         if name != "verify":
@@ -101,7 +102,8 @@ def api_command(args, directory, bundle, report, workspace, local):
     snapshot = args.snapshot or (Path(local["snapshot"]) if local.get("snapshot") else None)
     require(not (execute or verify) or snapshot, "Specify --snapshot")
     sources = load_sources(snapshot, bundle) if snapshot else None
-    api = Api(url, retries=args.retries) if url else None
+    require(not args.as_admin or url, "--as-admin requires --target or --base-url")
+    api = Api(url, retries=args.retries, as_admin=args.as_admin) if url else None
     path = getattr(args, "state", None) or directory / "p4-state.json"
     runner = Runner(bundle, report, workspace, api, path, publish, args.attempts)
     with RunLock(Path(str(path) + ".lock")) if execute else nullcontext():

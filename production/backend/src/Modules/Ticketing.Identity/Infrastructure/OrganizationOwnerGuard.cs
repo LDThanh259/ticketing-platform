@@ -4,6 +4,19 @@ using Ticketing.Core.Resources;
 
 namespace Ticketing.Identity.Infrastructure;
 
+public static class ImportOwnerCheck
+{
+    public static async Task<bool> IsActiveAsync(IServiceProvider services, Guid org, Guid owner, CancellationToken ct)
+    {
+        if (services.GetService<InMemoryRbacStore>() is { } store)
+            return OrganizationOwnerGuard.IsActiveOwner(store, org, owner, services.GetRequiredService<InMemoryUserStore>());
+
+        await using var connection = await PostgresConnectionFactory.OpenAsync(services.GetRequiredService<IConfiguration>(), ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
+        return await OrganizationOwnerGuard.IsActiveOwnerAsync(connection, tx, org, owner, ct);
+    }
+}
+
 internal static class OrganizationOwnerGuard
 {
     internal const string OwnerPermission = "identity.roles.manage.org";

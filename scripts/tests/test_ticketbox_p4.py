@@ -246,6 +246,30 @@ class TestRunner(unittest.TestCase):
         with self.assertRaisesRegex(ImportFailure, "requires"):
             self.run_import()
 
+    def test_admin_dry_run_checks_owner_without_writes(self):
+        self.api.as_admin = True
+        self.run_import(publish=False, execute=False)
+        self.api.bind.assert_called_once_with(self.org, self.owner)
+        self.api.upload.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_admin_uses_single_login_only_for_bound_requests(self):
+        api = Api("https://example.test", as_admin=True)
+        connection = Mock()
+        api.connection = Mock(return_value=connection)
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.headers.get_all.return_value = []
+        response.read.return_value = encode(dict(success=True, data=dict(userId=self.owner, organizationId=self.org)))
+        with patch.dict(os.environ, {"TICKETBOX_ADMIN_TOKEN": "admin",
+                                     "TICKETBOX_OWNER_" + self.owner.replace("-", "").upper(): "owner"}):
+            api.bind(self.org, self.owner)
+            api.call("/api/catalog/imports/dashboard")
+        context, dashboard = [c.args[3] for c in connection.request.call_args_list]
+        self.assertEqual(context["Authorization"], "Bearer admin")
+        self.assertEqual(context["X-Ticketbox-Owner-Id"], self.owner)
+        self.assertNotIn("X-Ticketbox-Owner-Id", dashboard)
+
     def test_http_scope_csrf_and_upload(self):
         api = Api("http://127.0.0.1:5000")
         connection = Mock()

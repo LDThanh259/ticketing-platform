@@ -100,6 +100,11 @@ class Runner:
                     registered=source in registered if self.api else None, needsReview=self.reviews.get(source, []),
                     inventoryVerified=False)
         if not execute and not verify_only:
+            if getattr(self.api, "as_admin", False) is True:
+                for binding in self.orgs.values():
+                    require(binding.get("organizationId") and binding.get("ownerUserId"), "Missing owner binding")
+                    self.api.bind(binding["organizationId"], binding["ownerUserId"])
+                self.state["checkedOrganizations"] = len(self.orgs)
             return dict(self.state, dryRun=True, snapshotChecked=bool(sources), summary=self.report["summary"],
                         blockers=self.report["blockers"])
         active = []

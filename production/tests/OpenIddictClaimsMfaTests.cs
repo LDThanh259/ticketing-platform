@@ -60,6 +60,30 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
         Assert.False(data.TryGetProperty("refresh_token", out _));
         cli.DefaultRequestHeaders.Authorization = new("Bearer", data.GetProperty("access_token").GetString());
         Assert.Equal(HttpStatusCode.OK, (await cli.GetAsync("/api/catalog/imports/dashboard")).StatusCode);
+
+        var services = _factory.Services;
+        await services.GetRequiredService<IIdentitySeeder>().SeedAsync();
+        var owner = SeedTargetUser(_factory);
+        var org = await services.GetRequiredService<IOrganizationLifecycleService>().CreateAsync(
+            new CreateOrganizationRequest("Test", "Test", "pipeline-test", owner), userId);
+        var organizer = services.GetRequiredService<InMemoryRbacStore>().Roles.Values.Single(r => r.Name == "organizer");
+        await services.GetRequiredService<IUserRoleService>().AssignAsync(owner, organizer.Id, org.Id, userId);
+        const string context = "/api/catalog/imports/context";
+        cli.DefaultRequestHeaders.Add("X-Organization-Id", org.Id.ToString());
+        cli.DefaultRequestHeaders.Add("X-Ticketbox-Owner-Id", owner.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.GetAsync(context)).StatusCode);
+        await SeedAdminPermissionAsync(_factory, userId, "catalog.ticketbox.import.admin");
+        var response = await cli.GetAsync(context);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(owner.ToString(), await response.Content.ReadAsStringAsync());
+        var audit = Assert.IsType<InMemoryAuditLogService>(services.GetRequiredService<IAuditLogService>());
+        Assert.Contains(audit.Entries, x => x.ActorUserId == userId && x.Action == "ticketbox.import.finish"
+            && x.TargetId == org.Id.ToString("N") && x.MetadataJson!.Contains(owner.ToString()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.GetAsync("/api/catalog/categories")).StatusCode);
+        cli.DefaultRequestHeaders.Remove("X-Ticketbox-Owner-Id");
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.GetAsync(context)).StatusCode);
+        cli.DefaultRequestHeaders.Add("X-Ticketbox-Owner-Id", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.GetAsync(context)).StatusCode);
     }
 
     [Fact]

@@ -34,7 +34,8 @@ def digest(value):
 
 
 class Api:
-    def __init__(self, base_url, retries=2):
+    def __init__(self, base_url, retries=2, *, as_admin=False):
+        self.as_admin = as_admin
         require(0 <= retries <= 5, "Expected 0 to 5 retries")
         self.retries = retries
         self.retry_count = 0
@@ -63,7 +64,10 @@ class Api:
             token = self.login_token or os.environ.get("TICKETBOX_ADMIN_TOKEN")
             if org:
                 headers["X-Organization-Id"] = org
-                token = os.environ.get("TICKETBOX_OWNER_" + UUID(self.owners[org]).hex.upper(), token)
+                if self.as_admin:
+                    headers["X-Ticketbox-Owner-Id"] = self.owners[org]
+                else:
+                    token = os.environ.get("TICKETBOX_OWNER_" + UUID(self.owners[org]).hex.upper(), token)
             if not token:
                 from .oauth import cached_token
                 token = cached_token(self.origin)
