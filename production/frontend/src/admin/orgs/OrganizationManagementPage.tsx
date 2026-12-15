@@ -4,6 +4,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataState, Pagination, StatusBadge } from '../ui';
+import { AdminButton } from '../ui/arc';
 import OrganizationFormModal from './OrganizationFormModal';
 import '../workspace-identity.css';
 
@@ -139,9 +140,9 @@ export function OrganizationManagementPage() {
           </p>
         </div>
         {canManage && (
-          <button className="btn btn-primary" type="button" onClick={() => setFormTarget(null)}>
+          <AdminButton variant="primary" type="button" onClick={() => setFormTarget(null)}>
             <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức
-          </button>
+          </AdminButton>
         )}
       </div>
 
@@ -242,8 +243,8 @@ export function OrganizationManagementPage() {
           </div>
           {filterActive && (
             <div className="t-fcell t-fcell-act">
-              <button
-                className="btn btn-secondary"
+              <AdminButton
+                variant="secondary"
                 type="button"
                 onClick={() => {
                   setQuery('');
@@ -252,7 +253,7 @@ export function OrganizationManagementPage() {
                 }}
               >
                 Xóa bộ lọc
-              </button>
+              </AdminButton>
             </div>
           )}
         </div>
@@ -269,13 +270,9 @@ export function OrganizationManagementPage() {
             description={error}
             icon={<CircleAlert className="t-ic" aria-hidden="true" />}
             action={
-              <button
-                className="btn btn-secondary btn-sm"
-                type="button"
-                onClick={() => void load()}
-              >
+              <AdminButton variant="secondary" size="sm" type="button" onClick={() => void load()}>
                 Thử lại
-              </button>
+              </AdminButton>
             }
           />
         ) : filteredOrgs.length === 0 ? (
@@ -290,13 +287,14 @@ export function OrganizationManagementPage() {
             icon={<Users className="t-ic" aria-hidden="true" />}
             action={
               canManage && !filterActive ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   onClick={() => setFormTarget(null)}
                 >
                   <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức đầu tiên
-                </button>
+                </AdminButton>
               ) : undefined
             }
           />
@@ -331,16 +329,23 @@ export function OrganizationManagementPage() {
                       {canManage && (
                         <td data-label="Thao tác">
                           <div className="t-panel-actions">
-                            <button
-                              className="btn btn-secondary btn-sm"
+                            <AdminButton
+                              variant="secondary"
+                              size="sm"
+                              type="button"
                               onClick={() => setFormTarget(org)}
                             >
                               <Pencil className="t-ic t-ic-s" aria-hidden="true" /> Sửa
-                            </button>
+                            </AdminButton>
                             {String(org.status).toLowerCase() === 'active' && (
-                              <button className="btn btn-ghost btn-sm" onClick={() => disable(org)}>
+                              <AdminButton
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                onClick={() => disable(org)}
+                              >
                                 <Ban className="t-ic t-ic-s" aria-hidden="true" /> Ngừng
-                              </button>
+                              </AdminButton>
                             )}
                           </div>
                         </td>

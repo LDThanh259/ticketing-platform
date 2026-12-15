@@ -34,6 +34,7 @@ describe('OrganizationManagementPage', () => {
     fireEvent.change(screen.getByLabelText('Tên pháp lý'), { target: { value: 'New Ltd' } });
     fireEvent.change(screen.getByLabelText('Tên hiển thị'), { target: { value: 'New' } });
     fireEvent.change(screen.getByLabelText(/Slug/), { target: { value: 'new' } });
+    // Slug dùng AdminTextField: nhãn là chuỗi thuần "Slug (không bắt buộc)".
     fireEvent.change(screen.getByLabelText('Người sở hữu'), { target: { value: 'user-1' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Tạo tổ chức' })[1]);
     await waitFor(() =>

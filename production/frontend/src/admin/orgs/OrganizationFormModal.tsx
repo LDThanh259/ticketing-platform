@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { Modal } from '../ui';
+import { AdminButton, AdminTextField } from '../ui/arc';
 
 /** Bản ghi tổ chức cần sửa; `null` = tạo mới. */
 export type EditableOrg = {
@@ -90,44 +91,29 @@ export default function OrganizationFormModal({
           </div>
         )}
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="org-legal-name">
-            Tên pháp lý
-          </label>
-          <input
-            id="org-legal-name"
-            className="form-input"
-            required
-            value={form.legalName}
-            onChange={(event) => setForm({ ...form, legalName: event.target.value })}
-          />
-        </div>
+        <AdminTextField
+          id="org-legal-name"
+          label="Tên pháp lý"
+          required
+          value={form.legalName}
+          onChange={(event) => setForm({ ...form, legalName: event.target.value })}
+        />
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="org-display-name">
-            Tên hiển thị
-          </label>
-          <input
-            id="org-display-name"
-            className="form-input"
-            required
-            value={form.displayName}
-            onChange={(event) => setForm({ ...form, displayName: event.target.value })}
-          />
-        </div>
+        <AdminTextField
+          id="org-display-name"
+          label="Tên hiển thị"
+          required
+          value={form.displayName}
+          onChange={(event) => setForm({ ...form, displayName: event.target.value })}
+        />
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="org-slug">
-            Slug <span className="t-hint">(không bắt buộc)</span>
-          </label>
-          <input
-            id="org-slug"
-            className="form-input"
-            value={form.slug}
-            onChange={(event) => setForm({ ...form, slug: event.target.value })}
-            placeholder="ten-to-chuc"
-          />
-        </div>
+        <AdminTextField
+          id="org-slug"
+          label="Slug (không bắt buộc)"
+          value={form.slug}
+          onChange={(event) => setForm({ ...form, slug: event.target.value })}
+          placeholder="ten-to-chuc"
+        />
 
         {!editing && (
           <div className="form-group">
@@ -152,12 +138,12 @@ export default function OrganizationFormModal({
         )}
 
         <div className="t-org-form-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>
+          <AdminButton type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Hủy
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
+          </AdminButton>
+          <AdminButton type="submit" variant="primary" loading={saving}>
             {saving ? 'Đang lưu...' : editing ? 'Lưu thay đổi' : 'Tạo tổ chức'}
-          </button>
+          </AdminButton>
         </div>
       </form>
     </Modal>
