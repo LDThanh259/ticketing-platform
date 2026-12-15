@@ -6,12 +6,11 @@ import { useAuth } from '../../shared/auth';
 import { operationError } from '../../shared/operationErrors';
 import { formatDateTime } from '../catalogLabels';
 import { PageHeader } from '../ui';
+import { AdminButton, AdminCheckbox, AdminTextField } from '../ui/arc';
 import { EventPayoutsPanel } from './EventPayoutsPanel';
 import './payouts.css';
 import './finance-workspace.css';
 
-const field = 'payout-input';
-const button = 'payout-button';
 /** Ngày theo giờ máy người dùng, không phải UTC — xem `localDateInputValue`. */
 function localDateInputValue(date = new Date()): string {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
@@ -112,20 +111,22 @@ export function PayoutsPage() {
         description="Chọn sự kiện để đối soát và quản lý khoản chi trả."
         actions={
           <nav className="payout-scope" aria-label="Phạm vi chi trả">
-            <button
+            <AdminButton
+              variant={eventMode ? 'primary' : 'secondary'}
               aria-pressed={eventMode}
               disabled={busy || eventBusy}
               onClick={() => setParams({ scope: 'event' })}
             >
               Theo sự kiện
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant={!eventMode ? 'primary' : 'secondary'}
               aria-pressed={!eventMode}
               disabled={busy || eventBusy}
               onClick={() => setParams({ scope: 'order' })}
             >
               Theo đơn hàng
-            </button>
+            </AdminButton>
           </nav>
         }
       />
@@ -140,19 +141,19 @@ export function PayoutsPage() {
               setParams({ scope: 'order', orderId: orderId.trim() });
             }}
           >
-            <label className="grid min-w-0 flex-1 gap-1 text-sm">
-              Mã đơn hàng
-              <input
-                className={field}
+            <div className="min-w-0 flex-1">
+              <AdminTextField
+                id="payout-order-id"
+                label="Mã đơn hàng"
                 required
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
                 disabled={busy}
               />
-            </label>
-            <button className={button} disabled={busy}>
+            </div>
+            <AdminButton variant="secondary" type="submit" disabled={busy}>
               Tra cứu
-            </button>
+            </AdminButton>
           </form>
           {busy && <p role="status">Đang xử lý…</p>}
           {error && (
@@ -195,38 +196,36 @@ export function PayoutsPage() {
               {transition && (
                 <>
                   {transition === 'confirm' && (
-                    <label className="grid gap-1 text-sm">
-                      Mã giao dịch chi trả
-                      <input
-                        className={field}
-                        required
-                        maxLength={200}
-                        value={reference}
-                        disabled={busy}
-                        onChange={(e) => setReference(e.target.value)}
-                      />
-                    </label>
-                  )}
-                  <label className="flex min-h-11 items-center gap-3 text-sm">
-                    <input
-                      type="checkbox"
+                    <AdminTextField
+                      id="payout-reference"
+                      label="Mã giao dịch chi trả"
                       required
-                      checked={confirmed}
+                      maxLength={200}
+                      value={reference}
                       disabled={busy}
-                      onChange={(e) => setConfirmed(e.target.checked)}
+                      onChange={(e) => setReference(e.target.value)}
                     />
-                    Tôi đã kiểm tra chứng từ và xác nhận chuyển sang bước tiếp theo.
-                  </label>
-                  <button
-                    className="payout-primary"
-                    disabled={busy || !confirmed || data.amountMinor === null}
+                  )}
+                  <AdminCheckbox
+                    id="payout-order-confirm"
+                    label="Tôi đã kiểm tra chứng từ và xác nhận chuyển sang bước tiếp theo."
+                    required
+                    checked={confirmed}
+                    disabled={busy}
+                    onCheckedChange={(checked) => setConfirmed(checked === true)}
+                  />
+                  <AdminButton
+                    variant="primary"
+                    type="submit"
+                    loading={busy}
+                    disabled={!confirmed || data.amountMinor === null}
                   >
                     {transition === 'reconcile'
                       ? 'Xác nhận đã đối soát'
                       : transition === 'schedule'
                         ? 'Lên lịch chi trả'
                         : 'Xác nhận đã chi trả'}
-                  </button>
+                  </AdminButton>
                 </>
               )}
             </form>
@@ -270,20 +269,18 @@ function DailyRefunds() {
     <section className="t-panel t-panel-bd space-y-4">
       <h2 className="text-lg font-bold">Hoàn tiền theo ngày (UTC)</h2>
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => void load(e)}>
-        <label className="grid gap-1 text-sm">
-          Ngày UTC
-          <input
-            className={field}
-            required
-            type="date"
-            value={date}
-            disabled={busy}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </label>
-        <button className={button} disabled={busy}>
+        <AdminTextField
+          id="payout-refund-date"
+          label="Ngày UTC"
+          required
+          type="date"
+          value={date}
+          disabled={busy}
+          onChange={(e) => setDate(e.target.value)}
+        />
+        <AdminButton variant="secondary" type="submit" loading={busy}>
           {busy ? 'Đang tải…' : 'Xem báo cáo'}
-        </button>
+        </AdminButton>
       </form>
       {error && <p role="alert">{error}</p>}
       {data && (

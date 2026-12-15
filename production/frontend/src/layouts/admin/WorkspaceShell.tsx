@@ -192,6 +192,17 @@ export function WorkspaceShell() {
     setDrawerOpen(false);
     setSearchOpen(false);
   }, [location.pathname, active?.name]);
+  // Arc UI chỉ bật dark + accent xanh lá trong khu admin; rời admin thì gỡ
+  // để không đổi giao diện public (dialog/select portal đọc token ở :root).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = 'dark';
+    root.dataset.accent = 'green';
+    return () => {
+      delete root.dataset.theme;
+      delete root.dataset.accent;
+    };
+  }, []);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

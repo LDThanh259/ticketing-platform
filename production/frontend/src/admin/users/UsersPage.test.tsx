@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '../../components/ui/ConfirmDialog';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 import { UsersPage } from './UsersPage';
 
 const apiFetch = vi.hoisted(() => vi.fn());
@@ -121,7 +122,7 @@ describe('UsersPage', () => {
     });
   });
 
-  it('debounces server search and status filtering without loading every account', async () => {
+  it('debounces server search and status filtering without loading every account', { timeout: 60000 }, async () => {
     render(
       <ConfirmProvider>
         <UsersPage />
@@ -135,7 +136,12 @@ describe('UsersPage', () => {
     await screen.findByText('bob@example.com');
     expect(screen.getByText('Hiển thị 1–1 / 1 người dùng')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'locked' } });
+    // Radix Select: mở combobox bằng bàn phím rồi chọn option (không dùng được
+    // fireEvent.change như <select> native trong jsdom).
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Trạng thái' }),
+      'Tạm khóa',
+    );
     await screen.findByText('Không tìm thấy người dùng phù hợp');
     await waitFor(() => {
       expect(

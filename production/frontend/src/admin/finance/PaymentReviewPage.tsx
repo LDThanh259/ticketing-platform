@@ -14,6 +14,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { formatMinor } from '../../shared/money';
 import { useAuth } from '../../shared/auth';
 import { DataState, PageHeader, Pagination, StatusBadge } from '../ui';
+import { AdminButton, AdminCheckbox, AdminSelect, AdminTextArea } from '../ui/arc';
 import { operationError } from '../../shared/operationErrors';
 
 const API = '/api/admin/payment-exceptions';
@@ -22,6 +23,7 @@ const PAYMENT_REVIEW = 'PaymentRequiresManualReview';
 const AMOUNT_MISMATCH = 'AmountMismatch';
 const REFUND_PENDING = 'RefundPendingProviderConfirmation';
 const PAYMENT_REFUND_PERMISSION = 'financial.payments.refund.global';
+
 
 /** Nhãn tiếng Việt cho `paymentStatus` của payment attempt. Mã lạ → giữ nguyên. */
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -62,11 +64,6 @@ type PaymentException = {
 
 type ExceptionList = { items: PaymentException[]; total: number; page: number; pageSize: number };
 type ReviewResult = { providerStatus: string; outcome: string; detail?: string | null };
-
-const fieldClass =
-  'min-h-11 rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
-const buttonClass =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60';
 
 export function PaymentReviewPage() {
   const { hasPermission, session } = useAuth();
@@ -277,14 +274,14 @@ export function PaymentReviewPage() {
         title="Rà soát thanh toán"
         description="Kiểm tra các giao dịch cần xử lý và đối soát kết quả đã xác minh với cổng thanh toán."
         actions={
-          <button
+          <AdminButton
+            variant="secondary"
             type="button"
-            className={buttonClass}
             onClick={refresh}
             disabled={loading || working}
           >
             <RefreshCw size={16} aria-hidden="true" /> Tải lại
-          </button>
+          </AdminButton>
         }
       />
 
@@ -311,75 +308,72 @@ export function PaymentReviewPage() {
         className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-2 xl:grid-cols-4"
         aria-label="Bộ lọc hàng chờ"
       >
-        <label className="grid gap-1 text-sm font-semibold text-ink">
-          Trạng thái
-          <select
-            className={fieldClass}
-            disabled={working}
-            value={status}
-            onChange={(event) => {
-              setPage(1);
-              setStatus(event.target.value);
-            }}
-          >
-            <option value="Pending">Đang chờ</option>
-            <option value="Resolved">Đã xử lý</option>
-            <option value="Refunded">Đã hoàn tiền</option>
-            <option value="">Tất cả</option>
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm font-semibold text-ink">
-          Loại ngoại lệ
-          <select
-            className={fieldClass}
-            disabled={working}
-            value={type}
-            onChange={(event) => {
-              setPage(1);
-              setType(event.target.value);
-            }}
-          >
-            <option value="">Tất cả loại</option>
-            <option value={PAYMENT_REVIEW}>Cần kiểm tra thanh toán</option>
-            <option value={AMOUNT_MISMATCH}>Sai lệch số tiền</option>
-            <option value={REFUND_PENDING}>Đang chờ xác nhận hoàn tiền</option>
-          </select>
-        </label>
-        <label className="t-check-row self-end">
-          <input
-            className="size-4 accent-current"
-            type="checkbox"
+        <AdminSelect
+          id="payment-status-filter"
+          label="Trạng thái"
+          disabled={working}
+          value={status || '__all'}
+          onValueChange={(value) => {
+            setPage(1);
+            setStatus(value === '__all' ? '' : value);
+          }}
+          options={[
+            { value: 'Pending', label: 'Đang chờ' },
+            { value: 'Resolved', label: 'Đã xử lý' },
+            { value: 'Refunded', label: 'Đã hoàn tiền' },
+            { value: '__all', label: 'Tất cả' },
+          ]}
+        />
+        <AdminSelect
+          id="payment-type-filter"
+          label="Loại ngoại lệ"
+          disabled={working}
+          value={type || '__all'}
+          onValueChange={(value) => {
+            setPage(1);
+            setType(value === '__all' ? '' : value);
+          }}
+          options={[
+            { value: '__all', label: 'Tất cả loại' },
+            { value: PAYMENT_REVIEW, label: 'Cần kiểm tra thanh toán' },
+            { value: AMOUNT_MISMATCH, label: 'Sai lệch số tiền' },
+            { value: REFUND_PENDING, label: 'Đang chờ xác nhận hoàn tiền' },
+          ]}
+        />
+        <div className="self-end">
+          <AdminCheckbox
+            id="payment-manual-only"
+            label="Chỉ việc cần rà soát"
             disabled={working}
             checked={manualOnly}
-            onChange={(event) => {
+            onCheckedChange={(checked) => {
               setPage(1);
-              setManualOnly(event.target.checked);
+              setManualOnly(checked === true);
             }}
           />
-          Chỉ việc cần rà soát
-        </label>
-        <label className="t-check-row self-end">
-          <input
-            className="size-4 accent-current"
-            type="checkbox"
+        </div>
+        <div className="self-end">
+          <AdminCheckbox
+            id="payment-exclude-acknowledged"
+            label="Ẩn mục đã tiếp nhận"
             disabled={working}
             checked={excludeAcknowledged}
-            onChange={(event) => {
+            onCheckedChange={(checked) => {
               setPage(1);
-              setExcludeAcknowledged(event.target.checked);
+              setExcludeAcknowledged(checked === true);
             }}
           />
-          Ẩn mục đã tiếp nhận
-        </label>
+        </div>
         {filtersChanged && (
-          <button
+          <AdminButton
+            variant="secondary"
+            className="justify-self-start"
             type="button"
-            className={buttonClass + ' justify-self-start'}
             onClick={resetFilters}
             disabled={working}
           >
             Xóa bộ lọc
-          </button>
+          </AdminButton>
         )}
       </section>
 
@@ -402,9 +396,9 @@ export function PaymentReviewPage() {
               tone="error"
               description={error}
               action={
-                <button type="button" className={buttonClass} onClick={refresh}>
+                <AdminButton variant="secondary" type="button" onClick={refresh}>
                   Thử lại
-                </button>
+                </AdminButton>
               }
             />
           ) : items.length === 0 ? (
@@ -582,9 +576,10 @@ export function PaymentReviewPage() {
 
                 <div className="mt-4 space-y-3 border-t border-border pt-4">
                   {canAcknowledge && (
-                    <button
+                    <AdminButton
+                      variant="secondary"
+                      className="w-full"
                       type="button"
-                      className={buttonClass + ' w-full'}
                       onClick={() => void setAcknowledged(!selected.manualReviewAcknowledgedAt)}
                       disabled={working || loading}
                     >
@@ -597,28 +592,31 @@ export function PaymentReviewPage() {
                           <BellOff size={16} aria-hidden="true" /> Đã tiếp nhận, ngừng nhắc mục này
                         </>
                       )}
-                    </button>
+                    </AdminButton>
                   )}
                   {canReconcile && (
-                    <button
+                    <AdminButton
+                      variant="primary"
+                      className="w-full"
                       type="button"
-                      className="btn btn-primary min-h-11 w-full"
                       onClick={() => void reconcile()}
-                      disabled={working || loading}
+                      loading={working}
+                      disabled={loading}
                     >
                       <RefreshCw size={16} aria-hidden="true" />
                       {working ? 'Đang hỏi cổng thanh toán…' : 'Đối soát lại với cổng thanh toán'}
-                    </button>
+                    </AdminButton>
                   )}
                   {canRefund && !refundOpen && (
-                    <button
+                    <AdminButton
+                      variant="secondary"
+                      className="w-full"
                       type="button"
-                      className={buttonClass + ' w-full'}
                       onClick={() => setRefundOpen(true)}
                       disabled={working || loading}
                     >
                       <Wallet size={16} aria-hidden="true" /> Yêu cầu hoàn toàn bộ
-                    </button>
+                    </AdminButton>
                   )}
                   {canRefund && refundOpen && (
                     <form
@@ -630,81 +628,68 @@ export function PaymentReviewPage() {
                         Yêu cầu này gọi cổng thanh toán. Nếu chưa xác minh được kết quả, giao dịch
                         sẽ tiếp tục nằm trong hàng chờ.
                       </p>
-                      <label className="grid gap-1 text-sm font-semibold text-ink">
-                        Nhóm lý do
-                        <select
-                          className={fieldClass}
-                          value={refundReason}
-                          onChange={(event) => setRefundReason(event.target.value)}
-                          required
-                        >
-                          <option value="SystemError">Lỗi hệ thống</option>
-                          <option value="BuyerRequested">Khách yêu cầu</option>
-                          <option value="OrganizerCancelled">Ban tổ chức hủy</option>
-                        </select>
-                      </label>
-                      <label className="grid gap-1 text-sm font-semibold text-ink">
-                        Lý do xử lý
-                        <textarea
-                          className="min-h-24 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                          value={refundNote}
-                          onChange={(event) => setRefundNote(event.target.value)}
+                      <AdminSelect
+                        id="payment-refund-reason-group"
+                        label="Nhóm lý do"
+                        value={refundReason}
+                        onValueChange={setRefundReason}
+                        required
+                        options={[
+                          { value: 'SystemError', label: 'Lỗi hệ thống' },
+                          { value: 'BuyerRequested', label: 'Khách yêu cầu' },
+                          { value: 'OrganizerCancelled', label: 'Ban tổ chức hủy' },
+                        ]}
+                      />
+                      <AdminTextArea
+                        id="payment-refund-note"
+                        label="Lý do xử lý"
+                        value={refundNote}
+                        onChange={(event) => setRefundNote(event.target.value)}
+                        maxLength={1000}
+                        required
+                      />
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                        <AdminCheckbox
+                          id="payment-refund-override"
+                          label="Cho phép hoàn dù vé đã check-in"
+                          description="Chỉ bật khi đã xác minh và được phép xử lý ngoại lệ này. Lý do ghi đè sẽ được lưu vào nhật ký."
+                          checked={overrideCheckedIn}
+                          onCheckedChange={(checked) => {
+                            setOverrideCheckedIn(checked === true);
+                            if (checked !== true) setOverrideReason('');
+                          }}
+                        />
+                      </div>
+                      {overrideCheckedIn && (
+                        <AdminTextArea
+                          id="payment-refund-override-reason"
+                          label="Lý do ghi đè check-in"
+                          value={overrideReason}
+                          onChange={(event) => setOverrideReason(event.target.value)}
                           maxLength={1000}
                           required
                         />
-                      </label>
-                      <label className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-ink">
-                        <input
-                          className="mt-0.5 size-4 shrink-0 accent-current"
-                          type="checkbox"
-                          checked={overrideCheckedIn}
-                          onChange={(event) => {
-                            setOverrideCheckedIn(event.target.checked);
-                            if (!event.target.checked) setOverrideReason('');
-                          }}
-                        />
-                        <span>
-                          <span className="block font-semibold">
-                            Cho phép hoàn dù vé đã check-in
-                          </span>
-                          <span className="mt-1 block text-muted">
-                            Chỉ bật khi đã xác minh và được phép xử lý ngoại lệ này. Lý do ghi đè sẽ
-                            được lưu vào nhật ký.
-                          </span>
-                        </span>
-                      </label>
-                      {overrideCheckedIn && (
-                        <label className="grid gap-1 text-sm font-semibold text-ink">
-                          Lý do ghi đè check-in
-                          <textarea
-                            className="min-h-20 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                            value={overrideReason}
-                            onChange={(event) => setOverrideReason(event.target.value)}
-                            maxLength={1000}
-                            required
-                          />
-                        </label>
                       )}
                       <div className="flex flex-wrap justify-end gap-2">
-                        <button
+                        <AdminButton
+                          variant="secondary"
                           type="button"
-                          className={buttonClass}
                           onClick={closeRefundForm}
                           disabled={working}
                         >
                           Hủy
-                        </button>
-                        <button
+                        </AdminButton>
+                        <AdminButton
+                          variant="primary"
                           type="submit"
-                          className="btn btn-primary min-h-11"
+                          loading={working}
                           disabled={
-                            working ||
                             !refundNote.trim() ||
                             (overrideCheckedIn && !overrideReason.trim())
                           }
                         >
                           {working ? 'Đang gửi…' : 'Xác nhận yêu cầu hoàn'}
-                        </button>
+                        </AdminButton>
                       </div>
                     </form>
                   )}

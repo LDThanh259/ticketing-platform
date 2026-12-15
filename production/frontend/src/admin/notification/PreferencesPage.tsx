@@ -1,8 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { SwitchField } from '../../components/fields/SwitchField';
 import { NOTIFICATION_TYPES, type NotificationPreference } from './types';
 import { PageHeader, DataState } from '../ui';
+import { AdminBadge, AdminButton, AdminSwitch } from '../ui/arc';
 import { CreditCard, Gift, LockKeyhole, Receipt, Settings } from 'lucide-react';
 import './notifications.css';
 
@@ -91,23 +91,19 @@ export function PreferencesPage() {
         eyebrow="Thông báo"
         title="Tùy chọn nhận tin"
         description="Bật hoặc tắt kênh nhận theo loại thông báo."
-        actions={
-          <span className="t-badge" data-tone="info">
-            Thay đổi được lưu ngay
-          </span>
-        }
+        actions={<AdminBadge tone="info">Thay đổi được lưu ngay</AdminBadge>}
       />
 
       {error ? (
         <div className="ui-error-banner" role="alert">
           {error}
-          <button
+          <AdminButton
+            variant="secondary"
             type="button"
-            className="btn btn-secondary"
             onClick={() => void loadPreferences()}
           >
             Thử lại
-          </button>
+          </AdminButton>
         </div>
       ) : null}
 
@@ -165,29 +161,35 @@ export function PreferencesPage() {
                     aria-label={`Kênh nhận ${typeInfo.label}`}
                   >
                     <div className="ntf-pref-switch">
-                      <SwitchField
+                      <AdminSwitch
                         id={`app-${pref.notificationType}`}
                         label="Ứng dụng"
                         checked={pref.enableApp}
-                        onChange={(v) => updatePreference(pref.notificationType, 'enableApp', v)}
+                        onCheckedChange={(v) =>
+                          updatePreference(pref.notificationType, 'enableApp', v)
+                        }
                         disabled={saving.has(savingKey(pref.notificationType, 'enableApp'))}
                       />
                     </div>
                     <div className="ntf-pref-switch">
-                      <SwitchField
+                      <AdminSwitch
                         id={`web-${pref.notificationType}`}
                         label="Trình duyệt"
                         checked={pref.enableWeb}
-                        onChange={(v) => updatePreference(pref.notificationType, 'enableWeb', v)}
+                        onCheckedChange={(v) =>
+                          updatePreference(pref.notificationType, 'enableWeb', v)
+                        }
                         disabled={saving.has(savingKey(pref.notificationType, 'enableWeb'))}
                       />
                     </div>
                     <div className="ntf-pref-switch">
-                      <SwitchField
+                      <AdminSwitch
                         id={`email-${pref.notificationType}`}
                         label="Email"
                         checked={pref.enableEmail}
-                        onChange={(v) => updatePreference(pref.notificationType, 'enableEmail', v)}
+                        onCheckedChange={(v) =>
+                          updatePreference(pref.notificationType, 'enableEmail', v)
+                        }
                         disabled={saving.has(savingKey(pref.notificationType, 'enableEmail'))}
                       />
                     </div>

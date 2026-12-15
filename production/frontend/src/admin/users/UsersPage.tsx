@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError } from '../../shared/auth';
-import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
+import { AdminButton, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 const USER_PAGE_SIZE = 20;
@@ -638,17 +638,13 @@ export function UsersPage() {
           <p className="page-subtitle">Quản lý tài khoản, trạng thái và quyền truy cập.</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={openCreateUserModal}
-          >
+          <AdminButton variant="primary" type="button" onClick={openCreateUserModal}>
             <UserRoundPlus className="t-ic t-ic-s" aria-hidden="true" /> Thêm người dùng
-          </button>
-          <button className="btn btn-secondary" type="button" onClick={loadUsers} disabled={loading}>
+          </AdminButton>
+          <AdminButton variant="secondary" type="button" onClick={loadUsers} disabled={loading}>
             <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
             {loading ? 'Đang tải…' : 'Làm mới'}
-          </button>
+          </AdminButton>
         </div>
       </div>
 
@@ -697,28 +693,25 @@ export function UsersPage() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn btn-primary" type="button" onClick={openCreateUserModal}>
+            <AdminButton variant="primary" type="button" onClick={openCreateUserModal}>
               <UserRoundPlus className="t-ic t-ic-s" aria-hidden="true" /> Thêm người dùng
-            </button>
-            <button
-              className="btn btn-secondary"
+            </AdminButton>
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={loadUsers}
               disabled={loading}
             >
               <RefreshCw className={`t-ic t-ic-s${loading ? ' t-spin' : ''}`} aria-hidden="true" />
               {loading ? 'Đang tải…' : 'Làm mới'}
-            </button>
+            </AdminButton>
           </div>
         </div>
         <div className="t-filters">
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="users-search">
-              Tìm người dùng
-            </label>
-            <input
+            <AdminTextField
               id="users-search"
-              className="form-input"
+              label="Tìm người dùng"
               type="search"
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
@@ -727,57 +720,47 @@ export function UsersPage() {
             />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="users-status-filter">
-              Trạng thái
-            </label>
-            <select
+            <AdminSelect
               id="users-status-filter"
-              className="form-select"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
+              label="Trạng thái"
+              value={statusFilter || '__all'}
+              onValueChange={(value) => {
+                setStatusFilter(value === '__all' ? '' : value);
                 setPage(1);
               }}
-            >
-              <option value="">Mọi trạng thái</option>
-              {Object.entries(STATUS_META).map(([value, meta]) =>
-                meta ? (
-                  <option key={value} value={value}>
-                    {meta.label}
-                  </option>
-                ) : null
-              )}
-            </select>
+              options={[
+                { value: '__all', label: 'Mọi trạng thái' },
+                ...Object.entries(STATUS_META).flatMap(([value, meta]) =>
+                  meta ? [{ value, label: meta.label }] : []
+                ),
+              ]}
+            />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="users-sort-order">
-              Sắp xếp
-            </label>
-            <select
+            <AdminSelect
               id="users-sort-order"
-              className="form-select"
+              label="Sắp xếp"
               value={`${sortBy}:${descending ? 'desc' : 'asc'}`}
-              onChange={(event) => {
-                const [key, direction] = event.target.value.split(':') as [
-                  UserSortKey,
-                  'asc' | 'desc',
-                ];
+              onValueChange={(value) => {
+                const [key, direction] = value.split(':') as [UserSortKey, 'asc' | 'desc'];
                 setSortBy(key);
                 setDescending(direction === 'desc');
                 setPage(1);
               }}
-            >
-              <option value="created:desc">Ngày tạo: mới nhất</option>
-              <option value="created:asc">Ngày tạo: cũ nhất</option>
-              <option value="name:asc">Tên: A → Z</option>
-              <option value="name:desc">Tên: Z → A</option>
-              <option value="failed:desc">Đăng nhập lỗi: nhiều nhất</option>
-              <option value="lastLogin:desc">Đăng nhập gần nhất</option>
-            </select>
+              options={[
+                { value: 'created:desc', label: 'Ngày tạo: mới nhất' },
+                { value: 'created:asc', label: 'Ngày tạo: cũ nhất' },
+                { value: 'name:asc', label: 'Tên: A → Z' },
+                { value: 'name:desc', label: 'Tên: Z → A' },
+                { value: 'failed:desc', label: 'Đăng nhập lỗi: nhiều nhất' },
+                { value: 'lastLogin:desc', label: 'Đăng nhập gần nhất' },
+              ]}
+            />
           </div>
           <div className="t-fcell t-fcell-act">
-            <button
-              className="btn btn-sm"
+            <AdminButton
+              variant="secondary"
+              size="sm"
               type="button"
               disabled={!searchDraft && !statusFilter}
               onClick={() => {
@@ -788,7 +771,7 @@ export function UsersPage() {
               }}
             >
               Xóa bộ lọc
-            </button>
+            </AdminButton>
           </div>
         </div>
         <div className="t-tbl-wrap">
@@ -823,14 +806,15 @@ export function UsersPage() {
                           ? 'Không tìm thấy người dùng phù hợp'
                           : 'Chưa có người dùng'}
                       </p>
-                      <button
-                        className="btn btn-secondary btn-sm"
+                      <AdminButton
+                        variant="secondary"
+                        size="sm"
                         type="button"
                         onClick={loadUsers}
                       >
                         <RefreshCw className="t-ic t-ic-s" aria-hidden="true" />
                         Làm mới
-                      </button>
+                      </AdminButton>
                     </div>
                   </td>
                 </tr>
@@ -844,14 +828,15 @@ export function UsersPage() {
                     <td data-label="Ngày tạo">{columns[4].render(user)}</td>
                     <td data-label="Thao tác">
                       <div className="ws-user-record-actions">
-                        <button
-                          className="btn btn-secondary ws-user-view-details"
+                        <AdminButton
+                          variant="secondary"
+                          className="ws-user-view-details"
                           type="button"
                           aria-label={`Xem chi tiết ${user.displayName || user.email}`}
                           onClick={() => openActionModal('details', user)}
                         >
                           Xem chi tiết
-                        </button>
+                        </AdminButton>
                         {columns[5].render(user)}
                       </div>
                     </td>
@@ -880,9 +865,9 @@ export function UsersPage() {
         description={selectedUser?.email}
         size="form"
         footer={
-          <button className="btn btn-secondary" type="button" onClick={closeModal}>
+          <AdminButton variant="secondary" type="button" onClick={closeModal}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         {selectedUser && (
@@ -938,23 +923,24 @@ export function UsersPage() {
         size="form"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               type="submit"
               form="users-create-form"
-              className="btn btn-primary"
-              disabled={creatingUser}
+              loading={creatingUser}
             >
               {creatingUser ? 'Đang tạo…' : 'Tạo người dùng'}
-            </button>
+            </AdminButton>
           </>
         }
       >
         <form id="users-create-form" onSubmit={handleCreateUser} autoComplete="off">
           <InlineFeedback error={error} notice={notice} />
-          <InputField
+          <AdminTextField
+            id="user-create-email"
             label="Địa chỉ email"
             type="email"
             value={createEmail}
@@ -962,12 +948,14 @@ export function UsersPage() {
             required
             autoComplete="off"
           />
-          <InputField
+          <AdminTextField
+            id="user-create-display-name"
             label="Tên hiển thị (không bắt buộc)"
             value={createDisplayName}
             onChange={(e) => setCreateDisplayName(e.target.value)}
           />
-          <InputField
+          <AdminTextField
+            id="user-create-password"
             label="Mật khẩu tạm"
             type="password"
             value={createPassword}
@@ -989,24 +977,26 @@ export function UsersPage() {
         size="form"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button type="submit" form="users-edit-form" className="btn btn-primary">
+            </AdminButton>
+            <AdminButton variant="primary" type="submit" form="users-edit-form">
               Lưu thay đổi
-            </button>
+            </AdminButton>
           </>
         }
       >
         <form id="users-edit-form" onSubmit={handleEdit}>
           <InlineFeedback error={error} notice={notice} />
-          <InputField
+          <AdminTextField
+            id="user-edit-display-name"
             label="Tên hiển thị"
             value={editDisplayName}
             onChange={(e) => setEditDisplayName(e.target.value)}
             required
           />
-          <InputField
+          <AdminTextField
+            id="user-edit-email"
             label="Địa chỉ email"
             type="email"
             value={editEmail}
@@ -1026,29 +1016,31 @@ export function UsersPage() {
         initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button
-              data-modal-cancel
+            <AdminButton
+              data-modal-cancel=""
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeModal}
             >
               Hủy
-            </button>
-            <button type="button" className="btn btn-primary" onClick={handleLock}>
+            </AdminButton>
+            <AdminButton variant="primary" type="button" onClick={handleLock}>
               Khóa tài khoản
-            </button>
+            </AdminButton>
           </>
         }
       >
         <InlineFeedback error={error} notice={notice} />
-        <InputField
+        <AdminTextField
+          id="user-lock-minutes"
           label="Thời lượng khóa (phút)"
           type="number"
           value={lockMinutes}
           onChange={(e) => setLockMinutes(Number(e.target.value))}
           min={1}
         />
-        <InputField
+        <AdminTextArea
+          id="user-lock-reason"
           label="Lý do"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -1066,22 +1058,23 @@ export function UsersPage() {
         initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button
-              data-modal-cancel
+            <AdminButton
+              data-modal-cancel=""
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeModal}
             >
               Hủy
-            </button>
-            <button type="button" className="btn btn-danger" onClick={handleBan}>
+            </AdminButton>
+            <AdminButton variant="danger" type="button" onClick={handleBan}>
               Cấm tài khoản
-            </button>
+            </AdminButton>
           </>
         }
       >
         <InlineFeedback error={error} notice={notice} />
-        <InputField
+        <AdminTextArea
+          id="user-ban-reason"
           label="Lý do"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -1099,22 +1092,23 @@ export function UsersPage() {
         initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button
-              data-modal-cancel
+            <AdminButton
+              data-modal-cancel=""
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeModal}
             >
               Hủy
-            </button>
-            <button type="button" className="btn btn-danger" onClick={handleDisable}>
+            </AdminButton>
+            <AdminButton variant="danger" type="button" onClick={handleDisable}>
               Vô hiệu hóa
-            </button>
+            </AdminButton>
           </>
         }
       >
         <InlineFeedback error={error} notice={notice} />
-        <InputField
+        <AdminTextArea
+          id="user-disable-reason"
           label="Lý do"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -1130,9 +1124,9 @@ export function UsersPage() {
         description={selectedUser?.email}
         size="form"
         footer={
-          <button type="button" className="btn btn-secondary" onClick={closeModal}>
+          <AdminButton variant="secondary" type="button" onClick={closeModal}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         <InlineFeedback error={error} notice={notice} />
@@ -1140,21 +1134,19 @@ export function UsersPage() {
         <div style={{ marginBottom: '1.5rem' }}>
           <h4>Vai trò toàn hệ thống</h4>
           <div className="filter-row" style={{ marginBottom: '1rem' }}>
-            <select
-              className="form-select"
-              value={assignRoleId}
-              onChange={(e) => setAssignRoleId(e.target.value)}
-            >
-              <option value="">Chọn vai trò để gán…</option>
-              {allRoles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <button className="btn btn-primary" type="button" onClick={handleAssignRole}>
+            <AdminSelect
+              id="user-assign-role"
+              label="Chọn vai trò để gán"
+              value={assignRoleId || '__none'}
+              onValueChange={(value) => setAssignRoleId(value === '__none' ? '' : value)}
+              options={[
+                { value: '__none', label: 'Chọn vai trò để gán…' },
+                ...allRoles.map((r) => ({ value: r.id, label: r.name })),
+              ]}
+            />
+            <AdminButton variant="primary" type="button" onClick={handleAssignRole}>
               Gán vai trò
-            </button>
+            </AdminButton>
           </div>
 
           <div className="badge-list">
@@ -1179,30 +1171,29 @@ export function UsersPage() {
         <div>
           <h4>Quyền gán riêng</h4>
           <div className="filter-row" style={{ marginBottom: '1rem' }}>
-            <select
-              className="form-select"
-              value={assignPermId}
-              onChange={(e) => setAssignPermId(e.target.value)}
-            >
-              <option value="">Chọn quyền…</option>
-              {allPermissions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.key}
-                </option>
-              ))}
-            </select>
-            <select
-              className="form-select"
-              style={{ width: '120px' }}
+            <AdminSelect
+              id="user-assign-permission"
+              label="Chọn quyền"
+              value={assignPermId || '__none'}
+              onValueChange={(value) => setAssignPermId(value === '__none' ? '' : value)}
+              options={[
+                { value: '__none', label: 'Chọn quyền…' },
+                ...allPermissions.map((p) => ({ value: p.id, label: p.key })),
+              ]}
+            />
+            <AdminSelect
+              id="user-assign-effect"
+              label="Hiệu lực quyền"
               value={assignPermEffect}
-              onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}
-            >
-              <option value="allow">Cho phép</option>
-              <option value="deny">Từ chối</option>
-            </select>
-            <button className="btn btn-primary" type="button" onClick={handleAssignPermission}>
+              onValueChange={(value) => setAssignPermEffect(value as 'allow' | 'deny')}
+              options={[
+                { value: 'allow', label: 'Cho phép' },
+                { value: 'deny', label: 'Từ chối' },
+              ]}
+            />
+            <AdminButton variant="primary" type="button" onClick={handleAssignPermission}>
               Gán quyền
-            </button>
+            </AdminButton>
           </div>
 
           <div className="badge-list">
@@ -1238,8 +1229,9 @@ export function UsersPage() {
               onClickCapture={() => actionTriggerRef.current?.focus()}
               onMouseDown={(event) => event.stopPropagation()}
             >
-              <button
-                className="btn btn-secondary btn-sm"
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1248,9 +1240,10 @@ export function UsersPage() {
                 }}
               >
                 <Pencil className="t-ic t-ic-s" aria-hidden="true" /> Sửa
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
+              </AdminButton>
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1260,10 +1253,11 @@ export function UsersPage() {
                 }}
               >
                 <KeyRound className="t-ic t-ic-s" aria-hidden="true" /> Phân quyền
-              </button>
+              </AdminButton>
               {actionMenu.user.status === 'locked' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1272,10 +1266,11 @@ export function UsersPage() {
                   }}
                 >
                   <ShieldOff className="t-ic t-ic-s" aria-hidden="true" /> Mở khóa
-                </button>
+                </AdminButton>
               ) : (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1284,11 +1279,12 @@ export function UsersPage() {
                   }}
                 >
                   <LockKeyhole className="t-ic t-ic-s" aria-hidden="true" /> Khóa
-                </button>
+                </AdminButton>
               )}
               {actionMenu.user.status === 'banned' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1297,10 +1293,11 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Bỏ cấm
-                </button>
+                </AdminButton>
               ) : (
-                <button
-                  className="btn btn-danger btn-sm"
+                <AdminButton
+                  variant="danger"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1309,11 +1306,12 @@ export function UsersPage() {
                   }}
                 >
                   <Ban className="t-ic t-ic-s" aria-hidden="true" /> Cấm
-                </button>
+                </AdminButton>
               )}
               {actionMenu.user.status === 'disabled' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1322,10 +1320,11 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Kích hoạt
-                </button>
+                </AdminButton>
               ) : (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1334,11 +1333,12 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundX className="t-ic t-ic-s" aria-hidden="true" /> Vô hiệu hóa
-                </button>
+                </AdminButton>
               )}
               {actionMenu.user.emailConfirmed === false && (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1347,10 +1347,11 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Kích hoạt thủ công
-                </button>
+                </AdminButton>
               )}
-              <button
-                className="btn btn-secondary btn-sm"
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1359,7 +1360,7 @@ export function UsersPage() {
                 }}
               >
                 <DoorOpen className="t-ic t-ic-s" aria-hidden="true" /> Thu hồi phiên
-              </button>
+              </AdminButton>
             </div>
           </div>,
           pageRef.current?.closest('.admin-layout') ?? document.body

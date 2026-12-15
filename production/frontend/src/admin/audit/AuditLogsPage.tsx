@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { InputField } from '../../components/fields/InputField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { RefreshCw } from 'lucide-react';
 import { DataState, Modal, PageHeader, Pagination } from '../ui';
+import { AdminButton, AdminTextField } from '../ui/arc';
 
 export interface AuditLogEntryDto {
   id: string;
@@ -118,9 +118,14 @@ export function AuditLogsPage() {
       key: 'metadata',
       header: 'Chi tiết',
       render: (log) => (
-        <button className="btn btn-secondary btn-sm" type="button" onClick={() => setSelected(log)}>
+        <AdminButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          onClick={() => setSelected(log)}
+        >
           Chi tiết
-        </button>
+        </AdminButton>
       ),
     },
   ];
@@ -148,24 +153,24 @@ export function AuditLogsPage() {
               setTargetTypeFilter(targetDraft.trim());
             }}
           >
-            <InputField
+            <AdminTextField
               label="Loại thao tác"
               value={actionDraft}
               onChange={(e) => setActionDraft(e.target.value)}
               placeholder="Ví dụ: user.lock, role.assign"
             />
-            <InputField
+            <AdminTextField
               label="Loại đối tượng"
               value={targetDraft}
               onChange={(e) => setTargetDraft(e.target.value)}
               placeholder="Ví dụ: user, role"
             />
-            <button type="submit" className="btn btn-primary" disabled={loading}>
+            <AdminButton variant="primary" type="submit" loading={loading}>
               Lọc nhật ký
-            </button>
+            </AdminButton>
             {(actionFilter || targetTypeFilter) && (
-              <button
-                className="btn btn-secondary"
+              <AdminButton
+                variant="secondary"
                 type="button"
                 onClick={() => {
                   setActionDraft('');
@@ -176,7 +181,7 @@ export function AuditLogsPage() {
                 }}
               >
                 Xóa bộ lọc
-              </button>
+              </AdminButton>
             )}
           </form>
         </div>
@@ -187,9 +192,9 @@ export function AuditLogsPage() {
           tone="error"
           description={error}
           action={
-            <button className="btn" onClick={() => void loadAuditLogs()}>
+            <AdminButton variant="secondary" type="button" onClick={() => void loadAuditLogs()}>
               Thử lại
-            </button>
+            </AdminButton>
           }
         />
       )}
@@ -199,9 +204,9 @@ export function AuditLogsPage() {
           title="Nhật ký hệ thống"
           subtitle="Mở chi tiết để xem đầy đủ nội dung và dữ liệu đính kèm."
           actions={
-            <button className="btn btn-secondary" onClick={loadAuditLogs}>
+            <AdminButton variant="secondary" type="button" onClick={loadAuditLogs}>
               <RefreshCw className="t-ic t-ic-s" aria-hidden="true" /> Làm mới
-            </button>
+            </AdminButton>
           }
           columns={columns}
           rows={logs}

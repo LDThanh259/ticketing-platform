@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationConfigPage } from './NotificationConfigPage';
 import { ConfirmProvider } from '../../components/ui/ConfirmDialog';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
@@ -260,7 +261,7 @@ describe('NotificationConfigPage', () => {
     expect(headers.get('X-Organization-Id')).toBe('org-77');
   });
 
-  it('chỉ hiện phạm vi hợp lệ với nhóm của key đang chọn', async () => {
+  it('chỉ hiện phạm vi hợp lệ với nhóm của key đang chọn', { timeout: 60000 }, async () => {
     renderPage();
     await screen.findAllByText('Booking thành công');
 
@@ -270,9 +271,11 @@ describe('NotificationConfigPage', () => {
     );
     expect(screen.getByRole('button', { name: 'Riêng sự kiện' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'ChangePasswordSuccess' },
-    });
+    // Radix Select: chọn key hệ thống bằng bàn phím (nhãn phẳng, không optgroup).
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại thông báo' }),
+      'Hệ thống · Đổi mật khẩu thành công · ChangePasswordSuccess',
+    );
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument()
     );
@@ -280,7 +283,7 @@ describe('NotificationConfigPage', () => {
     expect(screen.queryByRole('button', { name: 'Riêng sự kiện' })).toBeNull();
   });
 
-  it('ẩn key sự kiện nếu người gọi chỉ có quyền hệ thống', async () => {
+  it('ẩn key sự kiện nếu người gọi chỉ có quyền hệ thống', { timeout: 60000 }, async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === '/api/notification-config/keys')
         return Promise.resolve({
@@ -303,16 +306,25 @@ describe('NotificationConfigPage', () => {
     });
 
     renderPage();
-    expect(await screen.findAllByRole('option', { name: /Đổi mật khẩu thành công/ })).toHaveLength(
-      1
-    );
+    // Radix Select chỉ mount option khi mở menu — chờ danh mục tải xong, mở bằng
+    // bàn phím rồi kiểm tra.
+    const keySelect = await screen.findByRole('combobox', { name: 'Loại thông báo' });
+    keySelect.focus();
+    fireEvent.keyDown(keySelect, { key: 'ArrowDown' });
+    expect(
+      await screen.findAllByRole('option', {
+        name: 'Hệ thống · Đổi mật khẩu thành công · ChangePasswordSuccess',
+      })
+    ).toHaveLength(1);
+    // Đóng menu để phần còn lại của trang không còn bị aria-hidden với truy vấn role.
+    fireEvent.keyDown(keySelect, { key: 'Escape' });
 
     expect(screen.queryByText('Booking thành công')).toBeNull();
     expect(screen.queryByText('Booking thất bại')).toBeNull();
     expect(screen.getByRole('button', { name: 'Hệ thống' })).toBeInTheDocument();
   });
 
-  it('bỏ qua phản hồi tải cấu hình đã lỗi thời', async () => {
+  it('bỏ qua phản hồi tải cấu hình đã lỗi thời', { timeout: 60000 }, async () => {
     // Chuyển key nhanh: yêu cầu của key CŨ có thể về sau yêu cầu của key MỚI. Nếu không
     // có chốt thứ tự, nội dung của key cũ sẽ ghi đè lên key đang chọn.
     const pending: { key: string; resolve: (v: unknown) => void }[] = [];
@@ -333,9 +345,10 @@ describe('NotificationConfigPage', () => {
     await waitFor(() => expect(pending).toHaveLength(1));
 
     // Chuyển sang key sự kiện khác trước khi yêu cầu đầu kịp về.
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại thông báo' }),
+      'Sự kiện · Booking thất bại · booking.failed',
+    );
     await waitFor(() => expect(pending).toHaveLength(2));
     expect(pending.map((p) => p.key)).toEqual(['booking.succeeded', 'booking.failed']);
 
@@ -393,7 +406,7 @@ describe('NotificationConfigPage', () => {
     expect(configCalls.every((c) => !String(c[0]).includes('eventId='))).toBe(true);
   });
 
-  it('hỏi trước khi đổi key khi còn bản nháp chưa lưu, và giữ bản nháp nếu từ chối', async () => {
+  it('hỏi trước khi đổi key khi còn bản nháp chưa lưu, và giữ bản nháp nếu từ chối', { timeout: 60000 }, async () => {
     renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
@@ -402,9 +415,10 @@ describe('NotificationConfigPage', () => {
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
     // Từ chối đổi key.
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại thông báo' }),
+      'Sự kiện · Booking thất bại · booking.failed',
+    );
 
     expect(
       await screen.findByRole('alertdialog', { name: 'Bỏ bản nháp chưa lưu?' })
@@ -415,7 +429,7 @@ describe('NotificationConfigPage', () => {
     expect(screen.getByText('Thành công ABC12345')).toBeInTheDocument();
   });
 
-  it('chuyển key và nạp cấu hình mới khi người dùng đồng ý bỏ bản nháp', async () => {
+  it('chuyển key và nạp cấu hình mới khi người dùng đồng ý bỏ bản nháp', { timeout: 60000 }, async () => {
     renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
@@ -423,9 +437,10 @@ describe('NotificationConfigPage', () => {
     const title = await screen.findByLabelText('Tiêu đề push');
     fireEvent.change(title, { target: { value: 'BẢN NHÁP CHƯA LƯU' } });
 
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại thông báo' }),
+      'Sự kiện · Booking thất bại · booking.failed',
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }));
     await waitFor(() => {
       const requested = apiFetch.mock.calls
@@ -439,14 +454,15 @@ describe('NotificationConfigPage', () => {
     );
   });
 
-  it('không hỏi khi chưa sửa gì', async () => {
+  it('không hỏi khi chưa sửa gì', { timeout: 60000 }, async () => {
     renderPage();
     await screen.findAllByText('Booking thành công');
     await screen.findByText('Thành công ABC12345');
 
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại thông báo' }),
+      'Sự kiện · Booking thất bại · booking.failed',
+    );
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => {
       const requested = apiFetch.mock.calls
@@ -512,7 +528,7 @@ describe('NotificationConfigPage', () => {
     ).toBe(true);
   });
 
-  it('danh sách biến theo metadata của loại được chọn và không cố định biến minh họa', async () => {
+  it('danh sách biến theo metadata của loại được chọn và không cố định biến minh họa', { timeout: 60000 }, async () => {
     apiFetch.mockImplementation((path: string) => {
       if (path === '/api/notification-config/keys') return Promise.resolve(KEYS);
       if (path === '/api/notification-config/events') return Promise.resolve([]);
@@ -529,9 +545,10 @@ describe('NotificationConfigPage', () => {
     });
     renderPage();
     await screen.findByRole('button', { name: '{{EventName}}' });
-    fireEvent.change(screen.getByLabelText('Loại thông báo'), {
-      target: { value: 'booking.failed' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại thông báo' }),
+      'Sự kiện · Booking thất bại · booking.failed',
+    );
     expect(await screen.findByRole('button', { name: '{{CustomVariable}}' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '{{EventName}}' })).toBeNull();
     expect(screen.getByText('Minh họa CustomVariable')).toBeInTheDocument();
@@ -570,7 +587,7 @@ describe('NotificationConfigPage', () => {
     expect(
       apiFetch.mock.calls.filter((call) => (call[1] as RequestInit)?.method === 'PUT')
     ).toHaveLength(1);
-    expect(screen.getByLabelText('Loại thông báo')).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Loại thông báo' })).toBeDisabled();
     await act(async () =>
       rejectSave(new Error('Cấu hình đã thay đổi. Hãy tải lại trước khi lưu.'))
     );

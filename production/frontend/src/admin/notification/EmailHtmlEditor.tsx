@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Modal } from '../ui';
+import { AdminButton, AdminTextArea } from '../ui/arc';
 import './email-html-editor.css';
 
 const PREVIEW_CSP =
@@ -37,23 +38,24 @@ export function EmailHtmlPreviewButton({
 
   return (
     <>
-      <button
+      <AdminButton
+        variant="secondary"
         type="button"
-        className="btn btn-secondary ntf-html-preview-toggle"
+        className="ntf-html-preview-toggle"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
         {label}
-      </button>
+      </AdminButton>
       <Modal
         open={open}
         onClose={close}
         title={title}
         size="wide"
         footer={
-          <button type="button" className="btn btn-secondary" onClick={close}>
+          <AdminButton variant="secondary" type="button" onClick={close}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         <EmailHtmlPreview html={html} title={`${title}: nội dung`} />
@@ -78,27 +80,22 @@ export function EmailHtmlEditor({
   invalid?: boolean;
 }) {
   return (
-    <div className="form-group">
+    <div>
       <div className="ntf-html-editor-heading">
-        <label className="form-label" htmlFor={id}>
-          {label}
-        </label>
+        <span>{label}</span>
         <EmailHtmlPreviewButton html={value} title={`${label}: bản xem trước`} />
       </div>
-      <textarea
+      <AdminTextArea
         id={id}
-        className="form-input"
+        label={label}
         rows={8}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         spellCheck={false}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? errorId : undefined}
-        aria-label={label}
+        description="Nhập nội dung email bằng HTML. Bản xem trước không gửi email hay tải script."
       />
-      <p className="form-hint">
-        Nhập nội dung email bằng HTML. Bản xem trước không gửi email hay tải script.
-      </p>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataState, Pagination, StatusBadge } from '../ui';
+import { AdminButton, AdminSelect, AdminTextField } from '../ui/arc';
 import OrganizationFormModal from './OrganizationFormModal';
 import '../workspace-identity.css';
 
@@ -139,9 +140,9 @@ export function OrganizationManagementPage() {
           </p>
         </div>
         {canManage && (
-          <button className="btn btn-primary" type="button" onClick={() => setFormTarget(null)}>
+          <AdminButton variant="primary" type="button" onClick={() => setFormTarget(null)}>
             <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức
-          </button>
+          </AdminButton>
         )}
       </div>
 
@@ -185,12 +186,9 @@ export function OrganizationManagementPage() {
         </div>
         <div className="t-filters">
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="organizations-search">
-              Tìm tổ chức
-            </label>
-            <input
+            <AdminTextField
               id="organizations-search"
-              className="form-input"
+              label="Tìm tổ chức"
               type="search"
               placeholder="Tên, tên pháp lý hoặc slug"
               value={query}
@@ -201,49 +199,44 @@ export function OrganizationManagementPage() {
             />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="organizations-status">
-              Trạng thái
-            </label>
-            <select
+            <AdminSelect
               id="organizations-status"
-              className="form-select"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
+              label="Trạng thái"
+              value={statusFilter || '__all'}
+              onValueChange={(value) => {
+                setStatusFilter(value === '__all' ? '' : value);
                 setPage(1);
               }}
-            >
-              <option value="">Mọi trạng thái</option>
-              {[...new Set(orgs.map((org) => String(org.status).toLowerCase()))]
-                .sort()
-                .map((status) => (
-                  <option key={status} value={status}>
-                    {orgStatusMeta(status).label}
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: '__all', label: 'Mọi trạng thái' },
+                ...[...new Set(orgs.map((org) => String(org.status).toLowerCase()))]
+                  .sort()
+                  .map((status) => ({
+                    value: status,
+                    label: orgStatusMeta(status).label,
+                  })),
+              ]}
+            />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="organizations-sort">
-              Sắp xếp
-            </label>
-            <select
+            <AdminSelect
               id="organizations-sort"
-              className="form-select"
+              label="Sắp xếp"
               value={sortDirection}
-              onChange={(event) => {
-                setSortDirection(event.target.value);
+              onValueChange={(value) => {
+                setSortDirection(value);
                 setPage(1);
               }}
-            >
-              <option value="asc">Tên A → Z</option>
-              <option value="desc">Tên Z → A</option>
-            </select>
+              options={[
+                { value: 'asc', label: 'Tên A → Z' },
+                { value: 'desc', label: 'Tên Z → A' },
+              ]}
+            />
           </div>
           {filterActive && (
             <div className="t-fcell t-fcell-act">
-              <button
-                className="btn btn-secondary"
+              <AdminButton
+                variant="secondary"
                 type="button"
                 onClick={() => {
                   setQuery('');
@@ -252,7 +245,7 @@ export function OrganizationManagementPage() {
                 }}
               >
                 Xóa bộ lọc
-              </button>
+              </AdminButton>
             </div>
           )}
         </div>
@@ -269,13 +262,9 @@ export function OrganizationManagementPage() {
             description={error}
             icon={<CircleAlert className="t-ic" aria-hidden="true" />}
             action={
-              <button
-                className="btn btn-secondary btn-sm"
-                type="button"
-                onClick={() => void load()}
-              >
+              <AdminButton variant="secondary" size="sm" type="button" onClick={() => void load()}>
                 Thử lại
-              </button>
+              </AdminButton>
             }
           />
         ) : filteredOrgs.length === 0 ? (
@@ -290,13 +279,14 @@ export function OrganizationManagementPage() {
             icon={<Users className="t-ic" aria-hidden="true" />}
             action={
               canManage && !filterActive ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   onClick={() => setFormTarget(null)}
                 >
                   <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức đầu tiên
-                </button>
+                </AdminButton>
               ) : undefined
             }
           />
@@ -331,16 +321,23 @@ export function OrganizationManagementPage() {
                       {canManage && (
                         <td data-label="Thao tác">
                           <div className="t-panel-actions">
-                            <button
-                              className="btn btn-secondary btn-sm"
+                            <AdminButton
+                              variant="secondary"
+                              size="sm"
+                              type="button"
                               onClick={() => setFormTarget(org)}
                             >
                               <Pencil className="t-ic t-ic-s" aria-hidden="true" /> Sửa
-                            </button>
+                            </AdminButton>
                             {String(org.status).toLowerCase() === 'active' && (
-                              <button className="btn btn-ghost btn-sm" onClick={() => disable(org)}>
+                              <AdminButton
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                onClick={() => disable(org)}
+                              >
                                 <Ban className="t-ic t-ic-s" aria-hidden="true" /> Ngừng
-                              </button>
+                              </AdminButton>
                             )}
                           </div>
                         </td>

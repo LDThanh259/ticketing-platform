@@ -5,6 +5,7 @@ import { useAuth } from '../../shared/auth';
 import { operationError } from '../../shared/operationErrors';
 import { formatCount } from '../catalogLabels';
 import { PageHeader, Pagination } from '../ui';
+import { AdminButton, AdminSelect } from '../ui/arc';
 
 /** Số tài nguyên mỗi trang; dùng chung cho request và cho `pageCount`. */
 const PAGE_SIZE = 25;
@@ -79,47 +80,38 @@ export function MediaAssetsPage() {
         description="Tài nguyên của tổ chức đang chọn. API kiểm tra quyền và phạm vi tổ chức; không có danh sách media toàn hệ thống."
       />
       <div className="flex flex-wrap gap-3">
-        <label className="grid gap-1 text-sm">
-          Module
-          <select
-            className="form-select"
-            value={module}
-            onChange={(e) => {
-              setPage(1);
-              setModule(e.target.value);
-            }}
-          >
-            <option value="">Tất cả</option>
-            {modules.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-sm">
-          Trạng thái
-          <select
-            className="form-select"
-            value={status}
-            onChange={(e) => {
-              setPage(1);
-              setStatus(e.target.value);
-            }}
-          >
-            <option value="">Tất cả</option>
-            {statusOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="btn btn-secondary self-end"
-          disabled={loading}
+        <AdminSelect
+          id="media-module"
+          label="Module"
+          value={module || '__all'}
+          onValueChange={(value) => {
+            setPage(1);
+            setModule(value === '__all' ? '' : value);
+          }}
+          options={[
+            { value: '__all', label: 'Tất cả' },
+            ...modules.map((m) => ({ value: m, label: m })),
+          ]}
+        />
+        <AdminSelect
+          id="media-status"
+          label="Trạng thái"
+          value={status || '__all'}
+          onValueChange={(value) => {
+            setPage(1);
+            setStatus(value === '__all' ? '' : value);
+          }}
+          options={[{ value: '__all', label: 'Tất cả' }, ...statusOptions]}
+        />
+        <AdminButton
+          variant="secondary"
+          type="button"
+          className="self-end"
+          loading={loading}
           onClick={() => void load()}
         >
           Tải lại
-        </button>
+        </AdminButton>
       </div>
       {error && (
         <p role="alert" className="ui-error-banner">

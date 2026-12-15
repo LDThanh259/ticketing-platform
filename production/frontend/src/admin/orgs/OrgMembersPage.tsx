@@ -21,6 +21,7 @@ import {
   setCurrentOrganizationId,
 } from '../../shared/organizationContext';
 import { DataState, PageHeader } from '../ui';
+import { AdminButton, AdminSelect } from '../ui/arc';
 import '../workspace-identity.css';
 import './member-access.css';
 
@@ -52,7 +53,6 @@ const roleLabels: Record<string, string> = {
   customer: 'Khách hàng',
 };
 const roleLabel = (name: string) => roleLabels[name] ?? name;
-const field = 'form-select';
 
 /** id của panel phân quyền; nút "Vai trò và quyền" trỏ vào đây bằng aria-controls. */
 const MEMBER_EDITOR_ID = 'member-access-panel';
@@ -490,10 +490,11 @@ export function OrgMembersPage() {
         }
         actions={
           <>
-            <button
-              className="btn btn-secondary"
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={() => void refresh()}
+              loading={loading}
               disabled={busy}
             >
               <RefreshCw
@@ -501,8 +502,8 @@ export function OrgMembersPage() {
                 aria-hidden="true"
               />
               Làm mới
-            </button>
-            <AppLink className="btn btn-secondary" to="/admin/organizations">
+            </AdminButton>
+            <AppLink className="member-orgs-link" to="/admin/organizations">
               Danh sách tổ chức
             </AppLink>
           </>
@@ -522,25 +523,19 @@ export function OrgMembersPage() {
 
       <div className="t-panel">
         <div className="t-panel-bd">
-          <div className="form-group">
-            <label className="form-label" htmlFor="organization">
-              Tổ chức đang thao tác
-            </label>
-            <select
-              id="organization"
-              className={field}
-              value={orgId}
-              onChange={(event) => updateUrlOrganization(event.target.value)}
-              disabled={loadingOrgs || orgs.length === 0 || busy}
-            >
-              <option value="">Chọn tổ chức...</option>
-              {orgs.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
+          <AdminSelect
+            id="organization"
+            label="Tổ chức đang thao tác"
+            value={orgId || '__none'}
+            onValueChange={(value) =>
+              updateUrlOrganization(value === '__none' ? '' : value)
+            }
+            disabled={loadingOrgs || orgs.length === 0 || busy}
+            options={[
+              { value: '__none', label: 'Chọn tổ chức...' },
+              ...orgs.map((org) => ({ value: org.id, label: org.displayName })),
+            ]}
+          />
           {loadingOrgs && <p role="status">Đang tải tổ chức…</p>}
           {!loadingOrgs && !orgError && orgs.length === 0 && (
             <p className="t-hint">Bạn chưa có quyền truy cập tổ chức nào đang hoạt động.</p>
@@ -558,14 +553,14 @@ export function OrgMembersPage() {
               <div className="t-panel-t">Thêm hoặc thêm lại thành viên</div>
               <div className="t-panel-x">Danh sách ứng viên chỉ tải khi mở chức năng này.</div>
             </div>
-            <button
-              className="btn btn-secondary"
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={() => setAddOpen((open) => !open)}
               aria-expanded={addOpen}
             >
               {addOpen ? 'Đóng' : 'Thêm thành viên'}
-            </button>
+            </AdminButton>
           </div>
           {addOpen && (
             <div className="t-panel-bd">
@@ -575,37 +570,38 @@ export function OrgMembersPage() {
                 </p>
               )}
               <form className="filter-row" onSubmit={addMember}>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="new-member">
-                    Người dùng
-                  </label>
-                  <select
-                    id="new-member"
-                    className="form-select"
-                    value={candidateId}
-                    onChange={(event) => setCandidateId(event.target.value)}
-                    disabled={loadingCandidates || busy}
-                    required
-                  >
-                    <option value="">
-                      {loadingCandidates ? 'Đang tải ứng viên…' : 'Chọn người dùng…'}
-                    </option>
-                    {candidates.map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.displayName || candidate.email || candidate.id}
-                        {candidate.status !== 'active'
+                <AdminSelect
+                  id="new-member"
+                  label="Người dùng"
+                  value={candidateId || '__none'}
+                  onValueChange={(value) =>
+                    setCandidateId(value === '__none' ? '' : value)
+                  }
+                  disabled={loadingCandidates || busy}
+                  options={[
+                    {
+                      value: '__none',
+                      label: loadingCandidates ? 'Đang tải ứng viên…' : 'Chọn người dùng…',
+                    },
+                    ...candidates.map((candidate) => ({
+                      value: candidate.id,
+                      label: `${candidate.displayName || candidate.email || candidate.id}${
+                        candidate.status !== 'active'
                           ? ` — tài khoản ${accountStatusLabel(candidate.status).toLowerCase()}`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  className="btn btn-accent self-end"
-                  disabled={!candidateId || loadingCandidates || busy}
+                          : ''
+                      }`,
+                    })),
+                  ]}
+                />
+                <AdminButton
+                  variant="primary"
+                  type="submit"
+                  className="self-end"
+                  loading={busy}
+                  disabled={!candidateId || loadingCandidates}
                 >
                   {busy ? 'Đang lưu…' : 'Thêm vào tổ chức'}
-                </button>
+                </AdminButton>
               </form>
               {!loadingCandidates && candidates.length === 0 && (
                 <p className="t-hint">Không có ứng viên để thêm vào tổ chức này.</p>
@@ -668,8 +664,9 @@ export function OrgMembersPage() {
                         </div>
                         {/* Hàng của tổ chức trước chỉ để giữ chỗ: không thao tác trên đó. */}
                         {member.status !== 'left' && canManageOrg && !isSelf && (
-                          <button
-                            className="btn btn-secondary btn-sm"
+                          <AdminButton
+                            variant="secondary"
+                            size="sm"
                             type="button"
                             disabled={busy || rowsStale}
                             onClick={() =>
@@ -680,21 +677,23 @@ export function OrgMembersPage() {
                             }
                           >
                             {member.status === 'active' ? 'Tạm đình chỉ' : 'Kích hoạt lại'}
-                          </button>
+                          </AdminButton>
                         )}
                         {member.status !== 'left' && canManageGlobally && !isSelf && (
-                          <button
-                            className="btn btn-danger btn-sm"
+                          <AdminButton
+                            variant="danger"
+                            size="sm"
                             type="button"
                             disabled={busy || rowsStale}
                             onClick={() => void mutateMember(member, 'left')}
                           >
                             Gỡ khỏi tổ chức
-                          </button>
+                          </AdminButton>
                         )}
                         {canManageOrg && member.status === 'active' && (
-                          <button
-                            className="btn btn-secondary btn-sm"
+                          <AdminButton
+                            variant="secondary"
+                            size="sm"
                             type="button"
                             disabled={rowsStale}
                             aria-expanded={selected?.userId === member.userId}
@@ -711,7 +710,7 @@ export function OrgMembersPage() {
                             {selected?.userId === member.userId
                               ? 'Đóng phân quyền'
                               : 'Vai trò và quyền'}
-                          </button>
+                          </AdminButton>
                         )}
                       </div>
                       {isSelf && (
@@ -748,9 +747,10 @@ export function OrgMembersPage() {
               <p>Vai trò và quyền riêng chỉ áp dụng trong tổ chức đang chọn.</p>
               {selectedOrg && <span className="member-access-org">{selectedOrg.displayName}</span>}
             </div>
-            <button
+            <AdminButton
+              variant="ghost"
               type="button"
-              className="btn member-access-close"
+              className="member-access-close"
               aria-label="Đóng phân quyền"
               onClick={() => {
                 setSelected(null);
@@ -758,7 +758,7 @@ export function OrgMembersPage() {
               }}
             >
               <X aria-hidden="true" />
-            </button>
+            </AdminButton>
           </header>
           <div className="member-access-body">
             {(catalogError || assignmentError) && (
@@ -772,13 +772,13 @@ export function OrgMembersPage() {
                 Đang tải quyền thành viên…
               </p>
             ) : assignmentError ? (
-              <button
+              <AdminButton
+                variant="secondary"
                 type="button"
-                className="btn btn-secondary"
                 onClick={() => void loadAssignments(selected)}
               >
                 Thử tải lại quyền
-              </button>
+              </AdminButton>
             ) : (
               <div className="member-access-grid">
                 <section className="member-access-card" aria-labelledby="member-roles-title">
@@ -810,8 +810,10 @@ export function OrgMembersPage() {
                             <strong>{roleLabel(role.roleName)}</strong>
                             <code>{role.roleName}</code>
                           </span>
-                          <button
-                            className="btn member-access-remove"
+                          <AdminButton
+                            variant="ghost"
+                            size="sm"
+                            className="member-access-remove"
                             type="button"
                             disabled={busy}
                             aria-label={`Gỡ vai trò ${roleLabel(role.roleName)}`}
@@ -825,7 +827,7 @@ export function OrgMembersPage() {
                           >
                             <Trash2 aria-hidden="true" />
                             <span>Gỡ</span>
-                          </button>
+                          </AdminButton>
                         </li>
                       ))}
                     </ul>
@@ -835,37 +837,40 @@ export function OrgMembersPage() {
                     aria-label="Gán vai trò"
                     onSubmit={handleRoleSubmit}
                   >
-                    <label className="member-access-label" htmlFor="member-role">
-                      Vai trò tổ chức
-                    </label>
                     <div className="member-access-add-row">
-                      <select
+                      <AdminSelect
                         id="member-role"
-                        name="roleId"
-                        className="form-select"
-                        value={roleId}
-                        onChange={(event) => setRoleId(event.target.value)}
+                        label="Vai trò tổ chức"
+                        value={roleId || '__none'}
+                        onValueChange={(value) =>
+                          setRoleId(value === '__none' ? '' : value)
+                        }
                         disabled={busy || !!catalogError || availableRoles.length === 0}
-                        required
-                      >
-                        <option value="">
-                          {availableRoles.length ? 'Chọn vai trò…' : 'Không còn vai trò để gán'}
-                        </option>
-                        {availableRoles.map((role) => (
-                          <option key={role.id} value={role.id}>
-                            {roleLabel(role.name)}
-                            {roleLabel(role.name) !== role.name ? ` (${role.name})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <button
+                        options={[
+                          {
+                            value: '__none',
+                            label: availableRoles.length
+                              ? 'Chọn vai trò…'
+                              : 'Không còn vai trò để gán',
+                          },
+                          ...availableRoles.map((role) => ({
+                            value: role.id,
+                            label:
+                              roleLabel(role.name) !== role.name
+                                ? `${roleLabel(role.name)} (${role.name})`
+                                : role.name,
+                          })),
+                        ]}
+                      />
+                      <AdminButton
+                        variant="primary"
                         type="submit"
-                        className="btn member-access-submit"
+                        className="member-access-submit"
                         disabled={!roleId || busy || !!catalogError}
                       >
                         <Plus aria-hidden="true" />
                         Gán vai trò
-                      </button>
+                      </AdminButton>
                     </div>
                   </form>
                 </section>
@@ -919,8 +924,10 @@ export function OrgMembersPage() {
                               {permission.effect === 'allow' ? 'Cho phép' : 'Từ chối'}
                             </span>
                           </span>
-                          <button
-                            className="btn member-access-remove"
+                          <AdminButton
+                            variant="ghost"
+                            size="sm"
+                            className="member-access-remove"
                             type="button"
                             disabled={busy}
                             aria-label={`Gỡ quyền ${permission.permissionKey}`}
@@ -934,7 +941,7 @@ export function OrgMembersPage() {
                           >
                             <Trash2 aria-hidden="true" />
                             <span>Gỡ</span>
-                          </button>
+                          </AdminButton>
                         </li>
                       ))}
                     </ul>
@@ -944,29 +951,27 @@ export function OrgMembersPage() {
                     aria-label="Gán quyền riêng"
                     onSubmit={handlePermissionSubmit}
                   >
-                    <label className="member-access-label" htmlFor="member-permission">
-                      Quyền tổ chức
-                    </label>
-                    <select
+                    <AdminSelect
                       id="member-permission"
-                      name="permissionId"
-                      className="form-select"
-                      value={permissionId}
-                      onChange={(event) => setPermissionId(event.target.value)}
+                      label="Quyền tổ chức"
+                      value={permissionId || '__none'}
+                      onValueChange={(value) =>
+                        setPermissionId(value === '__none' ? '' : value)
+                      }
                       disabled={busy || !!catalogError || availablePermissions.length === 0}
-                      required
-                    >
-                      <option value="">
-                        {availablePermissions.length
-                          ? 'Chọn quyền…'
-                          : 'Không còn quyền riêng để gán'}
-                      </option>
-                      {availablePermissions.map((permission) => (
-                        <option key={permission.id} value={permission.id}>
-                          {permission.description || permission.key}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        {
+                          value: '__none',
+                          label: availablePermissions.length
+                            ? 'Chọn quyền…'
+                            : 'Không còn quyền riêng để gán',
+                        },
+                        ...availablePermissions.map((permission) => ({
+                          value: permission.id,
+                          label: permission.description || permission.key,
+                        })),
+                      ]}
+                    />
                     {permissionId && (
                       <p className="member-access-selected-key">
                         <code>
@@ -993,14 +998,15 @@ export function OrgMembersPage() {
                     </fieldset>
                     <div className="member-access-form-footer">
                       <span>Chỉ áp dụng cho thành viên này.</span>
-                      <button
+                      <AdminButton
+                        variant="primary"
                         type="submit"
-                        className="btn member-access-submit"
+                        className="member-access-submit"
                         disabled={!permissionId || busy || !!catalogError}
                       >
                         <Plus aria-hidden="true" />
                         Gán quyền
-                      </button>
+                      </AdminButton>
                     </div>
                   </form>
                 </section>

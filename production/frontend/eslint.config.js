@@ -9,7 +9,14 @@ const compat = new FlatCompat({
   allConfig: js.configs.all,
 });
 
-export default compat.config({
+export default [
+  {
+    // Mã Arc (uiarc.dev) là code vendored từ registry: dùng disable-comment
+    // theo tên rule của bản ESLint mới hơn. Bỏ qua lint thư mục này; code
+    // của dự án (kể cả wrapper trong admin/ui) vẫn lint bình thường.
+    ignores: ['src/components/arc/**'],
+  },
+  ...compat.config({
   root: true,
   parser: '@typescript-eslint/parser',
   plugins: ['@typescript-eslint', 'react', 'react-hooks'],
@@ -42,4 +49,5 @@ export default compat.config({
     'react-hooks/rules-of-hooks': 'error',
     'react-hooks/exhaustive-deps': 'error',
   },
-});
+  }),
+];

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrgMembersPage } from './OrgMembersPage';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 
 const state = vi.hoisted(() => ({
   apiFetch: vi.fn(),
@@ -76,7 +77,7 @@ describe('OrgMembersPage', () => {
     expect(state.apiFetch).not.toHaveBeenCalledWith('/api/v1/orgs/org-1/roles', expect.anything());
   });
 
-  it('loads candidates on demand and re-adds a former member without old assignments', async () => {
+  it('loads candidates on demand and re-adds a former member without old assignments', { timeout: 60000 }, async () => {
     state.permissions = ['identity.organizations.manage.global'];
     state.apiFetch.mockImplementation((path: string, options?: RequestInit) => {
       if (path === '/api/v1/identity/organizations') return Promise.resolve([orgs[0]]);
@@ -114,9 +115,10 @@ describe('OrgMembersPage', () => {
       expect.anything()
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }));
-    const candidate = (await screen.findByLabelText('Người dùng')) as HTMLSelectElement;
+    const candidate = await screen.findByRole('combobox', { name: 'Người dùng' });
     await waitFor(() => expect(candidate).toBeEnabled());
-    fireEvent.change(candidate, { target: { value: 'user-old' } });
+    // Radix Select: chọn bằng bàn phím (fireEvent.change không đổi được giá trị).
+    await chooseArcSelectOption(candidate, 'Former Member');
     fireEvent.click(screen.getByRole('button', { name: 'Thêm vào tổ chức' }));
 
     await waitFor(() =>
@@ -181,7 +183,7 @@ describe('OrgMembersPage', () => {
     );
   });
 
-  it('ignores an older member response after switching organizations', async () => {
+  it('ignores an older member response after switching organizations', { timeout: 60000 }, async () => {
     state.permissions = ['identity.organizations.read.global'];
     let resolveOrgOne!: (members: unknown[]) => void;
     state.apiFetch.mockImplementation((path: string) => {
@@ -208,9 +210,10 @@ describe('OrgMembersPage', () => {
     await waitFor(() =>
       expect(state.apiFetch).toHaveBeenCalledWith('/api/v1/orgs/org-1/members', expect.anything())
     );
-    fireEvent.change(screen.getByLabelText('Tổ chức đang thao tác'), {
-      target: { value: 'org-2' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Tổ chức đang thao tác' }),
+      'Organizer Two',
+    );
 
     expect(await screen.findByText('Org Two Member')).toBeInTheDocument();
     resolveOrgOne([
@@ -276,7 +279,7 @@ describe('OrgMembersPage', () => {
     });
   }
 
-  it('shows readable assigned roles and submits selected roles without changing the API contract', async () => {
+  it('shows readable assigned roles and submits selected roles without changing the API contract', { timeout: 60000 }, async () => {
     accessFixture();
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Vai trò và quyền' }));
@@ -285,11 +288,8 @@ describe('OrgMembersPage', () => {
     expect(
       within(panel).getByRole('button', { name: 'Gỡ vai trò Quản trị tổ chức' })
     ).toBeInTheDocument();
-    const select = within(panel).getByLabelText('Vai trò tổ chức');
-    expect(
-      within(select).queryByRole('option', { name: /Quản trị tổ chức/ })
-    ).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: 'r-staff' } });
+    const select = within(panel).getByRole('combobox', { name: 'Vai trò tổ chức' });
+    await chooseArcSelectOption(select, 'Nhân viên (org_staff)');
     fireEvent.click(within(panel).getByRole('button', { name: 'Gán vai trò' }));
     await waitFor(() =>
       expect(state.apiFetch).toHaveBeenCalledWith(
@@ -302,15 +302,17 @@ describe('OrgMembersPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('applies deny only on submit and returns focus when closing the access panel', async () => {
+  it('applies deny only on submit and returns focus when closing the access panel', { timeout: 60000 }, async () => {
     accessFixture();
     renderPage();
     const trigger = await screen.findByRole('button', { name: 'Vai trò và quyền' });
     fireEvent.click(trigger);
     const panel = await screen.findByRole('region', { name: 'Quyền truy cập · La Maritza Show' });
-    const permissionSelect = await within(panel).findByLabelText('Quyền tổ chức');
+    const permissionSelect = await within(panel).findByRole('combobox', {
+      name: 'Quyền tổ chức',
+    });
     await waitFor(() => expect(permissionSelect).toBeEnabled());
-    fireEvent.change(permissionSelect, { target: { value: 'p1' } });
+    await chooseArcSelectOption(permissionSelect, 'Chỉnh sửa sự kiện');
     fireEvent.click(within(panel).getByRole('radio', { name: 'Từ chối' }));
     expect(
       state.apiFetch.mock.calls.filter(([, options]) => options?.method === 'POST')

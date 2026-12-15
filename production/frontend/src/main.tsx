@@ -11,6 +11,7 @@ import './tailwind.css';
 import './assets/css/App.css';
 import './assets/css/MiniCalendar.css';
 import './styles.css';
+import './components/arc/foundation.css';
 import './shared/tokens.css';
 import './components/ticketbox/ticketbox.css';
 import './home/home.css';
