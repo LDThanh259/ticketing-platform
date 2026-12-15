@@ -76,7 +76,7 @@ class WorkflowGateTests(unittest.TestCase):
     def test_frontend_only_all_backend_jobs_skip_in_both_workflows(self):
         for workflow in (self.ci, self.pr):
             needs = self.results()
-            for name in ("build-backend", "catalog-postgres", "outbox-postgres", "api-postgres", "migrate-foundation"):
+            for name in ("build-backend", "backend-full-postgres", "migrate-foundation"):
                 with self.subTest(job=name):
                     self.assertFalse(evaluate(condition(workflow[name]), needs))
             frontend = "build-frontend" if "build-frontend" in workflow else "frontend-checks"
@@ -101,8 +101,8 @@ class WorkflowGateTests(unittest.TestCase):
         self.assertIn("scripts/smoke-frontend.py", standalone)
 
     def test_integration_never_runs_after_selected_job_failure_cancellation_or_skip(self):
-        names = ["build-backend", "backend-full-postgres", "catalog-postgres", "outbox-postgres",
-                 "api-postgres", "migrate-foundation", "build-frontend", "security-scans", "changes"]
+        names = ["build-backend", "backend-full-postgres", "migrate-foundation",
+                 "build-frontend", "security-scans", "changes"]
         for name in names:
             for status in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=name, status=status):
@@ -219,6 +219,30 @@ class WorkflowGateTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", self.ci["publish-images"])
         self.assertIn("cancel-in-progress: false", self.ci["deploy-vps-compose"])
 
+    def test_backend_suites_run_once_without_duplicate_jobs_or_split_cache(self):
+        # backend-full-postgres builds the solution once and runs every suite
+        # with Postgres/Redis/RabbitMQ; the old catalog/outbox/api jobs (and
+        # the migration subset inside migrate-foundation) re-ran the same
+        # suites. Guard against those duplicates, dangling references and a
+        # return to split NuGet caches / Windows runners coming back.
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for removed in ("catalog-postgres", "outbox-postgres", "api-postgres",
+                        "cache-scope", "windows-latest"):
+            self.assertNotIn(removed, ci)
+        self.assertIn("runs-on: ubuntu-latest", self.ci["build-backend"])
+        # Every test suite step must run the whole set exactly once: no
+        # -Project/-Filter subsets elsewhere in the workflow.
+        for job in ("build-backend", "backend-full-postgres", "migrate-foundation"):
+            self.assertNotIn("-Filter", self.ci[job])
+        self.assertIn("scripts/test.ps1 -NoBuild\n", self.ci["backend-full-postgres"])
+        self.assertIn("./scripts/test.ps1 -NoBuild -Project @(", self.ci["build-backend"])
+        # The @(...) array literal is PowerShell syntax: dropping shell: pwsh
+        # makes bash fail with "syntax error near unexpected token `('".
+        self.assertIn("Run DB-independent backend suites\n        shell: pwsh\n",
+                      self.ci["build-backend"])
+        action = (ROOT / ".github/actions/setup-dotnet/action.yml").read_text(encoding="utf-8")
+        self.assertNotIn("cache-scope", action)
+
     def run_pr_gate(self, needs):
         code = self.pr["lightweight-smoke"].split("        run: |\n", 1)[1]
         return subprocess.run([sys.executable, "-c", textwrap.dedent(code)],
@@ -231,8 +255,8 @@ class WorkflowGateTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
 
     def test_pr_aggregate_fails_when_a_selected_job_does_not_succeed(self):
-        selected = ["changes", "build-backend", "catalog-postgres", "outbox-postgres",
-                    "api-postgres", "migrate-foundation", "build-frontend", "verify-frontend"]
+        selected = ["changes", "build-backend", "backend-full-postgres", "migrate-foundation",
+                    "build-frontend", "verify-frontend"]
         for name in selected:
             for status in ("failure", "cancelled", "skipped"):
                 with self.subTest(job=name, status=status):

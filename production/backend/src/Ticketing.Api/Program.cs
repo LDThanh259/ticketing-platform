@@ -539,6 +539,7 @@ public class Program
         // "actor:anon:{ip}", tức chỉ còn một chiều IP — đúng như mong muốn.
         app.UseRateLimiter();
 
+        app.UseMiddleware<TicketboxImportMiddleware>();
         app.UseAuthorization();
 
         // Swagger UI — chỉ bật ở môi trường Development bằng mặc định; có thể ép

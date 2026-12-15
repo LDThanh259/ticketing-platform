@@ -4,9 +4,6 @@ inputs:
   dotnet-version:
     description: Exact SDK version used by the job.
     required: true
-  cache-scope:
-    description: Separate solution and focused project caches so a partial restore does not populate the solution cache.
-    default: solution
 runs:
   using: composite
   steps:
@@ -19,6 +16,6 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/.nuget/packages
-        key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ inputs.dotnet-version }}-${{ inputs.cache-scope }}-${{ hashFiles('production/**/*.csproj', '**/Directory.Build.props', '**/Directory.Build.targets', '**/Directory.Packages.props', '**/NuGet.Config', '**/nuget.config', 'global.json') }}
+        key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ inputs.dotnet-version }}-${{ hashFiles('production/**/*.csproj', '**/Directory.Build.props', '**/Directory.Build.targets', '**/Directory.Packages.props', '**/NuGet.Config', '**/nuget.config', 'global.json') }}
         restore-keys: |
-          nuget-${{ runner.os }}-${{ runner.arch }}-${{ inputs.dotnet-version }}-${{ inputs.cache-scope }}-
+          nuget-${{ runner.os }}-${{ runner.arch }}-${{ inputs.dotnet-version }}-

@@ -23,7 +23,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(45, keys.Count); // 15 identity + 7 finance + 2 ticketing + 3 media + 12 catalog + 3 admission + 3 notification
+        Assert.Equal(46, keys.Count); // 15 identity + 7 finance + 2 ticketing + 3 media + 13 catalog + 3 admission + 3 notification
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org", "identity.users.create.global",
@@ -41,7 +41,7 @@ public class SeedCatalogTests
                      "catalog.events.publish", "catalog.events.cancel",
                      "catalog.events.read.own", "catalog.shows.manage",
                      "catalog.tickettypes.manage",
-                     "catalog.events.read.admin", "catalog.events.approve.global",
+                     "catalog.ticketbox.import.admin", "catalog.events.read.admin", "catalog.events.approve.global",
                      // Organizer Center: quyền đọc PII người tham dự và quyền đọc báo cáo —
                      // tách khỏi catalog.events.read.own vì nhạy cảm khác nhau.
                      "catalog.events.attendees.read", "catalog.events.attendees.email.read", "catalog.events.reports.read",
@@ -220,12 +220,12 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        // 15 identity + 7 finance + 2 ticketing + 3 media + 12 catalog + 3 admission + 3 notification = 45
-        Assert.Equal(45, store.Permissions.Count);
+        // 15 identity + 7 finance + 2 ticketing + 3 media + 13 catalog + 3 admission + 3 notification = 46
+        Assert.Equal(46, store.Permissions.Count);
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 21 + support 3 + organizer 14 + org_owner 10 + org_admin 5 + org_staff 1 = 54
+        // admin 22 + support 3 + organizer 14 + org_owner 10 + org_admin 5 + org_staff 1 = 55
         // (notification: admin nhận 2 mã global, organizer/org_owner nhận 1 mã org-scoped)
-        Assert.Equal(54, store.RolePermissions.Values.Sum(set => set.Count));
+        Assert.Equal(55, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

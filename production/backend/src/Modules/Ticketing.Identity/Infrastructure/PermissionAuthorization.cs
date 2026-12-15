@@ -38,6 +38,12 @@ public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService
 
         var orgId = OrganizationContext.TryRead(httpContext);
 
+        if (httpContext.Features.Get<TicketboxImportOwner>() is { } owner)
+        {
+            if (orgId != owner.OrganizationId) return;
+            userId = owner.UserId;
+        }
+
         if (await decisions.HasPermissionAsync(userId, permission, orgId))
         {
             context.Succeed(requirement);

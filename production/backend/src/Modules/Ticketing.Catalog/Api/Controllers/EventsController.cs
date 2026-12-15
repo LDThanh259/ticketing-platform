@@ -328,6 +328,9 @@ public class EventsController : ControllerBase
         var organizationId = OrganizationContext.TryRead(HttpContext);
         if (organizationId is null) return Forbid();
 
+        if (HttpContext.Features.Get<TicketboxImportOwner>() is not null &&
+            request.ExternalSource?.Provider != "ticketbox.vn") return Forbid();
+
         var command = new CreateEventCommand(
             request.Title, request.Description, ResolveCategorySlugs(request.CategorySlugs, request.Category ?? request.CategorySlug),
             request.Mode, request.VenueId, request.BannerMediaId,

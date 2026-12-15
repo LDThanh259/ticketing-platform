@@ -50,6 +50,8 @@ public class MediaController : ControllerBase
     public async Task<ActionResult<ApiResponse<MediaAssetResponse>>> UploadDirect(
         [FromForm] DirectUploadRequest request)
     {
+        if (HttpContext.Features.Get<Ticketing.Infrastructure.Auth.TicketboxImportOwner>() is not null &&
+            (request.OwnerModule != "Catalog" || request.OwnerEntityId is not null)) return Forbid();
         if (request.File is null || request.File.Length == 0)
         {
             return BadRequest(ApiResponse<MediaAssetResponse>.Fail(

@@ -78,6 +78,7 @@ public static class SeedCatalog
             "Read revenue/attendance reports of own events."),
         new SeedPermission("catalog.shows.manage", "catalog", "organization", "Create/manage shows of own events."),
         new SeedPermission("catalog.tickettypes.manage", "catalog", "organization", "Create/manage ticket types of own shows."),
+        new SeedPermission("catalog.ticketbox.import.admin", "catalog", "global", "Import Ticketbox events for active organization owners."),
         new SeedPermission("catalog.events.read.admin", "catalog", "global", "Read any event (admin review)."),
         new SeedPermission("catalog.events.approve.global", "catalog", "global", "Approve/reject any event (manual review)."),
 
@@ -126,6 +127,7 @@ public static class SeedCatalog
                 "identity.audit.read.global",
                 "media.assets.read.global",
                 "catalog.events.read.admin",
+                "catalog.ticketbox.import.admin",
                 "catalog.events.approve.global",
                 "notification.templates.system.manage",
                 "notification.templates.event-defaults.manage",

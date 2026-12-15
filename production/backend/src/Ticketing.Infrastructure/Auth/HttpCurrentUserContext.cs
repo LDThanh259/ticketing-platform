@@ -4,6 +4,8 @@ using Ticketing.Core.Abstractions;
 
 namespace Ticketing.Infrastructure.Auth;
 
+public sealed record TicketboxImportOwner(Guid UserId, Guid OrganizationId);
+
 public sealed class HttpCurrentUserContext : ICurrentUserContext
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
@@ -17,6 +19,8 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
     {
         get
         {
+            if (_httpContextAccessor.HttpContext?.Features.Get<TicketboxImportOwner>() is { } owner)
+                return owner.UserId;
             var user = _httpContextAccessor.HttpContext?.User;
             var sub = user?.FindFirst("sub")?.Value
                       ?? user?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
