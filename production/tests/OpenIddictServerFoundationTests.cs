@@ -114,7 +114,14 @@ public sealed class OpenIddictServerFoundationTests : IClassFixture<WebApplicati
     {
         var descriptors = Program.BuildOpenIddictApplicationDescriptors(Config([]));
 
-        Assert.Equal(2, descriptors.Select(x => x.ClientId).Distinct().Count());
+        Assert.Equal(3, descriptors.Select(x => x.ClientId).Distinct().Count());
+        var cli = Assert.Single(descriptors, x => x.ClientId == "ticketbox-pipeline");
+        Assert.Equal(OpenIddictConstants.ClientTypes.Public, cli.ClientType);
+        Assert.Null(cli.ClientSecret);
+        Assert.Equal(new Uri("http://127.0.0.1:48763/callback"), Assert.Single(cli.RedirectUris));
+        Assert.Contains(OpenIddictConstants.Requirements.Features.ProofKeyForCodeExchange, cli.Requirements);
+        Assert.DoesNotContain(OpenIddictConstants.Permissions.GrantTypes.RefreshToken, cli.Permissions);
+        Assert.DoesNotContain(OpenIddictConstants.Permissions.GrantTypes.ClientCredentials, cli.Permissions);
 
         var bff = Assert.Single(descriptors, x => x.ClientId == "ticketing-bff");
         Assert.Contains(OpenIddictConstants.Requirements.Features.ProofKeyForCodeExchange, bff.Requirements);

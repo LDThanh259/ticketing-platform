@@ -29,6 +29,40 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
     }
 
     [Fact]
+    public async Task PipelineLogin_RequiresConsent_AndAllowsAdminDashboard()
+    {
+        var (_, cookie, userId) = await LoginAccountWithMfaAsync(_factory, "cli@example.test", "P@ssw0rd!");
+        await SeedAdminPermissionAsync(_factory, userId, "catalog.events.read.admin");
+        using var browser = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        const string callback = "http://127.0.0.1:48763/callback";
+        var verifier = Pkce.CreateVerifier();
+        var url = "/connect/authorize?client_id=ticketbox-pipeline&redirect_uri=" + Uri.EscapeDataString(callback)
+            + "&response_type=code&scope=ticketing-api&state=cli&code_challenge="
+            + Pkce.CreateChallenge(verifier) + "&code_challenge_method=S256";
+        var anonymous = await browser.GetAsync(url);
+        Assert.Contains("/auth?redirect=" + Uri.EscapeDataString(url), anonymous.Headers.Location!.ToString());
+        browser.DefaultRequestHeaders.Add("Cookie", cookie);
+        var html = await browser.GetStringAsync(url);
+        var confirm = WebUtility.HtmlDecode(html.Split("href=\"")[1].Split('"')[0]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.GetAsync(confirm + "x")).StatusCode);
+        var redirect = await browser.GetAsync(confirm);
+        Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
+        var query = System.Web.HttpUtility.ParseQueryString(redirect.Headers.Location!.Query);
+        Assert.Equal("cli", query["state"]);
+        using var cli = _factory.CreateClient();
+        var token = await cli.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string,string>
+        {
+            ["client_id"] = "ticketbox-pipeline", ["grant_type"] = "authorization_code",
+            ["redirect_uri"] = callback, ["code_verifier"] = verifier, ["code"] = query["code"]!
+        }));
+        token.EnsureSuccessStatusCode();
+        var data = await token.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(data.TryGetProperty("refresh_token", out _));
+        cli.DefaultRequestHeaders.Authorization = new("Bearer", data.GetProperty("access_token").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await cli.GetAsync("/api/catalog/imports/dashboard")).StatusCode);
+    }
+
+    [Fact]
     public async Task MfaLogin_FlowTo_OpenIddict_And_BffSession_AllowsAdminEndpoint()
     {
         var factory = _factory;

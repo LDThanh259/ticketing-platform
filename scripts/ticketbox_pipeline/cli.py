@@ -27,6 +27,10 @@ def output(data):
 def parser():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = cli.add_subparsers(dest="command", required=True)
+    for name, help_text in (("login", "Authorize in the browser (Windows)"),
+                            ("logout", "Remove the local browser login")):
+        auth = commands.add_parser(name, help=help_text, allow_abbrev=False)
+        auth.add_argument("--target", required=True, choices=("local", "staging", "production"))
     commands.add_parser("crawl", help="Run the existing crawler (crawl --help for options)")
     scheduler.add_options(commands.add_parser("schedule", allow_abbrev=False,
                                             help="Run a recurring Ticketbox import job"))
@@ -136,10 +140,14 @@ def main(argv=None):
     if argv and argv[0] == "crawl":
         return subprocess.call([sys.executable, str(HERE.parent / "crawl_ticketbox.py"), *argv[1:]])
     if argv and argv[0] not in ("-h", "--help") and argv[0] not in (
-            "validate", "run", "schedule", "preview", "apply", "resume", "verify"):
+            "login", "logout", "validate", "run", "schedule", "preview", "apply", "resume", "verify"):
         argv.insert(0, "validate")  # P0 positional form
     args = cli.parse_args(argv)
     try:
+        if args.command in ("login", "logout"):
+            from .oauth import authenticate
+            output(authenticate(args.target, args.command))
+            return 0
         if args.command == "validate":
             report = validate(read(args.bundle), read(args.policy), args.workspace or args.bundle.parent)
             output(report)

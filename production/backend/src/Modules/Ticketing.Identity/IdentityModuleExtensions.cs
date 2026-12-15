@@ -435,6 +435,12 @@ public static class IdentityModuleExtensions
             return OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
         }
 
+        // The local server issues encrypted access tokens. Only its validation
+        // handler can decrypt a compact JWE and authenticate its issuer.
+        if (authorization?.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) == true
+            && authorization.Count(c => c == '.') == 4)
+            return OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
+
         var issuer = TryReadIssuer(authorization);
         return SameIssuer(issuer, openIddictIssuer)
             ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme

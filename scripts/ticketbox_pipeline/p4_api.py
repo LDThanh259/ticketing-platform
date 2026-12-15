@@ -48,6 +48,7 @@ class Api:
         self.host, self.port = url.hostname, url.port
         self.xsrf = None
         self.owners = {}
+        self.login_token = None
 
     def bind(self, org, owner):
         require(str(UUID(org)) == org and str(UUID(owner)) == owner, "Invalid organization binding")
@@ -59,10 +60,13 @@ class Api:
     def call(self, path, body=None, org=None, *, public=False, optional=False, content_type=None):
         headers = {"Accept": "application/json"}
         if not public:
-            token = os.environ.get("TICKETBOX_ADMIN_TOKEN")
+            token = self.login_token or os.environ.get("TICKETBOX_ADMIN_TOKEN")
             if org:
                 headers["X-Organization-Id"] = org
                 token = os.environ.get("TICKETBOX_OWNER_" + UUID(self.owners[org]).hex.upper(), token)
+            if not token:
+                from .oauth import cached_token
+                token = cached_token(self.origin)
             require(token and token.isascii() and not any(c.isspace() for c in token),
                     "Missing or invalid API bearer token")
             headers["Authorization"] = "Bearer " + token
