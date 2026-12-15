@@ -4,7 +4,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataState, Pagination, StatusBadge } from '../ui';
-import { AdminButton } from '../ui/arc';
+import { AdminButton, AdminSelect } from '../ui/arc';
 import OrganizationFormModal from './OrganizationFormModal';
 import '../workspace-identity.css';
 
@@ -202,44 +202,39 @@ export function OrganizationManagementPage() {
             />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="organizations-status">
-              Trạng thái
-            </label>
-            <select
+            <AdminSelect
               id="organizations-status"
-              className="form-select"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
+              label="Trạng thái"
+              value={statusFilter || '__all'}
+              onValueChange={(value) => {
+                setStatusFilter(value === '__all' ? '' : value);
                 setPage(1);
               }}
-            >
-              <option value="">Mọi trạng thái</option>
-              {[...new Set(orgs.map((org) => String(org.status).toLowerCase()))]
-                .sort()
-                .map((status) => (
-                  <option key={status} value={status}>
-                    {orgStatusMeta(status).label}
-                  </option>
-                ))}
-            </select>
+              options={[
+                { value: '__all', label: 'Mọi trạng thái' },
+                ...[...new Set(orgs.map((org) => String(org.status).toLowerCase()))]
+                  .sort()
+                  .map((status) => ({
+                    value: status,
+                    label: orgStatusMeta(status).label,
+                  })),
+              ]}
+            />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="organizations-sort">
-              Sắp xếp
-            </label>
-            <select
+            <AdminSelect
               id="organizations-sort"
-              className="form-select"
+              label="Sắp xếp"
               value={sortDirection}
-              onChange={(event) => {
-                setSortDirection(event.target.value);
+              onValueChange={(value) => {
+                setSortDirection(value);
                 setPage(1);
               }}
-            >
-              <option value="asc">Tên A → Z</option>
-              <option value="desc">Tên Z → A</option>
-            </select>
+              options={[
+                { value: 'asc', label: 'Tên A → Z' },
+                { value: 'desc', label: 'Tên Z → A' },
+              ]}
+            />
           </div>
           {filterActive && (
             <div className="t-fcell t-fcell-act">

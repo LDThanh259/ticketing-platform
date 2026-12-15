@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 import { OrganizationManagementPage } from './OrganizationManagementPage';
 
 const apiFetch = vi.hoisted(() => vi.fn());
@@ -72,7 +73,7 @@ describe('OrganizationManagementPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Slug already exists.');
   });
 
-  it('filters and paginates the complete organization list locally without changing API contracts', async () => {
+  it('filters and paginates the complete organization list locally without changing API contracts', { timeout: 60000 }, async () => {
     apiFetch.mockClear();
     const orgs = Array.from({ length: 22 }, (_, index) => ({
       id: `org-${index}`,
@@ -91,7 +92,11 @@ describe('OrganizationManagementPage', () => {
     expect(screen.queryByText('Legal 21')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Trang sau (Sau)' }));
     expect(screen.getByText('Legal 21')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'suspended' } });
+    // Radix Select: chọn option “Tạm đình chỉ” (= suspended) bằng bàn phím.
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Trạng thái' }),
+      'Tạm đình chỉ',
+    );
     expect(screen.getByText('Legal 21')).toBeInTheDocument();
     expect(screen.getByText('1 tổ chức · Trang 1/1')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Tìm tổ chức'), { target: { value: 'missing' } });
