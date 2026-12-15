@@ -10,6 +10,7 @@ import {
 } from '../../shared/ticketboxImportsApi';
 import { eventStatusLabel, formatDateTime } from '../catalogLabels';
 import { DataState, KpiCard, KpiRow, Modal, PageHeader, Pagination, StatusBadge } from '../ui';
+import { AdminButton, AdminSelect, AdminTextField } from '../ui/arc';
 import './ticketbox-imports.css';
 
 const sourceLabels = {
@@ -86,16 +87,16 @@ function Detail({
       description={'Ticketbox #' + event.sourceId + ' · ' + eventStatusLabel(event.eventStatus)}
       footer={
         <>
-          <button
+          <AdminButton
+            variant="secondary"
             type="button"
-            className="btn btn-secondary"
             onClick={() => downloadReport(event, rows, data.checkedAt)}
           >
             <Download size={16} aria-hidden="true" />
             Tải báo cáo JSON
-          </button>
+          </AdminButton>
           <AppLink
-            className="btn btn-primary"
+            className="ti-detail-link"
             to={'/admin/event-review?eventId=' + encodeURIComponent(event.eventId)}
           >
             Mở sự kiện <ArrowUpRight size={16} aria-hidden="true" />
@@ -264,9 +265,9 @@ export default function TicketboxImportsPage() {
         eyebrow="Vận hành"
         description="Theo dõi tiến độ nhập và kiểm tra tồn kho sau khi xuất bản."
         actions={
-          <button className="btn btn-secondary" type="button" disabled={loading} onClick={reload}>
+          <AdminButton variant="secondary" type="button" loading={loading} onClick={reload}>
             <RefreshCw size={16} aria-hidden="true" /> Làm mới
-          </button>
+          </AdminButton>
         }
       />
       <KpiRow>
@@ -299,62 +300,52 @@ export default function TicketboxImportsPage() {
         }}
       >
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="ti-query">
-            Tìm kiếm
-          </label>
           <span className="ti-search">
-            <input
-              className="form-input"
-              type="search"
+            <AdminTextField
               id="ti-query"
+              label="Tìm kiếm"
+              type="search"
               value={query}
               maxLength={300}
               placeholder="Tên, mã Ticketbox hoặc BTC"
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="submit" className="btn btn-primary" aria-label="Tìm sự kiện">
+            <AdminButton variant="primary" type="submit" aria-label="Tìm sự kiện">
               <Search size={16} aria-hidden="true" />
-            </button>
+            </AdminButton>
           </span>
         </div>
-        <label className="t-fcell">
-          <span className="t-lab">Đợt nhập</span>
-          <select
-            className="form-input"
-            value={dataset}
-            onChange={(e) => change('datasetId', e.target.value)}
-          >
-            <option value="">Tất cả đợt nhập</option>
-            {dataset && !data?.batches.some((b) => b.datasetId === dataset) && (
-              <option value={dataset}>{dataset}</option>
-            )}
-            {data?.batches.map((b) => (
-              <option key={b.datasetId} value={b.datasetId}>
-                {b.datasetId} ({b.count})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="t-fcell">
-          <span className="t-lab">Trạng thái</span>
-          <select
-            className="form-input"
-            value={status}
-            onChange={(e) => change('status', e.target.value)}
-          >
-            <option value="">Tất cả trạng thái</option>
-            {Object.entries(sourceLabels).map(([key, label]) => (
-              <option value={key} key={key}>
-                {label}
-              </option>
-            ))}
-            <option value="pending">Chờ duyệt</option>
-            <option value="published">Đã xuất bản</option>
-          </select>
-        </label>
-        <button type="button" className="btn btn-secondary" onClick={clear}>
+        <AdminSelect
+          id="ti-dataset"
+          label="Đợt nhập"
+          value={dataset || '__all'}
+          onValueChange={(value) => change('datasetId', value === '__all' ? '' : value)}
+          options={[
+            { value: '__all', label: 'Tất cả đợt nhập' },
+            ...(dataset && !data?.batches.some((b) => b.datasetId === dataset)
+              ? [{ value: dataset, label: dataset }]
+              : []),
+            ...(data?.batches.map((b) => ({
+              value: b.datasetId,
+              label: `${b.datasetId} (${b.count})`,
+            })) ?? []),
+          ]}
+        />
+        <AdminSelect
+          id="ti-status"
+          label="Trạng thái"
+          value={status || '__all'}
+          onValueChange={(value) => change('status', value === '__all' ? '' : value)}
+          options={[
+            { value: '__all', label: 'Tất cả trạng thái' },
+            ...Object.entries(sourceLabels).map(([key, label]) => ({ value: key, label })),
+            { value: 'pending', label: 'Chờ duyệt' },
+            { value: 'published', label: 'Đã xuất bản' },
+          ]}
+        />
+        <AdminButton variant="secondary" type="button" onClick={clear}>
           Xóa lọc
-        </button>
+        </AdminButton>
       </form>
       <div className="t-panel" aria-busy={loading}>
         {loading ? (
@@ -364,9 +355,9 @@ export default function TicketboxImportsPage() {
             tone="error"
             title="Không tải được đợt nhập"
             action={
-              <button type="button" className="btn btn-secondary" onClick={reload}>
+              <AdminButton variant="secondary" type="button" onClick={reload}>
                 Thử lại
-              </button>
+              </AdminButton>
             }
           />
         ) : !data.items.length ? (
@@ -437,14 +428,14 @@ export default function TicketboxImportsPage() {
                         <InventoryStatus event={event} rows={rowsFor(event, data)} />
                       </td>
                       <td>
-                        <button
-                          className="btn btn-secondary"
+                        <AdminButton
+                          variant="secondary"
                           type="button"
                           aria-label={'Xem ' + event.title}
                           onClick={() => setDetail(event)}
                         >
                           Xem
-                        </button>
+                        </AdminButton>
                       </td>
                     </tr>
                   ))}

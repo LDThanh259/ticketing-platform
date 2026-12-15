@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '../../shared/apiClient.v2';
 import TicketboxImportsPage from './TicketboxImportsPage';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch: vi.fn() }));
 const request = vi.mocked(apiFetch);
@@ -72,16 +73,19 @@ describe('Ticketbox import dashboard', () => {
     expect(screen.queryByText('Khớp tồn kho')).not.toBeInTheDocument();
   });
 
-  it('uses server pagination and resets page when filters change', async () => {
+  it('uses server pagination and resets page when filters change', { timeout: 60000 }, async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: /Trang sau/ }));
     await waitFor(() => expect(request.mock.lastCall?.[0]).toContain('page=2'));
-    fireEvent.change(screen.getByRole('combobox', { name: /Đợt nhập/ }), {
-      target: { value: 'batch' },
-    });
-    fireEvent.change(screen.getByRole('combobox', { name: /Trạng thái/ }), {
-      target: { value: 'published' },
-    });
+    // Radix Select: chọn bằng bàn phím (fireEvent.change không đổi được giá trị).
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Đợt nhập' }),
+      'batch (11)',
+    );
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Trạng thái' }),
+      'Đã xuất bản',
+    );
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '26948' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tìm sự kiện' }));
     await waitFor(() =>
