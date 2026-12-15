@@ -18,8 +18,16 @@ if (typeof HTMLElement !== 'undefined') {
   HTMLElement.prototype.releasePointerCapture ??= () => {};
   HTMLElement.prototype.scrollIntoView ??= () => {};
 }
-// Radix Popper đã tự guard khi thiếu ResizeObserver trong jsdom (useSize bỏ qua quan sát),
-// nên không polyfill RO ở đây — bản tự chế khiến vòng lặp đo kích thước không bao giờ dừng.
+// Radix Checkbox (BubbleInput qua use-size) tham chiếu ResizeObserver trực tiếp nên
+// cần polyfill tối thiểu trong jsdom. Bản không gọi callback quan sát — đủ cho test
+// tương tác click/đóng-mở, tránh vòng lặp đo kích thước tự chế gây treo teardown.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

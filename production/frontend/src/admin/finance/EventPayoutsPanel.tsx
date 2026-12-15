@@ -14,10 +14,9 @@ import { formatMinor } from '../../shared/money';
 import { operationError } from '../../shared/operationErrors';
 import { useAuth } from '../../shared/auth';
 import { Modal } from '../ui';
+import { AdminButton, AdminCheckbox, AdminTextField } from '../ui/arc';
 import type { components, operations } from '../../shared/api.generated';
 
-const field = 'payout-input';
-const button = 'payout-button';
 const labels: Record<string, string> = {
   Calculated: 'Chờ đối soát',
   Reconciled: 'Đã đối soát',
@@ -191,12 +190,9 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
             setListRefresh((value) => value + 1);
           }}
         >
-          <label htmlFor="payout-event-search" className="sr-only">
-            Tìm theo tên hoặc mã sự kiện
-          </label>
-          <input
+          <AdminTextField
             id="payout-event-search"
-            className={field}
+            label="Tìm theo tên hoặc mã sự kiện"
             type="search"
             placeholder="Tên hoặc mã sự kiện…"
             maxLength={100}
@@ -204,9 +200,14 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
             disabled={working}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <button className={button} aria-label="Tìm sự kiện" disabled={working || listLoading}>
+          <AdminButton
+            variant="secondary"
+            type="submit"
+            aria-label="Tìm sự kiện"
+            disabled={working || listLoading}
+          >
             <Search size={18} aria-hidden="true" />
-          </button>
+          </AdminButton>
         </form>
         {listError && (
           <p role="alert" className="ui-error-banner">
@@ -275,25 +276,27 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                 </>
               )}
               <nav className="payout-pagination" aria-label="Phân trang sự kiện">
-                <button
-                  className={button}
+                <AdminButton
+                  variant="secondary"
+                  type="button"
                   aria-label="Trang sự kiện trước"
                   disabled={listPage <= 1 || working}
                   onClick={() => setListPage(listPage - 1)}
                 >
                   <ChevronLeft size={16} aria-hidden="true" />
-                </button>
+                </AdminButton>
                 <span>
                   {listPage} / {Math.max(1, Math.ceil(events.total / 10))}
                 </span>
-                <button
-                  className={button}
+                <AdminButton
+                  variant="secondary"
+                  type="button"
                   aria-label="Trang sự kiện sau"
                   disabled={listPage * 10 >= events.total || working}
                   onClick={() => setListPage(listPage + 1)}
                 >
                   <ChevronRight size={16} aria-hidden="true" />
-                </button>
+                </AdminButton>
               </nav>
             </>
           )
@@ -308,14 +311,15 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
         {error && !selection && (
           <div className="ui-error-banner">
             <p role="alert">{error}</p>
-            <button
+            <AdminButton
+              variant="secondary"
+              className="mt-3"
               type="button"
-              className={button + ' mt-3'}
               disabled={working}
               onClick={() => void load()}
             >
               Tải lại khoản chi trả
-            </button>
+            </AdminButton>
           </div>
         )}
         {loading && (
@@ -343,9 +347,14 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                 <h2>{data.title}</h2>
                 <p className="payout-subtitle">{data.totalOrders} đơn có phát sinh thanh toán</p>
               </div>
-              <button className={button} disabled={working || loading} onClick={() => void load()}>
+              <AdminButton
+                variant="secondary"
+                type="button"
+                disabled={working || loading}
+                onClick={() => void load()}
+              >
                 <RefreshCw size={16} aria-hidden="true" /> Làm mới
-              </button>
+              </AdminButton>
             </header>
             {data.blockedReason && (
               <div role="alert" className="ui-error-banner">
@@ -391,14 +400,15 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                     <strong className="payout-stage-money">{money(group.amountMinor)}</strong>
                     <div className="payout-stage-action">
                       {group.canTransition && actions[group.status] ? (
-                        <button
-                          className={group === nextGroup ? 'payout-primary' : button}
+                        <AdminButton
+                          variant={group === nextGroup ? 'primary' : 'secondary'}
+                          type="button"
                           disabled={working || !!selection}
                           onClick={() => chooseAction(group)}
                         >
                           {actions[group.status].label}
                           <ArrowRight size={16} aria-hidden="true" />
-                        </button>
+                        </AdminButton>
                       ) : (
                         <span className="payout-stage-hint">
                           {group.status === 'PayoutConfirmed' && group.orderCount > 0
@@ -430,14 +440,15 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                     {error && (
                       <div className="ui-error-banner">
                         <p role="alert">{error}</p>
-                        <button
-                          className={button + ' mt-3'}
+                        <AdminButton
+                          variant="secondary"
+                          className="mt-3"
                           type="button"
                           disabled={working}
                           onClick={() => void load()}
                         >
                           Tải lại khoản chi trả
-                        </button>
+                        </AdminButton>
                       </div>
                     )}
                     <p className="payout-confirm-event">{data.title}</p>
@@ -446,59 +457,52 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                       <strong>{money(selection.group.amountMinor)}</strong>
                     </div>
                     {selection.group.status === 'PayoutScheduled' ? (
-                      <label className="payout-reference">
-                        Mã giao dịch / chứng từ chi trả{' '}
-                        <span className="text-muted">(bắt buộc)</span>
-                        <input
-                          className={field}
-                          required
-                          maxLength={200}
-                          disabled={working}
-                          value={reference}
-                          placeholder="Nhập mã giao dịch ngân hàng hoặc chứng từ"
-                          aria-describedby="payout-reference-hint"
-                          onChange={(e) => setReference(e.target.value)}
-                        />
-                        <span id="payout-reference-hint" className="payout-subtitle">
-                          Mã này sẽ được lưu cho toàn bộ đơn trong lần chi trả.
-                        </span>
-                      </label>
+                      <AdminTextField
+                        id="payout-reference"
+                        label="Mã giao dịch / chứng từ chi trả (bắt buộc)"
+                        description="Mã này sẽ được lưu cho toàn bộ đơn trong lần chi trả."
+                        required
+                        maxLength={200}
+                        disabled={working}
+                        value={reference}
+                        placeholder="Nhập mã giao dịch ngân hàng hoặc chứng từ"
+                        onChange={(e) => setReference(e.target.value)}
+                      />
                     ) : (
                       <p className="payout-subtitle">
                         Bước này cập nhật trạng thái xử lý; chưa ghi nhận đã chuyển tiền cho ban tổ
                         chức.
                       </p>
                     )}
-                    <label className="payout-check">
-                      <input
-                        type="checkbox"
-                        required
-                        checked={confirmed}
-                        disabled={working}
-                        onChange={(e) => setConfirmed(e.target.checked)}
-                      />
-                      <span>Tôi đã đối chiếu số đơn, tổng tiền và chứng từ cho đúng sự kiện.</span>
-                    </label>
+                    <AdminCheckbox
+                      id="payout-confirm-checkbox"
+                      label="Tôi đã đối chiếu số đơn, tổng tiền và chứng từ cho đúng sự kiện."
+                      required
+                      checked={confirmed}
+                      disabled={working}
+                      onCheckedChange={(checked) => setConfirmed(checked === true)}
+                    />
                     <div className="payout-confirm-actions">
-                      <button
-                        className={button}
+                      <AdminButton
+                        variant="secondary"
                         type="button"
                         disabled={working}
                         onClick={cancelAction}
-                        data-cancel-payout
+                        data-cancel-payout=""
                       >
                         Hủy thao tác
-                      </button>
-                      <button
-                        className="payout-primary"
+                      </AdminButton>
+                      <AdminButton
+                        variant="primary"
+                        type="submit"
+                        loading={working}
                         disabled={
-                          working ||
                           !confirmed ||
                           (selection.group.status === 'PayoutScheduled' && !reference.trim())
                         }
                       >
                         {working ? 'Đang xử lý…' : actions[selection.group.status].label}
-                      </button>
+                      </AdminButton>
                     </div>
                   </form>
                 </Modal>
@@ -606,8 +610,9 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                       ' đơn'}
                 </span>
                 <div>
-                  <button
-                    className={button}
+                  <AdminButton
+                    variant="secondary"
+                    type="button"
                     aria-label="Trang đơn trước"
                     disabled={detailPage <= 1 || working}
                     onClick={() =>
@@ -615,9 +620,10 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                     }
                   >
                     <ChevronLeft size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    className={button}
+                  </AdminButton>
+                  <AdminButton
+                    variant="secondary"
+                    type="button"
                     aria-label="Trang đơn sau"
                     disabled={detailPage * 25 >= data.orders.total || working}
                     onClick={() =>
@@ -625,7 +631,7 @@ export function EventPayoutsPanel({ onBusyChange }: { onBusyChange: (value: bool
                     }
                   >
                     <ChevronRight size={16} aria-hidden="true" />
-                  </button>
+                  </AdminButton>
                 </div>
               </nav>
             </section>
