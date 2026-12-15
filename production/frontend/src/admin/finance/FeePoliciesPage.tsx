@@ -3,6 +3,7 @@ import { ApiError } from '../../shared/apiTypes';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { formatCount } from '../catalogLabels';
 import { DataState, Modal, PageHeader, StatusBadge } from '../ui';
+import { AdminButton, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import './finance-workspace.css';
 
 const API = '/api/admin/fee-policies';
@@ -85,10 +86,6 @@ const blankDraft = (): Draft => ({
   refundFeeRules: {},
   changeNote: '',
 });
-
-const fieldClass =
-  'mt-1 min-h-11 w-full rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
-const labelClass = 'block text-sm font-semibold text-ink';
 
 export function FeePoliciesPage() {
   const [pendingChange, setPendingChange] = useState<
@@ -301,9 +298,9 @@ export function FeePoliciesPage() {
         title="Chính sách phí"
         description="Phiên bản đã xuất bản không thể sửa. Chỉ chính sách còn hiệu lực và hỗ trợ tiền tệ của đơn mới được dùng khi thanh toán."
         actions={
-          <button type="button" className="btn btn-primary min-h-11" onClick={startNew}>
+          <AdminButton variant="primary" type="button" onClick={startNew}>
             Tạo bản nháp
-          </button>
+          </AdminButton>
         }
       />
 
@@ -321,17 +318,17 @@ export function FeePoliciesPage() {
         size="sm"
         footer={
           <>
-            <button
+            <AdminButton
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
-              data-keep-fee-draft
+              data-keep-fee-draft=""
               onClick={() => setPendingChange(null)}
             >
               Tiếp tục soạn
-            </button>
-            <button type="button" className="btn btn-danger" onClick={discardDraft}>
+            </AdminButton>
+            <AdminButton variant="danger" type="button" onClick={discardDraft}>
               Bỏ thay đổi
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -348,23 +345,23 @@ export function FeePoliciesPage() {
         size="sm"
         footer={
           <>
-            <button
+            <AdminButton
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
-              data-cancel-fee-publish
+              data-cancel-fee-publish=""
               disabled={saving}
               onClick={() => setPublishOpen(false)}
             >
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               type="button"
-              className="btn btn-primary"
-              disabled={saving}
+              loading={saving}
               onClick={() => void publish()}
             >
               {saving ? 'Đang xuất bản…' : 'Xác nhận xuất bản'}
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -394,9 +391,13 @@ export function FeePoliciesPage() {
               tone="error"
               description="Không tải được lịch sử phiên bản."
               action={
-                <button type="button" className="btn btn-secondary" onClick={() => void load()}>
+                <AdminButton
+                  variant="secondary"
+                  type="button"
+                  onClick={() => void load()}
+                >
                   Thử lại
-                </button>
+                </AdminButton>
               }
             />
           ) : policies.length === 0 ? (
@@ -455,32 +456,29 @@ export function FeePoliciesPage() {
             </div>
             {selected && policies.length > 1 && (
               <div className="fee-compare-controls flex flex-wrap items-center gap-2">
-                <label htmlFor="fee-compare" className="sr-only">
-                  So sánh với phiên bản
-                </label>
-                <select
+                <AdminSelect
                   id="fee-compare"
-                  className="min-h-10 rounded-lg border border-border bg-base px-2 text-sm text-ink"
-                  value={compareId}
-                  onChange={(event) => setCompareId(event.target.value)}
-                >
-                  <option value="">So sánh với…</option>
-                  {policies
-                    .filter((policy) => policy.id !== selected.id)
-                    .map((policy) => (
-                      <option key={policy.id} value={policy.id}>
-                        v{policy.version}
-                      </option>
-                    ))}
-                </select>
-                <button
+                  label="So sánh với phiên bản"
+                  value={compareId || '__none'}
+                  onValueChange={(value) => setCompareId(value === '__none' ? '' : value)}
+                  options={[
+                    { value: '__none', label: 'So sánh với…' },
+                    ...policies
+                      .filter((policy) => policy.id !== selected.id)
+                      .map((policy) => ({
+                        value: policy.id,
+                        label: `v${policy.version}`,
+                      })),
+                  ]}
+                />
+                <AdminButton
+                  variant="secondary"
                   type="button"
-                  className="btn btn-secondary min-h-10"
                   disabled={!compareId}
                   onClick={() => void compare()}
                 >
                   So sánh
-                </button>
+                </AdminButton>
               </div>
             )}
           </div>
@@ -492,124 +490,96 @@ export function FeePoliciesPage() {
               <fieldset disabled={!editing || saving} className="space-y-4">
                 <legend className="sr-only">Thông số bản nháp</legend>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className={labelClass}>
-                    Hiệu lực từ (UTC)
-                    <input
-                      className={fieldClass}
-                      type="datetime-local"
-                      value={draft.effectiveFrom}
-                      onChange={(event) => update('effectiveFrom', event.target.value)}
-                      required
-                    />
-                  </label>
-                  <label className={labelClass}>
-                    Loại phí
-                    <select
-                      className={fieldClass}
-                      value={draft.feeType}
-                      onChange={(event) => update('feeType', event.target.value)}
-                    >
-                      <option value="">Chọn loại phí</option>
-                      <option value="Percentage">Tỷ lệ phần trăm</option>
-                      <option value="FixedPerOrder">Cố định theo đơn</option>
-                      <option value="Combined">Kết hợp</option>
-                    </select>
-                  </label>
+                  <AdminTextField
+                    id="fee-effective-from"
+                    label="Hiệu lực từ (UTC)"
+                    type="datetime-local"
+                    value={draft.effectiveFrom}
+                    onChange={(event) => update('effectiveFrom', event.target.value)}
+                    required
+                  />
+                  <AdminSelect
+                    id="fee-type"
+                    label="Loại phí"
+                    value={draft.feeType || '__none'}
+                    onValueChange={(value) =>
+                      update('feeType', value === '__none' ? '' : value)
+                    }
+                    options={[
+                      { value: '__none', label: 'Chọn loại phí' },
+                      { value: 'Percentage', label: 'Tỷ lệ phần trăm' },
+                      { value: 'FixedPerOrder', label: 'Cố định theo đơn' },
+                      { value: 'Combined', label: 'Kết hợp' },
+                    ]}
+                  />
                   {(draft.feeType === 'Percentage' || draft.feeType === 'Combined') && (
-                    <label className={labelClass}>
-                      Tỷ lệ (%)
-                      <input
-                        className={fieldClass}
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="any"
-                        value={draft.percentageRate}
-                        onChange={(event) => update('percentageRate', event.target.value)}
-                        aria-invalid={invalid || undefined}
-                      />
-                    </label>
+                    <AdminTextField
+                      id="fee-percentage-rate"
+                      label="Tỷ lệ (%)"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="any"
+                      value={draft.percentageRate}
+                      onChange={(event) => update('percentageRate', event.target.value)}
+                      aria-invalid={invalid || undefined}
+                    />
                   )}
                   {(draft.feeType === 'FixedPerOrder' || draft.feeType === 'Combined') && (
-                    <label className={labelClass}>
-                      Phí cố định (đơn vị nhỏ)
-                      <input
-                        className={fieldClass}
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={draft.fixedPerOrderMinor}
-                        onChange={(event) => update('fixedPerOrderMinor', event.target.value)}
-                        aria-invalid={invalid || undefined}
-                      />
-                    </label>
+                    <AdminTextField
+                      id="fee-fixed-per-order"
+                      label="Phí cố định (đơn vị nhỏ)"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={draft.fixedPerOrderMinor}
+                      onChange={(event) => update('fixedPerOrderMinor', event.target.value)}
+                      aria-invalid={invalid || undefined}
+                    />
                   )}
-                  <label className={labelClass}>
-                    Phí tối thiểu (đơn vị nhỏ)
-                    <input
-                      className={fieldClass}
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={draft.minimumFeeMinor}
-                      onChange={(event) => update('minimumFeeMinor', event.target.value)}
-                      aria-invalid={invalid || undefined}
-                    />
-                  </label>
-                  <label className={labelClass}>
-                    Phí tối đa (đơn vị nhỏ)
-                    <input
-                      className={fieldClass}
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={draft.maximumFeeMinor}
-                      onChange={(event) => update('maximumFeeMinor', event.target.value)}
-                      aria-invalid={invalid || undefined}
-                    />
-                  </label>
-                  <div>
-                    <label className={labelClass} htmlFor="fee-currencies">
-                      Tiền tệ áp dụng
-                    </label>
-                    <input
-                      id="fee-currencies"
-                      className={fieldClass}
-                      value={draft.supportedCurrencies}
-                      onChange={(event) => update('supportedCurrencies', event.target.value)}
-                      placeholder="Nhập mã tiền tệ, phân tách bằng dấu phẩy"
-                      aria-invalid={currencyError ? true : invalid || undefined}
-                      aria-describedby={
-                        currencyError ? 'fee-currency-hint fee-currency-error' : 'fee-currency-hint'
-                      }
-                    />
-                    {currencyError && (
-                      <p
-                        id="fee-currency-error"
-                        className="mt-1 text-xs font-semibold text-[color:var(--t-cancel)]"
-                        role="alert"
-                      >
-                        {currencyError}
-                      </p>
-                    )}
-                  </div>
-                  <label className={labelClass}>
-                    Làm tròn
-                    <select
-                      className={fieldClass}
-                      value={draft.roundingMode}
-                      onChange={(event) =>
-                        update('roundingMode', event.target.value as Draft['roundingMode'])
-                      }
-                    >
-                      <option value="HalfUp">Làm tròn lên (0.5 → 1)</option>
-                      <option value="ToEven">Làm tròn chẵn</option>
-                    </select>
-                  </label>
+                  <AdminTextField
+                    id="fee-minimum"
+                    label="Phí tối thiểu (đơn vị nhỏ)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={draft.minimumFeeMinor}
+                    onChange={(event) => update('minimumFeeMinor', event.target.value)}
+                    aria-invalid={invalid || undefined}
+                  />
+                  <AdminTextField
+                    id="fee-maximum"
+                    label="Phí tối đa (đơn vị nhỏ)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={draft.maximumFeeMinor}
+                    onChange={(event) => update('maximumFeeMinor', event.target.value)}
+                    aria-invalid={invalid || undefined}
+                  />
+                  <AdminTextField
+                    id="fee-currencies"
+                    label="Tiền tệ áp dụng"
+                    description={CURRENCY_HINT}
+                    error={currencyError || undefined}
+                    value={draft.supportedCurrencies}
+                    onChange={(event) => update('supportedCurrencies', event.target.value)}
+                    placeholder="Nhập mã tiền tệ, phân tách bằng dấu phẩy"
+                    aria-invalid={currencyError ? true : invalid || undefined}
+                  />
+                  <AdminSelect
+                    id="fee-rounding"
+                    label="Làm tròn"
+                    value={draft.roundingMode}
+                    onValueChange={(value) =>
+                      update('roundingMode', value as Draft['roundingMode'])
+                    }
+                    options={[
+                      { value: 'HalfUp', label: 'Làm tròn lên (0.5 → 1)' },
+                      { value: 'ToEven', label: 'Làm tròn chẵn' },
+                    ]}
+                  />
                 </div>
-                <p id="fee-currency-hint" className="-mt-2 text-xs text-muted">
-                  {CURRENCY_HINT}
-                </p>
 
                 <fieldset className="rounded-lg border border-border p-3">
                   <legend className="px-1 text-sm font-semibold text-ink">VAT trên phí</legend>
@@ -634,10 +604,10 @@ export function FeePoliciesPage() {
                     </label>
                   </div>
                   {draft.vatEnabled === true && (
-                    <label className={`${labelClass} mt-3 max-w-xs`}>
-                      Tỷ lệ VAT (%)
-                      <input
-                        className={fieldClass}
+                    <div className="mt-3 max-w-xs">
+                      <AdminTextField
+                        id="fee-vat-rate"
+                        label="Tỷ lệ VAT (%)"
                         type="number"
                         min="0"
                         max="100"
@@ -645,7 +615,7 @@ export function FeePoliciesPage() {
                         value={draft.vatRate}
                         onChange={(event) => update('vatRate', event.target.value)}
                       />
-                    </label>
+                    </div>
                   )}
                 </fieldset>
 
@@ -689,15 +659,13 @@ export function FeePoliciesPage() {
                     Chọn rõ từng lý do; chính sách chưa đủ quy tắc sẽ không được xuất bản.
                   </p>
                 </fieldset>
-                <label className={labelClass}>
-                  Ghi chú thay đổi
-                  <textarea
-                    className={`${fieldClass} min-h-20`}
-                    maxLength={1000}
-                    value={draft.changeNote}
-                    onChange={(event) => update('changeNote', event.target.value)}
-                  />
-                </label>
+                <AdminTextArea
+                  id="fee-change-note"
+                  label="Ghi chú thay đổi"
+                  maxLength={1000}
+                  value={draft.changeNote}
+                  onChange={(event) => update('changeNote', event.target.value)}
+                />
               </fieldset>
 
               {validation && (
@@ -721,29 +689,30 @@ export function FeePoliciesPage() {
                 </div>
               )}
               <div className="fee-form-actions flex flex-wrap gap-2">
-                <button
+                <AdminButton
+                  variant="primary"
                   type="submit"
-                  className="btn btn-primary min-h-11"
-                  disabled={!editing || saving}
+                  loading={saving}
+                  disabled={!editing}
                 >
                   {saving ? 'Đang lưu…' : 'Lưu bản nháp'}
-                </button>
-                <button
+                </AdminButton>
+                <AdminButton
+                  variant="secondary"
                   type="button"
-                  className="btn btn-secondary min-h-11"
                   disabled={!selectedId || dirty || saving || !editing}
                   onClick={() => void validate()}
                 >
                   Kiểm tra chính sách
-                </button>
-                <button
+                </AdminButton>
+                <AdminButton
+                  variant="secondary"
                   type="button"
-                  className="btn btn-secondary min-h-11"
                   disabled={!validation?.valid || dirty || saving || !selectedId || !editing}
                   onClick={() => setPublishOpen(true)}
                 >
                   Xuất bản
-                </button>
+                </AdminButton>
               </div>
             </form>
           )}
