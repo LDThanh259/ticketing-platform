@@ -1,0 +1,140 @@
+.ti-page,
+.ti-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-layout .ti-page .ti-filters {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.6fr) minmax(150px, 1fr) minmax(145px, 0.9fr) auto;
+  align-items: end;
+  gap: 14px;
+}
+.ti-page .ti-filters .t-fcell,
+.ti-page .ti-filters .form-input {
+  width: 100%;
+  min-width: 0;
+}
+.ti-search,
+.ti-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ti-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ti-heading h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ti-muted,
+.ti-detail dt,
+.ti-detail p,
+.ti-table small {
+  color: var(--t-muted);
+  font-size: 13px;
+}
+.ti-error {
+  color: var(--t-cancel);
+  font-weight: 600;
+}
+.ti-detail {
+  display: grid;
+  gap: 14px;
+}
+.ti-detail dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  background: var(--t-raise);
+  border-radius: 8px;
+  padding: 16px;
+}
+.ti-detail dd {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ti-pagination {
+  padding: 16px;
+}
+.ti-table small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.admin-layout .t-tbl.ti-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+.admin-layout .t-tbl.ti-table :is(td, th) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.admin-layout .ti-page > .t-panel .ti-table th:first-child {
+  width: 29%;
+}
+.admin-layout .ti-page > .t-panel .ti-table th:nth-child(2) {
+  width: 18%;
+}
+.admin-layout .ti-page > .t-panel .ti-table th:last-child {
+  width: 104px;
+}
+.ti-page .t-tbl-wrap,
+.ti-detail .t-tbl-wrap {
+  container-type: inline-size;
+}
+@media (max-width: 1110px) {
+  .admin-layout .ti-page .ti-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .admin-layout .ti-page .ti-filters,
+  .ti-detail dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 840px) {
+  .admin-layout .t-tbl.ti-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .admin-layout .t-tbl.ti-table,
+  .admin-layout .t-tbl.ti-table tbody,
+  .admin-layout .t-tbl.ti-table tr {
+    display: block;
+  }
+  .admin-layout .t-tbl.ti-table tr {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--t-rule);
+  }
+  .admin-layout .t-tbl.ti-table td {
+    display: block;
+    padding: 6px 0;
+    border: none;
+    height: auto;
+  }
+  .admin-layout .t-tbl.ti-table td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    text-align: right;
+  }
+  .admin-layout .t-tbl.ti-table td[data-label]::before {
+    content: attr(data-label);
+    text-align: left;
+    color: var(--t-muted);
+    min-width: 74px;
+  }
+  .admin-layout .t-tbl.ti-table td button {
+    width: 100%;
+  }
+}

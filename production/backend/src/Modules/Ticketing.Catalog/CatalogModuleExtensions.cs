@@ -60,6 +60,9 @@ public static class CatalogModuleExtensions
 
         // Application — command handlers
         services.AddScoped<CreateEventCommandHandler>();
+        services.AddScoped<ImportSourcesService>();
+        services.AddScoped<Ticketing.Catalog.Application.Queries.ImportInventoryQuery>();
+        services.AddScoped<Ticketing.Catalog.Application.Queries.ImportDashboardQuery>();
         services.AddScoped<UpdateEventCommandHandler>();
         services.AddScoped<SubmitEventCommandHandler>();
         services.AddScoped<IObjectDuplicator, EventObjectDuplicator>();

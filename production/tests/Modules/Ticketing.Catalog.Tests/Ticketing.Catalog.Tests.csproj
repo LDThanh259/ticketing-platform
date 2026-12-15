@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="**\*.cs" />
+    <Compile Include="Application\ImportSourceTests.cs" />
     <Compile Include="Application\CatalogFlowIntegrationTests.cs" />
     <Compile Include="Infrastructure\TicketSectionLinkConcurrencyTests.cs" />
     <Compile Include="Infrastructure\ShowStatusWorkerTests.cs" />
@@ -41,6 +42,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\backend\src\Modules\Ticketing.Catalog\Ticketing.Catalog.csproj" />
+    <ProjectReference Include="..\..\..\backend\src\Modules\Ticketing.Inventory\Ticketing.Inventory.csproj" />
     <ProjectReference Include="..\..\..\backend\src\Modules\Ticketing.MapDefinition\Ticketing.MapDefinition.csproj" />
   </ItemGroup>
 </Project>

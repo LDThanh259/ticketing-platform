@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "source",
+    "mode",
+    "currency",
+    "exchangeRateVndPerUsd",
+    "limit",
+    "environment",
+    "onlyNewEvents",
+    "requireOfflineMaps",
+    "requireInventoryVerification",
+    "autoApprove",
+    "proposalOnly",
+    "preferredDistribution"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "source": {"const": "ticketbox.vn"},
+    "mode": {"const": "Offline"},
+    "currency": {"const": "USD"},
+    "exchangeRateVndPerUsd": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "environment": {
+      "enum": [
+        "production",
+        "staging"
+      ]
+    },
+    "onlyNewEvents": {"const": true},
+    "requireOfflineMaps": {"const": true},
+    "requireInventoryVerification": {"const": true},
+    "autoApprove": {"const": false},
+    "proposalOnly": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "preferredDistribution": {
+      "type": "object",
+      "required": [
+        "generalAdmission",
+        "mappedGA",
+        "mappedSeat"
+      ],
+      "properties": {
+        "generalAdmission": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mappedGA": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mappedSeat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

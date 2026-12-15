@@ -22,6 +22,92 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.CatalogEventSource", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("SourceId")
+                        .HasColumnType("text")
+                        .HasColumnName("source_id");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("DatasetId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("dataset_id");
+
+                    b.Property<string>("EntityManifestJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("entity_manifest");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTime>("ImportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("imported_at");
+
+                    b.Property<Guid?>("ImportedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("imported_by");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("PayloadSha256")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload_sha256");
+
+                    b.Property<string>("ResolvedPayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("resolved_payload");
+
+                    b.Property<string>("SourcePayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source_payload");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("source_url");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Provider", "SourceId")
+                        .HasName("ticketbox_import_sources_pkey");
+
+                    b.HasIndex("EventId")
+                        .IsUnique()
+                        .HasDatabaseName("ticketbox_import_sources_event_id_key");
+
+                    b.HasIndex("OrganizationId", "SourceId")
+                        .HasDatabaseName("IX_ticketbox_import_sources_organization_id_source_id");
+
+                    b.ToTable("ticketbox_import_sources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ticketbox_import_sources_status", "status IN ('unverified', 'partial', 'complete')");
+                        });
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Event", b =>
                 {
                     b.Property<Guid>("Id")
@@ -588,6 +674,18 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizerId");
 
                     b.ToTable("venues", (string)null);
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.CatalogEventSource", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("ticketbox_import_sources_event_id_fkey");
+
+                    b.Navigation("Event");
                 });
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventCategoryAssignment", b =>

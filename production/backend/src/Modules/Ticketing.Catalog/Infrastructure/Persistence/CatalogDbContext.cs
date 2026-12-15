@@ -14,6 +14,7 @@ public sealed class CatalogDbContext : DbContext
     public CatalogDbContext(DbContextOptions<CatalogDbContext> options) : base(options) { }
 
     public DbSet<Event> Events => Set<Event>();
+    public DbSet<CatalogEventSource> EventSources => Set<CatalogEventSource>();
     public DbSet<Venue> Venues => Set<Venue>();
     public DbSet<Show> Shows => Set<Show>();
     public DbSet<TicketType> TicketTypes => Set<TicketType>();
@@ -70,6 +71,33 @@ public sealed class CatalogDbContext : DbContext
                 .WithOne(x => x.Event)
                 .HasForeignKey(x => x.EventId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CatalogEventSource>(e =>
+        {
+            e.ToTable("ticketbox_import_sources", table =>
+                table.HasCheckConstraint("CK_ticketbox_import_sources_status",
+                "status IN ('unverified', 'partial', 'complete')"));
+            e.HasKey(x => new { x.Provider, x.SourceId }).HasName("ticketbox_import_sources_pkey");
+            e.Property(x => x.Provider).HasColumnName("provider").IsRequired();
+            e.Property(x => x.SourceId).HasColumnName("source_id").IsRequired();
+            e.Property(x => x.EventId).HasColumnName("event_id").IsRequired();
+            e.Property(x => x.OrganizationId).HasColumnName("organization_id").IsRequired();
+            e.Property(x => x.DatasetId).HasColumnName("dataset_id").IsRequired();
+            e.Property(x => x.PayloadSha256).HasColumnName("payload_sha256").IsRequired();
+            e.Property(x => x.SourceUrl).HasColumnName("source_url").HasMaxLength(2048);
+            e.Property(x => x.SourcePayloadJson).HasColumnName("source_payload").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.ResolvedPayloadJson).HasColumnName("resolved_payload").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.EntityManifestJson).HasColumnName("entity_manifest").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired();
+            e.Property(x => x.ImportedAt).HasColumnName("imported_at").IsRequired();
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
+            e.Property(x => x.CompletedAt).HasColumnName("completed_at");
+            e.Property(x => x.ImportedBy).HasColumnName("imported_by");
+            e.HasIndex(x => x.EventId).IsUnique().HasDatabaseName("ticketbox_import_sources_event_id_key");
+            e.HasIndex(x => new { x.OrganizationId, x.SourceId }).HasDatabaseName("IX_ticketbox_import_sources_organization_id_source_id");
+            e.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("ticketbox_import_sources_event_id_fkey");
         });
 
         modelBuilder.Entity<EventCategory>(e =>

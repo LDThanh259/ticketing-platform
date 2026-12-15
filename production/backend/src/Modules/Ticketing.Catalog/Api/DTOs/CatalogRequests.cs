@@ -1,10 +1,12 @@
 using Ticketing.Catalog.Domain.Enums;
+using System.Text.Json;
 
 namespace Ticketing.Catalog.Api.DTOs;
 
 /// <summary>POST /api/catalog/events</summary>
 public sealed record CreateEventRequest
 {
+    public ExternalEventSourceRequest? ExternalSource { get; init; }
     public Ticketing.Catalog.Application.Dtos.VenueDto? VenueSnapshot { get; init; }
     public required string Title { get; init; }
     public string? Description { get; init; }
@@ -39,6 +41,25 @@ public sealed record CreateEventRequest
 
     /// <summary>Stable client key; retries reuse the same entity id.</summary>
     public Guid? ClientId { get; init; }
+}
+
+public sealed record ExternalEventSourceRequest
+{
+    public required string Provider { get; init; }
+    public required string SourceId { get; init; }
+    public required string DatasetId { get; init; }
+    public required string PayloadSha256 { get; init; }
+    public string? SourceUrl { get; init; }
+    public required JsonElement SourcePayload { get; init; }
+    public required JsonElement ResolvedPayload { get; init; }
+    public required JsonElement EntityManifest { get; init; }
+}
+
+public sealed record CompleteEventSourceRequest
+{
+    public required string Provider { get; init; }
+    public required string SourceId { get; init; }
+
 }
 public sealed record UpdateEventRequest
 {

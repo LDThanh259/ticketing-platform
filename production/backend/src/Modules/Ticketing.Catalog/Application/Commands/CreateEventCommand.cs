@@ -29,4 +29,5 @@ public sealed record CreateEventCommand(
     Guid OrganizationId = default,
     Guid? ClientId = null,
     string? Currency = null,
-    Dtos.VenueDto? VenueSnapshot = null);
+    Dtos.VenueDto? VenueSnapshot = null,
+    Dtos.ExternalEventSourceRegistration? ExternalSource = null);

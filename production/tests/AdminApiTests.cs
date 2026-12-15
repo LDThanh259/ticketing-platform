@@ -2,7 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Identity.Infrastructure.Persistence;
+using Ticketing.Inventory.Infrastructure.Persistence;
+using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.Api;
 using Ticketing.Api.Tests;
 using Ticketing.Identity.Application;
@@ -456,6 +464,241 @@ public class AdminApiTests : IClassFixture<WebApplicationFactory<Program>>
         Assert.Equal(HttpStatusCode.Forbidden, routeScopedMemberList.StatusCode);
 
         Assert.DoesNotContain(targetRole.Id, await userRoles.GetRoleIdsAsync(target, targetOrgId));
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]
+    [InlineData(false, HttpStatusCode.Forbidden)]
+    public async Task TicketboxLookup_RequiresGlobalCatalogRead(bool granted, HttpStatusCode expected)
+    {
+        using var factory = IsolatedFactory();
+        await SeedAdminActorAsync(factory, granted ? "catalog.events.read.admin" : "identity.users.read.global");
+        using var client = await NewAdminClientAsync(factory);
+        using var response = await client.PostAsJsonAsync("/api/catalog/imports/sources/lookup", new[] { "123" });
+        Assert.Equal(expected, response.StatusCode);
+        using var audit = await client.GetAsync("/api/catalog/imports/inventory");
+        Assert.Equal(granted ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Forbidden, audit.StatusCode);
+        using var dashboard = await client.GetAsync("/api/catalog/imports/dashboard");
+        Assert.Equal(expected, dashboard.StatusCode);
+        if (granted)
+        {
+            using var invalid = await client.GetAsync("/api/catalog/imports/dashboard?page=0");
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task TicketboxImportContext_RequiresOrganizationAndReturnsAuthenticatedActor()
+    {
+        using var factory = IsolatedFactory();
+        await SeedAdminActorAsync(factory);
+        var orgId = await SeedImporterAsync(factory, "catalog.events.create");
+        using var client = await NewAdminClientAsync(factory);
+        const string path = "/api/catalog/imports/context";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
+        client.DefaultRequestHeaders.Add("X-Organization-Id", orgId.ToString());
+        var data = (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("data");
+        Assert.Equal(ActorId, data.GetProperty("userId").GetGuid());
+        Assert.Equal(orgId, data.GetProperty("organizationId").GetGuid());
+    }
+
+    private static async Task<Guid> SeedImporterAsync(WebApplicationFactory<Program> factory, params string[] keys)
+    {
+        var orgId = Guid.NewGuid();
+        factory.Services.GetRequiredService<InMemoryRbacStore>().AddOrgMember(orgId, ActorId);
+        var permissions = factory.Services.GetRequiredService<IPermissionService>();
+        var roles = factory.Services.GetRequiredService<IRoleService>();
+        var role = await roles.CreateAsync(new CreateRoleRequest($"import-{Guid.NewGuid():N}", null, "organization"));
+        foreach (var key in keys)
+        {
+            var permission = await permissions.GetByKeyAsync(key)
+                ?? await permissions.CreateAsync(new CreatePermissionRequest(key, key.Split('.')[0], "organization"));
+            await roles.AddPermissionAsync(role.Id, permission.Id);
+        }
+        await factory.Services.GetRequiredService<IUserRoleService>().AssignAsync(ActorId, role.Id, orgId, null);
+        return orgId;
+    }
+
+    [Fact]
+    public Task TicketboxDraft_UploadConfigureCompleteAndSubmit() => RunTicketboxImportAsync(null);
+
+    [PostgresFact]
+    public async Task TicketboxPublished_WorkerCreatesPublicAvailabilityAndPassesAudit()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(PaymentPostgresFixture.Resolve())
+        {
+            Database = $"ticketbox_flow_{Guid.NewGuid():N}", Pooling = false
+        }.ConnectionString;
+        await using var identity = new IdentityDbContext(new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseNpgsql(connection).Options);
+        try
+        {
+            await identity.Database.MigrateAsync();
+            // Prepare the shared schema before the host starts its background workers.
+            await using var inventory = new InventoryDbContext(new DbContextOptionsBuilder<InventoryDbContext>()
+                .UseNpgsql(connection).Options);
+            await using var maps = new MapDefinitionDbContext(new DbContextOptionsBuilder<MapDefinitionDbContext>()
+                .UseNpgsql(connection).Options);
+            await using var catalog = new CatalogDbContext(new DbContextOptionsBuilder<CatalogDbContext>()
+                .UseNpgsql(connection).Options);
+            await inventory.Database.MigrateAsync();
+            await maps.Database.MigrateAsync();
+            await catalog.Database.MigrateAsync();
+            await RunTicketboxImportAsync(connection);
+        }
+        finally
+        {
+            await identity.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static void UsePostgres<T>(IServiceCollection services, string connection) where T : DbContext
+    {
+        services.RemoveAll<DbContextOptions<T>>();
+        services.RemoveAll<IDbContextOptionsConfiguration<T>>();
+        services.AddDbContext<T>(options => options.UseNpgsql(connection));
+    }
+
+    private async Task RunTicketboxImportAsync(string? connection)
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Media:StorageProvider", "Local");
+            builder.UseSetting("Media:Local:RootPath", "App_Data/test-ticketbox");
+            builder.UseSetting("Catalog:AutoApproveEvents", "false");
+            if (connection is null) return;
+            builder.UseSetting("Outbox:Enabled", "true");
+            builder.UseSetting("Outbox:PollSeconds", "1");
+            builder.ConfigureServices(services =>
+            {
+                UsePostgres<InventoryDbContext>(services, connection);
+                UsePostgres<MapDefinitionDbContext>(services, connection);
+                UsePostgres<CatalogDbContext>(services, connection);
+            });
+        });
+        await SeedAdminActorAsync(factory, "catalog.events.approve.global", "catalog.events.read.admin");
+        var org = await SeedImporterAsync(factory, "catalog.events.create", "catalog.events.update",
+            "catalog.events.read.own", "catalog.events.publish", "catalog.shows.manage",
+            "catalog.tickettypes.manage", "media.assets.upload.org");
+        if (connection is not null)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var catalog = services.GetRequiredService<CatalogDbContext>();
+            await catalog.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO identity.organizations (id, legal_name, display_name, status, version, created_at, updated_at)
+                VALUES ({org}, 'Import test', 'Import test', 'active', 1, now(), now())
+                """);
+        }
+        using var client = await NewAdminClientAsync(factory);
+        client.DefaultRequestHeaders.Add("X-Organization-Id", org.ToString());
+        async Task<JsonElement> Post(string path, object body)
+        {
+            using var response = await client.PostAsJsonAsync("/api/catalog/" + path, body);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.IsSuccessStatusCode, $"{path} {response.StatusCode} {text}");
+            return JsonSerializer.Deserialize<JsonElement>(text).GetProperty("data");
+        }
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("Catalog"), "OwnerModule");
+        var png = new ByteArrayContent(Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+        png.Headers.ContentType = new("image/png");
+        form.Add(png, "File", "example.png");
+        using var upload = await client.PostAsync("/api/media", form);
+        var asset = (await upload.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        Assert.Equal(3, asset.GetProperty("status").GetInt32());
+        var venueId = Guid.NewGuid();
+        await Post("venues", new { name = "Hall", addressDetail = "HN", clientId = venueId });
+        var eid = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        var tid = Guid.NewGuid();
+        var section = Guid.NewGuid();
+        // Match the crawl's precision across the event and show requests.
+        var startAt = DateTime.UtcNow.Date.AddDays(5).AddHours(12);
+        var endAt = startAt.AddHours(2);
+        var raw = new { sourceId = 123 };
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(raw)));
+        var manifest = new { eventId = eid, shows = new[] { new { id = sid, sourceKey = "123:s",
+            tickets = new[] { new { id = tid, sourceKey = "123:s:t" } } } } };
+        var source = new { provider = "ticketbox.vn", sourceId = "123" };
+        var draft = new {
+            title = "Workshop", clientId = eid, venueId, mode = 0, currency = "USD", startAt, endAt,
+            bannerMediaId = asset.GetProperty("id").GetGuid(),
+            externalSource = new { source.provider, source.sourceId, datasetId = "test", sourcePayload = raw,
+                payloadSha256 = hash, entityManifest = manifest, resolvedPayload = new { source.sourceId, clientId = eid } }
+        };
+        await Post("events", draft);
+        using (var admin = await NewAdminClientAsync(factory))
+        {
+            var partial = (await admin.GetFromJsonAsync<JsonElement>(
+                "/api/catalog/imports/dashboard?status=partial")).GetProperty("data");
+            Assert.Equal(1, partial.GetProperty("totals").GetProperty("partial").GetInt32());
+            Assert.Equal("test", Assert.Single(partial.GetProperty("batches").EnumerateArray())
+                .GetProperty("datasetId").GetString());
+            Assert.Equal(0, partial.GetProperty("items")[0].GetProperty("eventStatus").GetInt32());
+        }
+        await Post($"events/{eid}/shows", new { clientId = sid, startAt, endAt });
+        await Post($"shows/{sid}/ticket-types", new { clientId = tid, name = "GA", capacity = 30, plannedCapacity = 30,
+            price = "10.00", saleStartAt = startAt.AddDays(-1), saleEndAt = startAt, salesMode = 0 });
+        var replay = await Post("events", draft);
+        Assert.Equal(2, replay.GetProperty("shows")[0].GetProperty("configRevision").GetInt32());
+        await Post($"shows/{sid}/configuration", new {
+            expectedShowRevision = 2, idempotencyKey = Guid.NewGuid(),
+            mapSnapshot = new { venueId, sections = new[] { new { id = section, name = "GA", type = 0,
+                gaCapacity = 30, seatCount = 0, rows = Array.Empty<object>() } } },
+            ticketAssignments = new[] { new { ticketTypeId = tid, salesMode = 2, sectionId = section, overrideCapacity = 30 } }
+        });
+        var mine = (await client.GetFromJsonAsync<JsonElement>($"/api/catalog/events/mine/{eid}")).GetProperty("data");
+        Assert.Equal(section, mine.GetProperty("shows")[0].GetProperty("ticketTypes")[0].GetProperty("seatMapSectionId").GetGuid());
+        var result = await Post($"events/{eid}/source/complete", source);
+        Assert.Equal("complete", result.GetProperty("status").GetString());
+        Assert.False(result.GetProperty("inventoryVerified").GetBoolean());
+        var submitted = await Post($"events/{eid}/submit", new { });
+        Assert.Equal(1, submitted.GetProperty("status").GetInt32());
+        client.DefaultRequestHeaders.Remove("X-Organization-Id");
+        var published = await Post($"events/{eid}/review", new { approve = true, expectedUpdatedAt = submitted.GetProperty("updatedAt") });
+        Assert.Equal(2, published.GetProperty("status").GetInt32());
+        const string dashboardPath = "/api/catalog/imports/dashboard";
+        async Task<JsonElement> Dashboard(string filter) =>
+            (await client.GetFromJsonAsync<JsonElement>(dashboardPath + filter)).GetProperty("data");
+        var dashboard = await Dashboard("?datasetId=test&search=work&status=published&page=2");
+        Assert.Equal(1, dashboard.GetProperty("page").GetInt32());
+        Assert.Equal(1, dashboard.GetProperty("totals").GetProperty("published").GetInt32());
+        var item = Assert.Single(dashboard.GetProperty("items").EnumerateArray());
+        Assert.Equal(eid, item.GetProperty("eventId").GetGuid());
+        Assert.Equal("complete", item.GetProperty("sourceStatus").GetString());
+        Assert.Equal(1, item.GetProperty("ticketTypes").GetInt32());
+        Assert.Equal(1, item.GetProperty("shows").GetInt32());
+        Assert.DoesNotContain("payload", dashboard.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty((await Dashboard("?status=partial")).GetProperty("items").EnumerateArray());
+        Assert.Empty((await Dashboard("?datasetId=other")).GetProperty("items").EnumerateArray());
+        if (connection is null) return;
+        using var buyer = factory.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        JsonElement availability;
+        do
+        {
+            availability = await buyer.GetFromJsonAsync<JsonElement>(
+                $"/api/inventory/shows/{sid}/availability", timeout.Token);
+            if (availability.GetProperty("buckets").GetArrayLength() > 0) break;
+            await Task.Delay(200, timeout.Token);
+        } while (true);
+        Assert.Equal(sid, availability.GetProperty("showId").GetGuid());
+        var bucket = Assert.Single(availability.GetProperty("buckets").EnumerateArray());
+        Assert.Equal(tid, bucket.GetProperty("ticketTypeId").GetGuid());
+        Assert.Equal(30, bucket.GetProperty("available").GetInt32());
+        var audit = (await client.GetFromJsonAsync<JsonElement>(
+            $"/api/catalog/imports/inventory?eventId={eid}")).GetProperty("data");
+        Assert.Equal(0, audit.GetProperty("issueRows").GetInt32());
+        var row = Assert.Single(audit.GetProperty("rows").EnumerateArray());
+        Assert.Equal("123", row.GetProperty("sourceId").GetString());
+        Assert.Equal(tid, row.GetProperty("ticketTypeId").GetGuid());
+        Assert.Equal(30, row.GetProperty("bucketCapacity").GetInt32());
+        var inventory = Assert.Single((await Dashboard("?search=123")).GetProperty("inventory").EnumerateArray());
+        Assert.Equal("GA", inventory.GetProperty("ticketName").GetString());
+        Assert.Equal(startAt, inventory.GetProperty("showStartAt").GetDateTime());
+        Assert.Empty(inventory.GetProperty("issues").EnumerateArray());
     }
 
     private WebApplicationFactory<Program> IsolatedFactory() =>

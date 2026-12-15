@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "source": "ticketbox.vn",
+  "mode": "Offline",
+  "currency": "USD",
+  "exchangeRateVndPerUsd": 25000,
+  "limit": 20,
+  "environment": "production",
+  "onlyNewEvents": true,
+  "requireOfflineMaps": true,
+  "requireInventoryVerification": true,
+  "autoApprove": false,
+  "proposalOnly": [
+    "26948"
+  ],
+  "preferredDistribution": {
+    "generalAdmission": 50,
+    "mappedGA": 40,
+    "mappedSeat": 10
+  }
+}

@@ -8,7 +8,7 @@ const origin = process.env.WORKSPACE_PREVIEW_URL || 'http://127.0.0.1:5174';
 if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) throw new Error('Verification only accepts a local preview origin.');
 const out = path.resolve(__dirname, '../../../docs/reports/admin-workspace-2026-12-07');
 fs.mkdirSync(path.join(out,'screenshots'), {recursive:true});
-const routes = ['dashboard','event-review','payment-review','fee-policies','orders','payouts','outbox','users','roles','permissions','organizations','orgs','audit','notifications','notification-config','notification-preferences','device-tokens','profile'];
+const routes = ['dashboard','event-review','imports','payment-review','fee-policies','orders','payouts','outbox','users','roles','permissions','organizations','orgs','audit','notifications','notification-config','notification-preferences','device-tokens','profile'];
 const widths = (process.env.WORKSPACE_VERIFY_WIDTHS || '1440,1024,390,320').split(',').map(Number);
 const wanted = process.env.WORKSPACE_VERIFY_ROUTES?.split(',') || routes;
 (async()=>{

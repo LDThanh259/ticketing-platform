@@ -19,6 +19,10 @@ using Ticketing.MapDefinition.Application;
 using Ticketing.MapDefinition.Infrastructure.Persistence;
 using Ticketing.MapDefinition.Infrastructure.Services;
 using Ticketing.Catalog.Infrastructure.Services;
+using Ticketing.Infrastructure.Inbox;
+using Ticketing.Infrastructure.Outbox;
+using Ticketing.Inventory.Application;
+using Ticketing.Inventory.Infrastructure.Persistence;
 using Xunit;
 
 namespace Ticketing.Catalog.Tests.Infrastructure;
@@ -33,6 +37,93 @@ public sealed class CatalogPostgresRaceTests
 {
     private static readonly Guid Organizer = Guid.NewGuid();
     private static readonly Guid Organization = Guid.NewGuid();
+
+    [CatalogPostgresFact]
+    public async Task ImportAudit_PublishThenProvision_ResolvesMissingGaBucket()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        await using var db = fixture.CreateContext();
+        await using var inventory = new InventoryDbContext(new DbContextOptionsBuilder<InventoryDbContext>()
+            .UseNpgsql(fixture.ConnectionString).Options);
+        await inventory.Database.MigrateAsync();
+        var ev = await fixture.SeedAsync(includeTicket: true, offline: true);
+        var show = Assert.Single(ev.Shows);
+        var ticket = Assert.Single(show.TicketTypes);
+        var versions = new StubMapVersionReader();
+        var maps = new Catalog.Application.ShowMapService(db, versions);
+        var map = new VenueMapDto(fixture.VenueId, null, 0, null, 1,
+            [new MapSectionDto(Guid.NewGuid(), "GA", 0, null, null, 10, 0, [])]);
+        await maps.SaveAsync(show.Id, 0, map, Organizer, Organization, default);
+        var outbox = new InMemoryOutboxRepository();
+        var submit = new SubmitEventCommandHandler(new CatalogRepository(db), outbox,
+            new CatalogOptions { AutoApproveEvents = true }, versions, StubEventPaymentCurrencySupport.All,
+            NullLogger<SubmitEventCommandHandler>.Instance);
+        await submit.HandleAsync(new SubmitEventCommand(ev.Id, Organizer, Organization));
+        var audit = new Catalog.Application.Queries.ImportInventoryQuery(db);
+        Assert.Contains("missing_bucket", Assert.Single((await audit.ReadAsync(ev.Id, null, default)).Rows).Issues);
+        var message = Assert.Single(await outbox.ClaimPendingAsync(10));
+        var consumer = new EventPublishedConsumer(new CatalogShowMapReader(maps),
+            new InventoryProvisioningService(inventory), new InMemoryInboxRepository(),
+            NullLogger<EventPublishedConsumer>.Instance, inventory);
+        await consumer.HandleAsync(message, default);
+        await consumer.HandleAsync(message, default);
+        var row = Assert.Single((await audit.ReadAsync(ev.Id, null, default)).Rows);
+        Assert.Empty(row.Issues);
+        Assert.Equal(ticket.Id, row.TicketTypeId);
+        Assert.Equal(ticket.Capacity, row.BucketCapacity);
+        Assert.Single(await inventory.InventoryBuckets.ToListAsync());
+    }
+
+    [CatalogPostgresFact]
+    public async Task ImportAudit_DistinguishesMissingWrongAndSoldOutBuckets()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        await using var db = fixture.CreateContext();
+        var start = DateTime.UtcNow.AddDays(2);
+        var ev = Application.PublicEventSearchTests.NewOrderingEvent(
+            "Audit", start, start.AddHours(2), null, start, start.AddHours(2), ShowStatus.Scheduled, Organization);
+        db.Events.Add(ev);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE inventory_buckets ("Id" uuid, "TicketTypeId" uuid, "ShowId" uuid,
+                "SellableCapacity" int, "HeldQuantity" int, "SoldQuantity" int);
+            CREATE TABLE inventory_units ("ShowId" uuid, "TicketTypeId" uuid, "SeatDefinitionId" uuid);
+            UPDATE ticket_types SET "SalesMode"='GeneralAdmission';
+            """);
+        var query = new Catalog.Application.Queries.ImportInventoryQuery(db);
+        var missing = Assert.Single((await query.ReadAsync(ev.Id, null, default)).Rows);
+        Assert.Contains("missing_bucket", missing.Issues);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO inventory_buckets SELECT gen_random_uuid(),"Id","ShowId",1,0,0 FROM ticket_types
+            """);
+        Assert.Contains("bucket_capacity", Assert.Single((await query.ReadAsync(null, null, default)).Rows).Issues);
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE inventory_buckets SET "SellableCapacity"=50,"SoldQuantity"=50
+            """);
+        Assert.Empty(Assert.Single((await query.ReadAsync(null, null, default)).Rows).Issues);
+        Assert.Empty((await query.ReadAsync(null, ev.Id, default)).Rows);
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO show_maps ("ShowId","SnapshotJson","CreatedAt","UpdatedAt")
+                SELECT "Id",jsonb_build_object('sections',jsonb_build_array()),now(),now() FROM shows;
+            INSERT INTO show_map_sections ("ShowId","SectionId","Name","Type","GaCapacity")
+                SELECT "Id",gen_random_uuid(),'Zone','Ga',50 FROM shows;
+            UPDATE ticket_types SET "SalesMode"='Mapped',"SeatMapSectionId"=(SELECT "SectionId" FROM show_map_sections);
+            """);
+        Assert.Equal(0, (await query.ReadAsync(ev.Id, null, default)).IssueRows);
+        await db.Database.ExecuteSqlRawAsync("""
+            DELETE FROM inventory_buckets;
+            UPDATE show_map_sections SET "Type"='Seated',"GaCapacity"=NULL;
+            INSERT INTO show_map_seats ("ShowId","SectionId","SeatId","RowLabel","SeatNumber","IsActive")
+                SELECT "ShowId","SectionId",gen_random_uuid(),'A',n::text,true
+                FROM show_map_sections CROSS JOIN generate_series(1,50) n;
+            INSERT INTO ticket_type_seat_allocations ("ShowId","SectionId","SeatDefinitionId","TicketTypeId")
+                SELECT "ShowId","SectionId","SeatId",(SELECT "Id" FROM ticket_types) FROM show_map_seats;
+            INSERT INTO inventory_units SELECT "ShowId","TicketTypeId","SeatDefinitionId" FROM ticket_type_seat_allocations;
+            """);
+        Assert.Equal(0, (await query.ReadAsync(ev.Id, null, default)).IssueRows);
+        await db.Database.ExecuteSqlRawAsync("UPDATE inventory_units SET \"SeatDefinitionId\"=gen_random_uuid()");
+        Assert.Contains("seat_inventory", Assert.Single((await query.ReadAsync(ev.Id, null, default)).Rows).Issues);
+    }
 
     [CatalogPostgresFact]
     public async Task PublicSearch_LivePriorityAndEndTimeAreOrderedInPostgresBeforePaging()

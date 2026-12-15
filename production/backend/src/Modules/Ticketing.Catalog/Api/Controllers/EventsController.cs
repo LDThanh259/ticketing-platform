@@ -178,6 +178,89 @@ public class EventsController : ControllerBase
         return Ok(ApiResponse<PagedResult<EventDto>>.Ok(result));
     }
 
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.read.admin")]
+    [HttpGet("imports/dashboard")]
+    public async Task<ActionResult<ApiResponse<ImportDashboard>>> GetImportDashboard(
+        [FromQuery] string? datasetId, [FromQuery] string? search, [FromQuery] string? status,
+        [FromServices] ImportDashboardQuery query, CancellationToken ct, [FromQuery] int page = 1)
+    {
+        if (_currentUser.UserId is null) return Unauthorized();
+        if (page < 1 || datasetId?.Length > 100 || search?.Length > 300 ||
+            status is not (null or "partial" or "complete" or "unverified" or "published" or "pending"))
+            return BadRequest();
+        return Ok(ApiResponse<ImportDashboard>.Ok(await query.ReadAsync(datasetId, search, status, page, ct)));
+    }
+
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.read.admin")]
+    [HttpGet("imports/inventory")]
+    public async Task<ActionResult<ApiResponse<ImportInventoryReport>>> AuditInventory(
+        [FromQuery] Guid? eventId, [FromQuery] Guid? after,
+        [FromServices] ImportInventoryQuery query, CancellationToken ct)
+    {
+        if (_currentUser.UserId is null) return Unauthorized();
+        if (eventId.HasValue && after.HasValue) return BadRequest();
+        if (!query.IsAvailable) return StatusCode(503);
+        var report = await query.ReadAsync(eventId, after, ct);
+        if (eventId.HasValue && report.Rows.Count == 0) return NotFound();
+        return Ok(ApiResponse<ImportInventoryReport>.Ok(report));
+    }
+
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.read.admin")]
+    [HttpPost("imports/sources/lookup")]
+    public async Task<ActionResult<ApiResponse<List<string>>>> LookupTicketboxSources(
+        [FromBody] string[] ids, [FromServices] ImportSourcesService imports, CancellationToken ct)
+    {
+        if (_currentUser.UserId is null) return Unauthorized();
+        return Ok(ApiResponse<List<string>>.Ok(await imports.LookupAsync(ids, ct)));
+    }
+
+    /// <summary>Confirm the actor and organization used by CreateEvent before uploading media.</summary>
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.create")]
+    [HttpGet("imports/context")]
+    public IActionResult GetImportContext()
+    {
+        if (_currentUser.UserId is not { } userId) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not { } organizationId) return Forbid();
+        return Ok(ApiResponse<object>.Ok(new { userId, organizationId }));
+    }
+
+    /// <summary>Lookup source provenance within the authenticated organization for import resume.</summary>
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.read.own")]
+    [HttpGet("events/by-source")]
+    public async Task<ActionResult<ApiResponse<ImportSourceState>>> GetEventBySource(
+        [FromQuery] string provider,
+        [FromQuery] string sourceId,
+        [FromServices] ImportSourcesService imports,
+        CancellationToken ct)
+    {
+        if (_currentUser.UserId is null) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not { } organizationId) return Forbid();
+        var result = await imports.GetAsync(provider, sourceId, organizationId, _currentUser.UserId.Value, ct);
+        return result is null ? NotFound() : Ok(ApiResponse<ImportSourceState>.Ok(result));
+    }
+
+    /// <summary>Verify the persisted event graph and finalize provenance. Does not publish or provision inventory.</summary>
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.update")]
+    [HttpPost("events/{id:guid}/source/complete")]
+    public async Task<ActionResult<ApiResponse<ImportSourceState>>> CompleteEventSource(
+        Guid id,
+        [FromBody] CompleteEventSourceRequest request,
+        [FromServices] ImportSourcesService imports,
+        CancellationToken ct)
+    {
+        if (_currentUser.UserId is null) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not { } organizationId) return Forbid();
+        var result = await imports.CompleteAsync(
+            request.Provider, request.SourceId, id, organizationId, _currentUser.UserId.Value, ct);
+        return Ok(ApiResponse<ImportSourceState>.Ok(result, "Import graph verified. Inventory is not verified."));
+    }
+
     /// <summary>
     /// GET /api/catalog/events/mine/{id} — Organizer: xem Event của mình (mọi trạng thái).
     /// </summary>
@@ -254,7 +337,12 @@ public class EventsController : ControllerBase
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             userId.Value, request.StartAt, request.EndAt,
             OrganizationId: organizationId.Value, ClientId: request.ClientId, Currency: request.Currency,
-            VenueSnapshot: request.VenueSnapshot);
+            VenueSnapshot: request.VenueSnapshot,
+            ExternalSource: request.ExternalSource is { } source
+                ? new ExternalEventSourceRegistration(source.Provider, source.SourceId, source.DatasetId,
+                    source.PayloadSha256, source.SourceUrl, source.SourcePayload, source.ResolvedPayload,
+                    source.EntityManifest)
+                : null);
 
         var eventAggregate = await handler.HandleAsync(command, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event created."));

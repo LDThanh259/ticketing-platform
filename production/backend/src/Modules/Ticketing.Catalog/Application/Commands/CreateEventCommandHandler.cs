@@ -37,6 +37,14 @@ public sealed class CreateEventCommandHandler
         // đúng nguyên nhân, thay vì lỗi validation chung chung.
         var currency = EventCurrencyPolicy.Resolve(command.Currency);
 
+        if (command.ExternalSource is { } externalSource)
+        {
+            if (command.ClientId is not { } importId || importId == Guid.Empty)
+                throw new ValidationException(BusinessErrorCodes.ValidationError,
+                    "ClientId is required for an idempotent external source import.");
+            ExternalSourceRegistrationValidator.Validate(externalSource, importId);
+        }
+
         // The wizard uses the client key as the entity id. Replaying a request after
         // a lost response therefore returns the already-created event instead of
         // creating a second event.
@@ -47,6 +55,16 @@ public sealed class CreateEventCommandHandler
             {
                 if (existing.OrganizerId != command.OrganizerId || existing.OrganizationId != command.OrganizationId)
                     throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Client event id is already in use.");
+
+                if (command.ExternalSource is { } retrySource)
+                {
+                    var candidate = CreateSource(retrySource, existing.Id, command.OrganizationId, command.OrganizerId);
+                    var registered = await _repository.GetImportSourceAsync(
+                        candidate.Provider, candidate.SourceId, command.OrganizationId, ct);
+                    if (registered is null || !registered.Matches(candidate))
+                        throw new ConflictException(BusinessErrorCodes.Conflict,
+                            "The client event ID is already in use by a different source payload.");
+                }
 
                 // Repair ownership if the first request committed the event but
                 // lost its response while attaching media.
@@ -62,6 +80,10 @@ public sealed class CreateEventCommandHandler
                 return existing;
             }
         }
+
+        if (command.ExternalSource is { } registration &&
+            (await _repository.RegisteredTicketboxIdsAsync([registration.SourceId.Trim()], ct)).Count != 0)
+            throw new ConflictException(BusinessErrorCodes.Conflict, "Source already registered.");
 
         var rawCategorySlugs = command.CategorySlugs;
         var categorySlugs = rawCategorySlugs
@@ -175,7 +197,13 @@ public sealed class CreateEventCommandHandler
             throw new ValidationException(BusinessErrorCodes.ValidationError, ex.Message);
         }
 
-        await _repository.AddEventAsync(eventAggregate, ct);
+        var sourceRecord = command.ExternalSource is { } sourceRegistration
+            ? CreateSource(sourceRegistration, eventAggregate.Id, command.OrganizationId, command.OrganizerId)
+            : null;
+        if (sourceRecord is null)
+            await _repository.AddEventAsync(eventAggregate, ct);
+        else
+            await _repository.AddEventWithSourceAsync(eventAggregate, sourceRecord, ct);
 
         // Gán liên kết ngược OwnerEntityId bên Media (orphan cleanup sau này).
         foreach (var mediaId in new[] { command.BannerMediaId, command.BannerMobileMediaId, command.OrganizerLogoMediaId }.OfType<Guid>())
@@ -193,4 +221,22 @@ public sealed class CreateEventCommandHandler
             eventAggregate.Id, command.OrganizerId);
         return eventAggregate;
     }
+
+    private static CatalogEventSource CreateSource(
+        Dtos.ExternalEventSourceRegistration source,
+        Guid eventId,
+        Guid organizationId,
+        Guid importedBy)
+        => CatalogEventSource.Create(
+            source.Provider.Trim().ToLowerInvariant(),
+            source.SourceId.Trim(),
+            eventId,
+            organizationId,
+            source.DatasetId.Trim(),
+            source.PayloadSha256.ToLowerInvariant(),
+            source.SourceUrl,
+            source.SourcePayload,
+            source.ResolvedPayload,
+            source.EntityManifest,
+            importedBy);
 }

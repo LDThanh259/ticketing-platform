@@ -418,6 +418,39 @@ public sealed class CatalogRepository : ICatalogRepository
         await _db.SaveChangesAsync(ct);
     }
 
+    public async Task AddEventWithSourceAsync(
+        Event eventAggregate, CatalogEventSource? source, CancellationToken ct = default)
+    {
+        await _db.Events.AddAsync(eventAggregate, ct);
+        if (source is not null)
+            await _db.EventSources.AddAsync(source, ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
+            && source is not null && pg.TableName is "events" or "ticketbox_import_sources")
+        {
+            _db.ChangeTracker.Clear();
+            throw new ConflictException(
+                BusinessErrorCodes.EventNotEditable,
+                "This external source is already registered. Look it up and resume the existing import.");
+        }
+    }
+
+    public Task<List<string>> RegisteredTicketboxIdsAsync(string[] ids, CancellationToken ct)
+        => _db.EventSources.Where(x => x.Provider == "ticketbox.vn" && ids.Contains(x.SourceId))
+            .Select(x => x.SourceId).OrderBy(id => id).ToListAsync(ct);
+
+    public async Task<CatalogEventSource?> GetImportSourceAsync(
+        string provider, string sourceId, Guid organizationId, CancellationToken ct = default)
+        => await _db.EventSources
+            .Include(x => x.Event).ThenInclude(x => x.Shows).ThenInclude(x => x.TicketTypes)
+            .FirstOrDefaultAsync(x => x.Provider == provider
+                && x.SourceId == sourceId
+                && x.OrganizationId == organizationId, ct);
+
     public async Task<List<EventCategory>> GetCategoriesBySlugsAsync(
         IEnumerable<string> slugs, CancellationToken ct = default)
     {
