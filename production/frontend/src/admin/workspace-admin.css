@@ -1153,6 +1153,29 @@
   border-color: var(--t-accent);
   color: #fff;
 }
+.admin-theme-workspace :is(.event-review-overview-link, .event-review-login-link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--t-rule);
+  border-radius: 8px;
+  background: var(--t-surface);
+  color: var(--t-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.admin-theme-workspace .event-review-login-link {
+  background: var(--t-raise);
+  border-color: transparent;
+}
+.admin-theme-workspace .event-review-page-size {
+  inline-size: 72px;
+}
 .admin-theme-workspace #event-review-table .t-ev-d {
   display: none;
 }

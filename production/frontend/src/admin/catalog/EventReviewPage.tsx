@@ -20,6 +20,7 @@ import { useAuth } from '../../shared/auth';
 import { ApiError } from '../../shared/apiTypes';
 import { EVENT_STATUS_LABELS, eventModeLabel, formatDateTime } from '../catalogLabels';
 import { Modal, PageHeader, Pagination, StatusBadge, TableSkeleton } from '../ui';
+import { AdminButton, AdminCheckbox, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 
 type ReviewAction = 'approve' | 'reject';
 type StatusFilter = 'pending' | 'all' | 'published';
@@ -261,9 +262,9 @@ export function EventReviewPage({
         {error && (
           <div className="event-review-alert" role="alert" style={{ marginBottom: '18px' }}>
             <span>{error}</span>
-            <button className="btn btn-secondary" type="button" onClick={() => void load()}>
+            <AdminButton variant="secondary" type="button" onClick={() => void load()}>
               Thử lại
-            </button>
+            </AdminButton>
           </div>
         )}
         <EventDetailView
@@ -291,19 +292,19 @@ export function EventReviewPage({
         description="Phê duyệt hoặc từ chối sự kiện trước khi xuất bản."
         actions={
           <>
-            <button
-              className="btn btn-secondary"
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={() => void load()}
-              disabled={loading}
+              loading={loading}
             >
               <RefreshCw
                 className={loading ? 't-ic t-ic-s t-spin' : 't-ic t-ic-s'}
                 aria-hidden="true"
               />
               {loading ? 'Đang tải…' : 'Làm mới'}
-            </button>
-            <AppLink className="btn" to="/admin/dashboard">
+            </AdminButton>
+            <AppLink className="event-review-overview-link" to="/admin/dashboard">
               Tổng quan
               <ArrowRight className="t-ic t-ic-s" aria-hidden="true" />
             </AppLink>
@@ -320,7 +321,7 @@ export function EventReviewPage({
             <strong>Cần xác thực MFA để phê duyệt</strong>
             <p>Đăng nhập lại bằng xác thực hai bước để mở chức năng phê duyệt/từ chối.</p>
           </div>
-          <a className="btn btn-secondary" href="/auth?redirect=%2Fadmin%2Fevent-review">
+          <a className="event-review-login-link" href="/auth?redirect=%2Fadmin%2Fevent-review">
             Đăng nhập lại
           </a>
         </div>
@@ -339,9 +340,9 @@ export function EventReviewPage({
       {error && (
         <div className="event-review-alert" role="alert">
           <span>{error}</span>
-          <button className="btn btn-secondary" type="button" onClick={() => void load()}>
+          <AdminButton variant="secondary" type="button" onClick={() => void load()}>
             Thử lại
-          </button>
+          </AdminButton>
         </div>
       )}
 
@@ -367,12 +368,9 @@ export function EventReviewPage({
 
       <div className="t-filters">
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="event-review-query">
-            Tìm kiếm
-          </label>
-          <input
-            className="form-input"
+          <AdminTextField
             id="event-review-query"
+            label="Tìm kiếm"
             type="search"
             value={query}
             onChange={(inputEvent) => setQuery(inputEvent.target.value)}
@@ -413,8 +411,9 @@ export function EventReviewPage({
           </p>
         </div>
         <div className="t-fcell t-fcell-act">
-          <button
-            className="btn btn-sm"
+          <AdminButton
+            variant="secondary"
+            size="sm"
             type="button"
             disabled={!query && statusFilter === 'pending'}
             onClick={() => {
@@ -424,7 +423,7 @@ export function EventReviewPage({
             }}
           >
             Xoá lọc
-          </button>
+          </AdminButton>
         </div>
       </div>
 
@@ -566,34 +565,37 @@ export function EventReviewPage({
                       </td>
                       <td data-label="Thao tác">
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button
-                            className="btn btn-sm"
+                          <AdminButton
+                            variant="secondary"
+                            size="sm"
                             type="button"
                             onClick={() => setDetailId(event.id)}
                           >
                             <Eye className="t-ic t-ic-s" aria-hidden="true" />
                             Chi tiết
-                          </button>
+                          </AdminButton>
                           {isPending && canReview ? (
                             <>
-                              <button
-                                className="btn btn-sm btn-accent"
+                              <AdminButton
+                                variant="primary"
+                                size="sm"
                                 type="button"
                                 onClick={() => openDialog(event, 'approve')}
                                 disabled={busyId !== null}
                               >
                                 <Check className="t-ic t-ic-s" aria-hidden="true" />
                                 Phê duyệt
-                              </button>
-                              <button
-                                className="btn btn-sm btn-danger"
+                              </AdminButton>
+                              <AdminButton
+                                variant="danger"
+                                size="sm"
                                 type="button"
                                 onClick={() => openDialog(event, 'reject')}
-                                disabled={busyId !== null}
+                                loading={isBusy}
                               >
                                 <Ban className="t-ic t-ic-s" aria-hidden="true" />
                                 {isBusy ? 'Đang xử lý…' : 'Từ chối'}
-                              </button>
+                              </AdminButton>
                             </>
                           ) : isPending && mfaBlocked ? (
                             <span className="t-hint">Cần MFA</span>
@@ -632,24 +634,17 @@ export function EventReviewPage({
               onChange={setPage}
               summary={`${sortedEvents.length} sự kiện · Trang ${currentPage}/${totalPages}`}
             />
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="t-lab">Mỗi trang</span>
-              <select
-                className="form-select"
-                style={{ width: 72, height: 26, fontSize: 'var(--t-fs-m1)' }}
-                value={pageSize}
-                onChange={(inputEvent) => {
-                  setPageSize(Number(inputEvent.target.value));
-                  setPage(1);
-                }}
-              >
-                {PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <AdminSelect
+              id="event-review-page-size"
+              label="Mỗi trang"
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value) as (typeof PAGE_SIZES)[number]);
+                setPage(1);
+              }}
+              options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+              className="event-review-page-size"
+            />
           </div>
         )}
       </div>
@@ -675,27 +670,27 @@ export function EventReviewPage({
         initialFocus="#event-review-cancel"
         footer={
           <>
-            <button
+            <AdminButton
               id="event-review-cancel"
-              className="btn btn-secondary"
+              variant="secondary"
               type="button"
               onClick={closeDialog}
               disabled={busyId !== null}
             >
               Hủy
-            </button>
-            <button
-              className={`btn ${dialog.action === 'approve' ? 'btn-primary' : 'btn-danger'}`}
+            </AdminButton>
+            <AdminButton
+              variant={dialog.action === 'approve' ? 'primary' : 'danger'}
               type="submit"
               form="event-review-form"
-              disabled={busyId !== null}
+              loading={busyId !== null}
             >
               {busyId
                 ? 'Đang gửi…'
                 : dialog.action === 'approve'
                   ? 'Xác nhận phê duyệt'
                   : 'Xác nhận từ chối'}
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -710,44 +705,28 @@ export function EventReviewPage({
               <p className="event-review-dialog-note">
                 Sau khi phê duyệt, sự kiện sẽ chuyển sang trạng thái <strong>Đã xuất bản</strong>.
               </p>
-              <label className="form-group" htmlFor="event-review-featured">
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input
-                    id="event-review-featured"
-                    type="checkbox"
-                    checked={featured}
-                    onChange={(inputEvent) => setFeatured(inputEvent.target.checked)}
-                    disabled={busyId !== null}
-                  />
-                  <span className="form-label" style={{ margin: 0 }}>
-                    Đưa lên slide trang chủ (sự kiện nổi bật)
-                  </span>
-                </span>
-                <span className="event-review-field-hint">
-                  Sự kiện nổi bật xuất hiện ở slide đầu trang chủ và mục “Sự kiện đặc biệt”.
-                  Bỏ chọn để chỉ xuất bản bình thường.
-                </span>
-              </label>
-            </>
-          ) : (
-            <label className="form-group" htmlFor="event-review-reason">
-              <span className="form-label">
-                Lý do từ chối <span aria-hidden="true">*</span>
-              </span>
-              <textarea
-                id="event-review-reason"
-                className="form-input event-review-textarea"
-                rows={4}
-                maxLength={1000}
-                value={reason}
-                onChange={(inputEvent) => setReason(inputEvent.target.value)}
-                placeholder="Nêu rõ nội dung cần được bổ sung hoặc chỉnh sửa…"
+              <AdminCheckbox
+                id="event-review-featured"
+                label="Đưa lên slide trang chủ (sự kiện nổi bật)"
+                description="Sự kiện nổi bật xuất hiện ở slide đầu trang chủ và mục “Sự kiện đặc biệt”. Bỏ chọn để chỉ xuất bản bình thường."
+                checked={featured}
+                onCheckedChange={(checked) => setFeatured(checked === true)}
                 disabled={busyId !== null}
               />
-              <span className="event-review-field-hint">
-                Lý do sẽ được ghi nhận và gửi cho ban tổ chức.
-              </span>
-            </label>
+            </>
+          ) : (
+            <AdminTextArea
+              id="event-review-reason"
+              label="Lý do từ chối *"
+              className="event-review-textarea"
+              rows={4}
+              maxLength={1000}
+              value={reason}
+              onChange={(inputEvent) => setReason(inputEvent.target.value)}
+              placeholder="Nêu rõ nội dung cần được bổ sung hoặc chỉnh sửa…"
+              disabled={busyId !== null}
+              description="Lý do sẽ được ghi nhận và gửi cho ban tổ chức."
+            />
           )}
           {dialogError && (
             <div className="event-review-dialog-error" role="alert">
