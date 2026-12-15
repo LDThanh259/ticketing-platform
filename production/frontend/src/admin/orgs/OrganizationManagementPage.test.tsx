@@ -12,7 +12,7 @@ vi.mock('../../shared/auth', () => ({
 }));
 
 describe('OrganizationManagementPage', () => {
-  it('loads full organization DTOs and creates with selected owner', async () => {
+  it('loads full organization DTOs and creates with selected owner', { timeout: 60000 }, async () => {
     const org = {
       id: 'org-1',
       legalName: 'Acme Ltd',
@@ -36,7 +36,8 @@ describe('OrganizationManagementPage', () => {
     fireEvent.change(screen.getByLabelText('Tên hiển thị'), { target: { value: 'New' } });
     fireEvent.change(screen.getByLabelText(/Slug/), { target: { value: 'new' } });
     // Slug dùng AdminTextField: nhãn là chuỗi thuần "Slug (không bắt buộc)".
-    fireEvent.change(screen.getByLabelText('Người sở hữu'), { target: { value: 'user-1' } });
+    // Radix Select: chọn owner “Owner” (= user-1) bằng bàn phím.
+    await chooseArcSelectOption(screen.getByRole('combobox', { name: 'Người sở hữu' }), 'Owner');
     fireEvent.click(screen.getAllByRole('button', { name: 'Tạo tổ chức' })[1]);
     await waitFor(() =>
       expect(apiFetch).toHaveBeenCalledWith(

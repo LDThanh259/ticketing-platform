@@ -463,17 +463,17 @@ export function PermissionsPage() {
               ))}
             </datalist>
           </Field>
-          <Field label="Phạm vi" htmlFor="perm-scope">
-            <select
-              id="perm-scope"
-              value={scope}
-              onChange={(event) => setScope(event.target.value)}
-            >
-              <option value="global">Toàn hệ thống</option>
-              <option value="organization">Tổ chức</option>
-              <option value="both">Toàn hệ thống và tổ chức</option>
-            </select>
-          </Field>
+          <AdminSelect
+            id="perm-scope"
+            label="Phạm vi"
+            value={scope}
+            onValueChange={setScope}
+            options={[
+              { value: 'global', label: 'Toàn hệ thống' },
+              { value: 'organization', label: 'Tổ chức' },
+              { value: 'both', label: 'Toàn hệ thống và tổ chức' },
+            ]}
+          />
           <AdminTextArea
             id="permission-description"
             label="Mô tả"
@@ -529,17 +529,17 @@ export function PermissionsPage() {
               required
             />
           </Field>
-          <Field label="Phạm vi" htmlFor="permission-edit-scope">
-            <select
-              id="permission-edit-scope"
-              value={scope}
-              onChange={(event) => setScope(event.target.value)}
-            >
-              <option value="global">Toàn hệ thống</option>
-              <option value="organization">Tổ chức</option>
-              <option value="both">Toàn hệ thống và tổ chức</option>
-            </select>
-          </Field>
+          <AdminSelect
+            id="permission-edit-scope"
+            label="Phạm vi"
+            value={scope}
+            onValueChange={setScope}
+            options={[
+              { value: 'global', label: 'Toàn hệ thống' },
+              { value: 'organization', label: 'Tổ chức' },
+              { value: 'both', label: 'Toàn hệ thống và tổ chức' },
+            ]}
+          />
           <AdminTextArea
             id="permission-edit-description"
             label="Mô tả"

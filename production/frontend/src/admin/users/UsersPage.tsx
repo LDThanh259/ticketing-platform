@@ -1134,18 +1134,16 @@ export function UsersPage() {
         <div style={{ marginBottom: '1.5rem' }}>
           <h4>Vai trò toàn hệ thống</h4>
           <div className="filter-row" style={{ marginBottom: '1rem' }}>
-            <select
-              className="form-select"
-              value={assignRoleId}
-              onChange={(e) => setAssignRoleId(e.target.value)}
-            >
-              <option value="">Chọn vai trò để gán…</option>
-              {allRoles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+            <AdminSelect
+              id="user-assign-role"
+              label="Chọn vai trò để gán"
+              value={assignRoleId || '__none'}
+              onValueChange={(value) => setAssignRoleId(value === '__none' ? '' : value)}
+              options={[
+                { value: '__none', label: 'Chọn vai trò để gán…' },
+                ...allRoles.map((r) => ({ value: r.id, label: r.name })),
+              ]}
+            />
             <AdminButton variant="primary" type="button" onClick={handleAssignRole}>
               Gán vai trò
             </AdminButton>
@@ -1173,27 +1171,26 @@ export function UsersPage() {
         <div>
           <h4>Quyền gán riêng</h4>
           <div className="filter-row" style={{ marginBottom: '1rem' }}>
-            <select
-              className="form-select"
-              value={assignPermId}
-              onChange={(e) => setAssignPermId(e.target.value)}
-            >
-              <option value="">Chọn quyền…</option>
-              {allPermissions.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.key}
-                </option>
-              ))}
-            </select>
-            <select
-              className="form-select"
-              style={{ width: '120px' }}
+            <AdminSelect
+              id="user-assign-permission"
+              label="Chọn quyền"
+              value={assignPermId || '__none'}
+              onValueChange={(value) => setAssignPermId(value === '__none' ? '' : value)}
+              options={[
+                { value: '__none', label: 'Chọn quyền…' },
+                ...allPermissions.map((p) => ({ value: p.id, label: p.key })),
+              ]}
+            />
+            <AdminSelect
+              id="user-assign-effect"
+              label="Hiệu lực quyền"
               value={assignPermEffect}
-              onChange={(e) => setAssignPermEffect(e.target.value as 'allow' | 'deny')}
-            >
-              <option value="allow">Cho phép</option>
-              <option value="deny">Từ chối</option>
-            </select>
+              onValueChange={(value) => setAssignPermEffect(value as 'allow' | 'deny')}
+              options={[
+                { value: 'allow', label: 'Cho phép' },
+                { value: 'deny', label: 'Từ chối' },
+              ]}
+            />
             <AdminButton variant="primary" type="button" onClick={handleAssignPermission}>
               Gán quyền
             </AdminButton>
@@ -1232,8 +1229,9 @@ export function UsersPage() {
               onClickCapture={() => actionTriggerRef.current?.focus()}
               onMouseDown={(event) => event.stopPropagation()}
             >
-              <button
-                className="btn btn-secondary btn-sm"
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1242,9 +1240,10 @@ export function UsersPage() {
                 }}
               >
                 <Pencil className="t-ic t-ic-s" aria-hidden="true" /> Sửa
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
+              </AdminButton>
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1254,10 +1253,11 @@ export function UsersPage() {
                 }}
               >
                 <KeyRound className="t-ic t-ic-s" aria-hidden="true" /> Phân quyền
-              </button>
+              </AdminButton>
               {actionMenu.user.status === 'locked' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1266,10 +1266,11 @@ export function UsersPage() {
                   }}
                 >
                   <ShieldOff className="t-ic t-ic-s" aria-hidden="true" /> Mở khóa
-                </button>
+                </AdminButton>
               ) : (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1278,11 +1279,12 @@ export function UsersPage() {
                   }}
                 >
                   <LockKeyhole className="t-ic t-ic-s" aria-hidden="true" /> Khóa
-                </button>
+                </AdminButton>
               )}
               {actionMenu.user.status === 'banned' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1291,10 +1293,11 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Bỏ cấm
-                </button>
+                </AdminButton>
               ) : (
-                <button
-                  className="btn btn-danger btn-sm"
+                <AdminButton
+                  variant="danger"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1303,11 +1306,12 @@ export function UsersPage() {
                   }}
                 >
                   <Ban className="t-ic t-ic-s" aria-hidden="true" /> Cấm
-                </button>
+                </AdminButton>
               )}
               {actionMenu.user.status === 'disabled' ? (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1316,10 +1320,11 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Kích hoạt
-                </button>
+                </AdminButton>
               ) : (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1328,11 +1333,12 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundX className="t-ic t-ic-s" aria-hidden="true" /> Vô hiệu hóa
-                </button>
+                </AdminButton>
               )}
               {actionMenu.user.emailConfirmed === false && (
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -1341,10 +1347,11 @@ export function UsersPage() {
                   }}
                 >
                   <UserRoundCheck className="t-ic t-ic-s" aria-hidden="true" /> Kích hoạt thủ công
-                </button>
+                </AdminButton>
               )}
-              <button
-                className="btn btn-secondary btn-sm"
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1353,7 +1360,7 @@ export function UsersPage() {
                 }}
               >
                 <DoorOpen className="t-ic t-ic-s" aria-hidden="true" /> Thu hồi phiên
-              </button>
+              </AdminButton>
             </div>
           </div>,
           pageRef.current?.closest('.admin-layout') ?? document.body

@@ -794,20 +794,16 @@ export function RolesPage() {
             onChange={(event) => setDescription(event.target.value)}
             placeholder="Mô tả role"
           />
-          <div className="form-group">
-            <label className="form-label" htmlFor="role-scope">
-              Phạm vi
-            </label>
-            <select
-              id="role-scope"
-              className="form-select"
-              value={scope}
-              onChange={(event) => setScope(event.target.value)}
-            >
-              <option value="global">Toàn hệ thống</option>
-              <option value="organization">Tổ chức</option>
-            </select>
-          </div>
+          <AdminSelect
+            id="role-scope"
+            label="Phạm vi"
+            value={scope}
+            onValueChange={setScope}
+            options={[
+              { value: 'global', label: 'Toàn hệ thống' },
+              { value: 'organization', label: 'Tổ chức' },
+            ]}
+          />
           <p className="t-hint">
             Vai trò hệ thống do seed catalog quản lý. Tạo vai trò tùy chỉnh để thiết lập tập quyền
             riêng.
@@ -879,19 +875,21 @@ export function RolesPage() {
           !selectedPermissionState.error && (
             <>
               <div className="admin-tree-add-row">
-                <select
-                  className="form-select"
-                  value={addPermissionId}
-                  onChange={(event) => setAddPermissionId(event.target.value)}
-                  aria-label="Chọn permission để thêm"
-                >
-                  <option value="">Chọn permission để thêm…</option>
-                  {allPermissions.map((permission) => (
-                    <option key={permission.id} value={permission.id}>
-                      {permission.key} ({identityScopeLabel(permission.scope)})
-                    </option>
-                  ))}
-                </select>
+                <AdminSelect
+                  id="role-add-permission"
+                  label="Chọn permission để thêm"
+                  value={addPermissionId || '__none'}
+                  onValueChange={(value) =>
+                    setAddPermissionId(value === '__none' ? '' : value)
+                  }
+                  options={[
+                    { value: '__none', label: 'Chọn permission để thêm…' },
+                    ...allPermissions.map((permission) => ({
+                      value: permission.id,
+                      label: `${permission.key} (${identityScopeLabel(permission.scope)})`,
+                    })),
+                  ]}
+                />
                 <AdminButton
                   variant="primary"
                   type="button"

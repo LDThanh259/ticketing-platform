@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { Modal } from '../ui';
-import { AdminButton, AdminTextField } from '../ui/arc';
+import { AdminButton, AdminSelect, AdminTextField } from '../ui/arc';
 
 /** Bản ghi tổ chức cần sửa; `null` = tạo mới. */
 export type EditableOrg = {
@@ -116,25 +116,22 @@ export default function OrganizationFormModal({
         />
 
         {!editing && (
-          <div className="form-group">
-            <label className="form-label" htmlFor="org-owner">
-              Người sở hữu
-            </label>
-            <select
-              id="org-owner"
-              className="form-select"
-              required
-              value={form.ownerUserId}
-              onChange={(event) => setForm({ ...form, ownerUserId: event.target.value })}
-            >
-              <option value="">Chọn owner đầu tiên</option>
-              {owners.map((owner) => (
-                <option key={owner.id} value={owner.id}>
-                  {owner.displayName || owner.email || owner.id}
-                </option>
-              ))}
-            </select>
-          </div>
+          <AdminSelect
+            id="org-owner"
+            label="Người sở hữu"
+            required
+            value={form.ownerUserId || '__none'}
+            onValueChange={(value) =>
+              setForm({ ...form, ownerUserId: value === '__none' ? '' : value })
+            }
+            options={[
+              { value: '__none', label: 'Chọn owner đầu tiên' },
+              ...owners.map((owner) => ({
+                value: owner.id,
+                label: owner.displayName || owner.email || owner.id,
+              })),
+            ]}
+          />
         )}
 
         <div className="t-org-form-actions">
