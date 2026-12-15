@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../../shared/apiClient.v2';
 import { operationError } from '../../shared/operationErrors';
 import { DataState, Modal, PageHeader, Pagination } from '../ui';
+import { AdminButton, AdminCheckbox, AdminTextArea } from '../ui/arc';
 import { DataTable, type DataTableColumn } from '../../components/dataDisplay/DataTable';
 
 /** Số sự kiện cách ly mỗi trang; dùng chung cho request và cho `page`. */
@@ -150,9 +151,10 @@ export function OutboxPage() {
       render: (item) => (
         <div className="flex flex-wrap gap-2">
           {(['replay', 'dismiss'] as const).map((action) => (
-            <button
+            <AdminButton
+              variant="secondary"
+              size="sm"
               type="button"
-              className="btn btn-sm"
               disabled={busy}
               key={action}
               onClick={() => {
@@ -163,16 +165,17 @@ export function OutboxPage() {
               }}
             >
               {action === 'replay' ? 'Xử lý lại' : 'Bỏ qua có lý do'}
-            </button>
+            </AdminButton>
           ))}
-          <button
+          <AdminButton
+            variant="secondary"
+            size="sm"
             type="button"
-            className="btn btn-secondary btn-sm"
             disabled={busy}
             onClick={() => void showHistory(item.id)}
           >
             Lịch sử xử lý
-          </button>
+          </AdminButton>
         </div>
       ),
     },
@@ -184,13 +187,15 @@ export function OutboxPage() {
         title="Hàng chờ sự kiện"
         description="Theo dõi Outbox và xử lý sự kiện cách ly sau khi đã xác định nguyên nhân."
         actions={
-          <button
-            className="btn btn-secondary"
-            disabled={busy || loading}
+          <AdminButton
+            variant="secondary"
+            type="button"
+            loading={loading}
+            disabled={busy}
             onClick={() => void load()}
           >
             Tải lại
-          </button>
+          </AdminButton>
         }
       />
       <div className="t-panel t-panel-bd">
@@ -218,23 +223,24 @@ export function OutboxPage() {
         description="Kiểm tra nguyên nhân và tác động nghiệp vụ trước khi xác nhận."
         footer={
           <>
-            <button
+            <AdminButton
               id="outbox-cancel"
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               disabled={busy}
               onClick={() => setSelected(null)}
             >
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               form="outbox-action"
               type="submit"
-              className="btn btn-primary"
+              loading={busy}
               disabled={busy || !confirmed || !reason.trim()}
             >
               {busy ? 'Đang xử lý…' : 'Xác nhận'}
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -245,27 +251,22 @@ export function OutboxPage() {
             </p>
           )}
           <p className="break-all text-sm text-muted">{selected?.id}</p>
-          <label className="grid gap-1 text-sm">
-            Lý do và căn cứ phê duyệt
-            <textarea
-              className="min-h-24 rounded-lg border border-border bg-base p-3"
-              maxLength={1000}
-              required
-              value={reason}
-              disabled={busy}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-sm">
-            <input
-              type="checkbox"
-              required
-              checked={confirmed}
-              disabled={busy}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            Tôi đã kiểm tra nguyên nhân và tác động nghiệp vụ.
-          </label>
+          <AdminTextArea
+            id="outbox-reason"
+            label="Lý do và căn cứ phê duyệt"
+            rows={4}
+            maxLength={1000}
+            value={reason}
+            disabled={busy}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <AdminCheckbox
+            id="outbox-confirmed"
+            label="Tôi đã kiểm tra nguyên nhân và tác động nghiệp vụ."
+            checked={confirmed}
+            disabled={busy}
+            onCheckedChange={(checked) => setConfirmed(checked === true)}
+          />
         </form>
       </Modal>
       {error && items.length === 0 ? (
@@ -274,9 +275,9 @@ export function OutboxPage() {
           title="Không tải được hàng chờ"
           description={error}
           action={
-            <button className="btn" onClick={() => void load()}>
+            <AdminButton variant="secondary" type="button" onClick={() => void load()}>
               Thử lại
-            </button>
+            </AdminButton>
           }
         />
       ) : (
