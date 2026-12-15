@@ -70,7 +70,13 @@ public sealed class TicketIssuanceRabbitMqWorkerTests(TicketPostgresFixture fixt
 
         await running.StopWorkerAsync();
 
-        Assert.Equal(1u, (await running.Admin.QueueDeclarePassiveAsync(running.Options.Queue)).MessageCount);
+        // Closing the channel completes on the client before the broker has
+        // requeued the unacked delivery, so poll instead of asserting once.
+        await WaitUntilAsync(async () =>
+        {
+            var queue = await running.Admin.QueueDeclarePassiveAsync(running.Options.Queue);
+            return queue.MessageCount == 1 && queue.ConsumerCount == 0;
+        });
     }
 
     [RabbitAndPostgresFact]
