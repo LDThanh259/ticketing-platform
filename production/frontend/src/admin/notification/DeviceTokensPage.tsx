@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ban, Copy, Monitor, Plus, Smartphone } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { InputField } from '../../components/fields/InputField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { formatDateTime } from '../../admin/catalogLabels';
 import { DEVICE_TYPES, type DeviceTokenDto } from './types';
 import { Modal, PageHeader, StatusBadge } from '../ui';
+import { AdminButton, AdminSelect, AdminTextField } from '../ui/arc';
 import './notifications.css';
 
 /** Nhãn loại thiết bị: chữ thuần, icon là SVG bên cạnh. */
@@ -176,14 +176,15 @@ export function DeviceTokensPage() {
           {copiedId === t.id ? (
             <StatusBadge tone="success">Đã chép</StatusBadge>
           ) : (
-            <button
+            <AdminButton
+              variant="secondary"
+              size="sm"
               type="button"
-              className="btn btn-secondary btn-sm"
               onClick={() => void copyToken(t)}
               aria-label={`Chép gợi ý token của thiết bị ${deviceName(t.deviceType)}`}
             >
               <Copy className="t-ic t-ic-s" aria-hidden="true" /> Chép
-            </button>
+            </AdminButton>
           )}
         </div>
       ),
@@ -205,15 +206,16 @@ export function DeviceTokensPage() {
       key: 'actions',
       header: 'Thao tác',
       render: (t) => (
-        <button
+        <AdminButton
+          variant="danger"
+          size="sm"
           type="button"
-          className="btn btn-danger btn-sm"
           onClick={() => void handleDeactivate(t)}
-          disabled={pending.has(t.id)}
+          loading={pending.has(t.id)}
         >
           <Ban className="t-ic t-ic-s" aria-hidden="true" />
           {pending.has(t.id) ? 'Đang vô hiệu hóa…' : 'Vô hiệu hóa'}
-        </button>
+        </AdminButton>
       ),
     },
   ];
@@ -225,9 +227,9 @@ export function DeviceTokensPage() {
         title="Thiết bị nhận tin"
         description="Thiết bị đang nhận thông báo đẩy, token và thời điểm dùng gần nhất — vô hiệu hóa khi không còn dùng."
         actions={
-          <button className="btn btn-accent" onClick={openRegister}>
+          <AdminButton variant="primary" type="button" onClick={openRegister}>
             <Plus className="t-ic t-ic-s" aria-hidden="true" /> Đăng ký thiết bị
-          </button>
+          </AdminButton>
         }
       />
 
@@ -265,9 +267,9 @@ export function DeviceTokensPage() {
         title="Danh sách thiết bị đang hoạt động"
         subtitle="Token đã vô hiệu hóa sẽ không hiển thị ở đây"
         actions={
-          <button className="btn btn-secondary" onClick={loadTokens}>
+          <AdminButton variant="secondary" type="button" onClick={loadTokens}>
             Làm mới
-          </button>
+          </AdminButton>
         }
         columns={columns}
         rows={tokens}
@@ -293,17 +295,17 @@ export function DeviceTokensPage() {
         size="form"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeRegister}>
+            <AdminButton variant="secondary" type="button" onClick={closeRegister}>
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               type="submit"
               form="device-token-form"
-              className="btn ntf-btn-primary"
-              disabled={busy}
+              loading={busy}
             >
               {busy ? 'Đang lưu...' : 'Đăng ký'}
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -313,24 +315,17 @@ export function DeviceTokensPage() {
           </div>
         )}
         <form id="device-token-form" onSubmit={handleRegister}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="tok-type">
-              Loại thiết bị
-            </label>
-            <select
-              id="tok-type"
-              className="form-select"
-              value={deviceType}
-              onChange={(e) => setDeviceType(Number(e.target.value))}
-            >
-              {DEVICE_TYPES.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <InputField
+          <AdminSelect
+            id="tok-type"
+            label="Loại thiết bị"
+            value={String(deviceType)}
+            onValueChange={(value) => setDeviceType(Number(value))}
+            options={DEVICE_TYPES.map((d) => ({
+              value: String(d.value),
+              label: d.label,
+            }))}
+          />
+          <AdminTextField
             label="FCM Token"
             value={token}
             onChange={(e) => setToken(e.target.value)}
@@ -338,14 +333,14 @@ export function DeviceTokensPage() {
             placeholder="Nhập mã token thiết bị..."
           />
           <div className="ntf-grid-2">
-            <InputField
+            <AdminTextField
               label="Nền tảng"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
               required
               placeholder="android / ios / web"
             />
-            <InputField
+            <AdminTextField
               label="Phiên bản ứng dụng"
               value={appVersion}
               onChange={(e) => setAppVersion(e.target.value)}
