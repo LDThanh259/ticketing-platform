@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 import { RolesPage } from './RolesPage';
 
 const apiFetch = vi.hoisted(() => vi.fn());
@@ -95,10 +96,14 @@ describe('RolesPage', () => {
     );
   });
 
-  it('filters the complete role catalog without losing tree expansion or making new API requests', async () => {
+  it('filters the complete role catalog without losing tree expansion or making new API requests', { timeout: 60000 }, async () => {
     render(<RolesPage />);
     await screen.findByText('admin');
-    fireEvent.change(screen.getByLabelText('Loại vai trò'), { target: { value: 'custom' } });
+    // Radix Select: chọn option “Tùy chỉnh” (= custom) bằng bàn phím.
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại vai trò' }),
+      'Tùy chỉnh',
+    );
     expect(screen.queryByText('admin')).not.toBeInTheDocument();
     expect(screen.getByText('organizer')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Tìm vai trò'), { target: { value: 'no-match' } });

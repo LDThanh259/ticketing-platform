@@ -5,7 +5,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError, useAuth } from '../../shared/auth';
 import { identityScopeLabel } from '../identityLabels';
 import { DataState, Modal, PageHeader, StatusBadge } from '../ui';
-import { AdminButton, AdminTextArea, AdminTextField } from '../ui/arc';
+import { AdminButton, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 export interface RoleDto {
@@ -481,37 +481,32 @@ export function RolesPage() {
           />
         </div>
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="role-scope-filter">
-            Phạm vi
-          </label>
-          <select
+          <AdminSelect
             id="role-scope-filter"
-            className="form-select"
+            label="Phạm vi"
             value={scopeFilter}
-            onChange={(event) => setScopeFilter(event.target.value)}
-          >
-            <option value="all">Mọi phạm vi</option>
-            {[...new Set(roles.map((role) => role.scope))].map((value) => (
-              <option key={value} value={value}>
-                {identityScopeLabel(value)}
-              </option>
-            ))}
-          </select>
+            onValueChange={setScopeFilter}
+            options={[
+              { value: 'all', label: 'Mọi phạm vi' },
+              ...[...new Set(roles.map((role) => role.scope))].map((value) => ({
+                value,
+                label: identityScopeLabel(value),
+              })),
+            ]}
+          />
         </div>
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="role-type-filter">
-            Loại vai trò
-          </label>
-          <select
+          <AdminSelect
             id="role-type-filter"
-            className="form-select"
+            label="Loại vai trò"
             value={typeFilter}
-            onChange={(event) => setTypeFilter(event.target.value)}
-          >
-            <option value="all">Mọi loại</option>
-            <option value="system">Hệ thống</option>
-            <option value="custom">Tùy chỉnh</option>
-          </select>
+            onValueChange={setTypeFilter}
+            options={[
+              { value: 'all', label: 'Mọi loại' },
+              { value: 'system', label: 'Hệ thống' },
+              { value: 'custom', label: 'Tùy chỉnh' },
+            ]}
+          />
         </div>
         {(query || scopeFilter !== 'all' || typeFilter !== 'all') && (
           <div className="t-fcell t-fcell-act">
