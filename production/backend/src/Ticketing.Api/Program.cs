@@ -1080,7 +1080,23 @@ public class Program
             OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api",
         ]);
 
-        var applications = new List<OpenIddictApplicationDescriptor> { bff, machine };
+        var pipeline = new OpenIddictApplicationDescriptor
+        {
+            ClientId = "ticketbox-pipeline",
+            ClientType = OpenIddictConstants.ClientTypes.Public,
+            ApplicationType = OpenIddictConstants.ApplicationTypes.Native,
+            ConsentType = OpenIddictConstants.ConsentTypes.Explicit,
+            DisplayName = "Vemoi Ticketbox Pipeline"
+        };
+        pipeline.RedirectUris.Add(new Uri("http://127.0.0.1:48763/callback"));
+        pipeline.Permissions.UnionWith([
+            OpenIddictConstants.Permissions.Endpoints.Authorization,
+            OpenIddictConstants.Permissions.Endpoints.Token,
+            OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode,
+            OpenIddictConstants.Permissions.ResponseTypes.Code,
+            OpenIddictConstants.Permissions.Prefixes.Scope + "ticketing-api"]);
+        pipeline.Requirements.Add(OpenIddictConstants.Requirements.Features.ProofKeyForCodeExchange);
+        var applications = new List<OpenIddictApplicationDescriptor> { bff, machine, pipeline };
         var notificationServiceSecret = configuration["AuthServer:NotificationServiceClientSecret"];
         if (!string.IsNullOrWhiteSpace(notificationServiceSecret))
         {
