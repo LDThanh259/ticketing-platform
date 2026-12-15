@@ -6,6 +6,7 @@ import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { EmailHtmlEditor, EmailHtmlPreview, EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import { DataState, PageHeader } from '../ui';
+import { AdminButton, AdminCheckbox, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import {
   effectiveSourceLabel,
   NOTIFICATION_CONFIG_SCOPES,
@@ -652,16 +653,16 @@ export function NotificationConfigPage() {
       {error && (
         <div className="ui-error-banner" role="alert">
           {error}
-          <button
+          <AdminButton
+            variant="secondary"
             type="button"
-            className="btn btn-secondary"
             onClick={() => {
               if (!selectedKey) setCatalogAttempt((attempt) => attempt + 1);
               else void loadConfig();
             }}
           >
             Thử lại
-          </button>
+          </AdminButton>
         </div>
       )}
       {!hasPermission(PERMISSION_SYSTEM) &&
@@ -673,34 +674,24 @@ export function NotificationConfigPage() {
         )}
 
       <div className="ntfc-selection">
-        <div className="form-group">
-          <label className="form-label" htmlFor="ntfc-key-select">
-            Loại thông báo
-          </label>
-          <select
-            id="ntfc-key-select"
-            className="form-select"
-            value={selectedKey}
-            disabled={saving || keys.length === 0}
-            onChange={(event) => void selectKey(event.target.value)}
-          >
-            {keys.length === 0 && <option value="">Chưa có loại thông báo</option>}
-            {[
-              { group: 1, label: 'Thông báo sự kiện' },
-              { group: 0, label: 'Thông báo hệ thống' },
-            ].map(({ group, label }) => (
-              <optgroup key={group} label={label}>
-                {keys
-                  .filter((key) => key.group === group)
-                  .map((key) => (
-                    <option key={key.key} value={key.key}>
-                      {key.displayName} · {key.key}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        </div>
+        <AdminSelect
+          id="ntfc-key-select"
+          label="Loại thông báo"
+          value={selectedKey || '__none'}
+          disabled={saving || keys.length === 0}
+          onValueChange={(value) => void selectKey(value === '__none' ? '' : value)}
+          options={
+            keys.length === 0
+              ? [{ value: '__none', label: 'Chưa có loại thông báo' }]
+              : [
+                  { value: '__none', label: 'Chọn loại thông báo…' },
+                  ...keys.map((key) => ({
+                    value: key.key,
+                    label: `${key.group === 1 ? 'Sự kiện' : 'Hệ thống'} · ${key.displayName} · ${key.key}`,
+                  })),
+                ]
+          }
+        />
         <fieldset className="ntfc-scopes">
           <legend className="form-label">Phạm vi cấu hình</legend>
           <div className="t-seg" role="group" aria-label="Phạm vi cấu hình">
@@ -721,36 +712,26 @@ export function NotificationConfigPage() {
           )}
         </fieldset>
         {needsEvent && events.length > 0 && (
-          <div className="form-group">
-            <label className="form-label" htmlFor="ntfc-event-select">
-              Sự kiện
-            </label>
-            <select
-              id="ntfc-event-select"
-              className="form-select"
-              value={eventId}
-              disabled={saving}
-              onChange={(event) => void selectEvent(event.target.value)}
-            >
-              {events.map((event) => (
-                <option key={event.eventId} value={event.eventId}>
-                  {event.title}
-                </option>
-              ))}
-            </select>
-          </div>
+          <AdminSelect
+            id="ntfc-event-select"
+            label="Sự kiện"
+            value={eventId || '__none'}
+            disabled={saving}
+            onValueChange={(value) => void selectEvent(value === '__none' ? '' : value)}
+            options={[
+              { value: '__none', label: 'Chọn sự kiện…' },
+              ...events.map((event) => ({ value: event.eventId, label: event.title })),
+            ]}
+          />
         )}
       </div>
 
       <details className="ntfc-key-browser">
         <summary>Tìm trong danh sách thông báo</summary>
         <div className="ntfc-key-filter">
-          <label className="form-label" htmlFor="ntfc-key-search">
-            Tìm thông báo
-          </label>
-          <input
+          <AdminTextField
             id="ntfc-key-search"
-            className="form-input"
+            label="Tìm thông báo"
             type="search"
             value={keyQuery}
             onChange={(event) => setKeyQuery(event.target.value)}
@@ -872,49 +853,38 @@ export function NotificationConfigPage() {
                 onSelect={(event) => rememberSelection(event.target)}
               >
                 <legend className="t-sr">Cấu hình gửi</legend>
-                <label className="ntfc-check">
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={(event) => updateFlag('enabled', event.target.checked)}
-                  />
-                  <span>
-                    Gửi thông báo này
-                    <span className="form-hint">
-                      Tắt ở phạm vi riêng sự kiện sẽ chặn gửi và không dùng mẫu mặc định.
-                    </span>
-                  </span>
-                </label>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="ntfc-language">
-                    Ngôn ngữ
-                  </label>
-                  <select
-                    id="ntfc-language"
-                    className="form-select"
-                    value={draft.language}
-                    onChange={(event) => updateLanguage(event.target.value)}
-                  >
-                    {!['vi', 'en'].includes(draft.language) && (
-                      <option value={draft.language}>{draft.language}</option>
-                    )}
-                    <option value="vi">Tiếng Việt</option>
-                    <option value="en">English</option>
-                  </select>
-                </div>
+                <AdminCheckbox
+                  id="ntfc-enabled"
+                  label="Gửi thông báo này"
+                  description="Tắt ở phạm vi riêng sự kiện sẽ chặn gửi và không dùng mẫu mặc định."
+                  checked={draft.enabled}
+                  onCheckedChange={(checked) => updateFlag('enabled', checked === true)}
+                />
+                <AdminSelect
+                  id="ntfc-language"
+                  label="Ngôn ngữ"
+                  value={draft.language}
+                  onValueChange={updateLanguage}
+                  options={[
+                    ...(!['vi', 'en'].includes(draft.language)
+                      ? [{ value: draft.language, label: draft.language }]
+                      : []),
+                    { value: 'vi', label: 'Tiếng Việt' },
+                    { value: 'en', label: 'English' },
+                  ]}
+                />
                 <fieldset className="ntfc-channels">
                   <legend className="form-label">Kênh gửi</legend>
                   {CHANNELS.map((item) => (
-                    <label className="ntfc-check" key={item.value}>
-                      <input
-                        type="checkbox"
-                        checked={draft[`${item.value}Enabled`]}
-                        onChange={(event) =>
-                          updateFlag(`${item.value}Enabled`, event.target.checked)
-                        }
-                      />
-                      <span>{item.label}</span>
-                    </label>
+                    <AdminCheckbox
+                      key={item.value}
+                      id={`ntfc-channel-${item.value}`}
+                      label={item.label}
+                      checked={draft[`${item.value}Enabled`]}
+                      onCheckedChange={(checked) =>
+                        updateFlag(`${item.value}Enabled`, checked === true)
+                      }
+                    />
                   ))}
                 </fieldset>
                 <div className="ntfc-variable-toolbar">
@@ -927,12 +897,14 @@ export function NotificationConfigPage() {
                       <span className="form-hint">Thông báo này không dùng biến.</span>
                     ) : (
                       metadataVariables.map((key) => (
-                        <button
+                        <AdminButton
+                          variant="secondary"
+                          size="sm"
                           type="button"
                           key={key}
                           className="ntfc-var"
                           onClick={() => insertVariable(key)}
-                        >{`{{${key}}}`}</button>
+                        >{`{{${key}}}`}</AdminButton>
                       ))
                     )}
                   </div>
@@ -960,37 +932,23 @@ export function NotificationConfigPage() {
                                 errorId={issue ? `ntfc-${field}-error` : undefined}
                                 invalid={Boolean(issue)}
                               />
+                            ) : field === 'pushContent' || field === 'smsTextContent' ? (
+                              <AdminTextArea
+                                id={`ntfc-${field}`}
+                                label={label}
+                                rows={5}
+                                value={draft[field]}
+                                error={issue}
+                                onChange={(event) => updateText(field, event.target.value)}
+                              />
                             ) : (
-                              <>
-                                <label className="form-label" htmlFor={`ntfc-${field}`}>
-                                  {label}
-                                </label>
-                                {field === 'pushContent' || field === 'smsTextContent' ? (
-                                  <textarea
-                                    id={`ntfc-${field}`}
-                                    className={issue ? 'form-input ntfc-invalid' : 'form-input'}
-                                    rows={5}
-                                    value={draft[field]}
-                                    aria-invalid={issue ? true : undefined}
-                                    aria-describedby={issue ? `ntfc-${field}-error` : undefined}
-                                    onChange={(event) => updateText(field, event.target.value)}
-                                  />
-                                ) : (
-                                  <input
-                                    id={`ntfc-${field}`}
-                                    className={issue ? 'form-input ntfc-invalid' : 'form-input'}
-                                    value={draft[field]}
-                                    aria-invalid={issue ? true : undefined}
-                                    aria-describedby={issue ? `ntfc-${field}-error` : undefined}
-                                    onChange={(event) => updateText(field, event.target.value)}
-                                  />
-                                )}
-                              </>
-                            )}
-                            {issue && (
-                              <span id={`ntfc-${field}-error`} className="ntfc-field-error">
-                                {issue}
-                              </span>
+                              <AdminTextField
+                                id={`ntfc-${field}`}
+                                label={label}
+                                value={draft[field]}
+                                error={issue}
+                                onChange={(event) => updateText(field, event.target.value)}
+                              />
                             )}
                           </div>
                         );
@@ -1000,24 +958,25 @@ export function NotificationConfigPage() {
                 ))}
               </fieldset>
               <div className="ntfc-actions t-panel-actions">
-                <button
+                <AdminButton
+                  variant="secondary"
                   type="button"
-                  className="btn btn-secondary"
                   onClick={handleDiscard}
                   disabled={!dirty || saving}
                 >
                   Huỷ
-                </button>
-                <button
+                </AdminButton>
+                <AdminButton
+                  variant="primary"
                   type="button"
-                  className="btn btn-primary"
+                  loading={saving}
                   onClick={() => void handleSave()}
                   disabled={
-                    !canManageScope || !config || saving || !dirty || validationIssues.length > 0
+                    !canManageScope || !config || !dirty || validationIssues.length > 0
                   }
                 >
                   {saving ? 'Đang lưu…' : 'Lưu cấu hình'}
-                </button>
+                </AdminButton>
               </div>
             </div>
             <aside
