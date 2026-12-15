@@ -4,6 +4,7 @@ import { Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { identityScopeLabel } from '../identityLabels';
 import { DataState, Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
+import { AdminButton, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 export interface PermissionDto {
@@ -219,8 +220,8 @@ export function PermissionsPage() {
         description="Xem quyền theo module và scope dưới dạng cây trực quan. Key là hợp đồng với backend — không hiển thị mã enum thô."
         actions={
           <>
-            <button
-              className="btn btn-secondary"
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={() => void loadPermissions()}
               disabled={loading}
@@ -230,9 +231,9 @@ export function PermissionsPage() {
                 aria-hidden="true"
               />
               {loading ? 'Đang tải…' : 'Làm mới'}
-            </button>
-            <button
-              className="btn btn-accent"
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               type="button"
               onClick={() => {
                 setError(null);
@@ -241,7 +242,7 @@ export function PermissionsPage() {
             >
               <Plus className="t-ic t-ic-s" aria-hidden="true" />
               Tạo quyền
-            </button>
+            </AdminButton>
           </>
         }
       />
@@ -272,12 +273,9 @@ export function PermissionsPage() {
 
       <div className="t-filters">
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="permission-search">
-            Tìm quyền
-          </label>
-          <input
+          <AdminTextField
             id="permission-search"
-            className="form-input"
+            label="Tìm quyền"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -327,8 +325,9 @@ export function PermissionsPage() {
           </p>
         </div>
         <div className="t-fcell t-fcell-act">
-          <button
-            className="btn btn-sm"
+          <AdminButton
+            variant="secondary"
+            size="sm"
             type="button"
             disabled={!filterActive}
             onClick={() => {
@@ -338,7 +337,7 @@ export function PermissionsPage() {
             }}
           >
             Xoá lọc
-          </button>
+          </AdminButton>
         </div>
       </div>
 
@@ -394,18 +393,20 @@ export function PermissionsPage() {
                                     <StatusBadge tone="neutral">Quyền chuẩn</StatusBadge>
                                   ) : (
                                     <>
-                                      <button
+                                      <AdminButton
+                                        variant="secondary"
+                                        size="sm"
                                         type="button"
-                                        className="btn btn-secondary btn-sm"
                                         onClick={() => openEdit(permission)}
                                         aria-label={`Sửa quyền ${permission.key}`}
                                       >
                                         <Pencil className="t-ic t-ic-s" aria-hidden="true" />
                                         Sửa
-                                      </button>
-                                      <button
+                                      </AdminButton>
+                                      <AdminButton
+                                        variant="danger"
+                                        size="sm"
                                         type="button"
-                                        className="btn btn-danger btn-sm"
                                         onClick={() => {
                                           setSelectedPermission(permission);
                                           setError(null);
@@ -415,7 +416,7 @@ export function PermissionsPage() {
                                       >
                                         <Trash2 className="t-ic t-ic-s" aria-hidden="true" />
                                         Xóa
-                                      </button>
+                                      </AdminButton>
                                     </>
                                   )}
                                 </div>
@@ -440,15 +441,14 @@ export function PermissionsPage() {
               {error}
             </div>
           )}
-          <Field label="Mã quyền" htmlFor="permission-key" required>
-            <input
-              id="permission-key"
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-              required
-              placeholder="Ví dụ: identity.users.read.global"
-            />
-          </Field>
+          <AdminTextField
+            id="permission-key"
+            label="Mã quyền"
+            required
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+            placeholder="Ví dụ: identity.users.read.global"
+          />
           <Field
             label="Mô-đun"
             htmlFor="permission-module"
@@ -482,21 +482,20 @@ export function PermissionsPage() {
               <option value="both">Toàn hệ thống và tổ chức</option>
             </select>
           </Field>
-          <Field label="Mô tả" htmlFor="permission-description">
-            <input
-              id="permission-description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="Mô tả quyền này cấp"
-            />
-          </Field>
+          <AdminTextArea
+            id="permission-description"
+            label="Mô tả"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Mô tả quyền này cấp"
+          />
           <div className="modal-actions">
-            <button type="button" className="btn btn-secondary" onClick={closeCreate}>
+            <AdminButton variant="secondary" type="button" onClick={closeCreate}>
               Hủy
-            </button>
-            <button type="submit" className="btn btn-primary">
+            </AdminButton>
+            <AdminButton variant="primary" type="submit">
               Tạo quyền
-            </button>
+            </AdminButton>
           </div>
         </form>
       </Modal>
@@ -508,22 +507,12 @@ export function PermissionsPage() {
         size="form"
         footer={
           <>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={closeEdit}
-              disabled={saving}
-            >
+            <AdminButton variant="secondary" type="button" onClick={closeEdit} disabled={saving}>
               Hủy
-            </button>
-            <button
-              type="submit"
-              form="permission-edit-form"
-              className="btn btn-primary"
-              disabled={saving}
-            >
+            </AdminButton>
+            <AdminButton variant="primary" type="submit" form="permission-edit-form" loading={saving}>
               {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -533,14 +522,13 @@ export function PermissionsPage() {
               {error}
             </div>
           )}
-          <Field label="Mã quyền" htmlFor="permission-edit-key" required>
-            <input
-              id="permission-edit-key"
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-              required
-            />
-          </Field>
+          <AdminTextField
+            id="permission-edit-key"
+            label="Mã quyền"
+            required
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+          />
           <Field label="Mô-đun" htmlFor="permission-edit-module" required>
             <input
               id="permission-edit-module"
@@ -560,13 +548,12 @@ export function PermissionsPage() {
               <option value="both">Toàn hệ thống và tổ chức</option>
             </select>
           </Field>
-          <Field label="Mô tả" htmlFor="permission-edit-description">
-            <input
-              id="permission-edit-description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </Field>
+          <AdminTextArea
+            id="permission-edit-description"
+            label="Mô tả"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
         </form>
       </Modal>
       <Modal
@@ -578,23 +565,23 @@ export function PermissionsPage() {
         initialFocus="#permission-delete-cancel"
         footer={
           <>
-            <button
+            <AdminButton
               id="permission-delete-cancel"
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               disabled={saving}
               onClick={closeDelete}
             >
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="danger"
               type="button"
-              className="btn btn-danger"
               onClick={() => void handleDelete()}
-              disabled={saving}
+              loading={saving}
             >
               {saving ? 'Đang xóa…' : 'Xóa quyền'}
-            </button>
+            </AdminButton>
           </>
         }
       >
