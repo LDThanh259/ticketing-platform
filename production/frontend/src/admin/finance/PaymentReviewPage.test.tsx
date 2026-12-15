@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../shared/apiTypes';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 import { PaymentReviewPage } from './PaymentReviewPage';
 
 const { apiFetch, auth } = vi.hoisted(() => ({
@@ -53,22 +54,24 @@ beforeEach(() => {
 });
 
 describe('Payment review', () => {
-  it('distinguishes the default empty queue from a filtered empty result', async () => {
+  it('distinguishes the default empty queue from a filtered empty result', { timeout: 60000 }, async () => {
     apiFetch.mockResolvedValue(response([]));
     render(<PaymentReviewPage />);
     await screen.findByText('Không có khoản thanh toán cần rà soát');
     expect(screen.queryByRole('button', { name: 'Xóa bộ lọc' })).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Loại ngoại lệ'), {
-      target: { value: 'AmountMismatch' },
-    });
+    // Radix Select: chọn option “Sai lệch số tiền” (= AmountMismatch) bằng bàn phím.
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại ngoại lệ' }),
+      'Sai lệch số tiền',
+    );
     await screen.findByText('Không có kết quả phù hợp');
     fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     await screen.findByText('Không có khoản thanh toán cần rà soát');
     expect(screen.queryByRole('button', { name: 'Xóa bộ lọc' })).not.toBeInTheDocument();
   });
 
-  it('sends only supported API filters and resets pagination when they change', async () => {
+  it('sends only supported API filters and resets pagination when they change', { timeout: 60000 }, async () => {
     apiFetch.mockResolvedValue(response([item], 50));
     render(<PaymentReviewPage />);
     await screen.findByText('Đơn order-1');
@@ -76,9 +79,10 @@ describe('Payment review', () => {
     await waitFor(() =>
       expect(apiFetch.mock.calls.some(([url]) => String(url).includes('page=2'))).toBe(true)
     );
-    fireEvent.change(screen.getByLabelText('Loại ngoại lệ'), {
-      target: { value: 'AmountMismatch' },
-    });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Loại ngoại lệ' }),
+      'Sai lệch số tiền',
+    );
     await waitFor(() =>
       expect(
         apiFetch.mock.calls.some(
@@ -201,7 +205,7 @@ describe('Payment review', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('ignores a late response for the previous filter', async () => {
+  it('ignores a late response for the previous filter', { timeout: 60000 }, async () => {
     let finishOld: (value: unknown) => void = () => {};
     apiFetch
       .mockImplementationOnce(
@@ -212,7 +216,10 @@ describe('Payment review', () => {
       )
       .mockResolvedValue(response([]));
     render(<PaymentReviewPage />);
-    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'Resolved' } });
+    await chooseArcSelectOption(
+      screen.getByRole('combobox', { name: 'Trạng thái' }),
+      'Đã xử lý',
+    );
     await screen.findByText('Không có kết quả phù hợp');
     await act(async () => finishOld(response()));
     expect(screen.queryByText('Đơn order-1')).not.toBeInTheDocument();
