@@ -12,7 +12,8 @@ const PreferencesPage = lazy(() => import('./admin/notification/PreferencesPage'
 const DeviceTokensPage = lazy(() => import('./admin/notification/DeviceTokensPage').then((module) => ({ default: module.DeviceTokensPage })));
 const DashboardDefault = lazy(() => import('./views/admin/default'));
 const Profile = lazy(() => import('./views/admin/profile'));
-const EventReviewPage = lazy(() => import('./admin/catalog/EventReviewPage').then((module) => ({ default: module.EventReviewPage })));
+const EventReviewPage = lazy(() => import('./admin/catalog/EventReviewPage').then((module) => ({ default: module.EventReviewRoute })));
+const TicketboxImportsPage = lazy(() => import('./admin/catalog/TicketboxImportsPage'));
 const FeePoliciesPage = lazy(() => import('./admin/finance/FeePoliciesPage').then((module) => ({ default: module.FeePoliciesPage })));
 const PaymentReviewPage = lazy(() => import('./admin/finance/PaymentReviewPage').then((module) => ({ default: module.PaymentReviewPage })));
 const OrdersPage = lazy(() => import('./operations/OrdersPage').then((module) => ({ default: module.OrdersPage })));
@@ -58,6 +59,14 @@ export const adminRoutes: (AppRoute & {
     icon: 'table',
     group: 'Tổng quan',
     component: EventReviewPage,
+    permissionKey: 'catalog.events.read.admin',
+  },
+  {
+    name: 'Nhập từ Ticketbox',
+    path: 'imports',
+    icon: 'imports',
+    group: 'Tổng quan',
+    component: TicketboxImportsPage,
     permissionKey: 'catalog.events.read.admin',
   },
   {

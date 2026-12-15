@@ -42,6 +42,32 @@ function fixture(url, scenario = 'data') {
   if (p === '/api/v1/account/profile') return {displayName:'admin1',email:'admin1@example.test',rowVersion:1};
   if (p === '/api/v1/identity/my-organizations') return [];
   if (p === '/api/catalog/events/admin') return list(design?designEvents:events);
+  if (p === '/api/catalog/imports/dashboard') {
+    const checkedAt = '2026-12-15T02:30:00Z';
+    const all = list(events).map((event,i) => ({
+      eventId:event.id, title:event.title, organizerName:event.organizerName, sourceId:String(27000+i),
+      datasetId:i<7?'1b2c9f5be577a1f9':'90ef7026ae3db5ab', importedAt:event.createdAt, updatedAt:checkedAt,
+      sourceStatus:i===10?'partial':i>11?'unverified':'complete', eventStatus:event.status, shows:1, ticketTypes:1,
+    }));
+    const batches = [...new Set(all.map(x=>x.datasetId))].map(datasetId=>({
+      datasetId, lastImportedAt:checkedAt, count:all.filter(x=>x.datasetId===datasetId).length,
+    }));
+    const filter = url.searchParams.get('status'), dataset = url.searchParams.get('datasetId');
+    const term = (url.searchParams.get('search') || '').toLowerCase();
+    const selected = all.filter(x=>(!dataset||x.datasetId===dataset) &&
+      (!filter||x.sourceStatus===filter||(filter==='published'&&x.eventStatus===2)) &&
+      [x.title,x.organizerName,x.sourceId].some(t=>t.toLowerCase().includes(term)));
+    const page = Math.min(Number(url.searchParams.get('page')||1),Math.max(1,Math.ceil(selected.length/10)));
+    const items = selected.slice((page-1)*10,page*10);
+    const inventory = items.filter(x=>x.eventStatus===2).map(x=>({
+      eventId:x.eventId, sourceId:x.sourceId, showId:'show-'+x.eventId, ticketTypeId:'ticket-'+x.eventId,
+      ticketName:'Vé tiêu chuẩn', showStartAt:'2026-12-26T12:00:00Z', layout:'Ga', capacity:120,
+      bucketCapacity:x.eventId==='event-1'?null:120, unitCount:0, issues:x.eventId==='event-1'?['missing_bucket']:[],
+    }));
+    return {batches,items,inventory,checkedAt,page,pageSize:10,totals:{total:selected.length,
+      published:selected.filter(x=>x.eventStatus===2).length,partial:selected.filter(x=>x.sourceStatus==='partial').length,
+      unverified:selected.filter(x=>x.sourceStatus==='unverified').length}};
+  }
   if (p === '/api/v1/identity/users/search') return {items:list(users),matched:empty?0:32,page:1,total:empty?0:32,active:empty?0:31,locked:0,banned:0};
   if (p === '/api/v1/identity/roles') return list(roles);
   if (/identity\/roles\/.+\/permissions/.test(p)) return empty?[]:[permissions[0]];

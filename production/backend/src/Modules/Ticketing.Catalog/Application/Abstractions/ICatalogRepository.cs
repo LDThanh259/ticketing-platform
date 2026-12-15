@@ -43,6 +43,10 @@ public interface ICatalogRepository
     Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default);
     Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
+    Task AddEventWithSourceAsync(Event eventAggregate, CatalogEventSource? source, CancellationToken ct = default);
+    Task<List<string>> RegisteredTicketboxIdsAsync(string[] ids, CancellationToken ct);
+    Task<CatalogEventSource?> GetImportSourceAsync(
+        string provider, string sourceId, Guid organizationId, CancellationToken ct = default);
     Task<List<EventCategory>> GetCategoriesBySlugsAsync(IEnumerable<string> slugs, CancellationToken ct = default);
     /// <summary>Danh mục cho menu public: đang bật và có sự kiện công khai, theo SortOrder.</summary>
     Task<List<EventCategory>> ListCategoriesWithPublicEventsAsync(CancellationToken ct = default);

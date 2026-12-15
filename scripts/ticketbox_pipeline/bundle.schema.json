@@ -1,0 +1,516 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "datasetId",
+    "inputSha256",
+    "source",
+    "asOf",
+    "target",
+    "organizations",
+    "venues",
+    "assets",
+    "events",
+    "showMaps"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "datasetId": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "inputSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source": {"const": "ticketbox.vn"},
+    "asOf": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "currency",
+        "mode",
+        "exchangeRateVndPerUsd"
+      ],
+      "properties": {
+        "currency": {"const": "USD"},
+        "mode": {"const": "Offline"},
+        "exchangeRateVndPerUsd": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "organizations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "organizerKey",
+          "externalKey"
+        ],
+        "properties": {
+          "organizerKey": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "externalKey": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+          }
+        }
+      }
+    },
+    "venues": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "venueClientId",
+          "targetOrganizerKey",
+          "name",
+          "addressDetail"
+        ],
+        "properties": {
+          "venueClientId": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+          },
+          "targetOrganizerKey": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "addressDetail": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "assetKey",
+          "localPath",
+          "sha256"
+        ],
+        "properties": {
+          "assetKey": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "localPath": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/event"}
+    },
+    "showMaps": {
+      "type": "array",
+      "minItems": 0,
+      "items": {"$ref": "#/$defs/map"}
+    },
+    "blockers": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "requireOfflineMaps": {"const": true}
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+    },
+    "event": {
+      "type": "object",
+      "required": [
+        "clientId",
+        "sourceId",
+        "sourceKey",
+        "targetOrganizerKey",
+        "targetOrganizationExternalKey",
+        "venueClientId",
+        "title",
+        "description",
+        "categorySlugs",
+        "mode",
+        "currency",
+        "exchangeRateVndPerUsd",
+        "status",
+        "startAt",
+        "endAt",
+        "organizerName",
+        "organizerInfo",
+        "bannerAssetKey",
+        "sourceDetailStatus",
+        "sourceTicketDetailsComplete",
+        "draftOnly",
+        "shows"
+      ],
+      "properties": {
+        "clientId": {"$ref": "#/$defs/uuid"},
+        "sourceId": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "sourceKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetOrganizerKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "targetOrganizationExternalKey": {"$ref": "#/$defs/uuid"},
+        "venueClientId": {"$ref": "#/$defs/uuid"},
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {"type": "string"},
+        "categorySlugs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "mode": {"const": "Offline"},
+        "currency": {"const": "USD"},
+        "exchangeRateVndPerUsd": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "status": {"const": "Draft"},
+        "startAt": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "endAt": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "organizerName": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "organizerInfo": {"type": "string"},
+        "bannerAssetKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "sourceDetailStatus": {"const": "complete"},
+        "sourceTicketDetailsComplete": {"const": true},
+        "draftOnly": {"type": "boolean"},
+        "shows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/show"}
+        },
+        "descriptionImageAssetKeys": {
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "organizerLogoAssetKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mapStatus": {
+          "enum": [
+            "Proposal",
+            "Approved",
+            "SourceVerified",
+            "Estimated"
+          ]
+        }
+      }
+    },
+    "show": {
+      "type": "object",
+      "required": [
+        "clientId",
+        "sourceKey",
+        "startAt",
+        "endAt",
+        "ticketDetailsComplete",
+        "tickets"
+      ],
+      "properties": {
+        "clientId": {"$ref": "#/$defs/uuid"},
+        "sourceKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "startAt": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "endAt": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "ticketDetailsComplete": {"const": true},
+        "tickets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/ticket"}
+        }
+      }
+    },
+    "ticket": {
+      "type": "object",
+      "required": [
+        "clientId",
+        "ticketSourceKey",
+        "name",
+        "description",
+        "price",
+        "sourcePriceVnd",
+        "currency",
+        "capacity",
+        "minPerOrder",
+        "maxPerOrder",
+        "saleStartAt",
+        "saleEndAt",
+        "salesMode",
+        "seatMapSectionId",
+        "seatDefinitionIds"
+      ],
+      "properties": {
+        "clientId": {"$ref": "#/$defs/uuid"},
+        "ticketSourceKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {"type": "string"},
+        "price": {
+          "type": "string",
+          "pattern": "^[0-9]{1,12}(\\.[0-9]{1,2})?$"
+        },
+        "sourcePriceVnd": {
+          "type": "string",
+          "pattern": "^[0-9]{1,15}$"
+        },
+        "currency": {"const": "USD"},
+        "capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "minPerOrder": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "maxPerOrder": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "saleStartAt": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "saleEndAt": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "salesMode": {
+          "enum": [
+            "GeneralAdmission",
+            "Mapped",
+            "Unconfigured"
+          ]
+        },
+        "seatMapSectionId": {
+          "anyOf": [
+            {"$ref": "#/$defs/uuid"},
+            {"type": "null"}
+          ]
+        },
+        "seatDefinitionIds": {
+          "type": "array",
+          "minItems": 0,
+          "items": {"$ref": "#/$defs/uuid"},
+          "uniqueItems": true
+        },
+        "capacitySource": {
+          "enum": [
+            "Approved",
+            "SourceVerified",
+            "Estimated"
+          ]
+        }
+      }
+    },
+    "map": {
+      "type": "object",
+      "required": [
+        "eventSourceId",
+        "eventClientId",
+        "showSourceKey",
+        "showClientId",
+        "mapVersionClientId",
+        "mapRequest"
+      ],
+      "properties": {
+        "eventSourceId": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "eventClientId": {"$ref": "#/$defs/uuid"},
+        "showSourceKey": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "showClientId": {"$ref": "#/$defs/uuid"},
+        "mapVersionClientId": {"$ref": "#/$defs/uuid"},
+        "mapRequest": {
+          "type": "object",
+          "required": [
+            "sections"
+          ],
+          "properties": {
+            "sections": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"$ref": "#/$defs/section"}
+            }
+          }
+        }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type",
+        "points",
+        "rows"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/uuid"},
+        "name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "type": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "points": {
+          "type": "array",
+          "minItems": 6,
+          "items": {"type": "number"}
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 0,
+          "items": {"$ref": "#/$defs/row"}
+        },
+        "gaCapacity": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": [
+        "id",
+        "rowLabel",
+        "seatCount",
+        "seats"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/uuid"},
+        "rowLabel": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "seatCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "seats": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "seatNumber",
+              "isActive",
+              "positionX",
+              "positionY"
+            ],
+            "properties": {
+              "id": {"$ref": "#/$defs/uuid"},
+              "seatNumber": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "isActive": {"type": "boolean"},
+              "positionX": {"type": "number"},
+              "positionY": {"type": "number"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

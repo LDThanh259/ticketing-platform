@@ -80,3 +80,8 @@ __pycache__/
 
 # Playwright CLI capture artifacts (local screenshots/logs)
 .playwright-cli/
+
+
+.tmp/
+
+.codex/

@@ -11,6 +11,7 @@ type Route = (typeof adminRoutes)[number];
 const navigationOrder = [
   'dashboard',
   'event-review',
+  'imports',
   'orders',
   'payment-review',
   'payouts',

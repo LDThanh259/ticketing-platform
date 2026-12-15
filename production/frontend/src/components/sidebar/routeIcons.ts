@@ -51,6 +51,7 @@ import {
  */
 export const ROUTE_ICONS = {
   grid: LayoutDashboard,
+  imports: Download,
   table: Table2,
   wallet: Wallet,
   file: FileText,

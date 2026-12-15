@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowRight,
@@ -56,7 +57,27 @@ function statusLabel(status: EventStatusNumber): string {
   return STATUS_LABELS[status] ?? 'Không rõ';
 }
 
-export function EventReviewPage() {
+export function EventReviewRoute() {
+  const [params, setParams] = useSearchParams();
+  const id = params.get('eventId');
+  return (
+    <EventReviewPage
+      key={id}
+      initialEventId={id}
+      onLeaveDetail={() => {
+        if (!id) return;
+        const next = new URLSearchParams(params);
+        next.delete('eventId');
+        setParams(next, { replace: true });
+      }}
+    />
+  );
+}
+
+export function EventReviewPage({
+  initialEventId = null,
+  onLeaveDetail,
+}: { initialEventId?: string | null; onLeaveDetail?: () => void } = {}) {
   const { hasPermission, session } = useAuth();
   const canApprove = hasPermission('catalog.events.approve.global');
   const mfaRequired = session?.privilegedMfaRequired !== false;
@@ -84,7 +105,7 @@ export function EventReviewPage() {
   const [page, setPage] = useState(1);
   // Màn "Chi tiết & chỉnh sửa" mở trên chính bản ghi đang xem — cùng đối tượng
   // `CatalogEventDto` đã tải sẵn, không có request nào mới.
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(initialEventId);
 
   const detailEvent = useMemo(
     () => (detailId ? (events.find((event) => event.id === detailId) ?? null) : null),
@@ -250,7 +271,10 @@ export function EventReviewPage() {
           canReview={canReview}
           mfaBlocked={mfaBlocked}
           busy={busyId !== null}
-          onBack={() => setDetailId(null)}
+          onBack={() => {
+            setDetailId(null);
+            onLeaveDetail?.();
+          }}
           onApprove={() => openDialog(detailEvent, 'approve')}
           onReject={() => openDialog(detailEvent, 'reject')}
         />
