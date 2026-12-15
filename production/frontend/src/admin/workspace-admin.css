@@ -1061,7 +1061,7 @@
   border: 0;
   gap: 4px;
 }
-.admin-theme-workspace .ws-event-detail .t-fi .form-input {
+.admin-theme-workspace .ws-event-detail .t-fi .t-ro-value {
   border: 0;
   padding: 0;
   min-block-size: 28px;

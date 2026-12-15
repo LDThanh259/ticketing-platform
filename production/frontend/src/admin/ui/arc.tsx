@@ -87,6 +87,39 @@ export function AdminTextArea(props: AdminTextAreaProps) {
   return <ArcTextarea {...props} />;
 }
 
+/**
+ * Giá trị chỉ đọc hiển thị như một ô nhập của Arc (thay thế `<div className="form-input">`
+ * của các màn cũ): vẫn là div tĩnh, không tạo thêm tab stop hay textbox cho AT.
+ */
+export function AdminReadOnlyField({
+  children,
+  mono = false,
+  className,
+}: {
+  children: ReactNode;
+  mono?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={className}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        minHeight: 'var(--control-height-md, 40px)',
+        padding: '0 var(--space-3, 12px)',
+        border: '1px solid var(--border-strong)',
+        borderRadius: 'var(--radius-control)',
+        background: 'var(--surface)',
+        color: 'var(--foreground)',
+        fontSize: mono ? 'var(--t-fs-m1)' : undefined,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Field bọc control tuỳ biến (label + hint + error + đếm ký tự) của Arc FormField. */
 export function AdminFormField(props: ArcFormFieldProps) {
   return <ArcFormField {...props} />;

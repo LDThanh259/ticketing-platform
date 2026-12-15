@@ -12,6 +12,7 @@ import {
   showStatusLabel,
   ticketStatusLabel,
 } from '../catalogLabels';
+import { AdminButton, AdminReadOnlyField } from '../ui/arc';
 
 export interface EventDetailViewProps {
   event: CatalogEventDto;
@@ -51,16 +52,9 @@ function Field({
 
 function ReadOnly({ value, mono }: { value: React.ReactNode; mono?: boolean }) {
   return (
-    <div
-      className="form-input"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        ...(mono ? { fontSize: 'var(--t-fs-m1)' } : {}),
-      }}
-    >
+    <AdminReadOnlyField mono={mono} className="t-ro-value">
       {value || <span className="dim">—</span>}
-    </div>
+    </AdminReadOnlyField>
   );
 }
 
@@ -121,10 +115,10 @@ export function EventDetailView({
               {eventStatusLabel(event.status)}
             </span>
           </span>
-          <button className="btn" type="button" onClick={onBack}>
+          <AdminButton variant="secondary" type="button" onClick={onBack}>
             <ChevronLeft className="t-ic t-ic-s" aria-hidden="true" />
             Về bảng
-          </button>
+          </AdminButton>
         </div>
       </div>
 
@@ -334,29 +328,29 @@ export function EventDetailView({
                 : `Sự kiện đang ở trạng thái ${eventStatusLabel(event.status)} — không có hành động phê duyệt.`}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn" type="button" onClick={onBack}>
+              <AdminButton variant="secondary" type="button" onClick={onBack}>
                 Về bảng
-              </button>
+              </AdminButton>
               {isPending && canReview && (
                 <>
-                  <button
-                    className="btn btn-accent"
+                  <AdminButton
+                    variant="primary"
                     type="button"
                     onClick={onApprove}
-                    disabled={busy}
+                    loading={busy}
                   >
                     <Check className="t-ic t-ic-s" aria-hidden="true" />
                     Phê duyệt
-                  </button>
-                  <button
-                    className="btn btn-danger"
+                  </AdminButton>
+                  <AdminButton
+                    variant="danger"
                     type="button"
                     onClick={onReject}
-                    disabled={busy}
+                    loading={busy}
                   >
                     <Ban className="t-ic t-ic-s" aria-hidden="true" />
                     Từ chối
-                  </button>
+                  </AdminButton>
                 </>
               )}
             </div>
