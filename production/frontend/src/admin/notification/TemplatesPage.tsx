@@ -10,11 +10,10 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
-import { InputField } from '../../components/fields/InputField';
-import { SwitchField } from '../../components/fields/SwitchField';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { DataState, Modal, StatusBadge } from '../ui';
+import { AdminButton, AdminSelect, AdminSwitch, AdminTextArea, AdminTextField } from '../ui/arc';
 import { EmailHtmlEditor, EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import type { TemplateDto, TemplateVersionDto } from './types';
 import './notifications.css';
@@ -280,14 +279,24 @@ export function TemplatesPage() {
       header: 'Thao tác',
       render: (t) => (
         <div className="ntf-row-actions">
-          <button className="btn btn-secondary btn-sm" onClick={() => openEdit(t)}>
+          <AdminButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            onClick={() => openEdit(t)}
+          >
             <Settings size={14} aria-hidden="true" />
             Kênh gửi
-          </button>
-          <button className="btn btn-secondary btn-sm" onClick={() => void openVersions(t)}>
+          </AdminButton>
+          <AdminButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            onClick={() => void openVersions(t)}
+          >
             <FileText size={14} aria-hidden="true" />
             Phiên bản
-          </button>
+          </AdminButton>
         </div>
       ),
     },
@@ -311,10 +320,10 @@ export function TemplatesPage() {
             nằm ở Cấu hình thông báo sự kiện.
           </p>
         </div>
-        <button className="btn btn-accent" onClick={openCreate}>
+        <AdminButton variant="primary" type="button" onClick={openCreate}>
           <Plus size={16} aria-hidden="true" />
           Tạo mẫu
-        </button>
+        </AdminButton>
       </div>
 
       <div className="t-kpis" aria-label="Thống kê mẫu thông báo">
@@ -353,9 +362,9 @@ export function TemplatesPage() {
         title="Danh sách mẫu thông báo"
         subtitle="Tạo mẫu, cấu hình kênh gửi và quản lý phiên bản nội dung"
         actions={
-          <button className="btn btn-secondary" onClick={loadTemplates}>
+          <AdminButton variant="secondary" type="button" onClick={loadTemplates}>
             Làm mới
-          </button>
+          </AdminButton>
         }
         columns={columns}
         rows={templates}
@@ -374,56 +383,50 @@ export function TemplatesPage() {
         size="form"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button type="submit" form="ntf-create-form" className="btn ntf-btn-primary">
+            </AdminButton>
+            <AdminButton variant="primary" type="submit" form="ntf-create-form">
               Tạo mẫu
-            </button>
+            </AdminButton>
           </>
         }
       >
         <form id="ntf-create-form" onSubmit={handleCreate}>
           {modalError}
-          <InputField
+          <AdminTextField
             label="Mã mẫu"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
             placeholder="Ví dụ: ORDER_PAID"
-            hint="Mã duy nhất, nên dùng chữ hoa + gạch dưới"
+            description="Mã duy nhất, nên dùng chữ hoa + gạch dưới"
           />
-          <InputField
+          <AdminTextField
             label="Tên mẫu"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
             placeholder="Ví dụ: Đơn hàng đã thanh toán"
           />
-          <div className="form-group">
-            <SwitchField
-              id="create-push"
-              label="Bật kênh Push"
-              checked={createPush}
-              onChange={setCreatePush}
-            />
-          </div>
-          <div className="form-group">
-            <SwitchField
-              id="create-email"
-              label="Bật kênh Email"
-              checked={createEmail}
-              onChange={setCreateEmail}
-            />
-          </div>
-          <div className="form-group">
-            <SwitchField
-              id="create-sms"
-              label="Bật kênh SMS"
-              checked={createSms}
-              onChange={setCreateSms}
-            />
-          </div>
+          <AdminSwitch
+            id="create-push"
+            label="Bật kênh Push"
+            checked={createPush}
+            onCheckedChange={setCreatePush}
+          />
+          <AdminSwitch
+            id="create-email"
+            label="Bật kênh Email"
+            checked={createEmail}
+            onCheckedChange={setCreateEmail}
+          />
+          <AdminSwitch
+            id="create-sms"
+            label="Bật kênh SMS"
+            checked={createSms}
+            onCheckedChange={setCreateSms}
+          />
         </form>
       </Modal>
 
@@ -436,35 +439,34 @@ export function TemplatesPage() {
         size="form"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button className="btn ntf-btn-primary" onClick={handleUpdate}>
+            </AdminButton>
+            <AdminButton variant="primary" type="button" onClick={handleUpdate}>
               Lưu cấu hình
-            </button>
+            </AdminButton>
           </>
         }
       >
         {modalError}
-        <div className="form-group">
-          <SwitchField
-            id="edit-push"
-            label="Bật kênh Push"
-            checked={editPush}
-            onChange={setEditPush}
-          />
-        </div>
-        <div className="form-group">
-          <SwitchField
-            id="edit-email"
-            label="Bật kênh Email"
-            checked={editEmail}
-            onChange={setEditEmail}
-          />
-        </div>
-        <div className="form-group">
-          <SwitchField id="edit-sms" label="Bật kênh SMS" checked={editSms} onChange={setEditSms} />
-        </div>
+        <AdminSwitch
+          id="edit-push"
+          label="Bật kênh Push"
+          checked={editPush}
+          onCheckedChange={setEditPush}
+        />
+        <AdminSwitch
+          id="edit-email"
+          label="Bật kênh Email"
+          checked={editEmail}
+          onCheckedChange={setEditEmail}
+        />
+        <AdminSwitch
+          id="edit-sms"
+          label="Bật kênh SMS"
+          checked={editSms}
+          onCheckedChange={setEditSms}
+        />
       </Modal>
 
       {/* Versions modal */}
@@ -476,9 +478,9 @@ export function TemplatesPage() {
         size="lg"
         footer={
           <>
-            <button
+            <AdminButton
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               aria-expanded={addVersionOpen}
               aria-controls={addVersionOpen ? 'ntf-add-version-form' : undefined}
               onClick={toggleAddVersion}
@@ -491,10 +493,10 @@ export function TemplatesPage() {
                   Thêm phiên bản
                 </>
               )}
-            </button>
-            <button className="btn btn-secondary" onClick={closeModal}>
+            </AdminButton>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Đóng
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -504,35 +506,30 @@ export function TemplatesPage() {
           <form id="ntf-add-version-form" onSubmit={handleAddVersion} className="ntf-version-form">
             <h4 className="ntf-version-form-t">Nội dung phiên bản mới</h4>
             <div className="ntf-grid-2">
-              <InputField
+              <AdminTextField
                 label="Tiêu đề push"
                 value={vPushTitle}
                 onChange={(e) => setVPushTitle(e.target.value)}
               />
-              <InputField
+              <AdminTextField
                 label="Ảnh push (URL)"
                 value={vPushImageUrl}
                 onChange={(e) => setVPushImageUrl(e.target.value)}
               />
             </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="v-push-content">
-                Nội dung push
-              </label>
-              <textarea
-                id="v-push-content"
-                className="form-input"
-                value={vPushContent}
-                onChange={(e) => setVPushContent(e.target.value)}
-              />
-            </div>
+            <AdminTextArea
+              id="v-push-content"
+              label="Nội dung push"
+              value={vPushContent}
+              onChange={(e) => setVPushContent(e.target.value)}
+            />
             <div className="ntf-grid-2">
-              <InputField
+              <AdminTextField
                 label="Tiêu đề email"
                 value={vEmailSubject}
                 onChange={(e) => setVEmailSubject(e.target.value)}
               />
-              <InputField
+              <AdminTextField
                 label="Ảnh nhúng trong email (URL)"
                 value={vEmailImage}
                 onChange={(e) => setVEmailImage(e.target.value)}
@@ -544,41 +541,32 @@ export function TemplatesPage() {
               value={vEmailHtml}
               onChange={setVEmailHtml}
             />
-            <div className="form-group">
-              <label className="form-label" htmlFor="v-sms">
-                Nội dung SMS
-              </label>
-              <textarea
-                id="v-sms"
-                className="form-input"
-                value={vSmsText}
-                onChange={(e) => setVSmsText(e.target.value)}
-              />
-            </div>
+            <AdminTextArea
+              id="v-sms"
+              label="Nội dung SMS"
+              value={vSmsText}
+              onChange={(e) => setVSmsText(e.target.value)}
+            />
             <div className="ntf-grid-2">
-              <InputField
+              <AdminTextField
                 label="Biến (phân cách bằng dấu phẩy)"
                 value={vVariables}
                 onChange={(e) => setVVariables(e.target.value)}
                 placeholder="Username, Otp"
               />
-              <div className="form-group">
-                <label className="form-label" htmlFor="v-lang">
-                  Ngôn ngữ
-                </label>
-                <select
-                  id="v-lang"
-                  className="form-select"
-                  value={vLanguage}
-                  onChange={(e) => setVLanguage(e.target.value)}
-                >
-                  <option value="vi">Tiếng Việt</option>
-                  <option value="en">English</option>
-                </select>
-              </div>
+              <AdminSelect
+                id="v-lang"
+                label="Ngôn ngữ"
+                value={vLanguage}
+                onValueChange={setVLanguage}
+                options={[
+                  { value: 'vi', label: 'Tiếng Việt' },
+                  { value: 'en', label: 'English' },
+                ]}
+              />
             </div>
             <div className="ntf-version-form-actions">
-              <button type="submit" className="btn ntf-btn-primary" disabled={versionBusy}>
+              <AdminButton variant="primary" type="submit" loading={versionBusy}>
                 {versionBusy ? (
                   'Đang lưu...'
                 ) : (
@@ -587,7 +575,7 @@ export function TemplatesPage() {
                     Lưu phiên bản
                   </>
                 )}
-              </button>
+              </AdminButton>
             </div>
           </form>
         )}
