@@ -15,11 +15,10 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError } from '../../shared/auth';
-import { InputField } from '../../components/fields/InputField';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
-import { AdminButton, AdminTextField } from '../ui/arc';
+import { AdminButton, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 const USER_PAGE_SIZE = 20;
@@ -877,9 +876,9 @@ export function UsersPage() {
         description={selectedUser?.email}
         size="form"
         footer={
-          <button className="btn btn-secondary" type="button" onClick={closeModal}>
+          <AdminButton variant="secondary" type="button" onClick={closeModal}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         {selectedUser && (
@@ -935,23 +934,24 @@ export function UsersPage() {
         size="form"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               type="submit"
               form="users-create-form"
-              className="btn btn-primary"
-              disabled={creatingUser}
+              loading={creatingUser}
             >
               {creatingUser ? 'Đang tạo…' : 'Tạo người dùng'}
-            </button>
+            </AdminButton>
           </>
         }
       >
         <form id="users-create-form" onSubmit={handleCreateUser} autoComplete="off">
           <InlineFeedback error={error} notice={notice} />
-          <InputField
+          <AdminTextField
+            id="user-create-email"
             label="Địa chỉ email"
             type="email"
             value={createEmail}
@@ -959,12 +959,14 @@ export function UsersPage() {
             required
             autoComplete="off"
           />
-          <InputField
+          <AdminTextField
+            id="user-create-display-name"
             label="Tên hiển thị (không bắt buộc)"
             value={createDisplayName}
             onChange={(e) => setCreateDisplayName(e.target.value)}
           />
-          <InputField
+          <AdminTextField
+            id="user-create-password"
             label="Mật khẩu tạm"
             type="password"
             value={createPassword}
@@ -986,24 +988,26 @@ export function UsersPage() {
         size="form"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button type="submit" form="users-edit-form" className="btn btn-primary">
+            </AdminButton>
+            <AdminButton variant="primary" type="submit" form="users-edit-form">
               Lưu thay đổi
-            </button>
+            </AdminButton>
           </>
         }
       >
         <form id="users-edit-form" onSubmit={handleEdit}>
           <InlineFeedback error={error} notice={notice} />
-          <InputField
+          <AdminTextField
+            id="user-edit-display-name"
             label="Tên hiển thị"
             value={editDisplayName}
             onChange={(e) => setEditDisplayName(e.target.value)}
             required
           />
-          <InputField
+          <AdminTextField
+            id="user-edit-email"
             label="Địa chỉ email"
             type="email"
             value={editEmail}
@@ -1023,29 +1027,31 @@ export function UsersPage() {
         initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button
-              data-modal-cancel
+            <AdminButton
+              data-modal-cancel=""
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeModal}
             >
               Hủy
-            </button>
-            <button type="button" className="btn btn-primary" onClick={handleLock}>
+            </AdminButton>
+            <AdminButton variant="primary" type="button" onClick={handleLock}>
               Khóa tài khoản
-            </button>
+            </AdminButton>
           </>
         }
       >
         <InlineFeedback error={error} notice={notice} />
-        <InputField
+        <AdminTextField
+          id="user-lock-minutes"
           label="Thời lượng khóa (phút)"
           type="number"
           value={lockMinutes}
           onChange={(e) => setLockMinutes(Number(e.target.value))}
           min={1}
         />
-        <InputField
+        <AdminTextArea
+          id="user-lock-reason"
           label="Lý do"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -1063,22 +1069,23 @@ export function UsersPage() {
         initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button
-              data-modal-cancel
+            <AdminButton
+              data-modal-cancel=""
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeModal}
             >
               Hủy
-            </button>
-            <button type="button" className="btn btn-danger" onClick={handleBan}>
+            </AdminButton>
+            <AdminButton variant="danger" type="button" onClick={handleBan}>
               Cấm tài khoản
-            </button>
+            </AdminButton>
           </>
         }
       >
         <InlineFeedback error={error} notice={notice} />
-        <InputField
+        <AdminTextArea
+          id="user-ban-reason"
           label="Lý do"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -1096,22 +1103,23 @@ export function UsersPage() {
         initialFocus="[data-modal-cancel]"
         footer={
           <>
-            <button
-              data-modal-cancel
+            <AdminButton
+              data-modal-cancel=""
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeModal}
             >
               Hủy
-            </button>
-            <button type="button" className="btn btn-danger" onClick={handleDisable}>
+            </AdminButton>
+            <AdminButton variant="danger" type="button" onClick={handleDisable}>
               Vô hiệu hóa
-            </button>
+            </AdminButton>
           </>
         }
       >
         <InlineFeedback error={error} notice={notice} />
-        <InputField
+        <AdminTextArea
+          id="user-disable-reason"
           label="Lý do"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -1127,9 +1135,9 @@ export function UsersPage() {
         description={selectedUser?.email}
         size="form"
         footer={
-          <button type="button" className="btn btn-secondary" onClick={closeModal}>
+          <AdminButton variant="secondary" type="button" onClick={closeModal}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         <InlineFeedback error={error} notice={notice} />
@@ -1149,9 +1157,9 @@ export function UsersPage() {
                 </option>
               ))}
             </select>
-            <button className="btn btn-primary" type="button" onClick={handleAssignRole}>
+            <AdminButton variant="primary" type="button" onClick={handleAssignRole}>
               Gán vai trò
-            </button>
+            </AdminButton>
           </div>
 
           <div className="badge-list">
@@ -1197,9 +1205,9 @@ export function UsersPage() {
               <option value="allow">Cho phép</option>
               <option value="deny">Từ chối</option>
             </select>
-            <button className="btn btn-primary" type="button" onClick={handleAssignPermission}>
+            <AdminButton variant="primary" type="button" onClick={handleAssignPermission}>
               Gán quyền
-            </button>
+            </AdminButton>
           </div>
 
           <div className="badge-list">
