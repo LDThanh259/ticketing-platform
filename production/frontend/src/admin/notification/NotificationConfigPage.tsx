@@ -693,7 +693,7 @@ export function NotificationConfigPage() {
           }
         />
         <fieldset className="ntfc-scopes">
-          <legend className="form-label">Phạm vi cấu hình</legend>
+          <legend className="ntfc-label">Phạm vi cấu hình</legend>
           <div className="t-seg" role="group" aria-label="Phạm vi cấu hình">
             {availableScopes.map((item) => (
               <button
@@ -874,7 +874,7 @@ export function NotificationConfigPage() {
                   ]}
                 />
                 <fieldset className="ntfc-channels">
-                  <legend className="form-label">Kênh gửi</legend>
+                  <legend className="ntfc-label">Kênh gửi</legend>
                   {CHANNELS.map((item) => (
                     <AdminCheckbox
                       key={item.value}
@@ -888,13 +888,13 @@ export function NotificationConfigPage() {
                   ))}
                 </fieldset>
                 <div className="ntfc-variable-toolbar">
-                  <span className="form-label">Chèn biến</span>
-                  <span className="form-hint">
+                  <span className="ntfc-label">Chèn biến</span>
+                  <span className="ntfc-hint">
                     {metadataVariables.length} biến có sẵn · Chèn tại vị trí con trỏ.
                   </span>
                   <div className="ntfc-vars">
                     {metadataVariables.length === 0 ? (
-                      <span className="form-hint">Thông báo này không dùng biến.</span>
+                      <span className="ntfc-hint">Thông báo này không dùng biến.</span>
                     ) : (
                       metadataVariables.map((key) => (
                         <AdminButton
@@ -922,7 +922,7 @@ export function NotificationConfigPage() {
                       ({ field, label }) => {
                         const issue = fieldIssues.get(field);
                         return (
-                          <div key={field} className="form-group">
+                          <div key={field} className="ntfc-field-group">
                             {field === 'emailHtmlContent' ? (
                               <EmailHtmlEditor
                                 id={`ntfc-${field}`}
@@ -987,7 +987,7 @@ export function NotificationConfigPage() {
             >
               <h2>Xem trước trực tiếp</h2>
               <span className="ntfc-demo-label">Dữ liệu minh họa</span>
-              <p className="form-hint">
+              <p className="ntfc-hint">
                 Nội dung thay đổi theo bản nháp đang soạn. Bản xem trước không lưu hay gửi thông
                 báo.
               </p>
@@ -1022,7 +1022,7 @@ export function NotificationConfigPage() {
               </div>
               {metadataVariables.length > 0 && (
                 <div>
-                  <h3 className="form-label">Giá trị dùng để xem trước</h3>
+                  <h3 className="ntfc-label">Giá trị dùng để xem trước</h3>
                   <dl className="ntfc-sample-values">
                     {metadataVariables.map((key) => (
                       <div key={key}>
@@ -1036,7 +1036,7 @@ export function NotificationConfigPage() {
               {config?.preview && (
                 <details className="ntfc-saved-preview">
                   <summary>Xem trước theo cấu hình đã lưu</summary>
-                  <p className="form-hint">
+                  <p className="ntfc-hint">
                     Kết quả từ máy chủ theo cấu hình hiệu lực đã lưu; không thay đổi theo bản nháp.
                   </p>
                   <section className="ntfc-preview" aria-label="Cấu hình đã lưu">

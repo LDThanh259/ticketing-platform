@@ -260,6 +260,27 @@
   font-size: var(--t-fs-m2);
 }
 
+/* Nhãn/hint riêng của màn cấu hình — thay cho .form-label/.form-hint dùng chung
+   (vẫn còn được dùng bởi các màn legacy/public chưa chuyển). */
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntfc-label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-bottom: 0.4rem;
+}
+
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntfc-hint {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  margin-top: 0.35rem;
+}
+
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntfc-field-group {
+  margin-bottom: 1rem;
+}
+
 .admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntfc-issues {
   margin: 0;
   padding-left: 18px;
