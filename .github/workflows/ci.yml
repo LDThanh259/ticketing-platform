@@ -47,7 +47,7 @@ jobs:
   build-backend:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     env:
       ConnectionStrings__Postgres: ""
       ASPNETCORE_ENVIRONMENT: Development
@@ -66,14 +66,12 @@ jobs:
 
       - name: Audit NuGet dependencies
         if: needs.changes.outputs.nuget_audit == 'true'
-        shell: pwsh
-        run: ./scripts/check-dotnet-audit.ps1
+        run: pwsh -NoProfile -File ./scripts/check-dotnet-audit.ps1
 
       - name: Build backend
         run: dotnet build production/Ticketing.sln --configuration Release --no-restore
 
-      - name: Run DB-independent backend suites on Windows
-        shell: pwsh
+      - name: Run DB-independent backend suites
         run: |
           ./scripts/test.ps1 -NoBuild -Project @(
             'Ticketing.Admission.Tests',
@@ -162,126 +160,6 @@ jobs:
         shell: pwsh
         run: ./scripts/test.ps1 -NoBuild
 
-  catalog-postgres:
-    needs: [changes]
-    if: needs.changes.outputs.backend == 'true'
-    name: Catalog PostgreSQL races
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: ticketing
-          POSTGRES_PASSWORD: ticketing
-          POSTGRES_DB: ticketing
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ticketing -d ticketing"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
-      REQUIRE_TEST_POSTGRES: "true"
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Setup .NET
-        uses: ./.github/actions/setup-dotnet
-        with:
-          dotnet-version: '10.0.402'
-          cache-scope: catalog
-
-      - name: Restore Catalog tests
-        run: dotnet restore production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj
-
-      - name: Build Catalog tests
-        run: dotnet build production/tests/Modules/Ticketing.Catalog.Tests/Ticketing.Catalog.Tests.csproj --configuration Release --no-restore
-
-      - name: Run Catalog tests with PostgreSQL
-        shell: pwsh
-        run: ./scripts/test.ps1 -NoBuild -Project Ticketing.Catalog.Tests
-
-  outbox-postgres:
-    needs: [changes]
-    if: needs.changes.outputs.backend == 'true'
-    name: Outbox PostgreSQL concurrency tests
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: ticketing
-          POSTGRES_PASSWORD: ticketing
-          POSTGRES_DB: ticketing
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ticketing -d ticketing"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
-      REQUIRE_TEST_POSTGRES: "true"
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/setup-dotnet
-        with:
-          dotnet-version: '10.0.402'
-          cache-scope: api
-      - name: Require the PostgreSQL connection
-        shell: pwsh
-        run: if (-not $env:TEST_POSTGRES) { throw 'TEST_POSTGRES is required for outbox integration tests.' }
-      - name: Run outbox and late-refund PostgreSQL tests
-        shell: pwsh
-        run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter 'FullyQualifiedName~OutboxLeaseTests|FullyQualifiedName~LatePaymentConfirmed'
-
-  api-postgres:
-    needs: [changes]
-    if: needs.changes.outputs.backend == 'true'
-    name: Payment settlement and ticket issuance PostgreSQL tests
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: ticketing
-          POSTGRES_PASSWORD: ticketing
-          POSTGRES_DB: ticketing
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ticketing -d ticketing"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_POSTGRES: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
-      ConnectionStrings__Postgres: Host=localhost;Port=5432;Database=ticketing;Username=ticketing;Password=ticketing
-      REQUIRE_TEST_POSTGRES: "true"
-      ASPNETCORE_ENVIRONMENT: Development
-      Deployment__Tier: development
-      Migrations__ApplyOnStartup: "false"
-    steps:
-      - uses: actions/checkout@v5
-      - uses: ./.github/actions/setup-dotnet
-        with:
-          dotnet-version: '10.0.402'
-          cache-scope: api
-      - name: Prepare PostgreSQL schema for API tests
-        working-directory: production/backend/src/Ticketing.Api
-        run: |
-          dotnet build Ticketing.Api.csproj --configuration Release
-          dotnet run --no-build --configuration Release -- --migrate
-      - name: Require the PostgreSQL connection
-        shell: pwsh
-        run: if (-not $env:TEST_POSTGRES) { throw 'TEST_POSTGRES is required for payment and ticket integration tests.' }
-      - name: Run backend PostgreSQL tests
-        shell: pwsh
-        run: ./scripts/test.ps1 -Project Ticketing.Api.Tests
-
   migrate-foundation:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true'
@@ -312,7 +190,6 @@ jobs:
         uses: ./.github/actions/setup-dotnet
         with:
           dotnet-version: '10.0.402'
-          cache-scope: api
 
       - name: Apply migrations twice
         working-directory: production/backend/src/Ticketing.Api
@@ -360,9 +237,6 @@ jobs:
           test "$status_a" -eq 0
           test "$status_b" -eq 0
 
-      - name: Migration tests with Postgres
-        shell: pwsh
-        run: ./scripts/test.ps1 -Project Ticketing.Api.Tests -Filter "FullyQualifiedName~Migration"
 
   build-frontend:
     needs: [changes]
@@ -437,13 +311,12 @@ jobs:
       (needs.changes.outputs.frontend != 'true' || needs.build-frontend.result == 'success') &&
       (needs.changes.outputs.backend != 'true' ||
         (needs.build-backend.result == 'success' && needs.backend-full-postgres.result == 'success' &&
-         needs.catalog-postgres.result == 'success' && needs.outbox-postgres.result == 'success' &&
-         needs.api-postgres.result == 'success' && needs.migrate-foundation.result == 'success'))
+         needs.migrate-foundation.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
-    needs: [changes, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, build-frontend, security-scans, migrate-foundation]
+    needs: [changes, build-backend, backend-full-postgres, build-frontend, security-scans, migrate-foundation]
     timeout-minutes: 20
     env:
       GIT_SHA: ${{ github.sha }}
@@ -607,7 +480,7 @@ jobs:
   lightweight-smoke:
     name: Lightweight smoke checks
     runs-on: ubuntu-latest
-    needs: [changes, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, build-frontend, migrate-foundation, security-scans, verify-integration, verify-frontend]
+    needs: [changes, build-backend, backend-full-postgres, build-frontend, migrate-foundation, security-scans, verify-integration, verify-frontend]
     if: always()
     steps:
       - name: Require every selected check to succeed
@@ -621,7 +494,7 @@ jobs:
           scope = results['changes']['outputs']
           required = []
           if scope['backend'] == 'true':
-              required += ['build-backend', 'backend-full-postgres', 'catalog-postgres', 'outbox-postgres', 'api-postgres', 'migrate-foundation', 'security-scans', 'verify-integration']
+              required += ['build-backend', 'backend-full-postgres', 'migrate-foundation', 'security-scans', 'verify-integration']
           if scope['frontend'] == 'true':
               required.append('build-frontend')
           if scope['frontend'] == 'true' and scope['backend'] == 'false':
@@ -640,7 +513,7 @@ jobs:
        (needs.changes.outputs.backend == 'false' && needs.changes.outputs.frontend == 'true' &&
         needs.build-frontend.result == 'success' && needs.verify-frontend.result == 'success')) &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    needs: [changes, verify-frontend, build-frontend, verify-integration, security-scans, build-backend, backend-full-postgres, catalog-postgres, outbox-postgres, api-postgres, migrate-foundation]
+    needs: [changes, verify-frontend, build-frontend, verify-integration, security-scans, build-backend, backend-full-postgres, migrate-foundation]
     runs-on: ubuntu-latest
     concurrency:
       group: runtime-images-publish
