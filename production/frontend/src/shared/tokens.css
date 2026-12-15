@@ -64,3 +64,65 @@
   border: none;
   border-radius: var(--tbx-radius);
 }
+
+/* ============================================================
+   Arc UI (uiarc.dev) token bridge — bản Free (MIT).
+   ------------------------------------------------------------
+   Arc đọc các token ngữ nghĩa của nó (--background, --surface,
+   --foreground, --accent, ...). Ở đây ta trỏ chúng về thang
+   --tbx-* của Ticketbox để giữ nhận diện dark + xanh lá hiện tại.
+   Chỉ Arc components mới đọc các token này; public UI và
+   admin legacy (workspace/tbx) không bị ảnh hưởng.
+
+   z-index: Dialog/Select của Radix portal ra <body>, nên bridge
+   phải ở :root (không scope trong .admin-layout). Nạp SAU
+   foundation.css của Arc (xem main.tsx) để lớp này thắng.
+   ============================================================ */
+:root {
+  --background: var(--tbx-bg);
+  --surface: var(--tbx-surface);
+  --surface-raised: var(--tbx-surface-elevated);
+  --surface-muted: var(--tbx-surface-elevated);
+  --foreground: var(--tbx-ink);
+  --text-secondary: var(--tbx-muted);
+  --text-muted: var(--tbx-dim);
+  --border: var(--tbx-border);
+  --border-subtle: var(--tbx-border);
+  --border-strong: color-mix(in srgb, var(--tbx-ink) 28%, transparent);
+
+  /* Accent xanh lá Ticketbox (thay cho accent mặc định của Arc). */
+  --accent: var(--tbx-accent);
+  --accent-strong: var(--tbx-accent-600);
+  --accent-subtle: var(--tbx-accent-soft);
+  --accent-foreground: var(--tbx-on-accent);
+
+  /* Nút/điều khiển chọn: nền xanh lá, glyph tối để dễ đọc trên xanh. */
+  --control-on: var(--tbx-accent);
+  --control-glyph: var(--tbx-on-accent);
+  --control-track: color-mix(in srgb, var(--tbx-ink) 16%, transparent);
+  --control-track-hover: color-mix(in srgb, var(--tbx-ink) 24%, transparent);
+  --control-thumb: var(--tbx-ink);
+  --control-thumb-on: var(--tbx-on-accent);
+  --control-fill: var(--tbx-accent);
+
+  /* Trạng thái: neo về thang màu trạng thái của Ticketbox. */
+  --success: var(--tbx-success);
+  --warning: var(--tbx-warning);
+  --danger: var(--tbx-danger);
+  --info: var(--tbx-info);
+
+  /* Bề mặt + bo góc khớp admin hiện tại (12px). */
+  --shadow-resting: var(--tbx-shadow);
+  --shadow-raised: var(--tbx-shadow);
+  --shadow-floating: var(--tbx-shadow-lg);
+  --radius-control: var(--tbx-radius);
+  --radius-panel: var(--tbx-radius);
+  --radius-surface: var(--tbx-radius);
+
+  /* Font: Be Vietnam Pro như toàn site (Arc mặc định Geist/Inter). */
+  --font-display: "Be Vietnam Pro", "Inter Variable", sans-serif;
+  --font-body: "Be Vietnam Pro", "Inter Variable", sans-serif;
+
+  /* Focus ring: xanh lá Ticketbox thay vì accent mặc định của Arc. */
+  --focus-outline: var(--tbx-focus);
+}

@@ -1,6 +1,11 @@
 import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
+// LƯU Ý: KHÔNG re-export `./arc` tại đây. Barrel này được mọi trang admin
+// import (qua Modal/PageHeader...), nên một re-export tĩnh sẽ kéo toàn bộ
+// `motion/react` + Radix vào bundle của mọi trang và làm nặng/hỏng test.
+// Trang cần primitive Arc thì import thẳng: `import { AdminButton } from '../ui/arc'`.
+
 /**
  * Tầng giao diện dùng chung của /admin.
  *
