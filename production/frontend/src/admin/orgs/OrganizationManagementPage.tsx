@@ -4,7 +4,7 @@ import { apiFetch } from '../../shared/apiClient.v2';
 import { useAuth } from '../../shared/auth';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataState, Pagination, StatusBadge } from '../ui';
-import { AdminButton, AdminSelect } from '../ui/arc';
+import { AdminButton, AdminSelect, AdminTextField } from '../ui/arc';
 import OrganizationFormModal from './OrganizationFormModal';
 import '../workspace-identity.css';
 
@@ -186,12 +186,9 @@ export function OrganizationManagementPage() {
         </div>
         <div className="t-filters">
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="organizations-search">
-              Tìm tổ chức
-            </label>
-            <input
+            <AdminTextField
               id="organizations-search"
-              className="form-input"
+              label="Tìm tổ chức"
               type="search"
               placeholder="Tên, tên pháp lý hoặc slug"
               value={query}

@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { NOTIFICATION_TYPES, type NotificationPreference } from './types';
 import { PageHeader, DataState } from '../ui';
-import { AdminBadge, AdminSwitch } from '../ui/arc';
+import { AdminBadge, AdminButton, AdminSwitch } from '../ui/arc';
 import { CreditCard, Gift, LockKeyhole, Receipt, Settings } from 'lucide-react';
 import './notifications.css';
 
@@ -97,13 +97,13 @@ export function PreferencesPage() {
       {error ? (
         <div className="ui-error-banner" role="alert">
           {error}
-          <button
+          <AdminButton
+            variant="secondary"
             type="button"
-            className="btn btn-secondary"
             onClick={() => void loadPreferences()}
           >
             Thử lại
-          </button>
+          </AdminButton>
         </div>
       ) : null}
 

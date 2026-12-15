@@ -2,7 +2,7 @@
 .ws-user-view-details {
   display: none;
 }
-.admin-theme-workspace .btn.ws-user-view-details {
+.admin-theme-workspace button.ws-user-view-details {
   display: none;
 }
 .admin-theme-workspace .ws-user-record-actions {
@@ -125,12 +125,12 @@
   color: var(--t-ink);
   box-shadow: 0 8px 24px #0d302624;
 }
-.admin-theme-workspace .t-user-action-popover .btn {
+.admin-theme-workspace .t-user-action-popover button {
   justify-content: flex-start;
 }
 
 @media (max-width: 639px) {
-  .admin-theme-workspace .btn.ws-user-view-details {
+  .admin-theme-workspace button.ws-user-view-details {
     display: inline-flex;
     flex: 1;
   }
@@ -210,7 +210,7 @@
     font-size: 12px;
     font-weight: 500;
   }
-  .admin-theme-workspace .ws-identity :is(.t-users-table, .ws-identity-table) td:last-child .btn {
+  .admin-theme-workspace .ws-identity :is(.t-users-table, .ws-identity-table) td:last-child button {
     inline-size: 100%;
   }
 }
