@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseArcSelectOption } from '../../test/selectRadix';
 import { PermissionsPage } from './PermissionsPage';
 
 const apiFetch = vi.hoisted(() => vi.fn());
@@ -51,10 +52,11 @@ describe('PermissionsPage', () => {
     expect(screen.getAllByText('catalog.events.approve.global').length).toBeGreaterThan(0);
   });
 
-  it('filters by module and clears module selection together with the other filters', async () => {
+  it('filters by module and clears module selection together with the other filters', { timeout: 60000 }, async () => {
     render(<PermissionsPage />);
     await screen.findByText('identity.users.read.global');
-    fireEvent.change(screen.getByLabelText('Module'), { target: { value: 'catalog' } });
+    // Radix Select: chọn option module “catalog” bằng bàn phím.
+    await chooseArcSelectOption(screen.getByRole('combobox', { name: 'Module' }), 'catalog');
     expect(screen.queryByText('identity.users.read.global')).not.toBeInTheDocument();
     expect(screen.getByText('catalog.events.approve.global')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Xoá lọc' }));

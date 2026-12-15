@@ -4,7 +4,7 @@ import { Info, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { identityScopeLabel } from '../identityLabels';
 import { DataState, Field, Modal, PageHeader, StatusBadge, hintId } from '../ui';
-import { AdminButton, AdminTextArea, AdminTextField } from '../ui/arc';
+import { AdminButton, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 export interface PermissionDto {
@@ -284,38 +284,30 @@ export function PermissionsPage() {
           />
         </div>
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="permission-scope-filter">
-            Phạm vi
-          </label>
-          <select
+          <AdminSelect
             id="permission-scope-filter"
-            className="form-select"
+            label="Phạm vi"
             value={scopeFilter}
-            onChange={(event) => setScopeFilter(event.target.value)}
-          >
-            <option value="all">Mọi phạm vi</option>
-            <option value="global">Toàn hệ thống</option>
-            <option value="organization">Tổ chức</option>
-            <option value="both">Toàn hệ thống và tổ chức</option>
-          </select>
+            onValueChange={setScopeFilter}
+            options={[
+              { value: 'all', label: 'Mọi phạm vi' },
+              { value: 'global', label: 'Toàn hệ thống' },
+              { value: 'organization', label: 'Tổ chức' },
+              { value: 'both', label: 'Toàn hệ thống và tổ chức' },
+            ]}
+          />
         </div>
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="permission-module-filter">
-            Module
-          </label>
-          <select
+          <AdminSelect
             id="permission-module-filter"
-            className="form-select"
+            label="Module"
             value={moduleFilter}
-            onChange={(event) => setModuleFilter(event.target.value)}
-          >
-            <option value="all">Mọi module</option>
-            {knownModules.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
+            onValueChange={setModuleFilter}
+            options={[
+              { value: 'all', label: 'Mọi module' },
+              ...knownModules.map((value) => ({ value, label: value })),
+            ]}
+          />
         </div>
         <div className="t-fcell">
           <span className="t-lab">Kết quả</span>
