@@ -6,7 +6,8 @@ import { organizationHeaders } from '../../shared/organizationContext';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/dataDisplay/DataTable';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
-import { Field, Modal, PageHeader, Pagination, StatusBadge, hintId } from '../ui';
+import { Modal, PageHeader, Pagination, StatusBadge } from '../ui';
+import { AdminButton, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import { EmailHtmlPreviewButton } from './EmailHtmlEditor';
 import {
   NOTIFICATION_TYPES,
@@ -399,9 +400,11 @@ export function NotificationsPage() {
           ) : (
             <>
               <StatusBadge>Chưa đọc</StatusBadge>
-              <button
+              <AdminButton
+                variant="secondary"
+                size="sm"
                 type="button"
-                className="btn btn-secondary btn-sm ntf-read-action"
+                className="ntf-read-action"
                 onClick={(event) => {
                   event.stopPropagation();
                   void markAsRead(n);
@@ -409,19 +412,20 @@ export function NotificationsPage() {
               >
                 <Check className="t-ic t-ic-s" aria-hidden="true" />
                 Đánh dấu đã đọc
-              </button>
+              </AdminButton>
             </>
           )}
-          <button
+          <AdminButton
+            variant="secondary"
+            size="sm"
             type="button"
-            className="btn btn-secondary btn-sm"
             onClick={(event) => {
               event.stopPropagation();
               setDetail(n);
             }}
           >
             Chi tiết
-          </button>
+          </AdminButton>
         </div>
       ),
     },
@@ -437,8 +441,9 @@ export function NotificationsPage() {
         description="Theo dõi trạng thái gửi và quản lý nội dung gửi tới tài khoản."
         actions={
           <>
-            <button
-              className="btn btn-secondary"
+            <AdminButton
+              variant="secondary"
+              type="button"
               onClick={() => {
                 setNotice(null);
                 loadNotifications();
@@ -451,11 +456,11 @@ export function NotificationsPage() {
                 aria-hidden="true"
               />
               Làm mới
-            </button>
+            </AdminButton>
             {canCompose && (
-              <button className="btn btn-accent" onClick={openCompose}>
+              <AdminButton variant="primary" type="button" onClick={openCompose}>
                 <Send aria-hidden="true" /> Soạn thông báo
-              </button>
+              </AdminButton>
             )}
           </>
         }
@@ -514,61 +519,46 @@ export function NotificationsPage() {
         </div>
         <div className="t-panel-bd">
           <div className="ntf-filter-grid">
-            <div className="form-group ntf-search-field">
-              <label className="form-label" htmlFor="ntf-search">
-                Từ khóa
-              </label>
+            <div className="ntf-search-field">
               <div className="ntf-input-with-icon">
                 <Search aria-hidden="true" />
-                <input
+                <AdminTextField
                   id="ntf-search"
-                  className="form-input"
+                  label="Từ khóa"
                   value={searchDraft}
                   placeholder="Tìm theo tiêu đề hoặc nội dung"
                   onChange={(e) => setSearchDraft(e.target.value)}
                 />
               </div>
             </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="ntf-read">
-                Trạng thái đọc
-              </label>
-              <select
-                id="ntf-read"
-                className="form-select"
-                value={isReadDraft}
-                onChange={(e) => setIsReadDraft(e.target.value)}
-              >
-                <option value="">Tất cả</option>
-                <option value="true">Đã đọc</option>
-                <option value="false">Chưa đọc</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="ntf-type">
-                Loại thông báo
-              </label>
-              <select
-                id="ntf-type"
-                className="form-select"
-                value={typeDraft}
-                onChange={(e) => setTypeDraft(e.target.value)}
-              >
-                <option value="">Tất cả</option>
-                {NOTIFICATION_TYPES.map((t) => (
-                  <option key={t.value} value={t.key}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button className="btn btn-primary" type="submit">
+            <AdminSelect
+              id="ntf-read"
+              label="Trạng thái đọc"
+              value={isReadDraft || '__all'}
+              onValueChange={(value) => setIsReadDraft(value === '__all' ? '' : value)}
+              options={[
+                { value: '__all', label: 'Tất cả' },
+                { value: 'true', label: 'Đã đọc' },
+                { value: 'false', label: 'Chưa đọc' },
+              ]}
+            />
+            <AdminSelect
+              id="ntf-type"
+              label="Loại thông báo"
+              value={typeDraft || '__all'}
+              onValueChange={(value) => setTypeDraft(value === '__all' ? '' : value)}
+              options={[
+                { value: '__all', label: 'Tất cả' },
+                ...NOTIFICATION_TYPES.map((t) => ({ value: t.key, label: t.label })),
+              ]}
+            />
+            <AdminButton variant="primary" type="submit">
               <Search aria-hidden="true" /> Lọc
-            </button>
+            </AdminButton>
             {hasActiveFilters && (
-              <button className="btn btn-secondary" type="button" onClick={resetFilters}>
+              <AdminButton variant="secondary" type="button" onClick={resetFilters}>
                 Xóa bộ lọc
-              </button>
+              </AdminButton>
             )}
           </div>
         </div>
@@ -608,30 +598,30 @@ export function NotificationsPage() {
         size="lg"
         footer={
           <>
-            <button
+            <AdminButton
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={closeCompose}
               disabled={sending}
             >
               Hủy
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="secondary"
               type="button"
-              className="btn btn-secondary"
               onClick={handleSchedule}
               disabled={sending}
             >
               Lên lịch
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
+              variant="primary"
               type="button"
-              className="btn ntf-btn-primary"
+              loading={sending}
               onClick={handleSend}
-              disabled={sending}
             >
               <Send aria-hidden="true" /> {sending ? 'Đang gửi…' : 'Gửi ngay'}
-            </button>
+            </AdminButton>
           </>
         }
       >
@@ -643,134 +633,116 @@ export function NotificationsPage() {
 
         <div className="grid gap-4">
           <div className="ntf-grid-2">
-            <Field
+            <AdminSelect
+              id="ntf-template"
               label="Mẫu thông báo"
-              htmlFor="ntf-template"
               required
-              hint={
-                <>
-                  Mã mẫu: <code>{templateCode || '—'}</code>
-                </>
+              description={`Mã mẫu: ${templateCode || '—'}`}
+              value={templateId || '__none'}
+              onValueChange={(value) =>
+                handleTemplateChange(value === '__none' ? '' : value)
               }
-            >
-              <select
-                id="ntf-template"
-                value={templateId}
-                onChange={(e) => handleTemplateChange(e.target.value)}
-                aria-describedby={hintId('ntf-template')}
-              >
-                {templates.length === 0 && <option value="">Chưa có mẫu thông báo…</option>}
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.code} — {t.name} (v{t.currentVersion})
-                  </option>
-                ))}
-              </select>
-            </Field>
+              options={
+                templates.length === 0
+                  ? [{ value: '__none', label: 'Chưa có mẫu thông báo…' }]
+                  : [
+                      { value: '__none', label: 'Chọn mẫu thông báo…' },
+                      ...templates.map((t) => ({
+                        value: t.id,
+                        label: `${t.code} — ${t.name} (v${t.currentVersion})`,
+                      })),
+                    ]
+              }
+            />
             <div className="ntf-grid-2">
-              <Field label="Loại" htmlFor="ntf-compose-type">
-                <select
-                  id="ntf-compose-type"
-                  value={typeValue}
-                  onChange={(e) => {
-                    markDirty();
-                    setTypeValue(Number(e.target.value));
-                  }}
-                >
-                  {NOTIFICATION_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Ưu tiên" htmlFor="ntf-compose-priority">
-                <select
-                  id="ntf-compose-priority"
-                  value={priorityValue}
-                  onChange={(e) => {
-                    markDirty();
-                    setPriorityValue(Number(e.target.value));
-                  }}
-                >
-                  {NOTIFICATION_PRIORITIES.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <AdminSelect
+                id="ntf-compose-type"
+                label="Loại"
+                value={String(typeValue)}
+                onValueChange={(value) => {
+                  markDirty();
+                  setTypeValue(Number(value));
+                }}
+                options={NOTIFICATION_TYPES.map((t) => ({
+                  value: String(t.value),
+                  label: t.label,
+                }))}
+              />
+              <AdminSelect
+                id="ntf-compose-priority"
+                label="Ưu tiên"
+                value={String(priorityValue)}
+                onValueChange={(value) => {
+                  markDirty();
+                  setPriorityValue(Number(value));
+                }}
+                options={NOTIFICATION_PRIORITIES.map((p) => ({
+                  value: String(p.value),
+                  label: p.label,
+                }))}
+              />
             </div>
           </div>
 
-          <Field
+          <AdminTextArea
+            id="ntf-data-json"
             label="Dữ liệu (JSON)"
-            htmlFor="ntf-data-json"
             required
-            hint="Các biến trong mẫu thông báo sẽ được thay bằng giá trị ở đây."
-          >
-            <textarea
-              id="ntf-data-json"
-              className="form-input"
-              value={dataJson}
-              onChange={(e) => {
-                markDirty();
-                setDataJson(e.target.value);
-              }}
-              spellCheck={false}
-              placeholder='{"Username": "ngocanh", "Otp": "123456"}'
-              aria-describedby={hintId('ntf-data-json')}
-            />
-          </Field>
+            description="Các biến trong mẫu thông báo sẽ được thay bằng giá trị ở đây."
+            value={dataJson}
+            onChange={(e) => {
+              markDirty();
+              setDataJson(e.target.value);
+            }}
+            spellCheck={false}
+            placeholder='{"Username": "ngocanh", "Otp": "123456"}'
+          />
 
           <div className="ntf-grid-2">
-            <Field label="Mã thao tác (không bắt buộc)" htmlFor="ntf-action-code">
-              <input
-                id="ntf-action-code"
-                value={actionCode}
-                placeholder="booking.detail / ticket.view..."
-                onChange={(e) => {
-                  markDirty();
-                  setActionCode(e.target.value);
-                }}
-              />
-            </Field>
-            <Field label="Dữ liệu bổ sung (JSON, không bắt buộc)" htmlFor="ntf-payload-json">
-              <input
-                id="ntf-payload-json"
-                value={payloadJson}
-                placeholder='{"orderId": "..."}'
-                spellCheck={false}
-                onChange={(e) => {
-                  markDirty();
-                  setPayloadJson(e.target.value);
-                }}
-              />
-            </Field>
+            <AdminTextField
+              id="ntf-action-code"
+              label="Mã thao tác (không bắt buộc)"
+              value={actionCode}
+              placeholder="booking.detail / ticket.view..."
+              onChange={(e) => {
+                markDirty();
+                setActionCode(e.target.value);
+              }}
+            />
+            <AdminTextField
+              id="ntf-payload-json"
+              label="Dữ liệu bổ sung (JSON, không bắt buộc)"
+              value={payloadJson}
+              placeholder='{"orderId": "..."}'
+              spellCheck={false}
+              onChange={(e) => {
+                markDirty();
+                setPayloadJson(e.target.value);
+              }}
+            />
           </div>
 
           <div className="ntf-grid-2">
             <div className="flex items-end">
-              <button
+              <AdminButton
+                variant="secondary"
                 type="button"
-                className="btn btn-secondary"
                 onClick={handlePreview}
                 disabled={sending}
               >
                 <Eye aria-hidden="true" /> Xem trước nội dung
-              </button>
+              </AdminButton>
             </div>
-            <Field label="Lên lịch gửi (tùy chọn)" htmlFor="ntf-schedule-at">
-              <input
-                id="ntf-schedule-at"
-                type="datetime-local"
-                value={scheduledAt}
-                onChange={(e) => {
-                  markDirty();
-                  setScheduledAt(e.target.value);
-                }}
-              />
-            </Field>
+            <AdminTextField
+              id="ntf-schedule-at"
+              label="Lên lịch gửi (tùy chọn)"
+              type="datetime-local"
+              value={scheduledAt}
+              onChange={(e) => {
+                markDirty();
+                setScheduledAt(e.target.value);
+              }}
+            />
           </div>
 
           {preview && (
@@ -823,9 +795,9 @@ export function NotificationsPage() {
         }
         size="lg"
         footer={
-          <button type="button" className="btn btn-secondary" onClick={closeDetail}>
+          <AdminButton variant="secondary" type="button" onClick={closeDetail}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         {detail && detailType && detailStatus ? (

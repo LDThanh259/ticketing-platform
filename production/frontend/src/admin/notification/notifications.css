@@ -747,7 +747,7 @@ textarea.form-input {
   pointer-events: none;
 }
 
-.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-input-with-icon .form-input {
+.admin-layout:is(.admin-theme-tbx, .admin-theme-workspace) .ntf-input-with-icon input {
   padding-left: 38px;
 }
 
