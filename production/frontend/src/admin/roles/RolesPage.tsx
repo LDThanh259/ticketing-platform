@@ -3,9 +3,9 @@ import type { FormEvent } from 'react';
 import { Ban, Check, Info, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../shared/apiClient.v2';
 import { ApiError, useAuth } from '../../shared/auth';
-import { InputField } from '../../components/fields/InputField';
 import { identityScopeLabel } from '../identityLabels';
 import { DataState, Modal, PageHeader, StatusBadge } from '../ui';
+import { AdminButton, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 export interface RoleDto {
@@ -428,8 +428,8 @@ export function RolesPage() {
           </>
         }
         actions={
-          <button
-            className="btn btn-accent"
+          <AdminButton
+            variant="primary"
             type="button"
             onClick={() => {
               setName('');
@@ -441,7 +441,7 @@ export function RolesPage() {
           >
             <Plus className="t-ic t-ic-s" aria-hidden="true" />
             Tạo role
-          </button>
+          </AdminButton>
         }
       />
 
@@ -471,12 +471,9 @@ export function RolesPage() {
 
       <div className="t-filters">
         <div className="t-fcell">
-          <label className="t-lab" htmlFor="role-search">
-            Tìm vai trò
-          </label>
-          <input
+          <AdminTextField
             id="role-search"
-            className="form-input"
+            label="Tìm vai trò"
             type="search"
             placeholder="Tên hoặc mô tả vai trò"
             value={query}
@@ -518,8 +515,8 @@ export function RolesPage() {
         </div>
         {(query || scopeFilter !== 'all' || typeFilter !== 'all') && (
           <div className="t-fcell t-fcell-act">
-            <button
-              className="btn btn-secondary"
+            <AdminButton
+              variant="secondary"
               type="button"
               onClick={() => {
                 setQuery('');
@@ -528,7 +525,7 @@ export function RolesPage() {
               }}
             >
               Xóa bộ lọc
-            </button>
+            </AdminButton>
           </div>
         )}
       </div>
@@ -615,8 +612,9 @@ export function RolesPage() {
                               </details>
                               {!role.isSystem && (
                                 <div className="admin-tree-role-actions">
-                                  <button
-                                    className="btn btn-secondary btn-sm"
+                                  <AdminButton
+                                    variant="secondary"
+                                    size="sm"
                                     type="button"
                                     onClick={() => {
                                       setSelectedRole(role);
@@ -627,22 +625,24 @@ export function RolesPage() {
                                     }}
                                   >
                                     Sửa
-                                  </button>
-                                  <button
-                                    className="btn btn-secondary btn-sm"
+                                  </AdminButton>
+                                  <AdminButton
+                                    variant="secondary"
+                                    size="sm"
                                     type="button"
                                     onClick={() => openPermissions(role)}
                                   >
                                     Phân quyền
-                                  </button>
-                                  <button
-                                    className="btn btn-danger btn-sm"
+                                  </AdminButton>
+                                  <AdminButton
+                                    variant="danger"
+                                    size="sm"
                                     type="button"
                                     onClick={() => void handleDelete(role)}
                                   >
                                     <Trash2 className="t-ic t-ic-s" aria-hidden="true" />
                                     Xóa
-                                  </button>
+                                  </AdminButton>
                                 </div>
                               )}
                             </div>
@@ -784,14 +784,16 @@ export function RolesPage() {
       <Modal open={activeModal === 'create'} onClose={closeModal} title="Tạo role" size="form">
         <form onSubmit={handleCreate}>
           <ModalError message={error} />
-          <InputField
+          <AdminTextField
+            id="role-name"
             label="Tên vai trò"
             value={name}
             onChange={(event) => setName(event.target.value)}
             required
             placeholder="Ví dụ: organizer_admin"
           />
-          <InputField
+          <AdminTextArea
+            id="role-description"
             label="Mô tả"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
@@ -816,12 +818,12 @@ export function RolesPage() {
             riêng.
           </p>
           <div className="modal-actions">
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button type="submit" className="btn btn-primary">
+            </AdminButton>
+            <AdminButton variant="primary" type="submit">
               Tạo role
-            </button>
+            </AdminButton>
           </div>
         </form>
       </Modal>
@@ -834,24 +836,26 @@ export function RolesPage() {
       >
         <form onSubmit={handleEdit}>
           <ModalError message={error} />
-          <InputField
+          <AdminTextField
+            id="role-edit-name"
             label="Tên vai trò"
             value={name}
             onChange={(event) => setName(event.target.value)}
             required
           />
-          <InputField
+          <AdminTextArea
+            id="role-edit-description"
             label="Mô tả"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
           <div className="modal-actions">
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
+            <AdminButton variant="secondary" type="button" onClick={closeModal}>
               Hủy
-            </button>
-            <button type="submit" className="btn btn-primary">
+            </AdminButton>
+            <AdminButton variant="primary" type="submit">
               Lưu thay đổi
-            </button>
+            </AdminButton>
           </div>
         </form>
       </Modal>
@@ -863,9 +867,9 @@ export function RolesPage() {
         description="Thêm hoặc gỡ từng mã quyền. Mọi thay đổi đều ghi vào nhật ký kiểm toán."
         size="xl"
         footer={
-          <button type="button" className="btn btn-secondary" onClick={closeModal}>
+          <AdminButton variant="secondary" type="button" onClick={closeModal}>
             Đóng
-          </button>
+          </AdminButton>
         }
       >
         <ModalError message={error} />
@@ -893,14 +897,14 @@ export function RolesPage() {
                     </option>
                   ))}
                 </select>
-                <button
-                  className="btn btn-primary"
+                <AdminButton
+                  variant="primary"
                   type="button"
                   onClick={() => void handleAddPermission()}
                   disabled={!addPermissionId}
                 >
                   Thêm
-                </button>
+                </AdminButton>
               </div>
               {/* Danh sách chip là phần thao tác được; cây đọc trước đây
                   hiển thị lại đúng những key này nên đã bỏ. */}
