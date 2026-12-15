@@ -18,7 +18,7 @@ import { ApiError } from '../../shared/auth';
 import type { DataTableColumn } from '../../components/dataDisplay/DataTable';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { Modal, Pagination, StatusBadge, type Tone } from '../ui';
-import { AdminButton, AdminTextArea, AdminTextField } from '../ui/arc';
+import { AdminButton, AdminSelect, AdminTextArea, AdminTextField } from '../ui/arc';
 import '../workspace-identity.css';
 
 const USER_PAGE_SIZE = 20;
@@ -720,53 +720,42 @@ export function UsersPage() {
             />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="users-status-filter">
-              Trạng thái
-            </label>
-            <select
+            <AdminSelect
               id="users-status-filter"
-              className="form-select"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
+              label="Trạng thái"
+              value={statusFilter || '__all'}
+              onValueChange={(value) => {
+                setStatusFilter(value === '__all' ? '' : value);
                 setPage(1);
               }}
-            >
-              <option value="">Mọi trạng thái</option>
-              {Object.entries(STATUS_META).map(([value, meta]) =>
-                meta ? (
-                  <option key={value} value={value}>
-                    {meta.label}
-                  </option>
-                ) : null
-              )}
-            </select>
+              options={[
+                { value: '__all', label: 'Mọi trạng thái' },
+                ...Object.entries(STATUS_META).flatMap(([value, meta]) =>
+                  meta ? [{ value, label: meta.label }] : []
+                ),
+              ]}
+            />
           </div>
           <div className="t-fcell">
-            <label className="t-lab" htmlFor="users-sort-order">
-              Sắp xếp
-            </label>
-            <select
+            <AdminSelect
               id="users-sort-order"
-              className="form-select"
+              label="Sắp xếp"
               value={`${sortBy}:${descending ? 'desc' : 'asc'}`}
-              onChange={(event) => {
-                const [key, direction] = event.target.value.split(':') as [
-                  UserSortKey,
-                  'asc' | 'desc',
-                ];
+              onValueChange={(value) => {
+                const [key, direction] = value.split(':') as [UserSortKey, 'asc' | 'desc'];
                 setSortBy(key);
                 setDescending(direction === 'desc');
                 setPage(1);
               }}
-            >
-              <option value="created:desc">Ngày tạo: mới nhất</option>
-              <option value="created:asc">Ngày tạo: cũ nhất</option>
-              <option value="name:asc">Tên: A → Z</option>
-              <option value="name:desc">Tên: Z → A</option>
-              <option value="failed:desc">Đăng nhập lỗi: nhiều nhất</option>
-              <option value="lastLogin:desc">Đăng nhập gần nhất</option>
-            </select>
+              options={[
+                { value: 'created:desc', label: 'Ngày tạo: mới nhất' },
+                { value: 'created:asc', label: 'Ngày tạo: cũ nhất' },
+                { value: 'name:asc', label: 'Tên: A → Z' },
+                { value: 'name:desc', label: 'Tên: Z → A' },
+                { value: 'failed:desc', label: 'Đăng nhập lỗi: nhiều nhất' },
+                { value: 'lastLogin:desc', label: 'Đăng nhập gần nhất' },
+              ]}
+            />
           </div>
           <div className="t-fcell t-fcell-act">
             <AdminButton

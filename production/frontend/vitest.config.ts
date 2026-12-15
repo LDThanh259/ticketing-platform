@@ -17,5 +17,8 @@ export default defineConfig({
     css: false,
     restoreMocks: true,
     clearMocks: true,
+    // Radix + Motion trong jsdom cần thêm thời gian cho vòng đời menu/dialog kết thúc.
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
 });
