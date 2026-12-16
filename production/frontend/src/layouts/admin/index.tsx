@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { SidebarProvider, useSidebar } from '../../components/contexts/SidebarContext';
@@ -9,6 +9,7 @@ import { HSeparator } from '../../components/separator/Separator';
 import { UI_ICONS } from '../../components/sidebar/routeIcons';
 import { adminRoutes } from '../../routes';
 import { useAccountDisplayName } from '../../organizer/useAccountDisplayName';
+import { AdminButton } from '../../admin/ui/arc';
 import '../../components/components.css';
 import '../../admin/admin.css';
 import '../../admin/tbx-admin.css';
@@ -42,6 +43,20 @@ function initials(...parts: (string | null | undefined)[]): string {
 
 export function AdminLayout() {
   const theme = useAdminTheme();
+  useEffect(() => {
+    // Use Arc's built-in themes on the portal host as well as the page.
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute('data-theme');
+    const previousAccent = root.getAttribute('data-accent');
+    root.setAttribute('data-theme', theme === 'workspace' ? 'light' : 'dark');
+    root.setAttribute('data-accent', 'green');
+    return () => {
+      if (previousTheme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', previousTheme);
+      if (previousAccent === null) root.removeAttribute('data-accent');
+      else root.setAttribute('data-accent', previousAccent);
+    };
+  }, [theme]);
   if (theme === 'workspace') return <WorkspaceShell />;
   return (
     <SidebarProvider>
@@ -131,8 +146,9 @@ function AdminShell() {
                   {displayName}
                   <span>Strength: {session?.authStrength ?? 'guest'}</span>
                 </div>
-                <button
-                  className="btn btn-secondary btn-sm"
+                <AdminButton
+                  variant="secondary"
+                  size="sm"
                   type="button"
                   onClick={() => {
                     void logout().then((success) => {
@@ -142,7 +158,7 @@ function AdminShell() {
                 >
                   <UI_ICONS.logout className="t-ic t-ic-s" aria-hidden="true" />
                   Logout
-                </button>
+                </AdminButton>
               </div>
             </>
           }

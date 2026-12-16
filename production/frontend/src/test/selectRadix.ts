@@ -1,4 +1,4 @@
-import { fireEvent } from '@testing-library/react';
+import { fireEvent, within } from '@testing-library/react';
 import { screen } from '@testing-library/dom';
 
 /**
@@ -12,11 +12,17 @@ import { screen } from '@testing-library/dom';
  */
 export async function chooseArcSelectOption(
   trigger: HTMLElement,
-  optionName: string,
+  optionName: string
 ): Promise<void> {
   trigger.focus();
   fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-  const option = await screen.findByRole('option', { name: optionName }, { timeout: 2000 });
+  // fireEvent flushes the open synchronously. Avoid findBy*: its async timer
+  // drain can be starved by Floating UI/Motion work in jsdom. Scope the exact
+  // text to the open listbox, without computing every option's accessible name.
+  const listbox = screen.getByRole('listbox', { hidden: true });
+  const label = within(listbox).getByText(optionName, { exact: true });
+  const option = label.closest<HTMLElement>('[role="option"]');
+  if (!option) throw new Error(`No select option for ${optionName}`);
   option.focus();
   fireEvent.keyDown(option, { key: 'Enter' });
 }

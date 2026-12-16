@@ -49,7 +49,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (message: string, variant: ToastVariant = 'info') => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setToasts((prev) => [...prev, { id, variant, message }]);
-      window.setTimeout(() => dismiss(id), TOAST_DURATION_MS);
+      setTimeout(() => dismiss(id), TOAST_DURATION_MS);
     },
     [dismiss]
   );

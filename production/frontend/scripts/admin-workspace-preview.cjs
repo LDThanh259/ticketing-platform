@@ -2,7 +2,7 @@ const http = require('node:http');
 const net = require('node:net');
 const { fixture } = require('./admin-workspace-fixtures.cjs');
 
-const SCENARIOS = new Set(['data', 'design', 'empty', 'error', 'loading', 'readonly', 'limited', 'mfa']);
+const SCENARIOS = new Set(['data', 'design', 'review', 'empty', 'error', 'loading', 'readonly', 'limited', 'mfa']);
 const target = new URL(process.env.WORKSPACE_VITE_URL || 'http://127.0.0.1:5173');
 if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
   throw new Error('WORKSPACE_VITE_URL must be a local HTTP Vite server.');

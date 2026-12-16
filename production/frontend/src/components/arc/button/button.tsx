@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, isValidElement, useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import type { ButtonHTMLAttributes, ReactNode, Ref, RefObject } from "react";
+import type { ButtonHTMLAttributes, ReactNode, RefObject } from "react";
 import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useReducedMotion } from "motion/react";
 import type { TargetAndTransition, Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -72,10 +72,12 @@ function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, redu
   return width;
 }
 
-function LabelPhase({ children, icon, reduced, ref }: { children: ReactNode; icon: boolean; reduced: boolean; ref?: Ref<HTMLSpanElement> }) {
+// Local patch (Ticketing): AnimatePresence popLayout passes a ref to its child.
+// React 18 requires forwardRef; ref-as-prop is only supported in React 19.
+const LabelPhase = forwardRef<HTMLSpanElement, { children: ReactNode; icon: boolean; reduced: boolean }>(function LabelPhase({ children, icon, reduced }, ref) {
   const present = useIsPresent();
   return <motion.span ref={ref} className={styles.labelPhase} aria-hidden={present ? undefined : true} initial={reduced ? fadeIn : icon ? iconIn : textIn} animate={rest} exit={reduced ? fadeOut : icon ? iconOut : textOut} transition={reduced ? { duration: motionTokens.duration.instant } : icon ? iconEnter : { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{children}</motion.span>;
-}
+});
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { className, variant = "primary", size = "md", loading = false, disabled, children, onClick, ...props },

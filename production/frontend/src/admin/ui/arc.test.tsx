@@ -6,9 +6,12 @@ import {
   AdminButton,
   AdminCheckbox,
   AdminDialog,
+  AdminEmptyState,
+  AdminSelect,
   AdminSwitch,
   AdminTextField,
 } from './arc';
+import { Modal } from './index';
 
 /**
  * Test khói cho lớp wrapper Arc trong admin/ui.
@@ -85,12 +88,48 @@ describe('AdminCheckbox (Arc)', () => {
   });
 });
 
+describe('Arc React 18 compatibility', () => {
+  it('forwards animation refs without React warnings', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(
+        <>
+          <AdminButton>Lưu</AdminButton>
+          <AdminBadge>Đã lưu</AdminBadge>
+          <AdminEmptyState title="Chưa có dữ liệu" description="Thêm bản ghi mới" />
+        </>
+      );
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('keeps select options inside a native modal so the top layer does not block them', () => {
+    render(
+      <Modal open onClose={() => {}} title="Tạo tổ chức">
+        <AdminSelect label="Owner" options={[{ value: 'owner-1', label: 'Người sở hữu' }]} />
+      </Modal>
+    );
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Owner' }), { key: 'ArrowDown' });
+    const option = screen.getByRole('option', { name: 'Người sở hữu' });
+    expect(screen.getByRole('dialog')).toContainElement(option);
+    fireEvent.keyDown(option, { key: 'Enter' });
+    expect(screen.getByRole('combobox', { name: 'Owner' })).toHaveTextContent('Người sở hữu');
+  });
+});
+
 describe('AdminDialog (Arc)', () => {
   it('mở với title/description truy cập được, đóng qua onOpenChange', () => {
     function Harness() {
       const [open, setOpen] = useState(true);
       return (
-        <AdminDialog open={open} onOpenChange={setOpen} title="Xác nhận xóa" description="Thao tác này không hoàn tác được.">
+        <AdminDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Xác nhận xóa"
+          description="Thao tác này không hoàn tác được."
+        >
           <p>Nội dung xác nhận</p>
         </AdminDialog>
       );

@@ -41,7 +41,16 @@ function fixture(url, scenario = 'data') {
   if (p === '/api/v1/session') return { authenticated:true,authStrength:'oidc',isMfa:scenario !== 'mfa',privilegedMfaRequired:scenario === 'mfa',subject:'user-admin',userName:'admin1',email:'admin1@example.test',roles:scenario === 'limited' ? [] : ['admin'],permissions:scenario === 'limited' ? ['identity.users.read.global'] : permissions,expiresAt:'2035-01-01T00:00:00Z' };
   if (p === '/api/v1/account/profile') return {displayName:'admin1',email:'admin1@example.test',rowVersion:1};
   if (p === '/api/v1/identity/my-organizations') return [];
-  if (p === '/api/catalog/events/admin') return list(design?designEvents:events);
+  if (p === '/api/catalog/events/admin') {
+    if (scenario === 'review') return events.map((event, index) => ({
+      ...event,
+      title: `${event.title} · ${index + 1}`,
+      organizerId: index < 8 ? 'organizer-moc' : 'organizer-ai',
+      organizerName: index < 8 ? 'Mộc Live Collective' : 'Cộng đồng AI Việt',
+      status: index < 12 ? 1 : index === 12 ? 0 : 2,
+    }));
+    return list(design?designEvents:events);
+  }
   if (p === '/api/catalog/imports/dashboard') {
     const checkedAt = '2026-12-15T02:30:00Z';
     const all = list(events).map((event,i) => ({
