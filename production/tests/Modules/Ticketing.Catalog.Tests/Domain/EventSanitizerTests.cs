@@ -21,6 +21,15 @@ public sealed class EventSanitizerTests
     }
 
     [Fact]
+    public void Create_RejectsDescriptionExpandedBeyondDatabaseLimit()
+    {
+        var description = "&" + new string('x', 3998);
+        var error = Assert.Throws<ArgumentException>(() => CreateEvent(description));
+        Assert.Contains("after HTML sanitization", error.Message);
+        Assert.Equal(4000, CreateEvent("&" + new string('x', 3995)).Description!.Length);
+    }
+
+    [Fact]
     public void UpdateDetails_RemovesStoredXssPayload()
     {
         var eventAggregate = CreateEvent("initial");

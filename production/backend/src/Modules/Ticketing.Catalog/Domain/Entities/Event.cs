@@ -160,7 +160,10 @@ public class Event
             sanitizer.AllowedSchemes.Add(scheme);
         }
 
-        return sanitizer.Sanitize(html);
+        var sanitized = sanitizer.Sanitize(html);
+        if (sanitized.Length > 4000)
+            throw new ArgumentException("Event description must be at most 4000 characters after HTML sanitization.", nameof(html));
+        return sanitized;
     }
 
     private Event() { }
@@ -382,6 +385,7 @@ public class Event
         // mọi TicketType.Price đã khai báo, nên handler phải chặn khi sự kiện đã có
         // giao dịch TRƯỚC khi gọi vào đây.
         var resolvedCurrency = string.IsNullOrWhiteSpace(currency) ? Currency : ResolveCurrency(currency);
+        var sanitizedDescription = Sanitize(description);
 
         if (Mode != mode || VenueId != venueId)
         {
@@ -395,7 +399,7 @@ public class Event
         }
 
         Title = title.Trim();
-        Description = Sanitize(description);
+        Description = sanitizedDescription;
         Category = category?.Trim();
         Mode = mode;
         VenueId = venueId;
