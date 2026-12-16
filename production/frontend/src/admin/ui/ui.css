@@ -427,9 +427,9 @@
   line-height: 1.5;
   color: var(--t-cancel);
 }
-.t-field input,
-.t-field select,
-.t-field textarea {
+.t-field > input,
+.t-field > select,
+.t-field > textarea {
   width: 100%;
   min-height: 40px;
   padding: 0 11px;
@@ -440,20 +440,20 @@
   font: inherit;
   font-size: var(--t-fs-0);
 }
-.t-field textarea {
+.t-field > textarea {
   padding: 9px 11px;
   min-height: 88px;
   resize: vertical;
 }
-.t-field input:focus-visible,
-.t-field select:focus-visible,
-.t-field textarea:focus-visible {
+.t-field > input:focus-visible,
+.t-field > select:focus-visible,
+.t-field > textarea:focus-visible {
   outline: 2px solid var(--t-accent);
   outline-offset: 1px;
 }
-.t-field[data-invalid='true'] input,
-.t-field[data-invalid='true'] select,
-.t-field[data-invalid='true'] textarea {
+.t-field[data-invalid='true'] > input,
+.t-field[data-invalid='true'] > select,
+.t-field[data-invalid='true'] > textarea {
   border-color: var(--t-cancel);
 }
 

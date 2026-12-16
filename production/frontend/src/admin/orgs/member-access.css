@@ -165,11 +165,9 @@
   flex: none;
   color: var(--t-cancel, #b42338);
   background: transparent;
-  border-color: transparent;
   font-size: 0.8125rem;
 }
 .ws-members .member-access .member-access-remove:hover:not(:disabled) {
-  border-color: #f0c6cb;
   background: #fff0f1;
 }
 .ws-members .member-access :is(.member-access-remove, .member-access-submit) svg {
@@ -231,7 +229,6 @@
   min-block-size: 3rem;
   color: #fff;
   background: var(--t-accent, #16734f);
-  border-color: var(--t-accent, #16734f);
 }
 .ws-members .member-access .member-access-submit:hover:not(:disabled) {
   background: var(--t-accent-600, #105f40);

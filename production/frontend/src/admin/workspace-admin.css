@@ -97,7 +97,7 @@
 .admin-theme-workspace :where(input, select, textarea) {
   color-scheme: light;
 }
-.admin-theme-workspace :where(input, textarea)::placeholder {
+:where(.admin-theme-workspace input, .admin-theme-workspace textarea)::placeholder {
   color: var(--t-dim);
   opacity: 1;
 }
@@ -586,7 +586,7 @@
   font-size: 13px;
   font-weight: 500;
 }
-.admin-theme-workspace .t-field :is(input, select, textarea) {
+.admin-theme-workspace .t-field > :is(input, select, textarea) {
   min-block-size: 44px;
   background: var(--t-surface);
 }
@@ -1062,10 +1062,6 @@
   gap: 4px;
 }
 .admin-theme-workspace .ws-event-detail .t-fi .t-ro-value {
-  border: 0;
-  padding: 0;
-  min-block-size: 28px;
-  background: transparent;
   font-weight: 500;
 }
 .admin-theme-workspace .ws-event-detail .t-sec-n,
@@ -1178,6 +1174,10 @@
 }
 .admin-theme-workspace #event-review-table .t-ev-d {
   display: none;
+}
+/* Keep review columns readable; the labelled region provides horizontal scrolling. */
+.admin-theme-workspace #event-review-table {
+  min-inline-size: 1400px;
 }
 .admin-theme-workspace .ws-profile .account-settings-page {
   padding: 0;
@@ -1490,6 +1490,7 @@
   }
   .admin-theme-workspace #event-review-table {
     display: block;
+    min-inline-size: 0;
   }
   .admin-theme-workspace #event-review-table thead {
     display: none;
@@ -1522,11 +1523,9 @@
     font-size: 12px;
     margin-block-end: 4px;
   }
-  .admin-theme-workspace #event-review-table td:nth-child(3),
-  .admin-theme-workspace #event-review-table td:nth-child(8) {
-    display: none;
-  }
-  .admin-theme-workspace #event-review-table td:nth-child(7) {
+  .admin-theme-workspace
+    #event-review-table
+    td:is([data-label='Cập nhật'], [data-label='Lịch diễn · loại vé']) {
     display: none;
   }
   .admin-theme-workspace #event-review-table .t-ev-t {

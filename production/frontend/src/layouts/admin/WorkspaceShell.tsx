@@ -6,6 +6,7 @@ import { useAccountDisplayName } from '../../organizer/useAccountDisplayName';
 import { adminRoutes, ADMIN_NAV_GROUPS } from '../../routes';
 import { routeIcon } from '../../components/sidebar/routeIcons';
 import { Modal } from '../../admin/ui';
+import { AdminTextField } from '../../admin/ui/arc';
 
 type Route = (typeof adminRoutes)[number];
 const navigationOrder = [
@@ -330,12 +331,9 @@ export function WorkspaceShell() {
         size="md"
         initialFocus="#workspace-route-search"
       >
-        <label className="form-label" htmlFor="workspace-route-search">
-          Tên trang
-        </label>
-        <input
+        <AdminTextField
           id="workspace-route-search"
-          className="form-input"
+          label="Tên trang"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />

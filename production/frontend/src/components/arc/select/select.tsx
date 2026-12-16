@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useId, useState } from "react";
+import { forwardRef, useCallback, useId, useState } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -32,6 +32,14 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   ref,
 ) {
   const generatedId = useId();
+  // Local patch (Ticketing): native <dialog> is in the top layer. Keep its
+  // select portal inside that dialog so the menu remains visible and interactive.
+  const [portalContainer, setPortalContainer] = useState<HTMLDialogElement | null>(null);
+  const setTriggerRef = useCallback((node: HTMLButtonElement | null) => {
+    setPortalContainer(node?.closest('dialog') ?? null);
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  }, [ref]);
   const controlId = id ?? generatedId;
   const hintId = description ? `${controlId}-description` : undefined;
   const reduceMotion = useReducedMotion();
@@ -48,7 +56,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
       <label htmlFor={controlId}>{label}</label>
       <SelectPrimitive.Root {...rootProps} disabled={disabled} onValueChange={(next) => { setUncontrolledValue(next); onValueChange?.(next); }}>
         <SelectPrimitive.Trigger
-          ref={ref}
+          ref={setTriggerRef}
           id={controlId}
           aria-describedby={hintId}
           className={[styles.trigger, className].filter(Boolean).join(" ")}
@@ -64,7 +72,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
             <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
           </SelectPrimitive.Icon>
         </SelectPrimitive.Trigger>
-        <SelectPrimitive.Portal>
+        <SelectPrimitive.Portal container={portalContainer}>
           <SelectPrimitive.Content className={styles.content} position="popper" sideOffset={4} collisionPadding={12}>
             <SelectPrimitive.ScrollUpButton className={styles.scrollButton}>
               <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />

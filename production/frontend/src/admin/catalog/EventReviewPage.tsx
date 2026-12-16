@@ -25,6 +25,7 @@ import { AdminButton, AdminCheckbox, AdminSelect, AdminTextArea, AdminTextField 
 type ReviewAction = 'approve' | 'reject';
 type StatusFilter = 'pending' | 'all' | 'published';
 type ReviewDialog = { event: CatalogEventDto; action: ReviewAction };
+type BulkFailure = { id: string; title: string; message: string };
 type SortKey = 'title' | 'startAt' | 'status' | 'organizer';
 type SortDir = 'asc' | 'desc';
 
@@ -65,6 +66,13 @@ export function EventReviewRoute() {
     <EventReviewPage
       key={id}
       initialEventId={id}
+      initialOrganizerId={params.get('organizerId')}
+      onOrganizerChange={(organizerId) => {
+        const next = new URLSearchParams(params);
+        if (organizerId) next.set('organizerId', organizerId);
+        else next.delete('organizerId');
+        setParams(next, { replace: true });
+      }}
       onLeaveDetail={() => {
         if (!id) return;
         const next = new URLSearchParams(params);
@@ -77,8 +85,15 @@ export function EventReviewRoute() {
 
 export function EventReviewPage({
   initialEventId = null,
+  initialOrganizerId = null,
+  onOrganizerChange,
   onLeaveDetail,
-}: { initialEventId?: string | null; onLeaveDetail?: () => void } = {}) {
+}: {
+  initialEventId?: string | null;
+  initialOrganizerId?: string | null;
+  onOrganizerChange?: (id: string | null) => void;
+  onLeaveDetail?: () => void;
+} = {}) {
   const { hasPermission, session } = useAuth();
   const canApprove = hasPermission('catalog.events.approve.global');
   const mfaRequired = session?.privilegedMfaRequired !== false;
@@ -89,7 +104,15 @@ export function EventReviewPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    initialOrganizerId ? 'all' : 'pending'
+  );
+  const [organizerFilter, setOrganizerFilter] = useState(initialOrganizerId ?? '');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkEvents, setBulkEvents] = useState<CatalogEventDto[] | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<number | null>(null);
+  const [bulkFailures, setBulkFailures] = useState<BulkFailure[]>([]);
+  const bulkBusy = bulkProgress !== null;
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
   const [reason, setReason] = useState('');
   // Admin quyết tại lúc duyệt: có đưa sự kiện lên slide trang chủ (featured) không.
@@ -116,6 +139,7 @@ export function EventReviewPage({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSelectedIds(new Set());
     try {
       setEvents(await catalogApi.getAdminEvents());
     } catch (reason) {
@@ -129,14 +153,50 @@ export function EventReviewPage({
     void load();
   }, [load]);
 
-  const pendingCount = useMemo(() => events.filter((event) => event.status === 1).length, [events]);
+  useEffect(() => {
+    setOrganizerFilter(initialOrganizerId ?? '');
+    setPage(1);
+  }, [initialOrganizerId]);
+
+  // Selection is limited to the current page/filter; hidden rows are never approved.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [query, statusFilter, organizerFilter, page, pageSize, sortKey, sortDir]);
+
+  const organizers = useMemo(() => {
+    const groups = new Map<string, { name: string; count: number }>();
+    for (const event of events) {
+      const current = groups.get(event.organizerId);
+      groups.set(event.organizerId, {
+        name: current?.name || event.organizerName?.trim() || event.organizerId,
+        count: (current?.count ?? 0) + 1,
+      });
+    }
+    return [...groups].sort((a, b) => a[1].name.localeCompare(b[1].name, 'vi-VN'));
+  }, [events]);
+
+  const filterOrganizer = (id: string) => {
+    setOrganizerFilter(id);
+    setPage(1);
+    onOrganizerChange?.(id || null);
+  };
+
+  const organizerEvents = useMemo(
+    () => events.filter((event) => !organizerFilter || event.organizerId === organizerFilter),
+    [events, organizerFilter]
+  );
+
+  const pendingCount = useMemo(
+    () => organizerEvents.filter((event) => event.status === 1).length,
+    [organizerEvents]
+  );
   const publishedCount = useMemo(
-    () => events.filter((event) => event.status === 2).length,
-    [events]
+    () => organizerEvents.filter((event) => event.status === 2).length,
+    [organizerEvents]
   );
   const visibleEvents = useMemo(() => {
     const term = query.trim().toLocaleLowerCase('vi-VN');
-    return events.filter((event) => {
+    return organizerEvents.filter((event) => {
       if (statusFilter === 'pending' && event.status !== 1) return false;
       if (statusFilter === 'published' && event.status !== 2) return false;
       if (!term) return true;
@@ -149,7 +209,7 @@ export function EventReviewPage({
         ...(event.categoryNames ?? []),
       ].some((value) => value?.toLocaleLowerCase('vi-VN').includes(term));
     });
-  }, [events, query, statusFilter]);
+  }, [organizerEvents, query, statusFilter]);
 
   const sortedEvents = useMemo(() => {
     const direction = sortDir === 'asc' ? 1 : -1;
@@ -178,6 +238,63 @@ export function EventReviewPage({
   const totalPages = Math.max(1, Math.ceil(sortedEvents.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageEvents = sortedEvents.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const selectableEvents = pageEvents.filter((event) => event.status === 1);
+  const selectedEvents = selectableEvents.filter((event) => selectedIds.has(event.id));
+  const allSelected =
+    selectableEvents.length > 0 && selectedEvents.length === selectableEvents.length;
+
+  const selectPage = (checked: boolean) => {
+    setSelectedIds(new Set(checked ? selectableEvents.map((event) => event.id) : []));
+  };
+
+  const submitBulkApproval = async (formEvent: FormEvent<HTMLFormElement>) => {
+    formEvent.preventDefault();
+    if (!bulkEvents?.length || !canReview || submitting.current) return;
+    submitting.current = true;
+    setBulkProgress(0);
+    setBulkFailures([]);
+    setNotice(null);
+    const failures: BulkFailure[] = [];
+    let approved = 0;
+    try {
+      for (let index = 0; index < bulkEvents.length; index += 1) {
+        const event = bulkEvents[index];
+        try {
+          // Reuse all server publication gates, audit and optimistic concurrency.
+          // Undefined featured preserves each event's current setting.
+          await catalogApi.reviewEvent(event.id, true, undefined, event.updatedAt, undefined);
+          approved += 1;
+        } catch (reason) {
+          failures.push({
+            id: event.id,
+            title: event.title,
+            message: errorMessage(reason, 'Không thể phê duyệt.'),
+          });
+          if (!(reason instanceof ApiError) || [401, 403, 429].includes(reason.status)) {
+            failures.push(
+              ...bulkEvents.slice(index + 1).map((remaining) => ({
+                id: remaining.id,
+                title: remaining.title,
+                message:
+                  'Chưa xử lý vì lượt duyệt đã dừng. Kiểm tra kết nối, phiên đăng nhập hoặc quyền trước khi thử lại.',
+              }))
+            );
+            break;
+          }
+        }
+        setBulkProgress(index + 1);
+      }
+      setBulkEvents(null);
+      setBulkFailures(failures);
+      setNotice(
+        `Đã phê duyệt ${approved}/${bulkEvents.length} sự kiện.${failures.length ? ` ${failures.length} sự kiện chưa được phê duyệt; xem chi tiết bên dưới.` : ''}`
+      );
+      await load();
+    } finally {
+      submitting.current = false;
+      setBulkProgress(null);
+    }
+  };
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -297,6 +414,7 @@ export function EventReviewPage({
               type="button"
               onClick={() => void load()}
               loading={loading}
+              disabled={bulkBusy}
             >
               <RefreshCw
                 className={loading ? 't-ic t-ic-s t-spin' : 't-ic t-ic-s'}
@@ -346,6 +464,21 @@ export function EventReviewPage({
         </div>
       )}
 
+      {bulkFailures.length > 0 && (
+        <div className="event-review-alert" role="alert">
+          <div>
+            <strong>Sự kiện chưa được phê duyệt</strong>
+            <ul>
+              {bulkFailures.map((failure) => (
+                <li key={failure.id}>
+                  {failure.title} ({failure.id}): {failure.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       <div className="t-kpis">
         <div className="t-kpi acc">
           <span className="t-kpi-l">Chờ duyệt</span>
@@ -361,53 +494,69 @@ export function EventReviewPage({
         </div>
         <div className="t-kpi">
           <span className="t-kpi-l">Tổng sự kiện</span>
-          <strong className="t-kpi-v">{events.length}</strong>
+          <strong className="t-kpi-v">{organizerEvents.length}</strong>
           <span className="t-kpi-d">Toàn bộ trạng thái</span>
         </div>
       </div>
 
       <div className="t-filters">
         <div className="t-fcell">
+          <AdminSelect
+            id="event-review-organizer"
+            label="Ban tổ chức (BTC)"
+            value={organizerFilter || '__all'}
+            onValueChange={(value) => {
+              filterOrganizer(value === '__all' ? '' : value);
+              setStatusFilter('all');
+            }}
+            options={[
+              { value: '__all', label: `Tất cả BTC (${events.length} sự kiện)` },
+              ...organizers.map(([id, organizer]) => ({
+                value: id,
+                label: `${organizer.name || id} · ${id} (${organizer.count})`,
+              })),
+              ...(organizerFilter && !organizers.some(([id]) => id === organizerFilter)
+                ? [{ value: organizerFilter, label: `BTC ${organizerFilter} (0)` }]
+                : []),
+            ]}
+          />
+        </div>
+        <div className="t-fcell">
           <AdminTextField
             id="event-review-query"
             label="Tìm kiếm"
             type="search"
             value={query}
-            onChange={(inputEvent) => setQuery(inputEvent.target.value)}
+            onChange={(inputEvent) => {
+              setQuery(inputEvent.target.value);
+              setPage(1);
+            }}
             placeholder="Tên sự kiện, ban tổ chức hoặc danh mục…"
             autoComplete="off"
           />
         </div>
         <div className="t-fcell">
-          <span className="t-lab" id="event-review-filter-label">
-            Trạng thái
-          </span>
-          <div className="t-seg" role="group" aria-labelledby="event-review-filter-label">
-            {(
+          <AdminSelect
+            id="event-review-status"
+            label="Trạng thái"
+            value={statusFilter}
+            onValueChange={(value) => {
+              setStatusFilter(value as StatusFilter);
+              setPage(1);
+            }}
+            options={(
               [
                 ['pending', 'Chờ duyệt', pendingCount],
                 ['published', 'Đã xuất bản', publishedCount],
-                ['all', 'Tất cả', events.length],
+                ['all', 'Tất cả', organizerEvents.length],
               ] as const
-            ).map(([value, label, count]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={statusFilter === value}
-                onClick={() => {
-                  setStatusFilter(value);
-                  setPage(1);
-                }}
-              >
-                {label} <span className="t-num">{count}</span>
-              </button>
-            ))}
-          </div>
+            ).map(([value, label, count]) => ({ value, label: `${label} (${count})` }))}
+          />
         </div>
         <div className="t-fcell">
           <span className="t-lab">Kết quả</span>
           <p className="t-hint t-num" style={{ margin: 0, lineHeight: '26px' }}>
-            {sortedEvents.length} / {events.length} sự kiện
+            {sortedEvents.length} / {organizerEvents.length} sự kiện
           </p>
         </div>
         <div className="t-fcell t-fcell-act">
@@ -415,9 +564,10 @@ export function EventReviewPage({
             variant="secondary"
             size="sm"
             type="button"
-            disabled={!query && statusFilter === 'pending'}
+            disabled={!query && !organizerFilter && statusFilter === 'all'}
             onClick={() => {
               setQuery('');
+              filterOrganizer('');
               setStatusFilter('all');
               setPage(1);
             }}
@@ -428,11 +578,51 @@ export function EventReviewPage({
       </div>
 
       <div className="t-panel">
+        {canReview && (
+          <div className="t-panel-hd" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            <AdminCheckbox
+              label="Chọn sự kiện chờ duyệt trên trang này"
+              checked={allSelected ? true : selectedEvents.length > 0 ? 'indeterminate' : false}
+              onCheckedChange={(checked) => selectPage(checked === true)}
+              disabled={loading || !!error || bulkBusy || selectableEvents.length === 0}
+            />
+            <span aria-live="polite">Đã chọn {selectedEvents.length} sự kiện</span>
+            <span className="t-hint">Đổi trang hoặc bộ lọc sẽ bỏ chọn.</span>
+            <AdminButton
+              type="button"
+              disabled={loading || !!error || bulkBusy || selectedEvents.length === 0}
+              onClick={() => setBulkEvents([...selectedEvents])}
+            >
+              <Check className="t-ic t-ic-s" aria-hidden="true" />
+              Phê duyệt đã chọn ({selectedEvents.length})
+            </AdminButton>
+            <AdminButton
+              type="button"
+              variant="ghost"
+              disabled={bulkBusy || selectedEvents.length === 0}
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Bỏ chọn
+            </AdminButton>
+          </div>
+        )}
         <div className="t-tbl-wrap" role="region" aria-label="Sự kiện" tabIndex={0}>
           <table className="t-tbl" id="event-review-table">
             <caption className="t-sr">Danh sách sự kiện cần duyệt</caption>
             <thead>
               <tr>
+                {canReview && (
+                  <th scope="col">
+                    <AdminCheckbox
+                      aria-label="Chọn tất cả sự kiện chờ duyệt trên trang này"
+                      checked={
+                        allSelected ? true : selectedEvents.length > 0 ? 'indeterminate' : false
+                      }
+                      onCheckedChange={(checked) => selectPage(checked === true)}
+                      disabled={loading || !!error || bulkBusy || selectableEvents.length === 0}
+                    />
+                  </th>
+                )}
                 <th style={{ width: 96 }} scope="col">
                   Mã
                 </th>
@@ -488,8 +678,7 @@ export function EventReviewPage({
             </thead>
             <tbody>
               {loading ? (
-                // 9 cột: Mã + 4 cột sắp xếp + Chế độ + Lịch & vé + Cập nhật + Thao tác.
-                <TableSkeleton cols={9} />
+                <TableSkeleton cols={canReview ? 10 : 9} />
               ) : (
                 pageEvents.map((event) => {
                   const showCount = event.shows?.length ?? 0;
@@ -502,6 +691,23 @@ export function EventReviewPage({
                   const isBusy = busyId === event.id;
                   return (
                     <tr key={event.id}>
+                      {canReview && (
+                        <td data-label="Chọn">
+                          <AdminCheckbox
+                            aria-label={`Chọn sự kiện ${event.title} (${event.id})`}
+                            checked={isPending && selectedIds.has(event.id)}
+                            disabled={!isPending || loading || !!error || bulkBusy}
+                            onCheckedChange={(checked) =>
+                              setSelectedIds((current) => {
+                                const next = new Set(current);
+                                if (checked === true) next.add(event.id);
+                                else next.delete(event.id);
+                                return next;
+                              })
+                            }
+                          />
+                        </td>
+                      )}
                       <td className="t-idc" data-label="Mã sự kiện">
                         {event.id.length > 12 ? `${event.id.slice(0, 12)}…` : event.id}
                       </td>
@@ -536,7 +742,18 @@ export function EventReviewPage({
                         )}
                       </td>
                       <td data-label="Ban tổ chức" className="t-ev-s" style={{ maxWidth: '18ch' }}>
-                        {event.organizerName || event.organizerId}
+                        <AdminButton
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Xem sự kiện của BTC ${event.organizerName || event.organizerId} (${event.organizerId})`}
+                          onClick={() => {
+                            filterOrganizer(event.organizerId);
+                            setStatusFilter('all');
+                          }}
+                        >
+                          {event.organizerName || event.organizerId}
+                        </AdminButton>
                       </td>
                       <td data-label="Thời gian" className="t-num t-idc">
                         {formatDateTime(event.startAt)}
@@ -547,7 +764,11 @@ export function EventReviewPage({
                           {statusLabel(event.status)}
                         </StatusBadge>
                         {event.isFeatured && (
-                          <span className="t-bd bd-plain" data-kind="featured" title="Đang hiện trên slide trang chủ">
+                          <span
+                            className="t-bd bd-plain"
+                            data-kind="featured"
+                            title="Đang hiện trên slide trang chủ"
+                          >
                             ★ Nổi bật
                           </span>
                         )}
@@ -629,7 +850,7 @@ export function EventReviewPage({
         {sortedEvents.length > 0 && (
           <div className="t-pager">
             <Pagination
-              page={page}
+              page={currentPage}
               pageCount={totalPages}
               onChange={setPage}
               summary={`${sortedEvents.length} sự kiện · Trang ${currentPage}/${totalPages}`}
@@ -656,6 +877,60 @@ export function EventReviewPage({
       )}
 
       {dialog && renderReviewDialog()}
+      {bulkEvents && (
+        <Modal
+          open
+          title={`Phê duyệt ${bulkEvents.length} sự kiện`}
+          description="Các sự kiện được chọn sẽ được xuất bản. Giữ nguyên thiết lập nổi bật của từng sự kiện."
+          initialFocus="#event-review-bulk-cancel"
+          onClose={() => {
+            if (!submitting.current) setBulkEvents(null);
+          }}
+          footer={
+            <>
+              <AdminButton
+                id="event-review-bulk-cancel"
+                type="button"
+                variant="secondary"
+                disabled={bulkBusy}
+                onClick={() => setBulkEvents(null)}
+              >
+                Hủy
+              </AdminButton>
+              <AdminButton
+                type="submit"
+                form="event-review-bulk-form"
+                disabled={!canReview}
+                loading={bulkBusy}
+              >
+                Xác nhận phê duyệt hàng loạt
+              </AdminButton>
+            </>
+          }
+        >
+          <form id="event-review-bulk-form" onSubmit={submitBulkApproval}>
+            <ul>
+              {bulkEvents.map((event) => (
+                <li key={event.id}>
+                  {event.title} · {event.organizerName || event.organizerId} ({event.id})
+                </li>
+              ))}
+            </ul>
+            {bulkProgress !== null && (
+              <div>
+                <label htmlFor="event-review-bulk-progress">
+                  Đã xử lý {bulkProgress}/{bulkEvents.length}
+                </label>
+                <progress
+                  id="event-review-bulk-progress"
+                  value={bulkProgress}
+                  max={bulkEvents.length}
+                />
+              </div>
+            )}
+          </form>
+        </Modal>
+      )}
     </section>
   );
 

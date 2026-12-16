@@ -16,7 +16,8 @@ import './shared/tokens.css';
 import './components/ticketbox/ticketbox.css';
 import './home/home.css';
 
-if ('serviceWorker' in navigator) {
+// The cache-first worker must never cache Vite's source/dependency modules.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('/service-worker.js');
   });

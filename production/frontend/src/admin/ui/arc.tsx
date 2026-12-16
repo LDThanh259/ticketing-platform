@@ -9,6 +9,7 @@ import { Card as ArcCard } from '../../components/arc/card/card';
 import type { CardProps as ArcCardProps } from '../../components/arc/card/card';
 import { Input as ArcInput } from '../../components/arc/input/input';
 import type { InputProps as ArcInputProps } from '../../components/arc/input/input';
+import inputStyles from '../../components/arc/input/input.module.css';
 import { Textarea as ArcTextarea } from '../../components/arc/textarea/textarea';
 import type { TextareaProps as ArcTextareaProps } from '../../components/arc/textarea/textarea';
 import { FormField as ArcFormField } from '../../components/arc/form-field/form-field';
@@ -41,8 +42,8 @@ import type { ActionButtonProps as ArcActionButtonProps } from '../../components
  * - Giữ nguyên API cũ của `admin/ui` (PageHeader, StatusBadge, Pagination, Modal,
  *   Field, ...) để các trang hiện tại không phải sửa hàng loạt. Component Arc mới
  *   được thêm dưới dạng tên rõ ràng, có tiền tố `Arc` ở tầng import này.
- * - Màu sắc/font/bo góc lấy từ cầu nối token trong `shared/tokens.css`
- *   (--tbx-* → token Arc), nên admin vẫn dark + xanh lá như trước.
+ * - Border, bo góc, spacing và focus giữ nguyên CSS/token của Arc foundation.
+ *   Theme/accent dùng API data-theme/data-accent gốc trên <html>.
  *
  * Nguồn Arc: https://uiarc.dev — cài bằng `npx shadcn add @uiarc/<name>`
  * (xem `components.json`). Chỉ dùng item Free; item Pro cần token riêng.
@@ -102,16 +103,10 @@ export function AdminReadOnlyField({
 }) {
   return (
     <div
-      className={className}
+      className={[inputStyles.input, className].filter(Boolean).join(' ')}
       style={{
         display: 'flex',
         alignItems: 'center',
-        minHeight: 'var(--control-height-md, 40px)',
-        padding: '0 var(--space-3, 12px)',
-        border: '1px solid var(--border-strong)',
-        borderRadius: 'var(--radius-control)',
-        background: 'var(--surface)',
-        color: 'var(--foreground)',
         fontSize: mono ? 'var(--t-fs-m1)' : undefined,
       }}
     >

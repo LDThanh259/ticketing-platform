@@ -850,7 +850,7 @@ body {
   color-scheme: dark;
 }
 
-.admin-layout input::placeholder {
+.admin-layout input.form-input::placeholder {
   color: var(--text-dim);
   opacity: 1;
 }
