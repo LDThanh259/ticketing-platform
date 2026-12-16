@@ -6,6 +6,8 @@ Trong Admin, mở [Nhập từ Ticketbox](P6.md) để theo dõi từng đợt, 
 
 Xem [hướng dẫn P5](P5.md) để chạy CLI hợp nhất, tạo HTML, tiếp tục batch hoặc đối soát tồn kho. Các lệnh P0, P1 và P4 cũ vẫn dùng được.
 
+P5 cũng hướng dẫn `audit` để kiểm tra toàn bộ Draft và `configure` để gắn map đã duyệt sau import, kèm đối soát và điều kiện quyền backend.
+
 ## P0 — kiểm tra ImportBundle offline
 
 Chạy từ thư mục gốc với Python 3.10 trở lên. CLI chỉ đọc bundle, policy và file media trong workspace. Không cần key, API hay PostgreSQL.

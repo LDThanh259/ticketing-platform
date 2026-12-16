@@ -24,6 +24,30 @@ def fields(item, names):
     return {k: item.get(k) for k in names.split()}
 
 
+def catalog_description(text):
+    """Budget for Catalog's HTML serialization of Ticketbox plain text."""
+    if not text:
+        return text
+    # Match Catalog's UTF-16 length guard after HTML sanitization.
+    # &amp; &lt; &gt; &nbsp; expand even when the input contains no markup.
+    widths = {"&": 5, "<": 4, ">": 4, "\u00a0": 6}
+    def width(char):
+        return widths.get(char, 2 if ord(char) > 0xffff else 1)
+    size = sum(width(char) for char in text)
+    if size <= 4000:
+        return text
+    end = len(text)
+    while size > 3999:  # Reserve one character for the ellipsis.
+        end -= 1
+        size -= width(text[end])
+    # Prefer a nearby word boundary over a partial word.
+    for i in range(end, max(0, end - 32), -1):
+        if text[i].isspace():
+            end = i
+            break
+    return text[:end].rstrip() + "…"
+
+
 def registration(dataset, raw, event, layouts):
     manifest = dict(eventId=event["clientId"], shows=[
         dict(id=s["clientId"], sourceKey=s["sourceKey"], tickets=[
@@ -31,6 +55,7 @@ def registration(dataset, raw, event, layouts):
         for s in event["shows"]])
     resolved = dict(event, mapHashes={s["clientId"]: digest(layouts[s["clientId"]]["mapRequest"])
                                       for s in event["shows"] if s["clientId"] in layouts})
+    resolved["description"] = catalog_description(event["description"])
     require(len(encode(raw)) <= 2**21 and len(encode(resolved)) <= 2**21
             and len(encode(manifest)) <= 2**19, "Source metadata too large")
     return dict(provider="ticketbox.vn", sourceId=event["sourceId"], datasetId=dataset,
@@ -75,8 +100,11 @@ def check_show(dto, show, configured):
         require(actual["status"] in (0, 1, 2) and actual["name"] == ticket["name"].strip()
                 and Decimal(str(actual["price"])) == Decimal(ticket["price"])
                 and all(actual[k] == ticket[k] for k in ("capacity", "minPerOrder", "maxPerOrder", "currency"))
-                and all(instant(actual[k]) == instant(ticket[k]) for k in ("saleStartAt", "saleEndAt"))
-                and actual["salesMode"] == (MODES[ticket["salesMode"]] if configured else 0)
+                and all(instant(actual[k]) == instant(ticket[k]) for k in ("saleStartAt", "saleEndAt")),
+                "Ticket mismatch " + ticket["clientId"])
+        if configured is None:
+            continue
+        require(actual["salesMode"] == (MODES[ticket["salesMode"]] if configured else 0)
                 and actual.get("seatMapSectionId") == (ticket["seatMapSectionId"] if configured else None)
                 and sorted(actual["seatDefinitionIds"]) == (sorted(ticket["seatDefinitionIds"]) if configured else []),
                 "Ticket mismatch " + ticket["clientId"])

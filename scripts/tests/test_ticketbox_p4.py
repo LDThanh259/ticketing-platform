@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from scripts.tests import test_ticketbox_batch
 from scripts.ticketbox_pipeline.p4_api import Api, ImportFailure, encode
-from scripts.ticketbox_pipeline.p4_contracts import check_inventory
+from scripts.ticketbox_pipeline.p4_contracts import catalog_description, check_inventory
 from scripts.ticketbox_pipeline.p4_runner import Runner, load_sources
 from scripts.ticketbox_pipeline.validation import read, validate
 
@@ -126,6 +126,42 @@ class TestRunner(unittest.TestCase):
         self.api.upload.assert_called_once()
         self.assertNotIn("Vé đặc biệt", self.state.read_text())
 
+    def test_catalog_description_html_budget(self):
+        for char, width in [("&", 5), ("<", 4), (">", 4), ("\u00a0", 6)]:
+            with self.subTest(char=char):
+                fits = char + "a" * (4000 - width)
+                self.assertEqual(fits, catalog_description(fits))
+                self.assertEqual(fits[:-1] + "…", catalog_description(fits + "b"))
+
+    def test_catalog_description_budgets_utf16_and_html_expansion_together(self):
+        original = "&" + "😀" * 1998
+        result = catalog_description(original)
+        self.assertNotEqual(original, result)
+        serialized = result.replace("&", "&amp;")
+        self.assertLessEqual(len(serialized.encode("utf-16-le")) // 2, 4000)
+
+    def test_resume_draft_after_description_overflow(self):
+        original = "A & B " + "x" * 3988 + " cuối"
+        self.assertEqual(3999, len(original))
+        self.event["description"] = original
+        self.sources["12"]["descriptionText"] = original
+        def fail_draft(path, *args, **kwargs):
+            if path.endswith("/events"):
+                raise ImportFailure("HTTP 500")
+            return self.respond(path, *args, **kwargs)
+        self.api.call.side_effect = fail_draft
+        with self.assertRaisesRegex(ImportFailure, "at draft: HTTP 500"):
+            self.run_import(False)
+        self.api.call.side_effect = self.respond
+        self.assertEqual("draft", self.run_import(False)["status"])
+        self.assertEqual(original[:-5] + "…", self.saved["description"])
+        self.assertEqual(self.saved["description"], self.source["resolvedPayload"]["description"])
+        self.assertEqual(original, self.source["sourcePayload"]["descriptionText"])
+        self.assertEqual(original, self.event["description"])
+        self.assertEqual("draft", self.run_import(False)["status"])
+        self.api.upload.assert_called_once()
+        self.assertNotIn("submit", self.writes)
+
     def test_expired_sale_blocks_before_upload(self):
         self.ticket["saleStartAt"] = "2010-01-01T00:00:00Z"
         self.ticket["saleEndAt"] = "2011-01-01T00:00:00Z"
@@ -157,6 +193,58 @@ class TestRunner(unittest.TestCase):
     def test_do_not_publish_estimates(self):
         self.event["mapStatus"] = "Estimated"
         self.assertEqual("needs_review", self.run_import()["status"])
+        self.assertNotIn("submit", self.writes)
+
+    def test_preflight_checks_all_events_before_any_write(self):
+        other = deepcopy(self.event)
+        other.update(sourceId="13", clientId=str(uuid4()))
+        other["shows"][0]["tickets"][0]["saleEndAt"] = "2011-01-01T00:00:00Z"
+        self.bundle["events"].append(other)
+        self.sources["13"] = deepcopy(self.sources["12"])
+        report = dict(blockers=[], needsReview=[])
+        runner = Runner(self.bundle, report, self.root, self.api, self.state, False, 1)
+        with self.assertRaisesRegex(ImportFailure, "13: Sale window expired"):
+            runner.run(self.sources, True)
+        self.assertFalse(self.writes)
+        self.api.upload.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_dry_run_reports_expired_windows_without_writes(self):
+        self.ticket["saleEndAt"] = "2011-01-01T00:00:00Z"
+        runner = Runner(self.bundle, dict(summary={}, needsReview=[], blockers=[]),
+                        self.root, self.api, self.state, False, 1)
+        result = runner.run(self.sources, False)
+        self.assertEqual(["Sale window expired"], result["events"]["12"]["runtimeIssues"])
+        self.assertFalse(self.writes)
+
+    def test_expired_partial_source_blocks_the_whole_batch_before_writes(self):
+        self.lose_config = True
+        with self.assertRaises(ImportFailure):
+            self.run_import(False)
+        self.assertEqual("partial", self.source["status"])
+        other = deepcopy(self.event)
+        other.update(sourceId="13", clientId=str(uuid4()))
+        self.bundle["events"].insert(0, other)
+        self.sources["13"] = deepcopy(self.sources["12"])
+        writes = list(self.writes)
+        self.state.unlink()  # Recover from the registry with a different batch manifest.
+        self.ticket["saleEndAt"] = "2011-01-01T00:00:00Z"
+        runner = Runner(self.bundle, dict(blockers=[], needsReview=[]), self.root,
+                        self.api, self.state, False, 1)
+        with self.assertRaisesRegex(ImportFailure, "12: Sale window expired"):
+            runner.run(self.sources, True)
+        self.assertEqual(writes, self.writes)
+        self.assertFalse(self.state.exists())
+
+    def test_resume_configures_tickets_when_matching_map_already_exists(self):
+        self.lose_config = True
+        with self.assertRaises(ImportFailure):
+            self.run_import(False)
+        self.saved["shows"][0]["ticketTypes"][0].update(salesMode=0, seatMapSectionId=None)
+        self.lose_config = False
+        self.assertEqual("draft", self.run_import(False)["status"])
+        self.assertEqual(2, self.writes.count("configuration"))
+        self.assertEqual(2, self.saved["shows"][0]["ticketTypes"][0]["salesMode"])
         self.assertNotIn("submit", self.writes)
 
     def test_foreign_duplicate_skipped(self):
