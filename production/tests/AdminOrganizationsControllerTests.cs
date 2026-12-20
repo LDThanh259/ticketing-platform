@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Reflection;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -9,6 +11,20 @@ using Xunit;
 
 public sealed class AdminOrganizationsControllerTests
 {
+    [Theory]
+    [InlineData(nameof(AdminOrganizationsController.Create))]
+    [InlineData(nameof(AdminOrganizationsController.RestoreOwner))]
+    [InlineData(nameof(AdminOrganizationsController.Update))]
+    [InlineData(nameof(AdminOrganizationsController.Disable))]
+    public void GlobalOrganizationMutationsRequirePrivilegedMfa(string actionName)
+    {
+        var action = typeof(AdminOrganizationsController).GetMethod(actionName);
+
+        Assert.NotNull(action);
+        Assert.Contains(action!.GetCustomAttributes<AuthorizeAttribute>(inherit: true),
+            attribute => attribute.Policy == "PrivilegedMfa");
+    }
+
     [Fact]
     public async Task RestoreOwnerRequiresGlobalPermissionAtGlobalScopeAndAuditsSuccess()
     {

@@ -145,28 +145,60 @@ public sealed class LocalStorageProvider : IStorageProvider, IChunkedStorageProv
 
     /// <summary>
     /// Merge các part (đã ghi vào thư mục tạm) thành 1 stream theo thứ tự PartNumber.
-    /// Dùng chung bởi Local (ghi ra file cuối) và MinIO (upload lên bucket).
+    /// Merge vào file tạm để dung lượng video lớn không phải nằm đồng thời trong RAM.
     /// </summary>
     public async Task<Stream> MergePartsAsync(string key, string uploadId, List<PartETag> parts, CancellationToken ct)
     {
         var ordered = parts.OrderBy(p => p.PartNumber).ToList();
         var dir = PartDirectory(key, uploadId);
-        var merged = new MemoryStream();
-
-        foreach (var part in ordered)
+        var mergedPath = Path.Combine(dir, "merged.tmp");
+        try
         {
-            var partPath = PartPath(key, uploadId, part.PartNumber);
-            if (!File.Exists(partPath))
+            await using (var merged = new FileStream(
+                mergedPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                options: FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                throw new InvalidOperationException($"Part {part.PartNumber} is missing.");
+                foreach (var part in ordered)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var partPath = PartPath(key, uploadId, part.PartNumber);
+                    if (!File.Exists(partPath))
+                    {
+                        throw new InvalidOperationException($"Part {part.PartNumber} is missing.");
+                    }
+
+                    await using var input = new FileStream(
+                        partPath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read,
+                        bufferSize: 81920,
+                        options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    await input.CopyToAsync(merged, ct);
+                }
+
+                await merged.FlushAsync(ct);
             }
 
-            await using var input = new FileStream(partPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            await input.CopyToAsync(merged, ct);
+            // The returned stream owns the temporary file and removes it on disposal.
+            // It remains seekable because CompleteMultipartUploadAsync rewinds it before copying.
+            return new FileStream(
+                mergedPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                bufferSize: 81920,
+                options: FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
         }
-
-        merged.Position = 0;
-        return merged;
+        catch
+        {
+            if (File.Exists(mergedPath)) File.Delete(mergedPath);
+            throw;
+        }
     }
 
     public Task AbortMultipartUploadAsync(string key, string uploadId, CancellationToken ct)

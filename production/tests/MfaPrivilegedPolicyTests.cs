@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -224,6 +225,34 @@ public class MfaPrivilegedPolicyTests : IClassFixture<WebApplicationFactory<Prog
         using var response = await client.GetAsync("/api/v1/identity/roles");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true, true, HttpStatusCode.Forbidden)]
+    [InlineData(false, true, HttpStatusCode.Created)]
+    [InlineData(true, false, HttpStatusCode.Created)]
+    public async Task GlobalOrganizationCreate_FollowsPrivilegedMfaConfiguration(
+        bool enabled, bool requireForPrivilegedActions, HttpStatusCode expectedStatus)
+    {
+        using var factory = IsolatedFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Identity:Mfa:Enabled", enabled.ToString());
+            builder.UseSetting("Identity:Mfa:RequireForPrivilegedActions", requireForPrivilegedActions.ToString());
+        });
+        await SeedAdminPermissionAsync(factory, "identity.organizations.manage.global");
+        await SeedOrganizationOwnerRoleAsync(factory);
+        var ownerId = SeedTargetUser(factory);
+
+        using var client = await NewPasswordOnlyAdminClientAsync(factory);
+        using var response = await client.PostAsJsonAsync("/api/v1/identity/organizations", new
+        {
+            legalName = "MFA Review Legal",
+            displayName = "MFA Review Organization",
+            slug = $"mfa-review-{Guid.NewGuid():N}",
+            ownerUserId = ownerId
+        });
+
+        Assert.Equal(expectedStatus, response.StatusCode);
     }
 
     [Theory]
@@ -460,5 +489,31 @@ public class MfaPrivilegedPolicyTests : IClassFixture<WebApplicationFactory<Prog
         var id = Guid.NewGuid();
         userStore.Seed(id, "active", externalSubject: id.ToString("N"));
         return id;
+    }
+
+    private static async Task SeedOrganizationOwnerRoleAsync(WebApplicationFactory<Program> factory)
+    {
+        var store = factory.Services.GetRequiredService<InMemoryRbacStore>();
+        var permissions = factory.Services.GetRequiredService<IPermissionService>();
+        var ownerPermission = await permissions.GetByKeyAsync("identity.roles.manage.org")
+            ?? await permissions.CreateAsync(new CreatePermissionRequest(
+                "identity.roles.manage.org", "identity", "organization"));
+        var roleId = Guid.NewGuid();
+        store.Roles[roleId] = new InMemoryRbacStore.RoleRow(
+            roleId, "org_owner", null, "organization", true, 1, 1, DateTime.UtcNow, DateTime.UtcNow);
+        store.RolePermissions[roleId] = new SortedSet<Guid> { ownerPermission.Id };
+    }
+
+    private static async Task<HttpClient> NewPasswordOnlyAdminClientAsync(WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        var secret = await TestSessionFactory.CreateOidcSessionAsync(factory, ActorId);
+        var csrfResponse = await client.GetAsync("/api/v1/session");
+        var setCookie = Assert.Single(csrfResponse.Headers.GetValues("Set-Cookie"),
+            cookie => cookie.StartsWith("XSRF-TOKEN=", StringComparison.OrdinalIgnoreCase));
+        var xsrf = Uri.UnescapeDataString(setCookie["XSRF-TOKEN=".Length..setCookie.IndexOf(';')]);
+        client.DefaultRequestHeaders.Add("Cookie", $"ticketing_session={secret}; XSRF-TOKEN={xsrf}");
+        client.DefaultRequestHeaders.Add("X-XSRF-TOKEN", xsrf);
+        return client;
     }
 }

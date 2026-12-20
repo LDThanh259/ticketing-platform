@@ -97,6 +97,34 @@ public class LocalStorageProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task MergeParts_UsesTemporaryFileAndDeletesItWhenDisposed()
+    {
+        var key = "cat/2026/08/merged.bin";
+        var uploadId = await _provider.InitiateMultipartUploadAsync(key, "application/octet-stream", CancellationToken.None);
+        var first = new byte[] { 1, 2, 3 };
+        var second = new byte[] { 4, 5, 6 };
+        var firstTag = await _provider.UploadPartAsync(key, uploadId, 1, new MemoryStream(first), first.Length, CancellationToken.None);
+        var secondTag = await _provider.UploadPartAsync(key, uploadId, 2, new MemoryStream(second), second.Length, CancellationToken.None);
+
+        var merged = await _provider.MergePartsAsync(key, uploadId,
+        [
+            new PartETag { PartNumber = 2, ETag = secondTag },
+            new PartETag { PartNumber = 1, ETag = firstTag }
+        ], CancellationToken.None);
+        var mergedFile = Assert.IsType<FileStream>(merged);
+        var mergedPath = mergedFile.Name;
+        Assert.True(File.Exists(mergedPath));
+        Assert.True(mergedFile.CanSeek);
+
+        using var result = new MemoryStream();
+        await mergedFile.CopyToAsync(result);
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 6 }, result.ToArray());
+
+        await mergedFile.DisposeAsync();
+        Assert.False(File.Exists(mergedPath));
+    }
+
+    [Fact]
     public async Task UploadPart_NonSeekableStream_DoesNotRequireLength()
     {
         var key = "cat/2026/08/nonseek.bin";

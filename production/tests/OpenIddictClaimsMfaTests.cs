@@ -238,6 +238,36 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
     }
 
     [Fact]
+    public async Task PasswordChange_RevokesOldTicketingAuthCookie()
+    {
+        var (_, authCookie, userId) = await LoginAccountPasswordOnlyAsync(
+            _factory, "cookie-revoke@example.test", "P@ssw0rd!");
+        var accounts = _factory.Services.GetRequiredService<IAccountService>();
+
+        var changed = await accounts.ChangePasswordAsync(
+            userId,
+            new ChangePasswordRequest(userId, "P@ssw0rd!", "NewP@ssw0rd1!"));
+        Assert.Equal(HttpStatusCode.OK, (HttpStatusCode)changed.Status);
+
+        using var authorizeClient = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+        authorizeClient.DefaultRequestHeaders.Add("Cookie", authCookie);
+        var verifier = Pkce.CreateVerifier();
+        var authorizeUrl = "/connect/authorize?client_id=ticketing-bff"
+            + "&redirect_uri=" + Uri.EscapeDataString("http://localhost:3000/auth/callback")
+            + "&response_type=code&scope=openid%20profile%20email%20ticketing-api&state=stale-cookie"
+            + "&code_challenge=" + Pkce.CreateChallenge(verifier)
+            + "&code_challenge_method=S256";
+
+        using var response = await authorizeClient.GetAsync(authorizeUrl);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/auth", response.Headers.Location?.AbsolutePath);
+        Assert.DoesNotContain("code=", response.Headers.Location?.Query ?? string.Empty);
+    }
+    [Fact]
     public async Task LogoutAndReloginWithMfa_RestoresAdminAccess()
     {
         var factory = _factory;

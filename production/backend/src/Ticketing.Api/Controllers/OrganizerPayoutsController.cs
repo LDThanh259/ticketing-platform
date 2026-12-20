@@ -33,14 +33,17 @@ public sealed class OrganizerPayoutsController(
     }
 
     [HttpPost("{orderId:guid}/payout/reconcile")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public Task<IActionResult> Reconcile(Guid orderId, CancellationToken ct) =>
         Transition(orderId, PayoutStatus.Calculated, PayoutStatus.Reconciled, ct);
 
     [HttpPost("{orderId:guid}/payout/schedule")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public Task<IActionResult> Schedule(Guid orderId, CancellationToken ct) =>
         Transition(orderId, PayoutStatus.Reconciled, PayoutStatus.PayoutScheduled, ct);
 
     [HttpPost("{orderId:guid}/payout/confirm")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Confirm(Guid orderId, ConfirmPayoutRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.ReferenceId) || request.ReferenceId.Trim().Length > 200)
