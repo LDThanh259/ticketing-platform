@@ -43,8 +43,11 @@ function orgStatusMeta(status: string | null | undefined): {
 
 export function OrganizationManagementPage() {
   const confirm = useConfirm();
-  const { hasPermission } = useAuth();
+  const { hasPermission, session } = useAuth();
   const canManage = hasPermission('identity.organizations.manage.global');
+  const mfaRequired = session?.privilegedMfaRequired !== false;
+  const mfaBlocked = canManage && mfaRequired && session?.isMfa !== true;
+  const canManageActions = canManage && !mfaBlocked;
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [owners, setOwners] = useState<Candidate[]>([]);
   /** `undefined` = đóng modal, `null` = tạo mới, còn lại = đang sửa tổ chức đó. */
@@ -85,14 +88,14 @@ export function OrganizationManagementPage() {
     try {
       setError('');
       setOrgs(await apiFetch<Org[]>('/api/v1/identity/organizations'));
-      if (canManage)
+      if (canManageActions)
         setOwners(await apiFetch<Candidate[]>('/api/v1/identity/organizations/owner-candidates'));
     } catch (e) {
       fail(e);
     } finally {
       setLoading(false);
     }
-  }, [canManage, fail]);
+  }, [canManageActions, fail]);
 
   useEffect(() => {
     void load();
@@ -100,7 +103,7 @@ export function OrganizationManagementPage() {
 
   const disable = async (org: Org) => {
     if (
-      !canManage ||
+      !canManageActions ||
       !(await confirm({
         title: 'Vô hiệu hóa tổ chức?',
         description: `Tổ chức “${org.displayName}” sẽ không còn hoạt động cho đến khi được kích hoạt lại.`,
@@ -139,7 +142,7 @@ export function OrganizationManagementPage() {
             Quản lý thông tin pháp lý, trạng thái và người sở hữu tổ chức.
           </p>
         </div>
-        {canManage && (
+        {canManageActions && (
           <AdminButton variant="primary" type="button" onClick={() => setFormTarget(null)}>
             <CirclePlus className="t-ic t-ic-s" aria-hidden="true" /> Tạo tổ chức
           </AdminButton>
@@ -149,6 +152,13 @@ export function OrganizationManagementPage() {
       {error && !listFailed && (
         <div role="alert" className="ui-error-banner">
           {error}
+        </div>
+      )}
+
+      {mfaBlocked && (
+        <div role="status" className="ui-error-banner">
+          Cần xác thực MFA trước khi tạo, sửa, đổi người sở hữu hoặc vô hiệu hóa tổ chức.{' '}
+          <a href="/auth?redirect=%2Fadmin%2Forganizations">Đăng nhập lại bằng xác thực hai bước</a>.
         </div>
       )}
 
@@ -278,7 +288,7 @@ export function OrganizationManagementPage() {
             }
             icon={<Users className="t-ic" aria-hidden="true" />}
             action={
-              canManage && !filterActive ? (
+              canManageActions && !filterActive ? (
                 <AdminButton
                   variant="secondary"
                   size="sm"
@@ -300,7 +310,7 @@ export function OrganizationManagementPage() {
                   <th scope="col">Tên pháp lý</th>
                   <th scope="col">Slug</th>
                   <th scope="col">Trạng thái</th>
-                  {canManage && <th scope="col">Thao tác</th>}
+                  {canManageActions && <th scope="col">Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -318,7 +328,7 @@ export function OrganizationManagementPage() {
                       <td data-label="Trạng thái">
                         <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
                       </td>
-                      {canManage && (
+                      {canManageActions && (
                         <td data-label="Thao tác">
                           <div className="t-panel-actions">
                             <AdminButton
@@ -361,7 +371,7 @@ export function OrganizationManagementPage() {
         )}
       </div>
 
-      {canManage && formTarget !== undefined && (
+      {canManageActions && formTarget !== undefined && (
         <OrganizationFormModal
           org={formTarget}
           owners={owners}

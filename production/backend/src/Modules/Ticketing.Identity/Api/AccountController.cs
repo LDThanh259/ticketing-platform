@@ -239,9 +239,16 @@ public sealed class AccountController(
     private async Task SignInAccountAsync(AccountLoginResult result, string fallbackEmail, bool mfa)
     {
         var userId = result.UserId ?? throw new InvalidOperationException("Cannot sign in without user id.");
+        var securityStamp = await accounts.GetSecurityStampAsync(userId, HttpContext.RequestAborted);
+        if (string.IsNullOrWhiteSpace(securityStamp))
+        {
+            throw new InvalidOperationException("Cannot sign in without a current security stamp.");
+        }
+
         var claims = new List<Claim>
         {
             new Claim("sub", userId.ToString()),
+            new Claim("security_stamp", securityStamp),
             new Claim(ClaimTypes.Email, result.Email ?? fallbackEmail),
             // D1: Canonical subject is always the user's GUID string
             new Claim("external_subject", userId.ToString()),

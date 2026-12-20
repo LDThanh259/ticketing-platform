@@ -38,6 +38,7 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
 
     [HttpPost]
     [RequirePermission("identity.organizations.manage.global")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request)
     {
         var organization = await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted);
@@ -45,6 +46,7 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
     }
 
     [HttpPost("{id:guid}/owner")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> RestoreOwner(Guid id, [FromBody] OrganizationOwnerRequest request)
     {
         EnsureRequestOrganizationMatches(id);
@@ -56,6 +58,7 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
 
     [HttpPatch("{id:guid}")]
     [RequirePermission("identity.organizations.manage.global")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateOrganizationRequest request)
     {
         EnsureRequestOrganizationMatches(id);
@@ -64,6 +67,7 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
 
     [HttpPost("{id:guid}/disable")]
     [RequirePermission("identity.organizations.manage.global")]
+    [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Disable(Guid id, [FromBody] OrganizationDisableRequest? request)
     {
         EnsureRequestOrganizationMatches(id);

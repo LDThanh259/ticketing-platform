@@ -187,6 +187,29 @@ public static class IdentityModuleExtensions
                 options.ReturnUrlParameter = "redirect";
                 options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
                 options.SlidingExpiration = true;
+                options.Events = new CookieAuthenticationEvents
+                {
+                    OnValidatePrincipal = async context =>
+                    {
+                        var principal = context.Principal;
+                        var userIdValue = principal?.FindFirstValue("sub");
+                        var ticketStamp = principal?.FindFirstValue("security_stamp");
+                        if (!Guid.TryParse(userIdValue, out var userId) || string.IsNullOrWhiteSpace(ticketStamp))
+                        {
+                            context.RejectPrincipal();
+                            return;
+                        }
+
+                        var accounts = context.HttpContext.RequestServices.GetRequiredService<IAccountService>();
+                        var currentStamp = await accounts.GetSecurityStampAsync(
+                            userId,
+                            context.HttpContext.RequestAborted);
+                        if (!string.Equals(ticketStamp, currentStamp, StringComparison.Ordinal))
+                        {
+                            context.RejectPrincipal();
+                        }
+                    }
+                };
             });
 
         // Authorization policies

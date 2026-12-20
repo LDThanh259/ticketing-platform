@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -84,6 +85,20 @@ public sealed class OrganizerPayoutsControllerTests
             .GetCustomAttributes(typeof(RequirePermissionAttribute), inherit: true)
             .Cast<RequirePermissionAttribute>());
         Assert.Equal("financial.payouts.manage.global", permission.Permission);
+    }
+
+    [Theory]
+    [InlineData(nameof(OrganizerPayoutsController.Reconcile))]
+    [InlineData(nameof(OrganizerPayoutsController.Schedule))]
+    [InlineData(nameof(OrganizerPayoutsController.Confirm))]
+    public void PayoutMutationsUseTheGlobalPrivilegedMfaPolicy(string actionName)
+    {
+        var action = typeof(OrganizerPayoutsController).GetMethod(actionName)!;
+        var policies = action.GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>()
+            .Select(attribute => attribute.Policy);
+
+        Assert.Contains("PrivilegedMfa", policies);
     }
 
     private static async Task<Guid> SeedOrderAsync(BookingDbContext db, PayoutStatus? payoutStatus, long? payableMinor)

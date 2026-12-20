@@ -4,12 +4,35 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_URL = "https://tickets.example.com"
+
+
+def check_auth_token_log_policy(path):
+    text = path.read_text(encoding="utf-8")
+    for route in ("/auth/confirm-email", "/auth/reset-password"):
+        match = re.search(rf"location\s*=\s*{re.escape(route)}\s*\{{([^}}]*)\}}", text)
+        assert match, f"{path}: missing exact SPA location for {route}"
+        body = match.group(1)
+        assert re.search(r"^\s*access_log\s+off\s*;", body, re.MULTILINE), (
+            f"{path}: access logging must be disabled for {route}"
+        )
+        assert re.search(r"^\s*error_log\s+/dev/null\s*;", body, re.MULTILINE), (
+            f"{path}: error logging must be disabled for {route}"
+        )
+        assert re.search(
+            r'^\s*add_header\s+Referrer-Policy\s+"no-referrer"\s+always\s*;',
+            body,
+            re.MULTILINE,
+        ), f"{path}: token URL must not be sent as a Referer"
+        assert re.search(r"^\s*try_files\s+/index\.html\s+=404\s*;", body, re.MULTILINE), (
+            f"{path}: token route must serve the SPA without an internal redirect"
+        )
 
 
 def render(*files, environment_overrides=None):
@@ -59,6 +82,9 @@ def check_production(config, label, require_privileged_mfa=True):
 
 
 if __name__ == "__main__":
+    check_auth_token_log_policy(ROOT / "production/vps/nginx.conf")
+    check_auth_token_log_policy(ROOT / "production/frontend/nginx.conf")
+
     base_files = ["docker-compose.yml"]
     local = render(*base_files)
     assert local["services"]["backend"]["environment"]["AuthServer__InternalIssuer"] == (

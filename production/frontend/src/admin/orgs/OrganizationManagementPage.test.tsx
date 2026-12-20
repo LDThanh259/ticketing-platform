@@ -1,17 +1,68 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chooseArcSelectOption } from '../../test/selectRadix';
 import { OrganizationManagementPage } from './OrganizationManagementPage';
 
-const apiFetch = vi.hoisted(() => vi.fn());
+const { apiFetch, auth } = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  auth: { canManage: true, isMfa: true, privilegedMfaRequired: true },
+}));
 vi.mock('../../shared/apiClient.v2', () => ({ apiFetch }));
 vi.mock('../../shared/auth', () => ({
   useAuth: () => ({
-    hasPermission: (key: string) => key === 'identity.organizations.manage.global',
+    hasPermission: (key: string) => auth.canManage && key === 'identity.organizations.manage.global',
+    session: { isMfa: auth.isMfa, privilegedMfaRequired: auth.privilegedMfaRequired },
   }),
 }));
 
 describe('OrganizationManagementPage', () => {
+  beforeEach(() => {
+    apiFetch.mockReset();
+    auth.canManage = true;
+    auth.isMfa = true;
+    auth.privilegedMfaRequired = true;
+  });
+
+  it('keeps organization data readable but hides mutations without required MFA', async () => {
+    auth.isMfa = false;
+    const org = {
+      id: 'org-1', legalName: 'Acme Ltd', displayName: 'Acme', status: 'active', version: 1,
+    };
+    apiFetch.mockImplementation((path: string) =>
+      Promise.resolve(path === '/api/v1/identity/organizations' ? [org] : [])
+    );
+
+    render(<OrganizationManagementPage />);
+
+    expect(await screen.findByText('Acme Ltd')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Cần xác thực MFA');
+    expect(screen.queryByRole('button', { name: 'Tạo tổ chức' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ngừng' })).not.toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/api/v1/identity/organizations/owner-candidates',
+      expect.anything()
+    );
+  });
+
+  it('exposes mutations without MFA when the server reports privileged MFA is disabled', async () => {
+    auth.isMfa = false;
+    auth.privilegedMfaRequired = false;
+    apiFetch.mockImplementation((path: string) => Promise.resolve(
+      path === '/api/v1/identity/organizations'
+        ? [{ id: 'org-1', legalName: 'Acme Ltd', displayName: 'Acme', status: 'active', version: 1 }]
+        : []
+    ));
+
+    render(<OrganizationManagementPage />);
+
+    expect(await screen.findByText('Acme Ltd')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tạo tổ chức' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sửa' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ngừng' })).toBeInTheDocument();
+    expect(screen.queryByText(/Cần xác thực MFA/)).not.toBeInTheDocument();
+  });
+
   it('loads full organization DTOs and creates with selected owner', { timeout: 60000 }, async () => {
     const org = {
       id: 'org-1',

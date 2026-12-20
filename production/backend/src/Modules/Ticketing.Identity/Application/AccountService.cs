@@ -22,6 +22,7 @@ public interface IAccountService
     Task<AccountActionResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
     Task<AccountActionResult> ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
     Task<bool> IsMfaEnabledAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<string?> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default);
     Task<MfaSetupResult> SetupMfaAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<MfaRecoveryCodesResult> ConfirmMfaAsync(Guid userId, string code, CancellationToken cancellationToken = default);
@@ -213,6 +214,7 @@ public sealed class AccountService(
         // IDENTITY-MIG-012: kết thúc forced-reset campaign — user đã tự đặt mật
         // khẩu mới nên không còn bị đánh dấu bắt buộc reset.
         user.PasswordResetRequired = false;
+        await users.UpdateSecurityStampAsync(user);
         await db.SaveChangesAsync(cancellationToken);
         await EnqueuePasswordChangedAsync(user, "reset", transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -249,6 +251,12 @@ public sealed class AccountService(
         return user is not null && await users.GetTwoFactorEnabledAsync(user);
     }
 
+    public async Task<string?> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        return user is null ? null : await users.GetSecurityStampAsync(user);
+    }
+
     public async Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = users.NormalizeEmail(request.Email.Trim());
@@ -273,16 +281,16 @@ public sealed class AccountService(
             return LoginFailed();
         }
 
-        await users.ResetAccessFailedCountAsync(user);
-        if (userStatus is not null)
-        {
-            await userStatus.RecordSuccessfulLoginAsync(user.Id, cancellationToken);
-        }
-
         if ((mfaOptions?.Enabled ?? true) && await users.GetTwoFactorEnabledAsync(user))
         {
             var challengeId = mfaChallenges.Create(user.Id, user.Email ?? request.Email, request.ContinueUrl);
             return new AccountLoginResult(StatusCodes.Status202Accepted, 0, "MFA required.", ContinueUrl: request.ContinueUrl, RequiresMfa: true, MfaChallengeId: challengeId);
+        }
+
+        await users.ResetAccessFailedCountAsync(user);
+        if (userStatus is not null)
+        {
+            await userStatus.RecordSuccessfulLoginAsync(user.Id, cancellationToken);
         }
 
         return new AccountLoginResult(StatusCodes.Status200OK, 0, "Login accepted.", user.Id, user.Email, request.ContinueUrl);
@@ -353,8 +361,12 @@ public sealed class AccountService(
         }
         if (!ok)
         {
+            // Đếm sai MFA vào cùng bộ đếm lockout với sai mật khẩu, để không thể thử mã vô hạn
+            // bằng cách lấy challenge mới.
+            await users.AccessFailedAsync(user);
             return LoginFailed();
         }
+        await users.ResetAccessFailedCountAsync(user);
 
         if (userStatus is not null)
         {
@@ -595,6 +607,7 @@ public sealed class InMemoryAccountService(
     private readonly ConcurrentDictionary<string, Reset> _resetTokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, string> _mfaSecrets = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> _recoveryCodes = new();
+    private readonly ConcurrentDictionary<Guid, string> _securityStamps = new();
     private ConcurrentDictionary<Guid, string> _passwords => store.Passwords;
     private readonly MfaChallengeStore _mfaChallenges = new();
     private readonly object _registerLock = new();
@@ -699,6 +712,7 @@ public sealed class InMemoryAccountService(
 
         _resetTokens[request.Token] = token with { Used = true };
         _passwords[request.UserId] = request.NewPassword;
+        RotateSecurityStamp(request.UserId);
         await AfterPasswordChangeAsync(request.UserId, "password.reset", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password reset.");
     }
@@ -713,12 +727,18 @@ public sealed class InMemoryAccountService(
         }
 
         _passwords[userId] = request.NewPassword;
+        RotateSecurityStamp(userId);
         await AfterPasswordChangeAsync(userId, "password.change", cancellationToken);
         return new AccountActionResult(StatusCodes.Status200OK, 0, "Password changed.");
     }
 
     public Task<bool> IsMfaEnabledAsync(Guid userId, CancellationToken cancellationToken = default) =>
         Task.FromResult(_recoveryCodes.ContainsKey(userId));
+
+    public Task<string?> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<string?>(store.Users.ContainsKey(userId)
+            ? _securityStamps.GetOrAdd(userId, static _ => Guid.NewGuid().ToString("N"))
+            : null);
 
     public Task<AccountLoginResult> LoginAsync(LoginAccountRequest request, CancellationToken cancellationToken = default)
     {
@@ -859,6 +879,9 @@ public sealed class InMemoryAccountService(
         await sessions.RevokeAllForUserAsync(userId, cancellationToken);
         await audit.WriteAsync(AuditLogEntry.ForUser(userId, action, userId), cancellationToken);
     }
+
+    private void RotateSecurityStamp(Guid userId) =>
+        _securityStamps[userId] = Guid.NewGuid().ToString("N");
 
     private static bool StrongEnough(string password) =>
         password.Length >= 8 && password.Any(char.IsDigit) && password.Any(c => !char.IsLetterOrDigit(c));
