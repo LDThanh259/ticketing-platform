@@ -788,18 +788,13 @@ public class Program
                 || string.Equals(tier, "development", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string[] GetOutboxEventTypes(IServiceProvider services, OutboxLane lane)
+    internal static string[] GetOutboxEventTypes(IServiceProvider services, OutboxLane lane)
     {
-        var moneyEvents = new HashSet<string>(StringComparer.Ordinal)
-        {
-            PaymentEventOutboxConsumer.PaymentConfirmed,
-            PaymentEventOutboxConsumer.PaymentRefunded
-        };
         var eventTypes = services.GetServices<OutboxConsumerRegistration>()
             .Select(registration => registration.EventType)
             .Where(eventType => lane == OutboxLane.Money
-                ? moneyEvents.Contains(eventType)
-                : !moneyEvents.Contains(eventType))
+                ? OutboxLaneRouting.IsMoneyEvent(eventType)
+                : !OutboxLaneRouting.IsMoneyEvent(eventType))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (lane == OutboxLane.Auxiliary

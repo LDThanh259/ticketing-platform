@@ -240,8 +240,8 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
     private static bool MatchesLane(string eventType, OutboxLane lane) => lane switch
     {
         OutboxLane.All => true,
-        OutboxLane.Money => eventType is "payment.confirmed" or "payment.refunded",
-        OutboxLane.Auxiliary => eventType is not ("payment.confirmed" or "payment.refunded"),
+        OutboxLane.Money => OutboxLaneRouting.IsMoneyEvent(eventType),
+        OutboxLane.Auxiliary => !OutboxLaneRouting.IsMoneyEvent(eventType),
         _ => false
     };
 
@@ -367,7 +367,7 @@ public sealed class InMemoryOutboxRepository : IOutboxRepository
         return Task.FromResult<IReadOnlyDictionary<string, long>>(counts);
     }
 
-    private static string QuarantineGroup(string eventType) => eventType is "payment.confirmed" or "payment.refunded"
+    private static string QuarantineGroup(string eventType) => OutboxLaneRouting.IsMoneyEvent(eventType)
         ? "money"
         : eventType.StartsWith("identity.", StringComparison.Ordinal)
             || eventType is "ticket.issued" or "payment.late_success_refund_pending"
@@ -550,8 +550,8 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
                   AND (lease_until IS NULL OR lease_until < now())
                   AND (
                     @lane = 'all'
-                    OR (@lane = 'money' AND event_type IN ('payment.confirmed', 'payment.refunded'))
-                    OR (@lane = 'auxiliary' AND event_type NOT IN ('payment.confirmed', 'payment.refunded'))
+                    OR (@lane = 'money' AND event_type = ANY(@money_event_types))
+                    OR (@lane = 'auxiliary' AND NOT (event_type = ANY(@money_event_types)))
                   )
                   AND (@filter_event_types = false
                        OR event_type = ANY(@event_types)
@@ -573,6 +573,7 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             tx);
         cmd.Parameters.AddWithValue("limit", limit);
         cmd.Parameters.AddWithValue("lane", lane.ToString().ToLowerInvariant());
+        cmd.Parameters.AddWithValue("money_event_types", OutboxLaneRouting.MoneyEventTypes.ToArray());
         cmd.Parameters.AddWithValue("filter_event_types", supportedEventTypes is not null);
         cmd.Parameters.AddWithValue("event_types", supportedEventTypes?.ToArray() ?? []);
         cmd.Parameters.AddWithValue("lease_seconds", _leaseSeconds);
@@ -726,7 +727,7 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
         await using var cmd = new NpgsqlCommand(
             """
             SELECT CASE
-                     WHEN event_type IN ('payment.confirmed', 'payment.refunded') THEN 'money'
+                     WHEN event_type = ANY(@money_event_types) THEN 'money'
                      WHEN event_type LIKE 'identity.%'
                        OR event_type IN ('ticket.issued', 'payment.late_success_refund_pending') THEN 'notification'
                      ELSE 'other'
@@ -737,6 +738,7 @@ public sealed class PostgresOutboxRepository : IOutboxRepository
             GROUP BY event_group;
             """, connection);
         var counts = new Dictionary<string, long> { ["money"] = 0, ["notification"] = 0, ["other"] = 0 };
+        cmd.Parameters.AddWithValue("money_event_types", OutboxLaneRouting.MoneyEventTypes.ToArray());
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) counts[reader.GetString(0)] = reader.GetInt64(1);
         return counts;

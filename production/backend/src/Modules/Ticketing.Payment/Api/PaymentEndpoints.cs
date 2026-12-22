@@ -773,7 +773,8 @@ public static class PaymentEndpoints
         }
 
         if (webhook is null) return Results.BadRequest(new { error = "invalid_paypal_signature" });
-        if (string.IsNullOrWhiteSpace(webhook.ProviderEventKey) || webhook.ProviderEventKey.Length > 255
+        if (string.IsNullOrWhiteSpace(webhook.ProviderEventKey)
+            || webhook.ProviderEventKey.Length > PayPalWebhookWorkItem.MaxProviderEventKeyLength
             || string.IsNullOrWhiteSpace(webhook.EventType))
             return Results.BadRequest(new { error = "invalid_paypal_webhook" });
 

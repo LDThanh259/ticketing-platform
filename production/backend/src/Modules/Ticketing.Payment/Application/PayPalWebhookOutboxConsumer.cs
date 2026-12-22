@@ -18,13 +18,18 @@ public sealed record PayPalWebhookWorkItem(
     string? TransactionReference,
     PaymentProviderStatus Status,
     long? AmountMinor,
-    string? Currency);
+    string? Currency)
+{
+    public const string ProviderEventKeyPrefix = "paypal:";
+    // payment_provider_events.ProviderEventKey is varchar(255), including the prefix.
+    public static readonly int MaxProviderEventKeyLength = 255 - ProviderEventKeyPrefix.Length;
+}
 
 /// <summary>
 /// Xử lý webhook PayPal đã xác minh ở worker: điều phối capture/settlement hoặc mở manual review.
 /// Idempotency nhiều lớp: inbox theo (consumer, outbox message id) do publisher giữ, unique
 /// `payment_provider_events.provider_event_key` theo provider event, và settlement service tự
-/// chống trùng theo provider event key + trạng thái attempt.
+/// chống trùng theo trạng thái attempt khi ingress đã ghi provider event.
 /// </summary>
 public sealed class PayPalWebhookOutboxConsumer(
     IServiceScopeFactory scopes,
@@ -44,7 +49,7 @@ public sealed class PayPalWebhookOutboxConsumer(
     public async Task HandleAsync(OutboxMessage message, CancellationToken ct)
     {
         var work = Deserialize(message);
-        var providerEventKey = $"paypal:{work.ProviderEventKey}";
+        var providerEventKey = PayPalWebhookWorkItem.ProviderEventKeyPrefix + work.ProviderEventKey;
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
@@ -62,6 +67,17 @@ public sealed class PayPalWebhookOutboxConsumer(
                 work.ProviderEventKey, work.EventType, work.ProviderReference);
             return;
         }
+
+        var eventRow = await db.ProviderEvents.SingleOrDefaultAsync(
+            x => x.ProviderEventKey == providerEventKey, ct);
+        if (eventRow is not null)
+        {
+            eventRow.PaymentAttemptId = attempt.Id;
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (string.IsNullOrWhiteSpace(work.ProviderReference))
+            work = work with { ProviderReference = attempt.ProviderReference };
 
         if (work.EventType == "PAYMENT.CAPTURE.COMPLETED")
         {
@@ -101,22 +117,29 @@ public sealed class PayPalWebhookOutboxConsumer(
         }
 
         if (work is null
-            || string.IsNullOrWhiteSpace(work.ProviderEventKey) || work.ProviderEventKey.Length > 200
+            || string.IsNullOrWhiteSpace(work.ProviderEventKey)
+            || work.ProviderEventKey.Length > PayPalWebhookWorkItem.MaxProviderEventKeyLength
             || string.IsNullOrWhiteSpace(work.EventType)
-            || string.IsNullOrWhiteSpace(work.ProviderReference))
+            || (string.IsNullOrWhiteSpace(work.ProviderReference)
+                && (work.EventType == "CHECKOUT.ORDER.APPROVED"
+                    || string.IsNullOrWhiteSpace(work.TransactionReference))))
             throw new OutboxPermanentException(
                 $"payment.paypal_webhook_received message {message.Id} is incomplete.");
         return work;
     }
 
-    private static Task<PaymentAttempt?> FindAttemptAsync(
+    private static async Task<PaymentAttempt?> FindAttemptAsync(
         PaymentDbContext db, PayPalWebhookWorkItem work, CancellationToken ct)
     {
-        return db.PaymentAttempts
-            .Where(x => x.Provider == "PayPal"
-                && (x.ProviderReference == work.ProviderReference
-                    || (work.TransactionReference != null && x.ProviderTransactionReference == work.TransactionReference)))
-            .FirstOrDefaultAsync(ct);
+        if (!string.IsNullOrWhiteSpace(work.ProviderReference))
+        {
+            var byOrder = await db.PaymentAttempts.FirstOrDefaultAsync(
+                x => x.Provider == "PayPal" && x.ProviderReference == work.ProviderReference, ct);
+            if (byOrder is not null) return byOrder;
+        }
+        if (string.IsNullOrWhiteSpace(work.TransactionReference)) return null;
+        return await db.PaymentAttempts.FirstOrDefaultAsync(
+            x => x.Provider == "PayPal" && x.ProviderTransactionReference == work.TransactionReference, ct);
     }
 
     private async Task SettleCaptureAsync(
@@ -132,7 +155,8 @@ public sealed class PayPalWebhookOutboxConsumer(
         // attempt (Paid/Refunded → AlreadyResolved) nên không cần reservation lặp.
         var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
             attempt.Id, work.ProviderReference, null, work.TransactionReference,
-            work.AmountMinor, work.Currency, Source: "paypal_webhook", ProviderEventType: work.EventType), ct);
+            work.AmountMinor, work.Currency, Source: "paypal_webhook", ProviderEventType: work.EventType,
+            RecordedProviderEventKey: PayPalWebhookWorkItem.ProviderEventKeyPrefix + work.ProviderEventKey), ct);
 
         switch (result.Outcome)
         {
@@ -174,6 +198,12 @@ public sealed class PayPalWebhookOutboxConsumer(
             return;
         }
 
+        // Cancellation can prevent inbox acknowledgement after the handoff was saved.
+        // Reconciliation owns that unknown capture; redelivery must not submit it again.
+        if (attempt.Status == PaymentStatus.UnknownPendingReconciliation
+            && attempt.ReconciliationNote?.StartsWith("approved_webhook_capture_", StringComparison.Ordinal) == true)
+            return;
+
         PaymentProviderStatus captureStatus;
         try
         {
@@ -184,7 +214,7 @@ public sealed class PayPalWebhookOutboxConsumer(
         {
             logger.LogWarning(ex,
                 "PayPal capture outcome unknown for approved attempt {AttemptId}; handing to reconciliation.", attempt.Id);
-            await ParkForReconciliationAsync(db, attempt.Id, "approved_webhook_capture_outcome_unknown", ct);
+            await ParkForReconciliationAsync(db, attempt.Id, "approved_webhook_capture_outcome_unknown");
             return;
         }
 
@@ -199,7 +229,7 @@ public sealed class PayPalWebhookOutboxConsumer(
         }
 
         if (!await TryQueryAndSettleAsync(db, provider, settlement, attempt, work, ct))
-            await ParkForReconciliationAsync(db, attempt.Id, "approved_webhook_capture_query_pending", ct);
+            await ParkForReconciliationAsync(db, attempt.Id, "approved_webhook_capture_query_pending");
     }
 
     private async Task<bool> TryQueryAndSettleAsync(
@@ -215,7 +245,7 @@ public sealed class PayPalWebhookOutboxConsumer(
         {
             logger.LogWarning(ex,
                 "PayPal query failed after capture for approved attempt {AttemptId}; handing to reconciliation.", attempt.Id);
-            await ParkForReconciliationAsync(db, attempt.Id, "approved_webhook_capture_query_unknown", ct);
+            await ParkForReconciliationAsync(db, attempt.Id, "approved_webhook_capture_query_unknown");
             return true;   // đã xử lý xong (đẩy sang reconciliation), không retry capture lần nữa
         }
 
@@ -228,7 +258,8 @@ public sealed class PayPalWebhookOutboxConsumer(
 
         var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
             attempt.Id, query.ProviderReference, null, query.TransactionReference,
-            query.AmountMinor, query.Currency, Source: "paypal_approved_webhook_capture"), ct);
+            query.AmountMinor, query.Currency, Source: "paypal_approved_webhook_capture",
+            RecordedProviderEventKey: PayPalWebhookWorkItem.ProviderEventKeyPrefix + work.ProviderEventKey), ct);
 
         if (result.Outcome == PaymentSettlementOutcome.InventoryUnavailable)
             throw new IOException($"Inventory unavailable for approved order {attempt.OrderId}; retrying.");
@@ -243,8 +274,10 @@ public sealed class PayPalWebhookOutboxConsumer(
     }
 
     private static async Task ParkForReconciliationAsync(
-        PaymentDbContext db, Guid attemptId, string note, CancellationToken ct)
+        PaymentDbContext db, Guid attemptId, string note)
     {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ct = cleanup.Token;
         var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, ct);
         if (attempt is null || attempt.Status != PaymentStatus.Pending) return;
         attempt.Status = PaymentStatus.UnknownPendingReconciliation;

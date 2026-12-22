@@ -1102,10 +1102,53 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
     // Helpers
     // ------------------------------------------------------------------
 
+    [PostgresTheory]
+    [InlineData(false, 12500, PaymentSettlementOutcome.Settled)]
+    [InlineData(true, 12500, PaymentSettlementOutcome.LateSuccessRefundPending)]
+    [InlineData(false, 999, PaymentSettlementOutcome.AmountMismatch)]
+    public async Task RecordedWebhook_RetainsExceptionCorrelationWithoutReservingEventTwice(
+        bool expired, long amount, PaymentSettlementOutcome expected)
+    {
+        var seeded = await SeedAsync(PaymentStatus.Pending, expired);
+        var key = $"paypal:{Guid.NewGuid():N}";
+        await using (var ingress = fixture.CreatePaymentDb())
+        {
+            ingress.ProviderEvents.Add(new PaymentProviderEvent
+            {
+                Id = Guid.NewGuid(), ProviderEventKey = key, ProviderReference = seeded.ProviderReference,
+                PaymentAttemptId = seeded.AttemptId, EventType = "PAYMENT.CAPTURE.COMPLETED", CreatedAt = DateTime.UtcNow
+            });
+            await ingress.SaveChangesAsync();
+        }
+        var outbox = new RecordingOutbox();
+        var result = await SettleAsync(outbox, new StubInventoryReservation(), seeded, eventKey: null,
+            amountMinor: amount, recordedProviderEventKey: key);
+        Assert.Equal(expected, result.Outcome);
+        await using var read = fixture.CreatePaymentDb();
+        Assert.Single(await read.ProviderEvents.Where(x => x.ProviderEventKey == key).ToListAsync());
+        if (expected != PaymentSettlementOutcome.Settled)
+        {
+            Assert.Equal(key, (await ReadSingleExceptionAsync(seeded.AttemptId)).ProviderEventKey);
+            if (expected == PaymentSettlementOutcome.AmountMismatch)
+            {
+                await SettleAsync(outbox, new StubInventoryReservation(), seeded, eventKey: null, amountMinor: amount);
+                Assert.Equal(key, (await ReadSingleExceptionAsync(seeded.AttemptId)).ProviderEventKey);
+            }
+        }
+        else
+        {
+            var replay = await SettleAsync(outbox, new StubInventoryReservation(), seeded, eventKey: null,
+                recordedProviderEventKey: key);
+            Assert.Equal(PaymentSettlementOutcome.AlreadyResolved, replay.Outcome);
+            Assert.Single(outbox.EventsOfType("payment.confirmed"));
+        }
+    }
+
     private async Task<PaymentSettlementResult> SettleAsync(
-        RecordingOutbox outbox, IInventoryReservationService inventory, Seeded seeded, string eventKey,
+        RecordingOutbox outbox, IInventoryReservationService inventory, Seeded seeded, string? eventKey,
         long? amountMinor = AmountMinor, string? currency = Currency, string? providerReference = null,
-        bool showIsSellable = true, string? providerEventType = "PAYMENT.CAPTURE.COMPLETED")
+        bool showIsSellable = true, string? providerEventType = "PAYMENT.CAPTURE.COMPLETED",
+        string? recordedProviderEventKey = null)
     {
         await using var db = fixture.CreatePaymentDb();
         await using var booking = fixture.CreateBookingDb();
@@ -1122,7 +1165,8 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
                 amountMinor,
                 currency,
                 Source: "test",
-                ProviderEventType: providerEventType), CancellationToken.None);
+                ProviderEventType: providerEventType,
+                RecordedProviderEventKey: recordedProviderEventKey), CancellationToken.None);
         }
         finally
         {
