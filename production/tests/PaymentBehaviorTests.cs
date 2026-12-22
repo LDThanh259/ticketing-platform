@@ -261,14 +261,35 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-UNKNOWN"));
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Empty(_settlement.PaymentCalls);
-        Assert.Empty(_outbox.Events);
+        // Endpoint chỉ validate + xác minh + lưu outbox; worker sẽ đối chiếu attempt.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal("queued", body.GetProperty("status").GetString());
+        Assert.Empty(_settlement.PaymentCalls);            // endpoint không tự settlement
+        var events = _outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName);
+        Assert.Single(events);
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
         var saved = await db.ProviderEvents.SingleAsync();
+        Assert.Equal("paypal:WH-UNKNOWN", saved.ProviderEventKey);
         Assert.Equal("PAYMENT.CAPTURE.COMPLETED", saved.EventType);
         Assert.Null(saved.PaymentAttemptId);
+    }
+
+    [Fact]
+    public async Task PayPalWebhook_DuplicateEventKey_ReturnsDuplicateWithoutSecondOutboxEvent()
+    {
+        _provider.WebhookResult = VerifiedCapture("WH-DUP", "PP-ORDER-KHONG-TON-TAI");
+
+        var first = await PostWebhookAsync(WebhookEnvelope("WH-DUP"));
+        var second = await PostWebhookAsync(WebhookEnvelope("WH-DUP"));
+
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        var body = await ReadJsonAsync(second);
+        Assert.Equal("duplicate", body.GetProperty("status").GetString());
+        // Chỉ một work item trong outbox; event đã được dedup bởi provider event key.
+        Assert.Single(_outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName));
     }
 
     [Fact]
@@ -281,7 +302,7 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-DISPUTE-UNMATCHED", "CUSTOMER.DISPUTE.CREATED"));
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Empty(_settlement.PaymentCalls);
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
@@ -314,30 +335,17 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         _provider.WebhookResult = new PaymentProviderWebhookResult(
             "WH-APPROVED", providerReference, null, PaymentProviderStatus.Pending,
             null, null, "{}", "CHECKOUT.ORDER.APPROVED");
-        _provider.CaptureFailure = null;
-        _provider.CaptureResult = new PaymentProviderCaptureResult("CAP-APPROVED", PaymentProviderStatus.Succeeded, "{}");
-        _provider.PaymentQueryResult = new PaymentProviderQueryResult(
-            providerReference, PaymentProviderStatus.Succeeded, "CAP-APPROVED", null, "{}", AmountMinor, Currency);
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-APPROVED", "CHECKOUT.ORDER.APPROVED"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("processed", Status(await ReadJsonAsync(response)));
-        Assert.Equal(1, _provider.CaptureCalls);
-        Assert.Equal(1, _provider.PaymentQueryCalls);
-        var settlement = Assert.Single(_settlement.PaymentCalls);
-        Assert.Equal(attemptId, settlement.AttemptId);
-        Assert.Equal(providerReference, settlement.ProviderReference);
-        Assert.Null(settlement.ProviderEventKey);
-        Assert.Equal("CAP-APPROVED", settlement.ProviderTransactionReference);
-        Assert.Equal(AmountMinor, settlement.AmountMinor);
-        Assert.Equal(Currency, settlement.Currency);
-        Assert.Equal("paypal_approved_webhook_capture", settlement.Source);
-        await using var scope = _factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
-        var saved = await db.ProviderEvents.SingleAsync();
-        Assert.Equal("CHECKOUT.ORDER.APPROVED", saved.EventType);
-        Assert.Equal(attemptId, saved.PaymentAttemptId);
+        // Worker chạy sau webhook: endpoint chỉ lưu work item; capture/settlement ở worker.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
+        Assert.Equal(0, _provider.CaptureCalls);
+        Assert.Equal(0, _provider.PaymentQueryCalls);
+        Assert.Empty(_settlement.PaymentCalls);
+        var events = _outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName);
+        Assert.Single(events);
     }
 
     [Fact]
@@ -350,11 +358,10 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-LATE-EXTRA"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("late_success_refund_pending", Status(await ReadJsonAsync(response)));
-        var call = Assert.Single(_settlement.PaymentCalls);
-        Assert.Equal(attemptId, call.AttemptId);
-        Assert.Equal("paypal:WH-LATE-EXTRA", call.ProviderEventKey);
+        // Worker chạy sau webhook; endpoint chỉ lưu work item.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
+        Assert.Empty(_settlement.PaymentCalls);
     }
 
     [Fact]
@@ -367,15 +374,14 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-DENIED"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("manual_review", Status(await ReadJsonAsync(response)));
+        // Worker sẽ tạo manual review; endpoint chỉ lưu work item.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
         Assert.Empty(_settlement.PaymentCalls);
-        Assert.Equal(PaymentStatus.Pending, (await ReadAttemptAsync(attemptId)).Status);
-        Assert.True((await ReadAttemptAsync(attemptId)).RequiresManualReview);
     }
 
     // ------------------------------------------------------------------
-    // Webhook: chuyển tiếp dữ liệu đã verify cho settlement + contract lỗi
+    // Webhook: chỉ lưu work item (outbox payment.paypal_webhook_received)
     // ------------------------------------------------------------------
 
     [Fact]
@@ -386,19 +392,19 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-FORWARD"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("processed", Status(await ReadJsonAsync(response)));
-        var call = Assert.Single(_settlement.PaymentCalls);
-        Assert.Equal(attemptId, call.AttemptId);
-        Assert.Equal($"PP-ORDER-{attemptId:N}", call.ProviderReference);
-        Assert.Equal("paypal:WH-FORWARD", call.ProviderEventKey);   // khóa dedup đã namespace theo provider
-        Assert.Equal("CAP-1", call.ProviderTransactionReference);
-        Assert.Equal(AmountMinor, call.AmountMinor);
-        Assert.Equal(Currency, call.Currency);
-        Assert.Equal("paypal_webhook", call.Source);
-        // Endpoint KHÔNG tự ghi trạng thái/outbox: đó là việc của settlement service.
-        Assert.Empty(_outbox.Events);
-        Assert.Equal(PaymentStatus.Pending, (await ReadAttemptAsync(attemptId)).Status);
+        // Endpoint chỉ lưu work item; settlement là việc của worker.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
+        Assert.Empty(_settlement.PaymentCalls);
+        var events = _outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName);
+        Assert.Single(events);
+        var payload = JsonSerializer.Deserialize<JsonElement>(events[0].PayloadJson);
+        Assert.Equal("WH-FORWARD", payload.GetProperty("ProviderEventKey").GetString());
+        Assert.Equal("PAYMENT.CAPTURE.COMPLETED", payload.GetProperty("EventType").GetString());
+        Assert.Equal($"PP-ORDER-{attemptId:N}", payload.GetProperty("ProviderReference").GetString());
+        Assert.Equal("CAP-1", payload.GetProperty("TransactionReference").GetString());
+        Assert.Equal(AmountMinor, payload.GetProperty("AmountMinor").GetInt64());
+        Assert.Equal(Currency, payload.GetProperty("Currency").GetString());
     }
 
     [Fact]
@@ -410,10 +416,12 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-MISMATCH"));
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("paypal_amount_mismatch",
-            (await ReadJsonAsync(response)).GetProperty("error").GetString());
-        Assert.Empty(_outbox.Events);
+        // Worker sẽ nhận work item và settlement sẽ từ chối (AmountMismatch → permanent/quarantine).
+        // Endpoint chỉ lưu outbox; không gọi settlement ngay.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
+        var events = _outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName);
+        Assert.Single(events);
         Assert.Equal(PaymentStatus.Pending, (await ReadAttemptAsync(attemptId)).Status);
     }
 
@@ -430,11 +438,11 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-UNKNOWN-FORWARD"));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("processed", Status(await ReadJsonAsync(response)));
-        var call = Assert.Single(_settlement.PaymentCalls);
-        Assert.Equal(attemptId, call.AttemptId);
-        Assert.Empty(_outbox.Events);   // state/outbox vẫn thuộc settlement service
+        // Endpoint chỉ lưu work item; worker sẽ chuyển tiếp dữ liệu đã verify cho settlement.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
+        var events = _outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName);
+        Assert.Single(events);
     }
 
     // Invariant duplicate/outbox/late success KHÔNG được test ở đây: chỉ PaymentSettlementService
@@ -450,8 +458,10 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
 
         var response = await PostWebhookAsync(WebhookEnvelope("WH-INVENTORY"));
 
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Empty(_outbox.Events);   // trạng thái tiền giữ nguyên cho lần provider gửi lại
+        // Worker sẽ nhận work item; InventoryUnavailable → retry (IOException) thay vì 500 ngay.
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("queued", Status(await ReadJsonAsync(response)));
+        Assert.Empty(_settlement.PaymentCalls);   // settlement chưa được gọi bởi endpoint
         Assert.Equal(PaymentStatus.Pending, (await ReadAttemptAsync(attemptId)).Status);
     }
 

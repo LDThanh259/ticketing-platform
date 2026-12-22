@@ -728,7 +728,7 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> PayPalWebhook(
         HttpContext http, PaymentDbContext db, IPaymentProvider provider,
-        IPaymentSettlementService settlement, IOptions<PayPalOptions> options,
+        IOutboxRepository outbox, ICrossModuleUnitOfWork uow, IOptions<PayPalOptions> options,
         ILoggerFactory loggerFactory, CancellationToken ct)
     {
         if (http.Request.ContentLength > MaxPayPalWebhookBodyBytes)
@@ -778,54 +778,23 @@ public static class PaymentEndpoints
             return Results.BadRequest(new { error = "invalid_paypal_webhook" });
 
         var logger = loggerFactory.CreateLogger("PayPal.Webhook");
-        var attempt = await FindPayPalAttemptAsync(db, webhook, ct);
-        if (webhook.EventType == "PAYMENT.CAPTURE.COMPLETED")
+        if (webhook.EventType == "PAYMENT.CAPTURE.COMPLETED"
+            && webhook.Status != PaymentProviderStatus.Succeeded)
+            return Results.BadRequest(new { error = "invalid_paypal_webhook" });
+
+        // Signature is verified above. Persist only normalized, verified facts; no settlement,
+        // provider capture, or financial state transition runs in the HTTP request.
+        var work = new PayPalWebhookWorkItem(
+            webhook.ProviderEventKey, webhook.EventType, webhook.ProviderReference,
+            webhook.TransactionReference, webhook.Status, webhook.AmountMinor, webhook.Currency);
+        var queued = await PayPalWebhookIngress.EnqueueAsync(db, outbox, uow, work, ct);
+        logger.LogInformation("Verified PayPal webhook {EventKey} ({EventType}); new work enqueued: {Queued}.",
+            webhook.ProviderEventKey, webhook.EventType, queued);
+        return Results.Accepted(value: new
         {
-            if (attempt is null)
-            {
-                await PersistVerifiedPayPalEventAsync(db, webhook, null, null, ct);
-                logger.LogError("Verified PayPal capture event {EventKey} has no matching payment attempt for provider reference {ProviderReference} and transaction {TransactionReference}.",
-                    webhook.ProviderEventKey, webhook.ProviderReference, webhook.TransactionReference);
-                return Results.StatusCode(StatusCodes.Status500InternalServerError);
-            }
-            if (webhook.Status != PaymentProviderStatus.Succeeded)
-                return Results.BadRequest(new { error = "invalid_paypal_webhook" });
-
-            var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
-                attempt.Id, webhook.ProviderReference, $"paypal:{webhook.ProviderEventKey}",
-                webhook.TransactionReference, webhook.AmountMinor, webhook.Currency,
-                Source: "paypal_webhook", ProviderEventType: webhook.EventType), ct);
-            return PayPalSettlementResponse(result);
-        }
-
-        var reviewType = PayPalReviewType(webhook.EventType);
-        await PersistVerifiedPayPalEventAsync(db, webhook, attempt, reviewType, ct);
-
-        if (webhook.EventType == "CHECKOUT.ORDER.APPROVED")
-        {
-            if (attempt is null)
-            {
-                logger.LogError("Verified PayPal approval event {EventKey} has no matching payment attempt for provider reference {ProviderReference}.",
-                    webhook.ProviderEventKey, webhook.ProviderReference);
-                return Results.StatusCode(StatusCodes.Status500InternalServerError);
-            }
-            return await CaptureApprovedPayPalOrderAsync(db, provider, settlement, attempt, webhook, logger, ct);
-        }
-
-        if (reviewType is not null && attempt is not null)
-            return Results.Ok(new { status = "manual_review" });
-
-        if (attempt is null)
-        {
-            logger.LogError("Verified PayPal webhook event {EventKey} ({EventType}) has no matching payment attempt; it was retained and will be retried.",
-                webhook.ProviderEventKey, webhook.EventType);
-            return Results.StatusCode(StatusCodes.Status500InternalServerError);
-        }
-
-        if (reviewType is null)
-            logger.LogInformation("Verified PayPal event {EventKey} ({EventType}) was retained without a payment state change.",
-                webhook.ProviderEventKey, webhook.EventType);
-        return Results.Ok(new { status = "stored" });
+            status = queued ? "queued" : "duplicate",
+            eventId = webhook.ProviderEventKey
+        });
     }
 
     private static bool IsValidPayPalWebhookEnvelope(string rawBody)
@@ -871,154 +840,6 @@ public static class PaymentEndpoints
                    out var sentAt)
             && (DateTimeOffset.UtcNow - sentAt).Duration() <= TimeSpan.FromMinutes(5);
     }
-
-    private static async Task<PaymentAttempt?> FindPayPalAttemptAsync(
-        PaymentDbContext db, PaymentProviderWebhookResult webhook, CancellationToken ct)
-    {
-        if (!string.IsNullOrWhiteSpace(webhook.ProviderReference))
-        {
-            var byOrder = await db.PaymentAttempts.FirstOrDefaultAsync(
-                x => x.Provider == "PayPal" && x.ProviderReference == webhook.ProviderReference, ct);
-            if (byOrder is not null) return byOrder;
-        }
-        if (string.IsNullOrWhiteSpace(webhook.TransactionReference)) return null;
-        return await db.PaymentAttempts.FirstOrDefaultAsync(
-            x => x.Provider == "PayPal" && x.ProviderTransactionReference == webhook.TransactionReference, ct);
-    }
-
-    private static string? PayPalReviewType(string eventType) => eventType switch
-    {
-        "PAYMENT.CAPTURE.DENIED" => PaymentExceptionTypes.PaymentRequiresManualReview,
-        "PAYMENT.CAPTURE.REVERSED" or "PAYMENT.CAPTURE.REFUNDED"
-            or "CHECKOUT.PAYMENT-APPROVAL.REVERSED" => PaymentExceptionTypes.ProviderReversedOrRefundedExternally,
-        "CUSTOMER.DISPUTE.CREATED" or "CUSTOMER.DISPUTE.UPDATED"
-            or "CUSTOMER.DISPUTE.RESOLVED" => PaymentExceptionTypes.ProviderDispute,
-        _ => null
-    };
-
-    private static async Task<bool> PersistVerifiedPayPalEventAsync(
-        PaymentDbContext db, PaymentProviderWebhookResult webhook, PaymentAttempt? attempt,
-        string? reviewType, CancellationToken ct)
-    {
-        var eventKey = $"paypal:{webhook.ProviderEventKey}";
-        if (await db.ProviderEvents.AnyAsync(x => x.ProviderEventKey == eventKey, ct)) return false;
-
-        db.ProviderEvents.Add(new PaymentProviderEvent
-        {
-            Id = Guid.NewGuid(), ProviderEventKey = eventKey,
-            ProviderReference = webhook.ProviderReference,
-            EventType = webhook.EventType, PaymentAttemptId = attempt?.Id,
-            ResponseJson = JsonSerializer.Serialize(new
-            {
-                eventType = webhook.EventType, providerReference = webhook.ProviderReference,
-                transactionReference = webhook.TransactionReference, amountMinor = webhook.AmountMinor,
-                currency = webhook.Currency, status = webhook.Status.ToString()
-            }),
-            CreatedAt = DateTime.UtcNow
-        });
-
-        if (reviewType is not null && attempt is not null)
-        {
-            var exception = await db.PaymentExceptions.FirstOrDefaultAsync(
-                x => x.PaymentAttemptId == attempt.Id && x.Type == reviewType, ct);
-            if (exception is null)
-            {
-                exception = new PaymentException
-                {
-                    Id = Guid.NewGuid(), PaymentAttemptId = attempt.Id, Type = reviewType,
-                    Provider = "PayPal", ProviderReference = webhook.ProviderReference,
-                    AmountMinor = attempt.AmountMinor, Status = PaymentExceptionStatus.Pending,
-                    CreatedAt = DateTime.UtcNow
-                };
-                db.PaymentExceptions.Add(exception);
-            }
-            exception.ProviderEventKey = eventKey;
-            exception.ActualAmountMinor = webhook.AmountMinor;
-            exception.ActualCurrency = webhook.Currency;
-            exception.Reason = $"provider_event:{webhook.EventType}";
-            exception.RequiresManualReview = true;
-            exception.ReconciliationNote = "provider_event_requires_operator_review";
-            attempt.RequiresManualReview = true;
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(ct);
-            return true;
-        }
-        catch (DbUpdateException)
-        {
-            db.ChangeTracker.Clear();
-            if (await db.ProviderEvents.AnyAsync(x => x.ProviderEventKey == eventKey, ct)) return false;
-            throw;
-        }
-    }
-
-    private static async Task<IResult> CaptureApprovedPayPalOrderAsync(
-        PaymentDbContext db, IPaymentProvider provider, IPaymentSettlementService settlement,
-        PaymentAttempt attempt, PaymentProviderWebhookResult webhook, ILogger logger, CancellationToken ct)
-    {
-        if (attempt.Status == PaymentStatus.Paid)
-            return Results.Ok(new { status = "already_paid" });
-
-        PaymentProviderCaptureResult capture;
-        try { capture = await provider.CapturePaymentAsync(webhook.ProviderReference, ct); }
-        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
-        {
-            await MarkPaymentUnknownAsync(db, attempt.Id, "approved_webhook_capture_outcome_unknown");
-            logger.LogWarning(ex, "PayPal capture outcome is unknown for approved attempt {AttemptId}.", attempt.Id);
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-
-        if (capture.Status != PaymentProviderStatus.Succeeded)
-            return Results.Ok(new { status = "capture_pending" });
-
-        PaymentProviderQueryResult query;
-        try { query = await provider.QueryPaymentAsync(webhook.ProviderReference, ct); }
-        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
-        {
-            await MarkPaymentUnknownAsync(db, attempt.Id, "approved_webhook_capture_query_unknown");
-            logger.LogWarning(ex, "PayPal capture was accepted but could not be verified for attempt {AttemptId}.", attempt.Id);
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-
-        if (!string.Equals(query.ProviderReference, webhook.ProviderReference, StringComparison.Ordinal))
-        {
-            await MarkPaymentUnknownAsync(db, attempt.Id, "approved_webhook_provider_reference_mismatch");
-            return Results.StatusCode(StatusCodes.Status500InternalServerError);
-        }
-        if (query.Status != PaymentProviderStatus.Succeeded)
-            return Results.Ok(new { status = "capture_pending" });
-
-        var result = await settlement.ApplyVerifiedPaymentSuccessAsync(new VerifiedPaymentSuccess(
-            attempt.Id, query.ProviderReference, null, query.TransactionReference,
-            query.AmountMinor, query.Currency, Source: "paypal_approved_webhook_capture"), ct);
-        return PayPalSettlementResponse(result);
-    }
-
-    private static async Task MarkPaymentUnknownAsync(PaymentDbContext db, Guid attemptId, string note)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var attempt = await db.PaymentAttempts.SingleOrDefaultAsync(x => x.Id == attemptId, timeout.Token);
-        if (attempt is null || attempt.Status != PaymentStatus.Pending) return;
-        attempt.Status = PaymentStatus.UnknownPendingReconciliation;
-        attempt.ReconciliationNote = note;
-        attempt.NextReconciliationAt = DateTime.UtcNow;
-        try { await db.SaveChangesAsync(timeout.Token); }
-        catch (DbUpdateConcurrencyException) { /* Another verified event completed the attempt. */ }
-    }
-
-    private static IResult PayPalSettlementResponse(PaymentSettlementResult result) => result.Outcome switch
-    {
-        PaymentSettlementOutcome.Settled => Results.Ok(new { status = "processed" }),
-        PaymentSettlementOutcome.LateSuccessRefundPending => Results.Ok(new { status = "late_success_refund_pending" }),
-        PaymentSettlementOutcome.Duplicate => Results.Ok(new { status = "duplicate" }),
-        PaymentSettlementOutcome.AlreadyResolved => Results.Ok(new { status = "acknowledged" }),
-        PaymentSettlementOutcome.AmountMismatch => Results.BadRequest(new { error = "paypal_amount_mismatch" }),
-        PaymentSettlementOutcome.ReferenceMismatch => Results.BadRequest(new { error = "paypal_reference_mismatch" }),
-        PaymentSettlementOutcome.InventoryUnavailable => Results.StatusCode(StatusCodes.Status500InternalServerError),
-        _ => Results.Ok(new { status = "ignored" })
-    };
 
     private static async Task<IResult> CapturePayPalPayment(
         PaymentDbContext db, IPaymentProvider provider, ICurrentUserContext user,
