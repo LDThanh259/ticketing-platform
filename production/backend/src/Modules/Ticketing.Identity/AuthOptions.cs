@@ -16,7 +16,9 @@ public sealed class AuthOptions
             return "/";
         }
 
-        if (returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal))
+        if (returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal)
+            && !returnUrl.StartsWith("/\\", StringComparison.Ordinal)
+            && !returnUrl.Any(c => c == '\\' || char.IsControl(c)))
         {
             return returnUrl;
         }

@@ -13,6 +13,8 @@ def summarize(report, result):
     verified = {k for k, v in entries.items() if v.get("inventoryVerified") is True}
     plans = [p for p in report["expectedInventory"] if p["sourceId"] in verified]
     return dict(report["summary"], needsReview=len(report["needsReview"]),
+                runtimeBlockedEvents=sum(bool(e.get("runtimeIssues")) for e in entries.values()),
+                draftOnlyEvents=[source for source, e in entries.items() if e.get("draftOnly")],
                 verifiedEvents=len(verified), verifiedBuckets=sum(p["kind"] == "bucket" for p in plans),
                 verifiedUnits=sum(len(p["seatIds"]) for p in plans),
                 statuses=dict(Counter(v.get("status", "planned") for v in entries.values())))

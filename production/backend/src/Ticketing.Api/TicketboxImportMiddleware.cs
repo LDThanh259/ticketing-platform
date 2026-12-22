@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
 using Ticketing.Identity.Infrastructure;
@@ -82,7 +83,8 @@ public sealed class TicketboxImportMiddleware(RequestDelegate next)
                 return await http.RequestServices.GetRequiredService<MediaDbContext>().MediaAssets
                     .AnyAsync(m => m.Id == mediaId && m.CreatedOrganizationId == org &&
                         m.CreatedBy == owner && m.OwnerModule == "Catalog", ct);
-            case ("GET", "api/catalog/events/mine/{id:guid}" or "api/catalog/shows/{showId:guid}/map/edit"):
+            case ("GET", "api/catalog/events/mine/{id:guid}" or "api/catalog/shows/{showId:guid}/map/edit"
+                or "api/catalog/shows/{showId:guid}/preview"):
             case ("POST", "api/catalog/events/{eventId:guid}/shows" or "api/catalog/events/{id:guid}/source/complete"
                 or "api/catalog/events/{id:guid}/submit" or "api/catalog/shows/{showId:guid}/ticket-types"
                 or "api/catalog/shows/{showId:guid}/configuration"):
@@ -96,9 +98,11 @@ public sealed class TicketboxImportMiddleware(RequestDelegate next)
                 }
                 var read = HttpMethods.IsGet(http.Request.Method);
                 var submit = route.EndsWith("/submit", StringComparison.Ordinal);
+                var configure = route.EndsWith("/configuration", StringComparison.Ordinal);
                 return await db.EventSources.AnyAsync(x => x.EventId == eid && x.Provider == "ticketbox.vn" &&
                     x.OrganizationId == org && x.ImportedBy == owner && x.Event.OrganizerId == owner &&
-                    ((!submit && x.Status == "partial") || ((read || submit) && x.Status == "complete")), ct);
+                    ((!submit && x.Status == "partial") || ((read || submit) && x.Status == "complete")
+                        || (configure && x.Status == "complete" && x.Event.Status == EventStatus.Draft)), ct);
             default:
                 return false;
         }

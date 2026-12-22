@@ -100,6 +100,9 @@ class Runner:
                     registered=source in registered if self.api else None, needsReview=self.reviews.get(source, []),
                     inventoryVerified=False)
         if not execute and not verify_only:
+            runtime_issues = self.runtime_issues(events)
+            for source, issues in runtime_issues.items():
+                self.state["events"][source]["runtimeIssues"] = issues
             if getattr(self.api, "as_admin", False) is True:
                 for binding in self.orgs.values():
                     require(binding.get("organizationId") and binding.get("ownerUserId"), "Missing owner binding")
@@ -120,10 +123,26 @@ class Runner:
             require(event["targetOwnerUserId"] == owner, "Conflicting organizer binding")
             require(owners.setdefault(org, owner) == owner, "Multiple owners for one organization")
             active.append((event, org, entry))
-        if execute:
-            self.save()
         for org, owner in owners.items():
             self.api.bind(org, owner)
+        if execute:
+            # Include interrupted imports before the first write anywhere in the batch.
+            # Complete sources can still be read back after their sale windows close.
+            incomplete = []
+            for event, org, _ in active:
+                source = event["sourceId"]
+                if source not in registered:
+                    incomplete.append(event)
+                    continue
+                stored = self.api.call(
+                    f"{EVENTS}/by-source?provider=ticketbox.vn&sourceId={source}", org=org, optional=True)
+                if stored and stored["status"] == "partial":
+                    incomplete.append(event)
+            issues = self.runtime_issues(incomplete)
+            require(not issues, "Batch preflight failed: " + "; ".join(
+                f"{source}: {', '.join(reasons)}" for source, reasons in issues.items()))
+        if execute:
+            self.save()
         for event, org, entry in active:
             source = event["sourceId"]
             entry.update(inventoryVerified=False, status="pending", stage="source")
@@ -141,6 +160,16 @@ class Runner:
                 if execute:
                     self.save()
         return self.state
+
+    @staticmethod
+    def runtime_issues(events):
+        issues = {}
+        for event in events:
+            try:
+                check_time(event)
+            except ImportFailure as exc:
+                issues[event["sourceId"]] = [str(exc)]
+        return issues
 
     def import_event(self, event, org, entry, external, registered, verify_only=False):
         call = self.api.call
@@ -193,7 +222,7 @@ class Runner:
                     "Venue differs from bundle")
                 entry.update(stage="draft", draftRequested=True)
                 self.save()
-                draft = fields(event, "clientId title description categorySlugs organizerName organizerInfo startAt endAt currency")
+                draft = fields(external["resolvedPayload"], "clientId title description categorySlugs organizerName organizerInfo startAt endAt currency")
                 draft.update(mode=0, venueId=event["venueClientId"], bannerMediaId=entry["media"]["banner"],
                              organizerLogoMediaId=entry["media"].get("logo"), externalSource=external)
                 previous = call(EVENTS, draft, org)
@@ -296,12 +325,27 @@ class Runner:
                 continue
             entry["stage"] = "map"
             layout = self.layouts[sid]
-            if call(path + "/map/edit", org=org, optional=True) is None:
+            current_map = call(path + "/map/edit", org=org, optional=True)
+            snapshot = map_snapshot(event["venueClientId"], layout)
+            if current_map is not None:
+                require(current_map["showId"] == sid and all(
+                    current_map["map"].get(k) == v for k, v in snapshot.items()),
+                    "Map snapshot mismatch " + sid)
+            configured = False
+            if current_map is not None and ids == {t["clientId"] for t in show["tickets"]}:
+                check_show(saved, show, None)
+                try:
+                    check_show(saved, show, True)
+                    configured = True
+                except ImportFailure:
+                    # Same map, but a prior editor save may have left tickets unconfigured.
+                    pass
+            if not configured:
                 assignments = [dict(ticketTypeId=t["clientId"], salesMode=MODES[t["salesMode"]],
                                     sectionId=t["seatMapSectionId"], overrideCapacity=t["capacity"])
                                for t in show["tickets"]]
                 result = call(path + "/configuration", dict(expectedShowRevision=revision,
-                    idempotencyKey=layout["mapVersionClientId"], mapSnapshot=map_snapshot(event["venueClientId"], layout),
+                    idempotencyKey=layout["mapVersionClientId"], mapSnapshot=snapshot,
                     ticketAssignments=assignments), org)
                 require(result["showId"] == sid and result["configRevision"] == revision + 1,
                         "Unexpected configuration revision")

@@ -3,8 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Ticketing.Identity.Application;
 using Ticketing.Identity.Infrastructure;
+using Ticketing.Catalog.Domain.Entities;
+using Ticketing.Catalog.Domain.Enums;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Ticketing.Catalog.Api.DTOs;
 using Xunit;
 
 namespace Ticketing.Api.Tests;
@@ -49,7 +54,7 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
         Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
         var query = System.Web.HttpUtility.ParseQueryString(redirect.Headers.Location!.Query);
         Assert.Equal("cli", query["state"]);
-        using var cli = _factory.CreateClient();
+        using var cli = _factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
         var token = await cli.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string,string>
         {
             ["client_id"] = "ticketbox-pipeline", ["grant_type"] = "authorization_code",
@@ -76,6 +81,75 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
         var response = await cli.GetAsync(context);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(owner.ToString(), await response.Content.ReadAsStringAsync());
+        // Completed source registration must still allow the admin to read readiness
+        // and configure an owned Draft after its map proposal is approved.
+        Guid importedShow;
+        Guid importedTicket;
+        Guid foreignShow;
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            var start = DateTime.UtcNow.AddDays(5);
+            Event NewEvent(Guid organizer) =>
+                Event.Create(
+                    title: "Import", description: "", category: null,
+                    mode: EventMode.Online, venueId: null,
+                    bannerMediaId: Guid.NewGuid(), bannerMobileMediaId: null, deliveryMode: null,
+                    refundPolicy: null, supportContactName: null, supportContactPhone: null,
+                    seoKeywords: null, bankName: null, bankAccountNumber: null, bankAccountHolder: null,
+                    bankBranch: null, organizerName: null, organizerInfo: null, organizerLogoMediaId: null,
+                    organizerId: organizer, startAt: start, endAt: start.AddHours(2), organizationId: org.Id);
+            var imported = NewEvent(owner);
+            var show = imported.AddShow(start, start.AddHours(1));
+            importedShow = show.Id;
+            importedTicket = show.AddTicketType(null, "GA", 10m, 30, 1, 5, null, null,
+                DateTime.UtcNow.AddDays(-1), start).Id;
+            var foreign = NewEvent(userId);
+            foreignShow = foreign.AddShow(start, start.AddHours(1)).Id;
+            var empty = JsonSerializer.SerializeToElement(new { });
+            var source = CatalogEventSource.Create(
+                "ticketbox.vn", "456", imported.Id, org.Id, "test", new string('a', 64),
+                null, empty, empty, empty, owner);
+            source.MarkComplete();
+            db.Events.AddRange(imported, foreign);
+            db.EventSources.Add(source);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.OK,
+            (await cli.GetAsync($"/api/catalog/shows/{importedShow}/preview")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await cli.GetAsync($"/api/catalog/shows/{foreignShow}/preview")).StatusCode);
+        using var publicClient = _factory.CreateClient();
+        var csrfResponse = await publicClient.GetAsync("/api/catalog/categories");
+        csrfResponse.EnsureSuccessStatusCode();
+        var csrfCookie = csrfResponse.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("XSRF-TOKEN="));
+        var csrfValue = Uri.UnescapeDataString(csrfCookie["XSRF-TOKEN=".Length..csrfCookie.IndexOf(';')]);
+        cli.DefaultRequestHeaders.Add("Cookie", $"XSRF-TOKEN={csrfValue}");
+        cli.DefaultRequestHeaders.Add("X-XSRF-TOKEN", csrfValue);
+        var configuration = new SaveShowConfigurationRequest(
+            1, Guid.NewGuid(), null,
+            [new TicketAssignmentRequest(
+                importedTicket, TicketSalesMode.GeneralAdmission, null, null)]);
+        var savedConfiguration = await cli.PostAsJsonAsync(
+            $"/api/catalog/shows/{importedShow}/configuration",
+            configuration);
+        Assert.True(savedConfiguration.IsSuccessStatusCode,
+            await savedConfiguration.Content.ReadAsStringAsync());
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            var imported = db.Events.Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+                .Single(e => e.Shows.Any(s => s.Id == importedShow));
+            Assert.Equal(EventStatus.Draft, imported.Status);
+            Assert.Equal(TicketSalesMode.GeneralAdmission, imported.Shows.Single().TicketTypes.Single().SalesMode);
+            imported.SubmitForReview(autoApprove: false);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.PostAsJsonAsync(
+            $"/api/catalog/shows/{importedShow}/configuration", configuration)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.PostAsJsonAsync(
+            $"/api/catalog/shows/{foreignShow}/configuration",
+            configuration)).StatusCode);
         var audit = Assert.IsType<InMemoryAuditLogService>(services.GetRequiredService<IAuditLogService>());
         Assert.Contains(audit.Entries, x => x.ActorUserId == userId && x.Action == "ticketbox.import.finish"
             && x.TargetId == org.Id.ToString("N") && x.MetadataJson!.Contains(owner.ToString()));
@@ -193,6 +267,7 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
         Assert.Equal("/auth", response.Headers.Location?.AbsolutePath);
         Assert.DoesNotContain("code=", response.Headers.Location?.Query ?? string.Empty);
     }
+
     [Fact]
     public async Task LogoutAndReloginWithMfa_RestoresAdminAccess()
     {
