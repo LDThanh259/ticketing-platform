@@ -71,6 +71,7 @@ public static class PaymentModuleExtensions
         // Nguồn duy nhất của transition Paid/Refunded dùng chung cho webhook, admin refund và worker.
         services.AddScoped<PaymentSettlementService>();
         services.AddScoped<IPaymentSettlementService, RetryingPaymentSettlementService>();
+        services.AddOutboxConsumer<PayPalWebhookOutboxConsumer>(PayPalWebhookOutboxConsumer.EventTypeName);
         // Organizer Center: số tiền đã hoàn thực sự theo tập order (chỉ đọc payment_attempts).
         services.AddScoped<OrganizerRefundQueries>();
         services.AddDbContext<PaymentDbContext>(options =>

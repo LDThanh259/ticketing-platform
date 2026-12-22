@@ -314,6 +314,31 @@ public sealed class OutboxLeaseTests
     }
 
     [PostgresFact]
+    public async Task Postgres_PayPalWebhookBelongsToMoneyLaneAndQuarantineGroup()
+    {
+        await using var schema = await CreateIsolatedSchemaAsync();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Postgres"] = schema.ConnectionString
+        }).Build();
+        await using (var connection = new NpgsqlConnection(schema.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await EnsureOutboxTableAsync(connection);
+        }
+        var repository = new PostgresOutboxRepository(configuration);
+        const string webhookType = "payment.paypal_webhook_received";
+        await repository.WriteAsync("media", "image", "media.ready", new { });
+        await repository.WriteAsync("payment", "webhook", webhookType, new { });
+        var auxiliary = Assert.Single(await repository.ClaimPendingAsync(10, OutboxLane.Auxiliary));
+        Assert.Equal("media.ready", auxiliary.EventType);
+        var money = Assert.Single(await repository.ClaimPendingAsync(10, OutboxLane.Money, [webhookType]));
+        Assert.Equal(webhookType, money.EventType);
+        await repository.QuarantineAsync(money.Id, money.Attempts, "test");
+        Assert.Equal(1, (await repository.GetQuarantinedCountsByGroupAsync())["money"]);
+    }
+
+    [PostgresFact]
     public async Task Postgres_TwoWorkersProcessHundredMessagesOnce_ThroughRoutingPublisherAndInbox()
     {
         await using var schema = await CreateIsolatedSchemaAsync();
