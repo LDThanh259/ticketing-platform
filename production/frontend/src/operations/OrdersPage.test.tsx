@@ -182,11 +182,11 @@ describe('Organizer portfolio orders', () => {
     await screen.findByRole('table');
     fireEvent.change(screen.getByLabelText('Tạo từ ngày'), { target: { value: '2026-12-01' } });
     await waitFor(() => expect(apiFetch.mock.calls.some(([url]) => String(url).includes('from='))).toBe(true));
-    const url = new URL(String(apiFetch.mock.calls.at(-1)?.[0]), 'http://x');
+    const url = new URL(String(apiFetch.mock.calls[apiFetch.mock.calls.length - 1]?.[0]), 'http://x');
     expect(url.searchParams.get('from')).toBe(new Date(2026, 11, 1).toISOString());
     fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-01' } });
     await waitFor(() => {
-      const last = new URL(String(apiFetch.mock.calls.at(-1)?.[0]), 'http://x');
+      const last = new URL(String(apiFetch.mock.calls[apiFetch.mock.calls.length - 1]?.[0]), 'http://x');
       expect(last.searchParams.get('to')).toBe(new Date(2026, 11, 2).toISOString());
     });
   });
