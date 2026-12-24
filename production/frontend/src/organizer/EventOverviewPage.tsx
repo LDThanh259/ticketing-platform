@@ -351,7 +351,7 @@ function KpiCard({
     // Số là nội dung chính: không icon, không màu nhấn; icon giữ trong props để không đổi API.
     <article data-icon={Icon.displayName} className="flex min-w-0 flex-col rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4 sm:p-5">
       <h3 className="truncate text-[13px] font-normal text-[var(--tbx-muted)]">{label}</h3>
-      <p className="oc-mono mt-2 truncate text-2xl font-medium text-[var(--tbx-ink)] sm:text-[28px]">
+      <p className="oc-mono mt-2 truncate text-2xl font-bold text-[var(--tbx-ink)] sm:text-[28px]">
         {value}
       </p>
       <div className="mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--tbx-muted)]">
@@ -701,7 +701,7 @@ export default function EventOverviewPage() {
             <header className="flex flex-col gap-4 border-b border-[var(--tbx-border)] pb-5 xl:flex-row xl:items-end xl:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-xl font-medium text-[var(--tbx-ink)] sm:text-2xl">{t.overview}</h2>
+                  <h2 className="text-xl font-bold text-[var(--tbx-ink)] sm:text-2xl">{t.overview}</h2>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${statusTone}`}
                   >

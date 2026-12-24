@@ -752,7 +752,7 @@ export function OrdersPage({
                   <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
                     <div className="flex items-baseline justify-between gap-3">
                       <StatusBadge tone={orderStatusTone(detail.status)}>{orderStatusLabel(detail.status)}</StatusBadge>
-                      <span className="oc-mono text-xl font-medium">{formatMinor(detail.amountMinor, detail.currency)}</span>
+                      <span className="oc-mono text-xl font-bold">{formatMinor(detail.amountMinor, detail.currency)}</span>
                     </div>
                     <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
                       <dt className="text-[var(--tbx-muted)]">Mã đơn</dt>

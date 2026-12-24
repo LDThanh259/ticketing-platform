@@ -75,7 +75,7 @@ function WorkspaceBreadcrumb({ title }: { title: string }) {
 function WorkspaceHeading({ title, subtitle }: { title: string; subtitle?: ReactNode }) {
   return (
     <div className="mb-5 min-w-0">
-      <h1 className="truncate text-[28px] font-medium leading-tight text-[var(--tbx-ink)]">{title}</h1>
+      <h1 className="truncate text-[28px] font-bold leading-tight text-[var(--tbx-ink)]">{title}</h1>
       {subtitle && <p className="mt-1 truncate text-sm text-[var(--tbx-muted)]">{subtitle}</p>}
     </div>
   );

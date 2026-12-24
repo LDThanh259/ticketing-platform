@@ -231,7 +231,7 @@ export default function EventReportsPage() {
                     ['Quét lỗi · 7 ngày', checkInData.failedScansLast7Days.toLocaleString('vi-VN')],
                     ['Quét trùng · 7 ngày', checkInData.duplicateScansLast7Days.toLocaleString('vi-VN')],
                   ] as const).map(([label, value]) => (
-                    <div key={label} className="oc-panel p-5"><dt className="text-[13px] text-[var(--tbx-muted)]">{label}</dt><dd className="oc-mono mt-1 text-2xl font-medium text-[var(--tbx-ink)]">{value}</dd></div>
+                    <div key={label} className="oc-panel p-5"><dt className="text-[13px] text-[var(--tbx-muted)]">{label}</dt><dd className="oc-mono mt-1 text-2xl font-bold text-[var(--tbx-ink)]">{value}</dd></div>
                   ))}
                 </dl>
                 <div className="grid gap-4 xl:grid-cols-2">
@@ -271,7 +271,7 @@ export default function EventReportsPage() {
                     />
                     <div className="flex items-end justify-between gap-4 border-t border-[var(--tbx-border)] pt-3">
                       <dt className="min-w-0 text-[var(--tbx-text-secondary)]">{payoutLabel(summary.payoutStatus)}</dt>
-                      <dd className="oc-mono shrink-0 text-xl font-medium text-[var(--tbx-ink)]">{summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}</dd>
+                      <dd className="oc-mono shrink-0 text-xl font-bold text-[var(--tbx-ink)]">{summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}</dd>
                     </div>
                   </dl>
                 </section>

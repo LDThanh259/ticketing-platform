@@ -33,7 +33,8 @@
 
 .oc :focus-visible { outline: 2px solid var(--tbx-focus); outline-offset: 2px; }
 
-.oc-mono { font-family: var(--tbx-font-mono); font-variant-numeric: tabular-nums; }
+/* Số, ngày, mã: cùng font Inter với màn khách, chỉ giữ chữ số đều cột. */
+.oc-mono { font-variant-numeric: tabular-nums; }
 .oc-num { font-variant-numeric: tabular-nums; }
 
 .oc-panel { border: 1px solid var(--tbx-border); border-radius: 14px; background: var(--tbx-surface); }
@@ -56,7 +57,7 @@
 .oc-table tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
 .oc-table tbody tr[aria-selected="true"] { background: var(--tbx-surface-elevated); box-shadow: inset 2px 0 0 var(--tbx-accent); }
 
-.oc-kbd { display: inline-grid; min-width: 20px; height: 20px; place-items: center; border: 1px solid var(--tbx-border-strong); border-radius: 4px; color: var(--tbx-muted); font-family: var(--tbx-font-mono); font-size: 11px; }
+.oc-kbd { display: inline-grid; min-width: 20px; height: 20px; place-items: center; border: 1px solid var(--tbx-border-strong); border-radius: 4px; color: var(--tbx-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
   .oc * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
