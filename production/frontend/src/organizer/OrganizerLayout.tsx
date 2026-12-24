@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import {
   ArrowLeft,
   CalendarDays,
+  Check,
+  ChevronDown,
   ChevronsUpDown,
   LayoutDashboard,
   Languages,
@@ -56,6 +58,48 @@ export interface OrganizerEventContext {
   card: ReactNode;
   navLabel: string;
   groups: { key: string; label?: string; items: OrganizerContextNavItem[] }[];
+  /**
+   * Mobile (design J2–J4): không dùng hamburger trong sự kiện. Header có "←", tên sự kiện và nút
+   * đổi sự kiện; ngay dưới là ô "Chọn mục" mở bottom sheet các mục theo nhóm.
+   */
+  mobile: {
+    title: string;
+    meta?: string;
+    statusTone?: string;
+    events: { id: string; title: string; meta?: string }[];
+    currentEventId: string;
+    onSwitch: (eventId: string) => void;
+  };
+}
+
+/** Bottom sheet cho mobile: kéo từ đáy, khóa bàn phím trong sheet, Esc hoặc chạm nền để đóng. */
+function BottomSheet({ id, title, onClose, children }: { id: string; title: string; onClose: () => void; children: ReactNode }) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Tab') return;
+      const focusable = sheetRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)');
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    window.requestAnimationFrame(() => sheetRef.current?.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not(:disabled)')?.focus());
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 lg:hidden">
+      <button type="button" tabIndex={-1} aria-label="Đóng" onClick={onClose} className="absolute inset-0 bg-black/60" />
+      <div ref={sheetRef} id={id} role="dialog" aria-modal="true" aria-label={title} className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-[20px] border-t border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-4 pb-6 pt-2">
+        <div className="flex justify-center pb-2" aria-hidden="true"><span className="h-1 w-10 rounded-full bg-[var(--tbx-border-strong)]" /></div>
+        <p className="pb-1 text-base font-semibold text-[var(--tbx-ink)]">{title}</p>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export interface OrganizerLayoutProps {
@@ -374,6 +418,8 @@ export default function OrganizerLayout({
   const { locale, setLocale } = useOrganizerLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [sheet, setSheet] = useState<'sections' | 'events' | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
   const closeMobileMenu = useCallback(() => {
     setMobileOpen(false);
     window.requestAnimationFrame(() => menuButtonRef.current?.focus());
@@ -440,8 +486,30 @@ export default function OrganizerLayout({
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--tbx-border)] px-4 sm:px-8">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {!hideSidebar && (
+          {!hideSidebar && eventContext && (
+            // Mobile trong một sự kiện: "←" về danh sách, tên sự kiện và nút đổi sự kiện thay cho hamburger.
+            <div className="flex min-w-0 flex-1 items-center gap-1 lg:hidden">
+              <Link to={eventContext.backTo} aria-label={eventContext.backLabel} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--tbx-ink)] hover:bg-[var(--tbx-surface)]">
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </Link>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-[var(--tbx-ink)]">{eventContext.mobile.title}</p>
+                {eventContext.mobile.meta && (
+                  <p className="flex items-center gap-1.5 truncate text-[11px] text-[var(--tbx-muted)]">
+                    {eventContext.mobile.statusTone && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: eventContext.mobile.statusTone }} aria-hidden="true" />}
+                    <span className="truncate">{eventContext.mobile.meta}</span>
+                  </p>
+                )}
+              </div>
+              {eventContext.mobile.events.length > 1 && (
+                <button type="button" aria-label={locale === 'en' ? 'Switch event' : 'Đổi sự kiện'} aria-haspopup="dialog" aria-expanded={sheet === 'events'} onClick={() => setSheet('events')} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--tbx-muted)] hover:bg-[var(--tbx-surface)]">
+                  <ChevronsUpDown className="h-[18px] w-[18px]" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+          <div className={`min-w-0 flex-1 items-center gap-2 ${!hideSidebar && eventContext ? 'hidden lg:flex' : 'flex'}`}>
+            {!hideSidebar && !eventContext && (
               <button ref={menuButtonRef} type="button" aria-label={locale === 'en' ? 'Open menu' : 'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--tbx-border)] text-[var(--tbx-ink)] lg:hidden">
                 <Menu className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -467,7 +535,70 @@ export default function OrganizerLayout({
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto">{children}</main>
+        <main className="flex-1 overflow-y-auto">
+          {!hideSidebar && eventContext && (() => {
+            const current = eventContext.groups.flatMap((group) => group.items).find((item) => item.active);
+            const count = eventContext.groups.reduce((total, group) => total + group.items.length, 0);
+            const CurrentIcon = current?.icon ?? LayoutDashboard;
+            return (
+              <div className="px-4 pt-3 lg:hidden">
+                <button type="button" aria-haspopup="dialog" aria-expanded={sheet === 'sections'} onClick={() => setSheet('sections')} className="flex h-11 w-full items-center gap-2.5 rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-3 text-left">
+                  <CurrentIcon className="h-4 w-4 shrink-0 text-[var(--tbx-ink)]" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--tbx-ink)]">{current?.label ?? eventContext.navLabel}</span>
+                  <span className="text-xs text-[var(--tbx-muted)]">{count} {locale === 'en' ? 'sections' : 'mục'}</span>
+                  <ChevronDown className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })()}
+          {children}
+        </main>
+        {!hideSidebar && eventContext && sheet === 'sections' && (
+          <BottomSheet id="organizer-event-sections" title={locale === 'en' ? 'Go to a section' : 'Chuyển mục trong sự kiện'} onClose={closeSheet}>
+            <nav aria-label={eventContext.navLabel}>
+              {eventContext.groups.map((group) => (
+                <div key={group.key} className="space-y-0.5">
+                  {group.label && <NavGroupLabel>{group.label}</NavGroupLabel>}
+                  {group.items.map((item) => (
+                    <Link key={item.key} to={item.to} onClick={closeSheet} aria-current={item.active ? 'page' : undefined} className={`${navItemClass(item.active)} h-11 text-[15px]`}>
+                      <item.icon className={`h-[18px] w-[18px] shrink-0 ${item.active ? 'text-[var(--tbx-ink)]' : 'text-[var(--tbx-muted)]'}`} strokeWidth={1.75} aria-hidden="true" />
+                      <span className="flex-1">{item.label}</span>
+                      {item.active && <Check className="h-4 w-4 text-[var(--tbx-accent)]" aria-hidden="true" />}
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </nav>
+            <div className="mt-4 border-t border-[var(--tbx-border)] pt-3">{account}</div>
+          </BottomSheet>
+        )}
+        {!hideSidebar && eventContext && sheet === 'events' && (
+          <BottomSheet id="organizer-event-switcher" title={locale === 'en' ? 'Switch event' : 'Đổi sự kiện'} onClose={closeSheet}>
+            <p className="pb-3 text-xs text-[var(--tbx-muted)]">
+              {locale === 'en' ? 'You stay on the same section.' : 'Giữ nguyên mục đang xem.'}
+            </p>
+            <ul className="space-y-1.5">
+              {eventContext.mobile.events.map((event) => {
+                const active = event.id === eventContext.mobile.currentEventId;
+                return (
+                  <li key={event.id}>
+                    <button type="button" aria-current={active ? 'true' : undefined} onClick={() => { closeSheet(); if (!active) eventContext.mobile.onSwitch(event.id); }} className={`flex w-full items-center gap-3 rounded-[10px] border border-[var(--tbx-border)] p-2.5 text-left ${active ? 'bg-[var(--tbx-surface-elevated)]' : 'hover:bg-[var(--tbx-surface-elevated)]'}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-semibold text-[var(--tbx-ink)]">{event.title}</span>
+                        {event.meta && <span className="oc-mono block truncate text-[11px] text-[var(--tbx-muted)]">{event.meta}</span>}
+                      </span>
+                      {active && <Check className="h-4 w-4 shrink-0 text-[var(--tbx-accent)]" aria-hidden="true" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <Link to={eventContext.backTo} onClick={closeSheet} className="mt-3 flex h-10 items-center justify-center gap-2 text-[13px] font-medium text-[var(--tbx-text-secondary)] hover:text-[var(--tbx-ink)]">
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {eventContext.backLabel}
+            </Link>
+          </BottomSheet>
+        )}
       </div>
     </div>
   );

@@ -156,23 +156,32 @@ function eventBase(pathname: string, eventId: string) {
  * Thẻ sự kiện đầu sidebar: tên, giờ (theo múi giờ sự kiện), trạng thái. Một select trong suốt phủ
  * lên để đổi sang sự kiện khác mà giữ nguyên mục đang xem.
  */
-function EventSwitcherCard({ eventId, title, section }: { eventId: string; title: string; section: EventSection }) {
-  const { locale } = useOrganizerLocale();
-  const location = useLocation();
-  const navigate = useNavigate();
+/** Danh sách sự kiện cho bộ đổi sự kiện (thẻ desktop và sheet mobile dùng chung). */
+function useSwitcherEvents() {
   const [events, setEvents] = useState<CatalogEventDto[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     // Danh sách để đổi sự kiện là phụ: lỗi mạng chỉ làm mất bộ đổi, thẻ vẫn hiện tên.
-    void Promise.resolve(catalogApi.getMyEventsPaged?.({ pageSize: 100, sort: 'start_desc' }, controller.signal))
+    // `new Promise` gom cả lỗi ném đồng bộ (chưa chọn tổ chức) thành reject để không làm sập trang.
+    void new Promise<Awaited<ReturnType<typeof catalogApi.getMyEventsPaged>> | undefined>((resolve) => {
+      resolve(catalogApi.getMyEventsPaged?.({ pageSize: 100, sort: 'start_desc' }, controller.signal));
+    })
       .then((page) => { if (page?.items) setEvents(page.items); })
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
+  return events;
+}
+
+function eventStart(event: CatalogEventDto) {
+  return event.shows?.[0]?.startAt ?? event.startAt;
+}
+
+function EventSwitcherCard({ eventId, title, events, onSwitch }: { eventId: string; title: string; events: CatalogEventDto[]; onSwitch: (eventId: string) => void }) {
+  const { locale } = useOrganizerLocale();
   const current = events.find((event) => event.id === eventId);
   const status = current ? STATUS_LABELS[current.status] : undefined;
-  const start = current?.shows?.[0]?.startAt ?? current?.startAt;
-  const base = eventBase(location.pathname, eventId);
+  const start = current ? eventStart(current) : undefined;
   return (
     <div className="relative flex items-center gap-3 rounded-xl border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-2.5">
       <span className="min-w-0 flex-1">
@@ -193,9 +202,7 @@ function EventSwitcherCard({ eventId, title, section }: { eventId: string; title
             value={eventId}
             onChange={(changeEvent) => {
               const next = changeEvent.target.value;
-              if (!next || next === eventId) return;
-              const suffix = section === 'map' ? '' : SECTION_ROUTES[section];
-              navigate(`${base.slice(0, base.length - eventId.length)}${encodeURIComponent(next)}${suffix}`);
+              if (next && next !== eventId) onSwitch(next);
             }}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           >
@@ -212,8 +219,18 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
   const { hasPermission } = useAuth();
   const { locale } = useOrganizerLocale();
   const location = useLocation();
+  const navigate = useNavigate();
+  const events = useSwitcherEvents();
   const section = sectionFromLocation(location.pathname, location.search);
   const base = eventBase(location.pathname, eventId);
+  // Đổi sự kiện giữ nguyên mục đang xem (design F · "Đổi sang sự kiện khác").
+  const onSwitch = (next: string) => {
+    const suffix = section === 'map' ? '' : SECTION_ROUTES[section];
+    navigate(`${base.slice(0, base.length - eventId.length)}${encodeURIComponent(next)}${suffix}`);
+  };
+  const current = events.find((event) => event.id === eventId);
+  const status = current ? STATUS_LABELS[current.status] : undefined;
+  const currentStart = current ? eventStart(current) : undefined;
   const groups = GROUPS.map((group) => ({
     key: group.key,
     label: group.label?.[locale],
@@ -235,8 +252,16 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
       backLabel: locale === 'en' ? 'All events' : 'Tất cả sự kiện',
       backTo: '/my-events',
       navLabel: locale === 'en' ? 'Event sections' : 'Mục sự kiện',
-      card: <EventSwitcherCard eventId={eventId} title={title} section={section} />,
+      card: <EventSwitcherCard eventId={eventId} title={title} events={events} onSwitch={onSwitch} />,
       groups,
+      mobile: {
+        title: current?.title ?? title,
+        meta: [status?.[locale], currentStart ? formatEventStart(currentStart, current?.timeZone) : undefined].filter(Boolean).join(' · ') || undefined,
+        statusTone: status?.tone,
+        events: events.map((event) => ({ id: event.id, title: event.title, meta: [formatEventStart(eventStart(event), event.timeZone), STATUS_LABELS[event.status]?.[locale]].filter(Boolean).join(' · ') })),
+        currentEventId: eventId,
+        onSwitch,
+      },
     },
   };
 }
