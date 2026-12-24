@@ -1066,6 +1066,160 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
     }
 
     // ------------------------------------------------------------------
+    // Check-in thủ công của Ban tổ chức
+    // ------------------------------------------------------------------
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_RecordsManualMethodAndOperator_WithoutGate()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync(seatLabel: "D-4");
+        var organizer = Guid.NewGuid();
+
+        var result = await ManualCheckInAsync(showId, ticket, organizer);
+
+        Assert.Equal(CheckInResultCode.Accepted, result.Code);
+        Assert.Equal(200, result.Status);
+        var response = Assert.IsType<ManualCheckInResponse>(result.Body);
+        Assert.Equal("Manual", response.Method);
+        Assert.Equal("D-4", response.SeatLabel);
+
+        await using var db = fixture.CreateAdmissionDb();
+        var stored = await db.CheckIns.AsNoTracking().SingleAsync();
+        Assert.Equal(CheckInMethod.Manual, stored.Method);
+        Assert.Null(stored.GateId);
+        Assert.Equal(organizer, stored.StaffUserId);
+        Assert.Equal("D-4", stored.SeatLabel);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_ThenQrScan_IsAlreadyUsed()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+
+        var manual = await ManualCheckInAsync(showId, ticket, Guid.NewGuid());
+        var scan = await ScanAsync(staff, showId, gateId, SignToken(ticket, showId, 1), NewKey());
+
+        Assert.Equal(CheckInResultCode.Accepted, manual.Code);
+        Assert.Equal(CheckInResultCode.AlreadyUsed, scan.Code);
+        Assert.Equal(409, scan.Status);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Equal(1, await db.CheckIns.CountAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_ThenOfflineSync_LosesToTheManualCheckIn()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        var bundle = await CreateOfflineBundleAsync(staff, showId, gateId);
+
+        await ManualCheckInAsync(showId, ticket, Guid.NewGuid());
+        var offline = await ProcessOfflineAsync(staff, bundle.BundleId,
+            new OfflineQueuedScan(Guid.NewGuid(), SignToken(ticket, showId, 1),
+                new DateTimeOffset(bundle.IssuedAt.AddMinutes(1), TimeSpan.Zero)), "device-late");
+
+        Assert.NotEqual("Accepted", offline.Outcome);
+        await using var db = fixture.CreateAdmissionDb();
+        var stored = await db.CheckIns.AsNoTracking().SingleAsync();
+        Assert.Equal(CheckInMethod.Manual, stored.Method);
+        Assert.Null(stored.SourceEventId);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_AfterQrScan_IsAlreadyUsedWithTheFirstTime()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        await GrantAssignmentAsync(staff, showId, gateId);
+        await ScanAsync(staff, showId, gateId, SignToken(ticket, showId, 1), NewKey());
+
+        var manual = await ManualCheckInAsync(showId, ticket, Guid.NewGuid());
+
+        Assert.Equal(CheckInResultCode.AlreadyUsed, manual.Code);
+        Assert.Equal(409, manual.Status);
+        var json = JsonSerializer.Serialize(manual.Body);
+        Assert.Contains("TICKET_ALREADY_USED", json, StringComparison.Ordinal);
+        Assert.Contains("firstCheckedInAt", json, StringComparison.Ordinal);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Equal(CheckInMethod.Qr, (await db.CheckIns.AsNoTracking().SingleAsync()).Method);
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_Twice_KeepsOneRow()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+
+        var first = await ManualCheckInAsync(showId, ticket, Guid.NewGuid());
+        var second = await ManualCheckInAsync(showId, ticket, Guid.NewGuid());
+
+        Assert.Equal(CheckInResultCode.Accepted, first.Code);
+        Assert.Equal(CheckInResultCode.AlreadyUsed, second.Code);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Equal(1, await db.CheckIns.CountAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_RevokedTicket_IsRejected()
+    {
+        var (ticket, showId, orderId) = await SeedIssuedTicketAsync();
+        await RevokeAsync(orderId);
+
+        var result = await ManualCheckInAsync(showId, ticket, Guid.NewGuid());
+
+        Assert.Equal(CheckInResultCode.Revoked, result.Code);
+        Assert.Equal(409, result.Status);
+        Assert.Contains("TICKET_REVOKED", JsonSerializer.Serialize(result.Body), StringComparison.Ordinal);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Equal(0, await db.CheckIns.CountAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_TicketOfAnotherShow_IsNotFound()
+    {
+        var (ticket, _, _) = await SeedIssuedTicketAsync();
+
+        var result = await ManualCheckInAsync(Guid.NewGuid(), ticket, Guid.NewGuid());
+
+        Assert.Equal(CheckInResultCode.TicketNotFound, result.Code);
+        Assert.Equal(404, result.Status);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Equal(0, await db.CheckIns.CountAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task ManualCheckIn_CancelledShow_IsRejected()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+
+        var result = await ManualCheckInAsync(showId, ticket, Guid.NewGuid(), showCancelled: true);
+
+        Assert.Equal(CheckInResultCode.ShowCancelled, result.Code);
+        await using var db = fixture.CreateAdmissionDb();
+        Assert.Equal(0, await db.CheckIns.CountAsync());
+    }
+
+    [AdmissionPostgresFact]
+    public async Task Database_RejectsQrCheckInWithoutGate()
+    {
+        var (ticket, showId, _) = await SeedIssuedTicketAsync();
+        await using var db = fixture.CreateAdmissionDb();
+        db.CheckIns.Add(new CheckIn
+        {
+            Id = Guid.NewGuid(), TicketId = ticket, ShowId = showId, GateId = null,
+            Method = CheckInMethod.Qr, StaffUserId = Guid.NewGuid(), CheckedInAt = DateTime.UtcNow
+        });
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Equal(PostgresErrorCodes.CheckViolation, Assert.IsType<PostgresException>(error.InnerException).SqlState);
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -1154,6 +1308,16 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         public Task<ShowScheduleDto?> GetScheduleAsync(Guid showId, CancellationToken cancellationToken = default) =>
             Task.FromResult<ShowScheduleDto?>(new ShowScheduleDto(
                 DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(2), isCancelled));
+    }
+
+    private async Task<CheckInOutcomeResult> ManualCheckInAsync(
+        Guid showId, Guid ticketId, Guid operatorUserId, bool showCancelled = false)
+    {
+        await using var db = fixture.CreateAdmissionDb();
+        var service = new ManualCheckInService(
+            db, fixture.CreateUow(), new TicketStateGuard(), new StubShowScheduleReader(showCancelled),
+            NullLogger<ManualCheckInService>.Instance);
+        return await service.ExecuteAsync(showId, ticketId, operatorUserId, "corr-manual", CancellationToken.None);
     }
 
     private async Task<CheckInOutcomeResult> ScanAsync(

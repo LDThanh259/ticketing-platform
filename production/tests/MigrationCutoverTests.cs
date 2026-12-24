@@ -47,7 +47,7 @@ public class SeedCatalogTests
                      "catalog.events.attendees.read", "catalog.events.attendees.email.read", "catalog.events.reports.read",
                      // Admission module (Phase 9)
                      "admission.checkin.execute", "admission.assignment.manage",
-                     "admission.assignment.schedule.override",
+                     "admission.assignment.schedule.override", "admission.checkin.manual",
                      // Notification — mỗi phạm vi cấu hình một mã riêng, tách bạch với
                      // Catalog/Users/Audit và không dùng chung quyền admin tổng quát.
                      NotificationPermissions.SystemTemplates,
@@ -220,12 +220,12 @@ public class IdentitySeederTests
         await seeder.SeedAsync(); // lần 2 phải là no-op
 
         Assert.Equal(7, store.Roles.Count);
-        // 15 identity + 7 finance + 2 ticketing + 3 media + 13 catalog + 3 admission + 3 notification = 46
-        Assert.Equal(46, store.Permissions.Count);
+        // 15 identity + 7 finance + 2 ticketing + 3 media + 13 catalog + 4 admission + 3 notification = 47
+        Assert.Equal(47, store.Permissions.Count);
         Assert.Equal(7, store.Roles.Values.Count(r => r.IsSystem));
-        // admin 22 + support 3 + organizer 14 + org_owner 10 + org_admin 5 + org_staff 1 = 55
+        // admin 22 + support 3 + organizer 15 + org_owner 11 + org_admin 5 + org_staff 1 = 57
         // (notification: admin nhận 2 mã global, organizer/org_owner nhận 1 mã org-scoped)
-        Assert.Equal(55, store.RolePermissions.Values.Sum(set => set.Count));
+        Assert.Equal(57, store.RolePermissions.Values.Sum(set => set.Count));
     }
 }
 

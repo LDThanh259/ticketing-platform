@@ -17,7 +17,7 @@ namespace Ticketing.Admission.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.3")
+                .HasAnnotation("ProductVersion", "10.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -34,8 +34,15 @@ namespace Ticketing.Admission.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<Guid>("GateId")
+                    b.Property<Guid?>("GateId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Qr");
 
                     b.Property<string>("Outcome")
                         .IsRequired()
@@ -72,7 +79,10 @@ namespace Ticketing.Admission.Persistence.Migrations
 
                     b.HasIndex("ShowId", "GateId", "CheckedInAt");
 
-                    b.ToTable("check_ins", (string)null);
+                    b.ToTable("check_ins", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_check_ins_gate_required_unless_manual", "\"Method\" = 'Manual' OR \"GateId\" IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("Ticketing.Admission.Domain.CheckInAssignment", b =>
@@ -466,8 +476,7 @@ namespace Ticketing.Admission.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("GateId", "ShowId")
                         .HasPrincipalKey("Id", "ShowId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Ticketing.Admission.Domain.CheckInAssignment", b =>

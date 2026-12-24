@@ -54,6 +54,7 @@ public static class AdmissionModuleExtensions
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();
+        services.AddScoped<ManualCheckInService>();
         services.AddScoped<ScanAttemptAuditService>();
         services.AddScoped<OfflineCheckInBundleService>();
         services.AddScoped<OfflineCheckInSyncService>();

@@ -60,7 +60,10 @@ public enum CheckInResultCode
     QrKeysUnavailable = 12,
 
     /// <summary>Show đã bị huỷ; không cho nhận vé tại cổng.</summary>
-    ShowCancelled = 13
+    ShowCancelled = 13,
+
+    /// <summary>Check-in thủ công: không có vé này → 404.</summary>
+    TicketNotFound = 14
 }
 
 /// <summary>Body response trả về cho scanner khi vé được nhận.</summary>
@@ -391,6 +394,10 @@ public sealed record CheckInOutcomeResult(CheckInResultCode Code, int Status, ob
     public static CheckInOutcomeResult ShowCancelled() =>
         new(CheckInResultCode.ShowCancelled, StatusCodes.Status409Conflict,
             new { error = "Conflict", errorCode = "SHOW_CANCELLED" });
+
+    public static CheckInOutcomeResult TicketNotFound() =>
+        new(CheckInResultCode.TicketNotFound, StatusCodes.Status404NotFound,
+            new { error = "NotFound", errorCode = "TICKET_NOT_FOUND" });
 
     public static CheckInOutcomeResult WrongShow() =>
         new(CheckInResultCode.WrongShow, StatusCodes.Status422UnprocessableEntity,

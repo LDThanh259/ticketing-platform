@@ -54,12 +54,17 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
 
         modelBuilder.Entity<CheckIn>(e =>
         {
-            e.ToTable("check_ins");
+            // Chỉ check-in thủ công được phép không có cổng; QR và offline luôn đi qua một cổng.
+            e.ToTable("check_ins", t => t.HasCheckConstraint(
+                "ck_check_ins_gate_required_unless_manual",
+                "\"Method\" = 'Manual' OR \"GateId\" IS NOT NULL"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.TicketId).IsRequired();
             e.Property(x => x.ShowId).IsRequired();
-            e.Property(x => x.GateId).IsRequired();
+            e.Property(x => x.GateId);
+            e.Property(x => x.Method).HasConversion<string>().HasMaxLength(16)
+                .HasDefaultValue(CheckInMethod.Qr).IsRequired();
             e.Property(x => x.StaffUserId).IsRequired();
             e.Property(x => x.SeatLabel).HasMaxLength(32);
             e.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(32).IsRequired();
