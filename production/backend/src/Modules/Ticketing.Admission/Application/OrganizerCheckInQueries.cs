@@ -95,9 +95,10 @@ public sealed class OrganizerCheckInQueries(AdmissionDbContext db)
             .Distinct()
             .CountAsync(ct);
 
+        // Check-in thủ công không đi qua cổng nào nên không cộng vào số của cổng.
         var checkInCounts = await db.CheckIns.AsNoTracking()
-            .Where(c => showIds.Contains(c.ShowId))
-            .GroupBy(c => c.GateId)
+            .Where(c => showIds.Contains(c.ShowId) && c.GateId != null)
+            .GroupBy(c => c.GateId!.Value)
             .Select(g => new { GateId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.GateId, x => x.Count, ct);
 
@@ -163,6 +164,22 @@ public sealed class OrganizerCheckInQueries(AdmissionDbContext db)
             .ToListAsync(ct);
 
         return ids.ToHashSet();
+    }
+
+    public sealed record TicketCheckIn(Guid TicketId, DateTime CheckedInAt, CheckInMethod Method, Guid? GateId);
+
+    /// <summary>Lần nhận vé (nếu có) của từng vé, kèm cách check-in — cho màn check-in thủ công.</summary>
+    public async Task<IReadOnlyDictionary<Guid, TicketCheckIn>> GetTicketCheckInsAsync(
+        IReadOnlyCollection<Guid> ticketIds, CancellationToken ct = default)
+    {
+        if (ticketIds.Count == 0) return new Dictionary<Guid, TicketCheckIn>();
+
+        var rows = await db.CheckIns.AsNoTracking()
+            .Where(c => ticketIds.Contains(c.TicketId))
+            .Select(c => new TicketCheckIn(c.TicketId, c.CheckedInAt, c.Method, c.GateId))
+            .ToListAsync(ct);
+
+        return rows.ToDictionary(r => r.TicketId, r => r with { CheckedInAt = Utc(r.CheckedInAt) });
     }
 
     private static DateTime? AsUtc(DateTime? value) => value is { } v ? Utc(v) : null;

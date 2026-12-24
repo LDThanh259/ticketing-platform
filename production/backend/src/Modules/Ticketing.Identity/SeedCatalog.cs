@@ -91,6 +91,11 @@ public static class SeedCatalog
             "Grant and revoke staff check-in assignments (Operations provisioning owner)."),
         new SeedPermission("admission.assignment.schedule.override", "admission", "organization",
             "Grant assignments outside the normal show time window; requires a reason and audit record."),
+        // Ban tổ chức check-in hộ khách không có QR, ngay trên trang quản lý sự kiện. Khác
+        // admission.checkin.execute: không cần assignment cổng, nhưng chỉ cho sự kiện của tổ chức
+        // mình và vẫn bị chặn với vé thu hồi hoặc đã vào cổng.
+        new SeedPermission("admission.checkin.manual", "admission", "organization",
+            "Manually check in tickets of own events without a QR scan (organizer door desk)."),
 
         // ============ Notification module ============
         // Tách 3 quyền riêng, KHÔNG dùng quyền Catalog/Users/Audit hay admin tổng quét
@@ -153,6 +158,7 @@ public static class SeedCatalog
                 "catalog.events.read.own",
                 "catalog.events.attendees.read",
                 "catalog.events.reports.read",
+                "admission.checkin.manual",
                 "financial.payments.confirm.manual.org",
                 "financial.payments.review.org",
                 "ticketing.tickets.issue.org",
@@ -175,6 +181,7 @@ public static class SeedCatalog
                 "media.assets.read.org",
                 "admission.assignment.manage",
                 "admission.assignment.schedule.override",
+                "admission.checkin.manual",
                 "media.assets.upload.org",
                 "notification.templates.event.manage"
             ],

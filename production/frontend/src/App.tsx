@@ -35,6 +35,7 @@ const OrganizerPortfolioOverviewPage = lazy(() => import('./organizer/OrganizerP
 const OrganizerTicketsManagementPage = lazy(() => import('./organizer/OrganizerPortfolioOverviewPage').then((module) => ({ default: module.OrganizerTicketsManagementPage })));
 const EventOverviewPage = lazy(() => import('./organizer/EventOverviewPage'));
 const EventAttendeesPage = lazy(() => import('./organizer/EventAttendeesPage'));
+const EventManualCheckInPage = lazy(() => import('./organizer/EventManualCheckInPage'));
 const EventReportsPage = lazy(() => import('./organizer/EventReportsPage'));
 const OrganizerGatesPage = lazy(() => import('./organizer/OrganizerGatesPage'));
 const EventTicketsPage = lazy(() => import('./organizer/EventTicketsPage'));
@@ -59,6 +60,7 @@ const PaymentTestPage = lazy(() => import('./payment/PaymentTestPage').then((mod
 const PaymentReturnPage = lazy(() => import('./payment/PaymentReturnPage').then((module) => ({ default: module.PaymentReturnPage })));
 const PayPalPaymentTestPage = lazy(() => import('./payment/PayPalPaymentTestPage').then((module) => ({ default: module.PayPalPaymentTestPage })));
 const PayPalReturnPage = lazy(() => import('./payment/PayPalReturnPage').then((module) => ({ default: module.PayPalReturnPage })));
+const PendingCheckoutsPage = lazy(() => import('./checkout/PendingCheckoutsPage').then((module) => ({ default: module.PendingCheckoutsPage })));
 const CheckoutPage = lazy(() => import('./checkout/CheckoutPage').then((module) => ({ default: module.CheckoutPage })));
 const TermsPage = lazy(() => import('./checkout/TermsPage').then((module) => ({ default: module.TermsPage })));
 const TicketDetailPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketDetailPage })));
@@ -153,12 +155,13 @@ export function App() {
             <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
             {/* Buyer account pages require a session, not an organizer/admin role. */}
             <Route element={<ProtectedRoute />}>
-              <Route path="/account" element={<AccountLanguageProvider><Outlet /></AccountLanguageProvider>}>
+              <Route path="/account" element={<AccountLanguageProvider fixedLocale="vi"><Outlet /></AccountLanguageProvider>}>
                 <Route element={<AccountSettingsLayout />}>
                   <Route index element={<Navigate to="profile" replace />} />
                   <Route path="profile" element={<AccountProfilePage />} />
                   <Route path="security" element={<AccountSecurityPage />} />
                   <Route path="devices" element={<AccountDevicesPage />} />
+                  <Route path="pending" element={<PendingCheckoutsPage />} />
                   <Route path="tickets" element={<TicketWalletPage />}>
                     <Route index element={<TicketWalletListPage />} />
                     <Route path=":ticketId" element={<TicketDetailPage />}>
@@ -239,6 +242,7 @@ export function App() {
                 <Route path="promotions" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="promotions" /></ProtectedRoute>} />
                 <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventFinancePage /></ProtectedRoute>} />
                 <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage" requirePrivilegedMfa><OrganizerGatesPage /></ProtectedRoute>} />
+                <Route path="manual-checkin" element={<ProtectedRoute permissionKey="admission.checkin.manual"><EventManualCheckInPage /></ProtectedRoute>} />
                 <Route path="team" element={<ProtectedRoute permissionKeys={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']}><EventTeamPage /></ProtectedRoute>} />
                 <Route path="settings" element={<ProtectedRoute permissionKey="catalog.events.update"><EventSettingsRedirect /></ProtectedRoute>} />
                 <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />

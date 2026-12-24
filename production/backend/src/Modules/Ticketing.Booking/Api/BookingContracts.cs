@@ -139,3 +139,50 @@ public sealed record OrderPageResponse(
     long TotalCount,
     int Page,
     int PageSize);
+
+/// <summary>Bước checkout còn thiếu của một lượt đang chờ. Chuỗi cố định, FE so khớp từng ký tự.</summary>
+public static class PendingCheckoutStage
+{
+    /// <summary>Hold chưa có đơn: buyer còn phải điền thông tin nhận vé.</summary>
+    public const string BuyerInfo = "BuyerInfo";
+    /// <summary>Đã có đơn chờ thanh toán: buyer còn phải chọn và thực hiện thanh toán.</summary>
+    public const string Payment = "Payment";
+}
+
+/// <summary>Trạng thái hiệu lực theo đồng hồ DB, không theo cột status đã sweep hay chưa.</summary>
+public static class PendingCheckoutState
+{
+    public const string Active = "Active";
+    public const string PendingPayment = "PendingPayment";
+    public const string Expired = "Expired";
+}
+
+public sealed record PendingCheckoutLine(
+    string? TicketTypeName,
+    int Quantity,
+    long? UnitPriceMinor,
+    IReadOnlyList<string> SeatLabels);
+
+/// <summary>
+/// Một lượt đang chờ. <c>OrderId</c> null nghĩa là mới chỉ có hold. <c>AmountIsEstimate</c> = true
+/// khi tổng chỉ là tiền vé tạm tính (hold chưa báo giá phí); null khi không định giá được.
+/// </summary>
+public sealed record PendingCheckoutView(
+    Guid HoldId,
+    Guid? OrderId,
+    string Stage,
+    string Status,
+    DateTime ExpiresAt,
+    DateTime CreatedAt,
+    Guid? EventId,
+    Guid? ShowId,
+    string? EventName,
+    DateTime? ShowStartAt,
+    string? VenueName,
+    string? Currency,
+    long? AmountMinor,
+    bool AmountIsEstimate,
+    IReadOnlyList<PendingCheckoutLine> Lines);
+
+/// <summary>GET /api/booking/pending-checkouts — <c>ServerTime</c> để FE đếm ngược theo đồng hồ DB.</summary>
+public sealed record PendingCheckoutListResponse(IReadOnlyList<PendingCheckoutView> Items, DateTime ServerTime);

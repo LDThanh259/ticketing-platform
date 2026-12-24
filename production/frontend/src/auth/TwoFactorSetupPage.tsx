@@ -160,7 +160,6 @@ export function TwoFactorSetupPage() {
     <main className="account-setup-page" aria-labelledby="two-factor-setup-title">
       <div className="account-setup-header">
         <Link to="/account/security" className="account-setup-back">{copy.backToSecurity}</Link>
-        <span className="account-eyebrow">{copy.eyebrow}</span>
         <h1 id="two-factor-setup-title">{copy.title}</h1>
       </div>
 

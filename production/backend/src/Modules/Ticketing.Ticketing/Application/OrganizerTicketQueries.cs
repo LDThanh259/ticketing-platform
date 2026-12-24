@@ -114,6 +114,45 @@ public sealed class OrganizerTicketQueries(TicketingDbContext db)
             effectiveSize);
     }
 
+    /// <summary>
+    /// Vé của MỘT suất cho màn check-in thủ công: khớp tiền tố mã vé (≥ 6 ký tự hex, có hoặc
+    /// không có <c>#</c>), một phần nhãn ghế, hoặc thuộc <paramref name="orderItemIds"/> mà
+    /// Booking đã tìm theo người mua. Gồm cả vé đã thu hồi để BTC thấy vì sao không check-in được.
+    /// </summary>
+    public async Task<IReadOnlyList<Row>> SearchShowTicketsAsync(
+        Guid showId, string needle, IReadOnlyCollection<Guid> orderItemIds, int limit,
+        CancellationToken ct = default)
+    {
+        var lower = needle.Trim().ToLowerInvariant();
+        if (lower.Length == 0) return [];
+        var hexPrefix = lower.TrimStart('#');
+        var isCodePrefix = hexPrefix.Length >= 6 && hexPrefix.Length <= 36 &&
+                           hexPrefix.All(c => Uri.IsHexDigit(c) || c == '-');
+        var items = orderItemIds.Count == 0 ? [] : orderItemIds.ToArray();
+
+        var rows = await db.Tickets.AsNoTracking()
+            .Where(t => t.ShowId == showId)
+            .Where(t =>
+                (isCodePrefix && t.Id.ToString().StartsWith(hexPrefix)) ||
+                (t.SeatLabel != null && t.SeatLabel.ToLower().Contains(lower)) ||
+                items.Contains(t.OrderItemId))
+            .OrderBy(t => t.SeatLabel)
+            .ThenBy(t => t.Id)
+            .Take(Math.Clamp(limit, 1, MaxPageSize))
+            .Select(t => new Row(
+                t.Id,
+                t.OrderItemId,
+                t.ShowId,
+                t.ActorId,
+                t.Status,
+                t.RevokeReason,
+                t.SeatLabel,
+                t.CreatedAt))
+            .ToListAsync(ct);
+
+        return [.. rows.Select(r => r with { CreatedAt = Utc(r.CreatedAt) })];
+    }
+
     /// <summary>Tổng vé theo show + cả sự kiện. Đếm ở DB, không tải vé về.</summary>
     public async Task<Totals> GetTotalsAsync(
         IReadOnlyCollection<Guid> showIds, CancellationToken ct = default)

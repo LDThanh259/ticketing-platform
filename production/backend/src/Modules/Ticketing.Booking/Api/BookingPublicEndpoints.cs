@@ -22,6 +22,7 @@ namespace Ticketing.Booking.Api;
 ///   GET    /api/booking/orders       200 { items, totalCount, page, pageSize }
 ///   GET    /api/booking/orders/{id}  200 (chỉ owner; đơn lạ và không tồn tại cùng 404)
 ///   GET    /api/booking/orders/{id}/receipt  200 (chỉ owner, đơn Paid; contact fields, no-store)
+///   GET    /api/booking/pending-checkouts   200 { items, serverTime } — hold/đơn chưa xong của actor
 ///
 /// Auth: RequireAuthorization() trên cả group + resolve actor từ ICurrentUserContext.
 /// Body KHÔNG bao giờ mang actor/user id — client gửi thêm cũng bị bỏ qua.
@@ -51,6 +52,7 @@ public static class BookingPublicEndpoints
         group.MapGet("/orders/{id:guid}", GetOrderAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}/checkout", GetOrderCheckoutAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
         group.MapGet("/orders/{id:guid}/receipt", GetOrderReceiptAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
+        group.MapGet("/pending-checkouts", ListPendingCheckoutsAsync).RequireRateLimiting(BookingRateLimitPolicies.Read);
 
         return app;
     }
@@ -377,6 +379,15 @@ public static class BookingPublicEndpoints
         if (receipt is null) return BookingProblem.NotFound(http);
         http.Response.Headers.CacheControl = "no-store";
         return Results.Ok(receipt);
+    }
+
+    private static async Task<IResult> ListPendingCheckoutsAsync(
+        HttpContext http, PendingCheckoutQueries queries, ICurrentUserContext currentUser, CancellationToken ct)
+    {
+        // Đồng hồ giữ chỗ thay đổi từng giây: không để proxy/trình duyệt cache danh sách này.
+        http.Response.Headers.CacheControl = "no-store";
+        if (currentUser.UserId is not Guid actor) return BookingProblem.Unauthorized(http);
+        return Results.Ok(await queries.ListAsync(actor, ct));
     }
 
     private static DateTime Utc(DateTime value) =>

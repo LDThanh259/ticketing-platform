@@ -5,6 +5,7 @@ import {
   ChartColumn,
   ChevronRight,
   ChevronsUpDown,
+  ClipboardCheck,
   IdCard,
   LayoutDashboard,
   ReceiptText,
@@ -34,7 +35,7 @@ import { formatEventStart } from '../shared/eventTime';
 // đổi hẳn sang menu của sự kiện, không còn sidebar tổ chức + dãy tab ngang cùng lúc.
 // ============================================================
 
-export type EventWorkspaceTab = 'overview' | 'orders' | 'attendees' | 'tickets' | 'promotions' | 'finance' | 'reports' | 'gates' | 'team' | 'settings';
+export type EventWorkspaceTab = 'overview' | 'orders' | 'attendees' | 'tickets' | 'promotions' | 'finance' | 'reports' | 'gates' | 'manualCheckin' | 'team' | 'settings';
 type EventSection = EventWorkspaceTab | 'map';
 
 /**
@@ -47,6 +48,7 @@ const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label:
   { key: 'tickets', group: 'sales', icon: Tags, label: 'Hạng vé & giá', permission: 'catalog.events.reports.read' },
   { key: 'orders', group: 'sales', icon: ReceiptText, label: 'Đơn hàng', permission: 'catalog.events.reports.read' },
   { key: 'attendees', group: 'day', icon: UserCheck, label: 'Khách tham dự', permission: 'catalog.events.attendees.read' },
+  { key: 'manualCheckin', group: 'day', icon: ClipboardCheck, label: 'Check-in thủ công', permission: 'admission.checkin.manual' },
   { key: 'gates', group: 'day', icon: ScanLine, label: 'Check-in & cổng', permission: 'admission.assignment.manage' },
   { key: 'map', group: 'day', icon: Armchair, label: 'Sơ đồ chỗ ngồi', permission: 'catalog.events.create' },
   { key: 'reports', group: 'results', icon: ChartColumn, label: 'Báo cáo', permission: 'catalog.events.reports.read' },
@@ -78,6 +80,7 @@ const SECTION_ROUTES: Record<EventWorkspaceTab, string> = {
   finance: '/finance',
   reports: '/reports',
   gates: '/checkin',
+  manualCheckin: '/manual-checkin',
   team: '/team',
   settings: '/settings',
 };
@@ -95,6 +98,7 @@ function allowed(permission: string | string[], hasPermission: (key: string) => 
 }
 
 function sectionFromLocation(pathname: string, search: string): EventSection {
+  if (pathname.endsWith('/manual-checkin')) return 'manualCheckin';
   if (pathname.endsWith('/checkin') || pathname.endsWith('/gates')) return 'gates';
   if (pathname.endsWith('/attendees')) return 'attendees';
   if (pathname.endsWith('/orders') || (pathname.endsWith('/reports') && new URLSearchParams(search).get('tab') === 'orders')) return 'orders';

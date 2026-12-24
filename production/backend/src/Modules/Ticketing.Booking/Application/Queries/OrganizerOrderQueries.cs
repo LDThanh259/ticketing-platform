@@ -415,4 +415,70 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
 
         return rows.ToDictionary(r => r.OrderItemId);
     }
+
+    /// <summary>Người mua của một vé, dùng cho màn check-in thủ công (cần tên để nhận ra khách).</summary>
+    public sealed record CheckInBuyer(
+        Guid OrderItemId,
+        Guid OrderId,
+        string? TicketTypeName,
+        string? BuyerFullName,
+        string? BuyerEmail,
+        string? BuyerPhone);
+
+    /// <summary>
+    /// Order item của một suất mà đơn khớp <paramref name="needle"/>: tiền tố mã đơn, email đúng
+    /// (không phân biệt hoa thường), một phần tên, hoặc số điện thoại (so theo 9 chữ số cuối để
+    /// <c>0901…</c> và <c>+84 901…</c> cùng khớp). Chỉ đơn đã có vé (đã thu tiền) mới có ý nghĩa,
+    /// nhưng việc lọc vé thật là của Ticketing nên ở đây không lọc theo trạng thái.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> FindOrderItemIdsForCheckInAsync(
+        Guid showId, string needle, int limit, CancellationToken ct = default)
+    {
+        var text = needle.Trim();
+        if (text.Length == 0) return [];
+        var lower = text.ToLowerInvariant();
+        var hexPrefix = lower.TrimStart('#');
+        var isCodePrefix = hexPrefix.Length >= 6 && hexPrefix.Length <= 36 &&
+                           hexPrefix.All(c => Uri.IsHexDigit(c) || c == '-');
+        var digits = new string(text.Where(char.IsDigit).ToArray());
+        var phoneTail = digits.Length >= 6 && digits.Length >= text.Count(c => !char.IsWhiteSpace(c)) - 3
+            ? digits[Math.Max(0, digits.Length - 9)..]
+            : null;
+        var isEmail = text.Contains('@');
+
+        var orders = db.Orders.AsNoTracking().Where(o => o.Hold!.ShowId == showId);
+        orders = orders.Where(o =>
+            (isCodePrefix && o.Id.ToString().StartsWith(hexPrefix)) ||
+            (isEmail && o.BuyerEmail != null && o.BuyerEmail.ToLower() == lower) ||
+            (!isEmail && phoneTail == null && o.BuyerFullName != null && o.BuyerFullName.ToLower().Contains(lower)) ||
+            (phoneTail != null && o.BuyerPhone != null &&
+             o.BuyerPhone.Replace(" ", "").Replace("-", "").Replace(".", "").Contains(phoneTail)));
+
+        return await db.OrderItems.AsNoTracking()
+            .Where(i => orders.Select(o => o.Id).Contains(i.OrderId))
+            .OrderBy(i => i.Id)
+            .Select(i => i.Id)
+            .Take(Math.Clamp(limit, 1, 500))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Tên, email, số điện thoại và hạng vé của các order item đã cho.</summary>
+    public async Task<IReadOnlyDictionary<Guid, CheckInBuyer>> GetCheckInBuyersAsync(
+        IReadOnlyCollection<Guid> orderItemIds, CancellationToken ct = default)
+    {
+        if (orderItemIds.Count == 0) return new Dictionary<Guid, CheckInBuyer>();
+
+        var rows = await db.OrderItems.AsNoTracking()
+            .Where(i => orderItemIds.Contains(i.Id))
+            .Select(i => new CheckInBuyer(
+                i.Id,
+                i.OrderId,
+                i.TicketTypeName,
+                i.Order!.BuyerFullName,
+                i.Order.BuyerEmail,
+                i.Order.BuyerPhone))
+            .ToListAsync(ct);
+
+        return rows.ToDictionary(r => r.OrderItemId);
+    }
 }

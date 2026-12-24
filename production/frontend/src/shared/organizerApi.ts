@@ -281,6 +281,34 @@ export interface OrganizerAttendeePage {
   attendees: PagedResult<OrganizerAttendee>;
 }
 
+/** Cách vé được nhận vào cổng (Admission `CheckInMethod`). */
+export type OrganizerCheckInMethod = 'Qr' | 'Offline' | 'Manual';
+
+/** Một vé trong kết quả tìm kiếm của màn check-in thủ công. Email/SĐT đã được server che. */
+export interface OrganizerCheckInTicket {
+  ticketId: string;
+  showId: string;
+  orderId?: string | null;
+  seatLabel?: string | null;
+  ticketTypeName?: string | null;
+  buyerName?: string | null;
+  buyerEmail?: string | null;
+  buyerPhone?: string | null;
+  status: TicketStatusNumber;
+  revokeReason?: string | null;
+  checkedInAt?: string | null;
+  checkInMethod?: OrganizerCheckInMethod | null;
+}
+
+export interface OrganizerCheckInSearch {
+  event: OrganizerEventHeader;
+  shows: OrganizerShowRef[];
+  showId?: string | null;
+  items: OrganizerCheckInTicket[];
+  /** Có hơn 50 vé khớp: chỉ trả 50 vé đầu, cần gõ cụ thể hơn. */
+  truncated: boolean;
+}
+
 export interface OrganizerRevenueQuery extends OrganizerOverviewQuery {
   q?: string;
   page?: number;
@@ -456,6 +484,28 @@ export const organizerApi = {
     return scoped<OrganizerAttendeePage>(
       `${BASE}/${encodeURIComponent(eventId)}/attendees${queryString({ page, pageSize, showId, status, q })}`,
       signal,
+    );
+  },
+
+  /**
+   * Tìm vé của một suất để check-in thủ công: mã vé, mã đơn, email, tên, số điện thoại hoặc ghế.
+   * `q` rỗng chỉ trả tên sự kiện và danh sách suất.
+   */
+  searchCheckInTickets(
+    eventId: string,
+    { showId, q, signal }: { showId?: string; q?: string; signal?: AbortSignal } = {},
+  ): Promise<OrganizerCheckInSearch> {
+    return scoped<OrganizerCheckInSearch>(
+      `${BASE}/${encodeURIComponent(eventId)}/check-in/tickets${queryString({ showId, q })}`,
+      signal,
+    );
+  },
+
+  /** Check-in hộ người mua, không cần QR. Lỗi mang `errorCode` (TICKET_ALREADY_USED, TICKET_REVOKED…). */
+  manualCheckIn(eventId: string, showId: string, ticketId: string): Promise<OrganizerCheckInTicket | null> {
+    return apiFetch<OrganizerCheckInTicket | null>(
+      `${BASE}/${encodeURIComponent(eventId)}/check-in/tickets/${encodeURIComponent(ticketId)}`,
+      { method: 'POST', body: JSON.stringify({ showId }), headers: requireOrganizationHeaders() },
     );
   },
 

@@ -402,6 +402,7 @@ public sealed class OfflineCheckInEventProcessor(
 
             checkIn.ShowId = bundle.ShowId;
             checkIn.GateId = bundle.GateId;
+            checkIn.Method = CheckInMethod.Offline;
             checkIn.StaffUserId = staffUserId;
             checkIn.SeatLabel = allowedTicket.SeatLabel;
             checkIn.SectionId = allowedTicket.SectionId;

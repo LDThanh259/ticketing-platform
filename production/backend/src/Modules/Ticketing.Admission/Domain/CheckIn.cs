@@ -7,6 +7,19 @@ public enum CheckInOutcome
     Accepted = 0
 }
 
+/// <summary>Cách vé được nhận vào cổng.</summary>
+public enum CheckInMethod
+{
+    /// <summary>Máy quét online đọc mã QR đã ký.</summary>
+    Qr = 0,
+
+    /// <summary>Lượt quét offline được đồng bộ lên sau.</summary>
+    Offline = 1,
+
+    /// <summary>Ban tổ chức check-in hộ từ trang quản lý sự kiện, không có QR và không gắn cổng.</summary>
+    Manual = 2
+}
+
 /// <summary>
 /// Một lần quét vé được chấp nhận (ADMISSION-001).
 ///
@@ -35,11 +48,15 @@ public sealed class CheckIn
     /// <summary>
     /// Cổng soát vé. FK composite <c>(GateId, ShowId)</c> sang bảng <c>gates</c> của Admission:
     /// dòng lịch sử chỉ được trỏ tới cổng của đúng show này, và cổng đã dùng không xoá được
-    /// (Restrict) nên dữ liệu đối soát cửa không mất.
+    /// (Restrict) nên dữ liệu đối soát cửa không mất. Null chỉ khi <see cref="Method"/> là
+    /// <see cref="CheckInMethod.Manual"/>: check-in thủ công không đi qua cổng nào.
     /// </summary>
-    public Guid GateId { get; set; }
+    public Guid? GateId { get; set; }
 
-    /// <summary>Staff đã quét (user id nội bộ, không phải email).</summary>
+    /// <summary>Cách vé được nhận: QR online, đồng bộ offline hay Ban tổ chức check-in thủ công.</summary>
+    public CheckInMethod Method { get; set; } = CheckInMethod.Qr;
+
+    /// <summary>Staff đã quét, hoặc người của Ban tổ chức check-in thủ công (user id nội bộ, không phải email).</summary>
     public Guid StaffUserId { get; set; }
 
     /// <summary>Snapshot ghế lúc phát hành (D9); null nếu vé không có snapshot.</summary>

@@ -6,6 +6,9 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  KeyRound,
+  MonitorSmartphone,
+  Smartphone,
 } from 'lucide-react';
 import { ApiError } from '../shared/apiTypes';
 import { useAuth } from '../shared/auth';
@@ -364,55 +367,63 @@ export function AccountSecurityPage() {
   return (
     <main className="account-settings-page" aria-labelledby="account-security-title">
       <header className="account-page-heading">
-        <span className="account-eyebrow">{copy.eyebrow}</span>
         <h1 id="account-security-title">{copy.title}</h1>
         <p>{copy.description}</p>
       </header>
 
-      <section className="account-settings-list" aria-label={copy.title}>
-        <article className="account-surface account-setting-row">
-          <div className="account-setting-copy">
-            <h2>{copy.password}</h2>
-            <p>{copy.passwordDescription}</p>
-            <small>{copy.lastChanged}: {relativeLastChanged}</small>
-          </div>
-          <button type="button" className="account-button account-button--secondary" onClick={() => setPanel('password')}>
-            {copy.changePassword}
-          </button>
-        </article>
-
-        <article className="account-surface account-setting-row">
-          <div className="account-setting-copy">
-            <h2>{copy.twoFactor}</h2>
-            <p>{copy.twoFactorDescription}</p>
-            {mfaLoading ? <small role="status">{copy.statusLoading}</small> : null}
-            {!mfaLoading && mfaError ? (
-              <button type="button" className="account-inline-action" onClick={() => void loadMfaStatus()}>{copy.statusError} · {messages.common.retry}</button>
-            ) : null}
-            {!mfaLoading && !mfaError && mfaEnabled !== null ? (
-              <span className={`account-status-badge${mfaEnabled ? ' is-enabled' : ''}`}>
-                <span aria-hidden="true" className="account-status-dot" />
-                {mfaEnabled ? copy.enabled : copy.disabled}
-              </span>
-            ) : null}
-          </div>
-          {mfaEnabled ? (
-            <button type="button" className="account-button account-button--secondary" onClick={() => setPanel('2fa-manage')}>
-              {copy.manage}
+      <div className="account-settings-list">
+        <section className="account-surface account-settings-group" aria-labelledby="account-signin-title">
+          <header className="account-group-heading">
+            <h2 id="account-signin-title">{copy.signInGroup}</h2>
+            <p>{copy.signInGroupDescription}</p>
+          </header>
+          <article className="account-setting-row">
+            <span className="account-setting-icon" aria-hidden="true"><KeyRound /></span>
+            <div className="account-setting-copy">
+              <h3>{copy.password}</h3>
+              <p>{copy.passwordDescription}</p>
+              <small>{copy.lastChanged}: {relativeLastChanged}</small>
+            </div>
+            <button type="button" className="account-button account-button--secondary" onClick={() => setPanel('password')}>
+              {copy.changePassword}
             </button>
-          ) : mfaEnabled === false ? (
-            <Link to="/account/security/two-factor/setup" className="account-button account-button--secondary">{copy.enable}</Link>
-          ) : null}
-        </article>
+          </article>
+
+          <article className="account-setting-row">
+            <span className="account-setting-icon" aria-hidden="true"><Smartphone /></span>
+            <div className="account-setting-copy">
+              <h3>{copy.twoFactor}</h3>
+              <p>{copy.twoFactorDescription}</p>
+              {mfaLoading ? <small role="status">{copy.statusLoading}</small> : null}
+              {!mfaLoading && mfaError ? (
+                <button type="button" className="account-inline-action" onClick={() => void loadMfaStatus()}>{copy.statusError} · {messages.common.retry}</button>
+              ) : null}
+              {!mfaLoading && !mfaError && mfaEnabled !== null ? (
+                <span className={`account-status-badge${mfaEnabled ? ' is-enabled' : ''}`}>
+                  <span aria-hidden="true" className="account-status-dot" />
+                  {mfaEnabled ? copy.enabled : copy.disabled}
+                </span>
+              ) : null}
+            </div>
+            {mfaEnabled ? (
+              <button type="button" className="account-button account-button--secondary" onClick={() => setPanel('2fa-manage')}>
+                {copy.manage}
+              </button>
+            ) : mfaEnabled === false ? (
+              <Link to="/account/security/two-factor/setup" className="account-button account-button--primary">{copy.enable}</Link>
+            ) : null}
+          </article>
+        </section>
 
         <Link to="/account/devices" className="account-surface account-setting-row account-setting-link">
+          <span className="account-setting-icon" aria-hidden="true"><MonitorSmartphone /></span>
           <div className="account-setting-copy">
             <h2>{messages.common.devices}</h2>
             <p>{copy.devicesDescription}</p>
           </div>
           <ChevronRight aria-hidden="true" className="account-setting-arrow" size={20} />
         </Link>
-      </section>
+      </div>
 
       <AccountDialog
         open={passwordDrawerOpen}
@@ -569,7 +580,7 @@ export function AccountSecurityPage() {
         ) : (
           <div className="account-dialog-alert">
             <AuthAlert tone="info">{copy.disabled}</AuthAlert>
-            <Link to="/account/security/two-factor/setup" className="account-button account-button--secondary">{copy.enable}</Link>
+            <Link to="/account/security/two-factor/setup" className="account-button account-button--primary">{copy.enable}</Link>
           </div>
         )}
       </AccountDialog>
