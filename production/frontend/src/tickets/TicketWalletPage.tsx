@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Armchair, ArrowLeft, CalendarDays, Copy, MapPin, QrCode, Ticket as TicketIcon } from 'lucide-react';
+import { Armchair, ArrowLeft, ArrowRight, CalendarDays, Clock3, Copy, Info, MapPin, QrCode, Receipt, Sun, Ticket as TicketIcon, X } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Link, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -278,40 +278,38 @@ export function TicketWalletListPage() {
 
       {wallet.hasMore && <p className="ticket-wallet-loaded-note">{messages.tickets.loadedNote(wallet.tickets.length)}</p>}
 
-      <nav className="ticket-wallet-tabs" aria-label={messages.tickets.tabsLabel}>
-        {(['all', 'upcoming', 'past', 'cancelled'] as const).map((value) => (
-          <button
-            key={value}
-            className={`ticket-wallet-tab${tab === value ? ' is-active' : ''}`}
-            type="button"
-            aria-pressed={tab === value}
-            onClick={() => selectTab(value)}
-          >
-            <span>{messages.tickets.tabs[value]}</span>
-            <span className="ticket-wallet-tab-count">{counts[value]}</span>
-          </button>
-        ))}
-      </nav>
+      <div className="ticket-wallet-toolbar">
+        <nav className="ticket-wallet-tabs" aria-label={messages.tickets.tabsLabel}>
+          {(['all', 'upcoming', 'past', 'cancelled'] as const).map((value) => (
+            <button
+              key={value}
+              className={`ticket-wallet-tab${tab === value ? ' is-active' : ''}`}
+              type="button"
+              aria-pressed={tab === value}
+              onClick={() => selectTab(value)}
+            >
+              <span>{messages.tickets.tabs[value]}</span>
+              <span className="ticket-wallet-tab-count">{counts[value]}</span>
+            </button>
+          ))}
+        </nav>
 
-      <div className="mb-5 flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="ticket-date-from" className="mb-1 block text-xs font-semibold text-[#c4c9ce]">{messages.tickets.fromDate}</label>
+        <div className="ticket-wallet-dates" role="group" aria-label={messages.tickets.showSession}>
+          <CalendarDays aria-hidden="true" />
+          <label className="ticket-wallet-sr-only" htmlFor="ticket-date-from">{messages.tickets.fromDate}</label>
           <input id="ticket-date-from" type="date" value={from} max={to || undefined}
-            onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'from', event.target.value)}
-            className="min-h-11 rounded-lg border border-[#38423c] bg-[#111415] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
-        </div>
-        <div>
-          <label htmlFor="ticket-date-to" className="mb-1 block text-xs font-semibold text-[#c4c9ce]">{messages.tickets.toDate}</label>
+            onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'from', event.target.value)} />
+          <ArrowRight aria-hidden="true" className="ticket-wallet-dates-arrow" />
+          <label className="ticket-wallet-sr-only" htmlFor="ticket-date-to">{messages.tickets.toDate}</label>
           <input id="ticket-date-to" type="date" value={to} min={from || undefined}
-            onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'to', event.target.value)}
-            className="min-h-11 rounded-lg border border-[#38423c] bg-[#111415] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
+            onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'to', event.target.value)} />
+          {(from || to) && (
+            <button type="button" className="ticket-wallet-dates-clear" aria-label={messages.tickets.clearDates}
+              onClick={() => { const next = new URLSearchParams(searchParams); next.delete('from'); next.delete('to'); setSearchParams(next); }}>
+              <X aria-hidden="true" />
+            </button>
+          )}
         </div>
-        {(from || to) && (
-          <button type="button" className="min-h-11 rounded-lg border border-[#727e79] px-3 text-sm font-semibold text-[#c4c9ce] hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
-            onClick={() => { const next = new URLSearchParams(searchParams); next.delete('from'); next.delete('to'); setSearchParams(next); }}>
-            {messages.tickets.clearDates}
-          </button>
-        )}
       </div>
 
       {groups.length === 0 ? (
@@ -324,35 +322,30 @@ export function TicketWalletListPage() {
           {groups.map((group) => (
             <section className="ticket-wallet-group" key={group.showId} aria-labelledby={`show-${group.showId}`}>
               <header className="ticket-wallet-group-heading">
+                <DateTile value={group.showStartAt} locale={locale} />
                 <div className="ticket-wallet-group-title">
                   <h2 id={`show-${group.showId}`}>{group.eventName || messages.tickets.unknownEvent}</h2>
                   <div className="ticket-wallet-group-meta">
-                    {group.showStartAt ? (
-                      <span><CalendarDays aria-hidden="true" />{messages.tickets.showSession}: {formatDateTime(group.showStartAt, locale)}</span>
-                    ) : <span>{messages.tickets.showSession}: {messages.tickets.dateUnavailable}</span>}
+                    <span><Clock3 aria-hidden="true" />{group.showStartAt ? formatShowTime(group.showStartAt, locale) : messages.tickets.dateUnavailable}</span>
                     {group.venueName ? <span><MapPin aria-hidden="true" />{group.venueName}</span> : null}
                   </div>
                 </div>
                 <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(group.tickets.length)}</span>
               </header>
 
-              <div className="ticket-wallet-orders">
-                {group.orders.map((order) => (
-                  <details className="ticket-wallet-order" key={order.orderId}>
-                    <summary className="ticket-wallet-order-summary">
-                      <span className="ticket-wallet-order-label">
-                        <strong>{messages.tickets.orderLabel}</strong>
-                      </span>
-                      <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(order.tickets.length)}</span>
-                    </summary>
-                    <ul className="ticket-wallet-ticket-list">
-                      {order.tickets.map((ticket) => (
-                        <TicketRow key={ticket.ticketId} ticket={ticket} searchParams={searchParams} />
-                      ))}
-                    </ul>
-                  </details>
-                ))}
-              </div>
+              {group.orders.map((order) => (
+                <div className="ticket-wallet-order" key={order.orderId}>
+                  <p className="ticket-wallet-order-bar">
+                    <Receipt aria-hidden="true" />
+                    <span>{messages.tickets.orderLabel} …{order.orderId.slice(-4).toUpperCase()}</span>
+                  </p>
+                  <ul className="ticket-wallet-ticket-list">
+                    {order.tickets.map((ticket) => (
+                      <TicketRow key={ticket.ticketId} ticket={ticket} searchParams={searchParams} />
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </section>
           ))}
         </div>
@@ -378,9 +371,9 @@ function TicketRow({ ticket, searchParams }: { ticket: TicketView; searchParams:
   const qrUrl = `${ticketPath}/qr${query ? `?${query}` : ''}`;
   return (
     <li className={`ticket-wallet-row${issued ? '' : ' is-revoked'}`}>
+      <span className="ticket-wallet-row-icon" aria-hidden="true"><TicketIcon /></span>
       <div className="ticket-wallet-row-main">
         <div className="ticket-wallet-row-title">
-          <TicketIcon aria-hidden="true" />
           <strong>{ticketLabel}</strong>
           <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
         </div>
@@ -449,34 +442,50 @@ export function TicketDetailPage() {
 
   return (
     <>
-      <section className="ticket-wallet-detail">
-        <button className="ticket-wallet-back" type="button" onClick={() => navigate(back)}>
-          <ArrowLeft aria-hidden="true" />{messages.tickets.backToTickets}
-        </button>
-        <header className="ticket-wallet-detail-heading">
-          <p>{messages.tickets.detailEyebrow}</p>
-          <h2>{ticket.eventName || messages.tickets.unknownEvent}</h2>
-          <span className="ticket-wallet-detail-number">{ticketLabel}</span>
-          <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
-        </header>
-        <dl className="ticket-wallet-detail-grid">
-          <DetailValue label={messages.tickets.showDate} value={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : messages.tickets.dateUnavailable} icon={<CalendarDays aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.venue} value={ticket.venueName || messages.tickets.venueUnavailable} icon={<MapPin aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.seat} value={ticket.seatLabel || messages.tickets.seatUnavailable} icon={<Armchair aria-hidden="true" />} />
-          <DetailValue label={messages.tickets.createdAt} value={formatDateTime(ticket.createdAt, locale)} icon={<TicketIcon aria-hidden="true" />} />
-        </dl>
-        <div className="ticket-wallet-id-row">
-          <div><span>{messages.tickets.ticketId}</span><code>{ticket.ticketId}</code></div>
-          <button type="button" onClick={() => void copyTicketId()} aria-label={copied ? messages.tickets.copied : messages.tickets.copyTicketId}>
-            <Copy aria-hidden="true" />{copied ? messages.tickets.copied : messages.tickets.copyTicketId}
-          </button>
-        </div>
-        {issued ? (
-          <Link className="ticket-wallet-primary-link" to={qrUrl}>
-            <QrCode aria-hidden="true" />{messages.tickets.openQr}
-          </Link>
-        ) : <p className="ticket-wallet-revoked-note">{messages.tickets.revokedNote}</p>}
-      </section>
+      <button className="ticket-wallet-back" type="button" onClick={() => navigate(back)}>
+        <ArrowLeft aria-hidden="true" />{messages.tickets.backToTickets}
+      </button>
+      <div className="ticket-wallet-detail">
+        <section className="ticket-wallet-detail-card" aria-labelledby="ticket-detail-title">
+          <header className="ticket-wallet-detail-heading">
+            <DateTile value={ticket.showStartAt} locale={locale} />
+            <div>
+              <h2 id="ticket-detail-title">{ticket.eventName || messages.tickets.unknownEvent}</h2>
+              <p>
+                <span className="ticket-wallet-detail-number">{ticketLabel}</span>
+                <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
+              </p>
+            </div>
+          </header>
+          <dl className="ticket-wallet-detail-grid">
+            <DetailValue label={messages.tickets.showDate} value={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : messages.tickets.dateUnavailable} icon={<Clock3 aria-hidden="true" />} />
+            <DetailValue label={messages.tickets.venue} value={ticket.venueName || messages.tickets.venueUnavailable} icon={<MapPin aria-hidden="true" />} />
+            <DetailValue label={messages.tickets.seat} value={ticket.seatLabel || messages.tickets.seatUnavailable} icon={<Armchair aria-hidden="true" />} />
+            <DetailValue label={messages.tickets.createdAt} value={formatDateTime(ticket.createdAt, locale)} icon={<TicketIcon aria-hidden="true" />} />
+          </dl>
+          <div className="ticket-wallet-id-row">
+            <div><span>{messages.tickets.ticketId}</span><code>{ticket.ticketId}</code></div>
+            <button type="button" onClick={() => void copyTicketId()} aria-label={copied ? messages.tickets.copied : messages.tickets.copyTicketId}>
+              <Copy aria-hidden="true" />{copied ? messages.tickets.copied : messages.tickets.copyTicketId}
+            </button>
+          </div>
+        </section>
+        <aside className="ticket-wallet-pass" aria-labelledby="ticket-pass-title">
+          <h2 id="ticket-pass-title">{messages.tickets.qrEyebrowTitle}</h2>
+          <div className="ticket-wallet-pass-preview" aria-hidden="true">
+            <span><QrCode /></span>
+            <p>{issued ? messages.tickets.passPreview : messages.tickets.revoked}</p>
+          </div>
+          {issued ? (
+            <Link className="ticket-wallet-primary-link" to={qrUrl}>
+              <QrCode aria-hidden="true" />{messages.tickets.openQr}
+            </Link>
+          ) : <p className="ticket-wallet-revoked-note">{messages.tickets.revokedNote}</p>}
+          {issued && (
+            <p className="ticket-wallet-pass-note"><Info aria-hidden="true" />{messages.tickets.passNote}</p>
+          )}
+        </aside>
+      </div>
       <Outlet context={wallet} />
     </>
   );
@@ -486,9 +495,24 @@ function DetailValue({ label, value, icon }: { label: string; value: string; ico
   return <div className="ticket-wallet-detail-value"><dt>{icon}{label}</dt><dd>{value}</dd></div>;
 }
 
+/** Ô ngày diễn — "TH 12 / 27", dùng chung cho danh sách, chi tiết và hộp mã QR. */
+function DateTile({ value, locale }: { value: string | null | undefined; locale: 'vi' | 'en' }) {
+  const date = value ? new Date(value) : null;
+  const valid = date && Number.isFinite(date.getTime());
+  const month = valid ? (locale === 'en'
+    ? new Intl.DateTimeFormat('en-US', { month: 'short' }).format(date).toUpperCase()
+    : `TH ${date.getMonth() + 1}`) : '—';
+  return (
+    <span className="ticket-wallet-date-tile" aria-hidden="true">
+      <span>{month}</span>
+      <strong>{valid ? date.getDate() : '–'}</strong>
+    </span>
+  );
+}
+
 export function TicketQrPage() {
   const wallet = useTicketWallet();
-  const { messages } = useAccountLanguage();
+  const { messages, locale } = useAccountLanguage();
   const { ticketId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -592,10 +616,13 @@ export function TicketQrPage() {
     >
       <div className="ticket-wallet-qr-panel">
         <header className="ticket-wallet-qr-heading">
-          <div><p>{messages.tickets.qrEyebrow}</p><h2 id="ticket-qr-title">{messages.tickets.qrTitle}</h2></div>
-          <button className="ticket-wallet-qr-close" type="button" onClick={close} aria-label={messages.common.close}>×</button>
+          <h2 id="ticket-qr-title">{messages.tickets.qrTitle}</h2>
+          <button className="ticket-wallet-qr-close" type="button" onClick={close} aria-label={messages.common.close}><X aria-hidden="true" /></button>
         </header>
-        <p className="ticket-wallet-qr-event">{title}<span>{messages.tickets.ticketNumber(ticket.ordinal)} · {seat}</span></p>
+        <div className="ticket-wallet-qr-event">
+          <DateTile value={ticket.showStartAt} locale={locale} />
+          <p>{title}<span>{messages.tickets.ticketNumber(ticket.ordinal)} · {seat}</span></p>
+        </div>
         {phase === 'loading' && <div className="ticket-wallet-qr-message" role="status"><LoadingState label={messages.tickets.qrLoading} /></div>}
         {phase === 'error' && <div className="ticket-wallet-qr-message" role="alert"><p>{error}</p></div>}
         {phase === 'hidden' && <div className="ticket-wallet-qr-message" role="status"><p>{messages.tickets.qrHidden}</p></div>}
@@ -604,7 +631,7 @@ export function TicketQrPage() {
             <div className="ticket-wallet-qr-code" role="img" aria-label={messages.tickets.qrAlt(title, seat)}>
               <QRCodeCanvas value={qr.token} size={256} marginSize={1} />
             </div>
-            <p className="ticket-wallet-qr-hint">{messages.tickets.qrInstruction}</p>
+            <p className="ticket-wallet-qr-hint"><Sun aria-hidden="true" />{messages.tickets.qrInstruction}</p>
           </>
         )}
         {(phase === 'error' || phase === 'hidden') && ticket.status === 'Issued' && (
@@ -691,6 +718,15 @@ function groupTickets(tickets: TicketView[]) {
 
 function isTicketTab(value: string | null): value is TicketTab {
   return value === 'all' || value === 'upcoming' || value === 'past' || value === 'cancelled';
+}
+
+function formatShowTime(value: string, locale: 'vi' | 'en') {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const language = locale === 'en' ? 'en-US' : 'vi-VN';
+  const weekday = new Intl.DateTimeFormat(language, { weekday: 'long' }).format(date);
+  const time = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(date);
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} · ${time}`;
 }
 
 function formatDateTime(value: string, locale: 'vi' | 'en') {

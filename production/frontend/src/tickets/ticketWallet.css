@@ -1,344 +1,296 @@
+/* Vé của tôi — V5 (ticketing.pen, cụm 14). Cùng panel, tab, nút và ô đếm của Checkout V4 / các màn tài khoản. */
+
 .ticket-wallet {
+  --wallet-panel: #191e1b;
+  --wallet-line: #38423c;
+  --wallet-divider: #343b38;
+  --wallet-soft: #15251d;
+  --wallet-inset: #111415;
+  --wallet-band: #161b18;
+  --wallet-control: #727e79;
+  --wallet-muted: #a9b7ad;
+  --wallet-meta: #c1cac4;
+  --wallet-label: #cbd5ce;
   width: 100%;
   min-width: 0;
-  padding: 20px 0 40px;
   color: var(--tbx-ink);
 }
 
-.ticket-wallet-heading {
-  margin-bottom: 24px;
+.ticket-wallet-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.ticket-wallet-detail-heading > p,
-.ticket-wallet-qr-heading > div > p {
-  margin: 0;
-  color: var(--tbx-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
+.ticket-wallet-heading { margin-bottom: 24px; }
+.ticket-wallet-heading h1 { margin: 0 0 6px; color: var(--tbx-ink); font-size: 32px; font-weight: 700; line-height: 1.2; }
+.ticket-wallet-heading > p:last-child { margin: 0; color: #b1bdb5; font-size: 14px; line-height: 1.55; }
 
-.ticket-wallet-heading h1 {
-  margin: 0 0 8px;
-  color: var(--tbx-ink);
-  font-size: clamp(28px, 3vw, 32px);
-  font-weight: 600;
-  line-height: 1.2;
-}
+.ticket-wallet-content { min-width: 0; }
 
-.ticket-wallet-heading > p:last-child {
-  margin: 0;
-  color: #c4c9ce;
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.ticket-wallet-content {
-  min-width: 0;
-}
-
-.ticket-wallet-tabs {
+/* ---- Thanh lọc: tab + khoảng ngày diễn ---- */
+.ticket-wallet-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 14px;
-  border-bottom: 1px solid var(--tbx-border);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
 }
+
+.ticket-wallet-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .ticket-wallet-tab {
   display: inline-flex;
-  min-height: 46px;
+  min-height: 40px;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 8px;
+  padding: 0 14px;
+  background: var(--wallet-panel);
+  color: var(--wallet-label);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.ticket-wallet-tab:hover { border-color: var(--wallet-control); }
+.ticket-wallet-tab.is-active { border-color: var(--tbx-accent); background: var(--wallet-soft); color: var(--tbx-accent); font-weight: 600; }
+.ticket-wallet-tab-count { color: var(--wallet-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ticket-wallet-tab.is-active .ticket-wallet-tab-count { color: var(--tbx-accent); }
+
+.ticket-wallet-dates {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 8px;
+  padding: 0 6px 0 12px;
+  background: var(--wallet-inset);
+  color: var(--wallet-muted);
+}
+
+.ticket-wallet-dates:focus-within { border-color: var(--wallet-control); }
+.ticket-wallet-dates > svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.ticket-wallet-dates > .ticket-wallet-dates-arrow { width: 14px; height: 14px; color: var(--wallet-control); }
+
+.ticket-wallet-dates input {
+  min-width: 0;
+  width: 128px;
+  height: 36px;
   border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 8px 8px 0 0;
-  padding: 0 12px;
+  border-radius: 6px;
+  padding: 0 4px;
   background: transparent;
-  color: #c4c9ce;
+  color: var(--wallet-label);
+  color-scheme: dark;
   font: inherit;
   font-size: 13px;
-  font-weight: 650;
+}
+
+.ticket-wallet-dates input:focus-visible { outline: 2px solid var(--tbx-focus); outline-offset: 0; }
+
+.ticket-wallet-dates-clear {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wallet-muted);
   cursor: pointer;
-  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
 }
 
-.ticket-wallet-tab:hover {
-  background: rgba(255, 255, 255, .04);
-  color: var(--tbx-ink);
-}
+.ticket-wallet-dates-clear:hover { background: rgba(255, 255, 255, .06); color: var(--tbx-ink); }
+.ticket-wallet-dates-clear svg { width: 16px; height: 16px; }
 
-.ticket-wallet-tab.is-active {
-  border-color: var(--tbx-accent);
-  color: var(--tbx-focus);
-}
-
-.ticket-wallet-tab-count {
-  min-width: 23px;
-  border-radius: 999px;
-  padding: 2px 6px;
-  background: rgba(255, 255, 255, .08);
-  color: inherit;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
+/* ---- Thông báo ---- */
 .ticket-wallet-pending,
 .ticket-wallet-loaded-note {
-  margin: 0 0 14px;
-  border: 1px solid rgba(255, 200, 87, .24);
-  border-radius: 9px;
-  padding: 10px 12px;
-  background: var(--tbx-warning-soft);
-  color: #f9dda0;
-  font-size: 13px;
+  margin: 0 0 16px;
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: #2b2518;
+  color: #ffe0a3;
+  font-size: 14px;
   line-height: 1.5;
 }
 
-.ticket-wallet-loaded-note {
-  margin-top: -4px;
-  border-color: var(--tbx-border);
-  background: rgba(255, 255, 255, .035);
-  color: #b9c0c5;
-}
+.ticket-wallet-loaded-note { background: var(--wallet-soft); color: #bccdc2; }
+.ticket-wallet-pending code { display: block; overflow-wrap: anywhere; margin-top: 6px; color: inherit; font-size: 12px; }
 
-.ticket-wallet-pending code {
-  display: block;
-  overflow-wrap: anywhere;
-  margin-top: 7px;
-  color: inherit;
-  font-size: 12px;
-}
-
-.ticket-wallet-groups {
+/* ---- Ô ngày diễn ---- */
+.ticket-wallet-date-tile {
   display: grid;
-  gap: 14px;
+  width: 60px;
+  height: 64px;
+  flex: 0 0 auto;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--wallet-soft, #15251d);
 }
+
+.ticket-wallet-date-tile span { color: var(--tbx-accent); font-size: 11px; font-weight: 600; }
+.ticket-wallet-date-tile strong { color: var(--tbx-ink); font-size: 22px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* ---- Thẻ suất diễn ---- */
+.ticket-wallet-groups { display: grid; gap: 16px; }
 
 .ticket-wallet-group {
   overflow: hidden;
-  border: 1px solid var(--tbx-border);
+  border: 1px solid var(--wallet-line);
   border-radius: 12px;
-  background: var(--tbx-surface);
+  background: var(--wallet-panel);
 }
 
 .ticket-wallet-group-heading {
   display: flex;
   min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 16px 18px 14px;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 24px;
 }
 
-.ticket-wallet-group-title {
-  min-width: 0;
-}
-
-.ticket-wallet-group-title h2 {
-  overflow-wrap: anywhere;
-  margin: 0;
-  color: var(--tbx-ink);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
-}
+.ticket-wallet-group-title { min-width: 0; flex: 1; }
+.ticket-wallet-group-title h2 { overflow-wrap: anywhere; margin: 0; color: var(--tbx-ink); font-size: 17px; font-weight: 700; line-height: 1.35; }
 
 .ticket-wallet-group-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 16px;
-  margin: 6px 0 0;
-  color: #b9c0c5;
-  font-size: 12px;
+  gap: 6px 20px;
+  margin-top: 8px;
+  color: var(--wallet-meta);
+  font-size: 13px;
   line-height: 1.5;
 }
 
-.ticket-wallet-group-meta span {
-  display: inline-flex;
-  min-width: 0;
-  align-items: flex-start;
-  gap: 6px;
-  overflow-wrap: anywhere;
-}
-
-.ticket-wallet-group-meta svg {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  margin-top: 1px;
-  color: #9aa4aa;
-}
+.ticket-wallet-group-meta span { display: inline-flex; min-width: 0; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.ticket-wallet-group-meta svg { width: 16px; height: 16px; flex: 0 0 auto; margin-top: 2px; color: var(--tbx-accent); }
 
 .ticket-wallet-group-count {
   flex: 0 0 auto;
-  border: 1px solid var(--tbx-border);
   border-radius: 999px;
-  padding: 4px 9px;
-  color: #d0d5d9;
-  font-size: 11px;
+  padding: 4px 10px;
+  background: #25362c;
+  color: #bed0c5;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.ticket-wallet-orders {
-  border-top: 1px solid var(--tbx-border);
-}
+.ticket-wallet-order { border-top: 1px solid var(--wallet-divider); }
 
-.ticket-wallet-order + .ticket-wallet-order {
-  border-top: 1px solid var(--tbx-border);
-}
-
-.ticket-wallet-order-summary {
+.ticket-wallet-order-bar {
   display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 18px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.ticket-wallet-order-summary::-webkit-details-marker {
-  display: none;
-}
-
-.ticket-wallet-order-summary::before {
-  width: 0;
-  height: 0;
-  flex: 0 0 auto;
-  border-top: 5px solid transparent;
-  border-bottom: 5px solid transparent;
-  border-left: 6px solid var(--tbx-accent);
-  content: '';
-  transition: transform 160ms ease;
-}
-
-.ticket-wallet-order[open] > .ticket-wallet-order-summary::before {
-  transform: rotate(90deg);
-}
-
-.ticket-wallet-order-summary:focus-visible {
-  outline: 3px solid var(--tbx-focus);
-  outline-offset: -3px;
-}
-
-.ticket-wallet-order-label {
-  display: inline-flex;
-  min-width: 0;
   align-items: center;
   gap: 8px;
-  margin-right: auto;
-}
-
-.ticket-wallet-order-label strong {
-  color: var(--tbx-ink);
-  font-size: 13px;
-}
-
-.ticket-wallet-ticket-list {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: 10px 24px;
+  background: var(--wallet-band);
+  color: var(--wallet-muted);
+  font-size: 12px;
 }
+
+.ticket-wallet-order-bar svg { width: 14px; height: 14px; flex: 0 0 auto; }
+
+.ticket-wallet-ticket-list { margin: 0; padding: 0; list-style: none; }
 
 .ticket-wallet-row {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  border-top: 1px solid var(--tbx-border);
-  padding: 12px 18px;
+  gap: 14px;
+  border-top: 1px solid var(--wallet-divider);
+  padding: 14px 24px;
 }
 
-.ticket-wallet-row-main {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
-}
-
-.ticket-wallet-row-title,
-.ticket-wallet-row-seat {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-}
-
-.ticket-wallet-row-title > svg,
-.ticket-wallet-row-seat > svg {
-  width: 16px;
-  height: 16px;
+.ticket-wallet-row-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
   flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--wallet-soft);
   color: var(--tbx-accent);
 }
 
-.ticket-wallet-row-title strong {
-  color: var(--tbx-ink);
-  font-size: 13px;
-  font-weight: 600;
-}
+.ticket-wallet-row-icon svg { width: 20px; height: 20px; }
+.ticket-wallet-row.is-revoked .ticket-wallet-row-icon { background: #2e1a1a; color: #ff9999; }
 
-.ticket-wallet-row-seat {
-  color: #c4c9ce;
-  font-size: 13px;
-}
+.ticket-wallet-row-main { display: grid; min-width: 0; flex: 1; gap: 4px; }
+.ticket-wallet-row-title { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.ticket-wallet-row-title strong { color: var(--tbx-ink); font-size: 15px; font-weight: 600; }
+.ticket-wallet-row-seat { display: inline-flex; min-width: 0; align-items: center; gap: 6px; color: var(--wallet-muted); font-size: 13px; }
+.ticket-wallet-row-seat svg { width: 14px; height: 14px; flex: 0 0 auto; }
 
 .ticket-wallet-status {
-  border: 1px solid rgba(0, 230, 118, .24);
   border-radius: 999px;
-  padding: 3px 8px;
-  background: rgba(0, 230, 118, .09);
-  color: #72e9a8;
-  font-size: 11px;
-  font-weight: 650;
+  padding: 4px 10px;
+  background: var(--wallet-soft, #15251d);
+  color: var(--tbx-accent);
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.ticket-wallet-status.is-revoked {
-  border-color: rgba(255, 115, 115, .25);
-  background: rgba(255, 115, 115, .1);
-  color: #ff9999;
-}
+.ticket-wallet-status.is-revoked { background: #2e1a1a; color: #ff9999; }
 
-.ticket-wallet-row-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-}
+.ticket-wallet-row-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 
+/* ---- Nút ---- */
 .ticket-wallet-row-actions a,
 .ticket-wallet-id-row button,
-.ticket-wallet-back {
+.ticket-wallet-load-more,
+.ticket-wallet-secondary-button,
+.ticket-wallet-primary-link {
   display: inline-flex;
   min-height: 40px;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  border: 1px solid var(--tbx-border);
+  gap: 8px;
+  border: 1px solid var(--wallet-control, #727e79);
   border-radius: 8px;
-  padding: 0 11px;
+  padding: 0 16px;
   background: transparent;
-  color: #e4e7e9;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  text-decoration: none;
+  color: var(--tbx-ink);
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .ticket-wallet-row-actions a:hover,
 .ticket-wallet-id-row button:hover,
-.ticket-wallet-back:hover {
-  border-color: rgba(0, 230, 118, .3);
-  background: rgba(0, 230, 118, .08);
-  color: var(--tbx-focus);
-}
+.ticket-wallet-load-more:hover,
+.ticket-wallet-secondary-button:hover { border-color: var(--tbx-accent); background: rgba(0, 230, 118, .06); }
+
+.ticket-wallet-row-actions .ticket-wallet-qr-link,
+.ticket-wallet-primary-link { border-color: var(--tbx-accent); background: var(--tbx-accent); color: var(--tbx-on-accent); }
+
+.ticket-wallet-row-actions .ticket-wallet-qr-link:hover,
+.ticket-wallet-primary-link:hover { border-color: var(--tbx-accent-600); background: var(--tbx-accent-600); }
+
+.ticket-wallet-row-actions svg,
+.ticket-wallet-id-row button svg,
+.ticket-wallet-primary-link svg { width: 18px; height: 18px; flex: 0 0 auto; }
+
+.ticket-wallet-load-more,
+.ticket-wallet-secondary-button { display: flex; min-height: 44px; margin: 16px auto 0; }
+.ticket-wallet-load-more:disabled { cursor: wait; opacity: .7; }
+.ticket-wallet-load-error { color: #ff9999; font-size: 13px; }
 
 .ticket-wallet-row-actions a:focus-visible,
 .ticket-wallet-tab:focus-visible,
@@ -347,176 +299,90 @@
 .ticket-wallet-load-more:focus-visible,
 .ticket-wallet-primary-link:focus-visible,
 .ticket-wallet-secondary-button:focus-visible,
+.ticket-wallet-dates-clear:focus-visible,
 .ticket-wallet-qr-close:focus-visible {
-  outline: 3px solid var(--tbx-focus);
+  outline: 2px solid var(--tbx-focus);
   outline-offset: 2px;
 }
 
-.ticket-wallet-row-actions .ticket-wallet-qr-link {
-  border-color: rgba(0, 230, 118, .2);
-  background: var(--tbx-accent-soft);
-  color: var(--tbx-focus);
-}
-
-.ticket-wallet-qr-link svg,
-.ticket-wallet-primary-link svg,
-.ticket-wallet-back svg,
-.ticket-wallet-id-row button svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-}
-
-.ticket-wallet-load-more,
-.ticket-wallet-secondary-button {
-  display: flex;
-  min-height: 46px;
-  align-items: center;
-  justify-content: center;
-  margin: 16px auto 0;
-  border: 1px solid var(--tbx-border);
-  border-radius: 9px;
-  padding: 0 18px;
-  background: var(--tbx-surface);
-  color: var(--tbx-ink);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.ticket-wallet-load-more:disabled {
-  cursor: wait;
-  opacity: .7;
-}
-
-.ticket-wallet-load-error {
-  color: #ff9999;
-  font-size: 13px;
-}
-
+/* ---- Trống ---- */
 .ticket-wallet-empty-wrap,
 .ticket-wallet-empty-tab {
-  border: 1px solid var(--tbx-border);
+  border: 1px solid var(--wallet-line);
   border-radius: 12px;
-  padding: 20px;
-  background: var(--tbx-surface);
+  padding: 32px 24px;
+  background: var(--wallet-panel);
   text-align: center;
 }
 
-.ticket-wallet-empty-tab p {
-  margin: 0 0 10px;
-  color: #c4c9ce;
-  font-size: 14px;
-}
+.ticket-wallet-empty-tab p { margin: 0 0 10px; color: var(--wallet-meta); font-size: 14px; }
+.ticket-wallet-empty-tab a { color: var(--tbx-accent); font-size: 14px; font-weight: 600; }
+.ticket-wallet-empty-wrap .ticket-wallet-primary-link { min-height: 44px; margin-top: 14px; }
 
-.ticket-wallet-empty-tab a {
-  color: var(--tbx-focus);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.ticket-wallet-primary-link {
+/* ---- Chi tiết vé ---- */
+.ticket-wallet-back {
   display: inline-flex;
-  min-height: 46px;
+  min-height: 32px;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  margin-top: 14px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  padding: 0 16px;
-  background: var(--tbx-accent);
-  color: var(--tbx-on-accent);
+  margin: -8px 0 12px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 4px 0 0;
+  background: transparent;
+  color: #b4c0b8;
+  cursor: pointer;
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
 }
 
-.ticket-wallet-primary-link:hover {
-  background: var(--tbx-accent-600);
-}
+.ticket-wallet-back:hover { color: var(--tbx-ink); }
+.ticket-wallet-back svg { width: 18px; height: 18px; }
 
 .ticket-wallet-detail {
-  border: 1px solid var(--tbx-border);
-  border-radius: 12px;
-  padding: 18px;
-  background: var(--tbx-surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: 16px;
 }
 
-.ticket-wallet-back {
-  margin-bottom: 18px;
+.ticket-wallet-detail-card,
+.ticket-wallet-pass {
+  border: 1px solid var(--wallet-line);
+  border-radius: 12px;
+  background: var(--wallet-panel);
 }
+
+.ticket-wallet-detail-card { overflow: hidden; }
 
 .ticket-wallet-detail-heading {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 18px;
-}
-
-.ticket-wallet-detail-heading > p {
-  width: 100%;
-}
-
-.ticket-wallet-detail-heading h2 {
   min-width: 0;
-  flex: 1 1 250px;
-  overflow-wrap: anywhere;
-  margin: 0;
-  color: var(--tbx-ink);
-  font-size: 20px;
-  line-height: 1.35;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 28px;
+  border-bottom: 1px solid var(--wallet-divider);
 }
 
-.ticket-wallet-detail-number {
-  color: #c4c9ce;
-  font-size: 12px;
-  font-weight: 650;
-}
+.ticket-wallet-detail-heading > div { min-width: 0; }
+.ticket-wallet-detail-heading h2 { overflow-wrap: anywhere; margin: 0; color: var(--tbx-ink); font-size: 21px; font-weight: 600; line-height: 1.3; }
+.ticket-wallet-detail-heading p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+.ticket-wallet-detail-number { color: var(--wallet-label); font-size: 14px; font-weight: 500; }
 
-.ticket-wallet-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  margin: 0;
-  border: 1px solid var(--tbx-border);
-  border-radius: 9px;
-  background: var(--tbx-border);
-}
+.ticket-wallet-detail-grid { display: grid; margin: 0; padding: 8px 28px; }
 
 .ticket-wallet-detail-value {
-  min-width: 0;
-  padding: 12px;
-  background: var(--tbx-surface);
-}
-
-.ticket-wallet-detail-value dt {
   display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 7px;
-  color: #aeb7bc;
-  font-size: 12px;
+  gap: 12px;
+  padding: 14px 0;
 }
 
-.ticket-wallet-detail-value dt svg {
-  width: 15px;
-  height: 15px;
-  color: var(--tbx-accent);
-}
-
-.ticket-wallet-detail-value dd {
-  overflow-wrap: anywhere;
-  margin: 7px 0 0;
-  color: var(--tbx-ink);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.5;
-}
+.ticket-wallet-detail-value + .ticket-wallet-detail-value { border-top: 1px solid var(--wallet-divider); }
+.ticket-wallet-detail-value dt { display: inline-flex; min-width: 0; flex: 1; align-items: center; gap: 12px; color: var(--wallet-muted); font-size: 13px; }
+.ticket-wallet-detail-value dt svg { width: 18px; height: 18px; flex: 0 0 auto; color: var(--tbx-accent); }
+.ticket-wallet-detail-value dd { overflow-wrap: anywhere; margin: 0; color: var(--tbx-ink); font-size: 14px; font-weight: 600; text-align: right; }
 
 .ticket-wallet-id-row {
   display: flex;
@@ -524,280 +390,160 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 14px;
-  border: 1px solid var(--tbx-border);
-  border-radius: 9px;
-  padding: 10px 12px;
+  border-top: 1px solid var(--wallet-divider);
+  padding: 16px 28px 24px;
 }
 
-.ticket-wallet-id-row > div {
+.ticket-wallet-id-row > div { display: grid; min-width: 0; gap: 4px; }
+.ticket-wallet-id-row > div span { color: var(--wallet-muted); font-size: 13px; }
+.ticket-wallet-id-row code { overflow-wrap: anywhere; color: var(--tbx-ink); font-family: var(--tbx-font-mono); font-size: 15px; font-weight: 600; }
+
+.ticket-wallet-pass { display: grid; gap: 18px; padding: 24px; }
+.ticket-wallet-pass h2 { margin: 0; color: var(--tbx-ink); font-size: 21px; font-weight: 600; line-height: 1.3; }
+
+.ticket-wallet-pass-preview {
   display: grid;
-  min-width: 0;
-  gap: 5px;
+  min-height: 200px;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  border: 1px solid var(--wallet-line);
+  border-radius: 12px;
+  background: var(--wallet-inset);
 }
 
-.ticket-wallet-id-row > div span {
-  color: #aeb7bc;
-  font-size: 11px;
-}
+.ticket-wallet-pass-preview span { display: grid; width: 72px; height: 72px; place-items: center; border-radius: 12px; background: var(--wallet-soft); color: var(--tbx-accent); }
+.ticket-wallet-pass-preview span svg { width: 36px; height: 36px; }
+.ticket-wallet-pass-preview p { margin: 0; color: var(--wallet-muted); font-size: 13px; }
 
-.ticket-wallet-id-row code {
-  overflow-wrap: anywhere;
-  color: var(--tbx-ink);
-  font-size: 12px;
-}
+.ticket-wallet-pass .ticket-wallet-primary-link { width: 100%; min-height: 52px; font-size: 15px; }
 
-.ticket-wallet-revoked-note {
-  margin: 15px 0 0;
-  color: #ff9999;
-  font-size: 13px;
-}
-
-.ticket-wallet-qr-dialog {
-  width: min(440px, calc(100% - 28px));
-  max-width: 440px;
-  max-height: min(92dvh, 760px);
-  overflow: auto;
-  border: 1px solid rgba(255, 255, 255, .14);
-  border-radius: 16px;
-  padding: 0;
-  background: #171a1c;
-  color: var(--tbx-ink);
-  box-shadow: var(--tbx-shadow-lg);
-}
-
-.ticket-wallet-qr-dialog::backdrop {
-  background: rgba(0, 0, 0, .72);
-  backdrop-filter: blur(3px);
-}
-
-.ticket-wallet-qr-panel {
-  padding: 20px;
-}
-
-.ticket-wallet-qr-heading {
+.ticket-wallet-pass-note {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.ticket-wallet-qr-heading h2 {
-  margin: 6px 0 0;
-  font-size: 21px;
-  line-height: 1.3;
-}
-
-.ticket-wallet-qr-close {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid var(--tbx-border);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--tbx-ink);
-  font: inherit;
-  font-size: 24px;
-  cursor: pointer;
-}
-
-.ticket-wallet-qr-event {
-  display: grid;
-  gap: 4px;
-  margin: 16px 0;
-  color: var(--tbx-ink);
-  font-size: 14px;
-  font-weight: 600;
+  gap: 10px;
+  margin: 0;
+  border-radius: 8px;
+  padding: 14px;
+  background: var(--wallet-soft);
+  color: #bccdc2;
+  font-size: 13px;
   line-height: 1.5;
 }
 
-.ticket-wallet-qr-event span {
-  color: #aeb7bc;
-  font-size: 12px;
-  font-weight: 500;
+.ticket-wallet-pass-note svg { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; color: var(--tbx-accent); }
+.ticket-wallet-revoked-note { margin: 0; border-radius: 8px; padding: 14px; background: #2e1a1a; color: #ff9999; font-size: 13px; line-height: 1.5; }
+
+/* ---- Hộp mã QR ---- */
+.ticket-wallet-qr-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-width: 440px;
+  max-height: min(94dvh, 780px);
+  overflow: auto;
+  border: 1px solid #38423c;
+  border-radius: 12px;
+  padding: 0;
+  background: #191e1b;
+  color: var(--tbx-ink);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .58);
 }
 
-.ticket-wallet-qr-code {
+.ticket-wallet-qr-dialog::backdrop { background: rgba(0, 0, 0, .72); }
+
+.ticket-wallet-qr-panel { display: grid; gap: 18px; padding: 24px; }
+
+.ticket-wallet-qr-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ticket-wallet-qr-heading h2 { margin: 0; color: var(--tbx-ink); font-size: 21px; font-weight: 600; line-height: 1.3; }
+
+.ticket-wallet-qr-close {
   display: grid;
-  width: fit-content;
-  max-width: 100%;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
   place-items: center;
-  margin: 0 auto;
-  border-radius: 10px;
-  padding: 12px;
-  background: #fff;
+  border: 1px solid #38423c;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tbx-ink);
+  cursor: pointer;
 }
 
-.ticket-wallet-qr-code canvas {
-  display: block;
-  width: min(256px, calc(100vw - 96px));
-  height: auto;
+.ticket-wallet-qr-close:hover { background: rgba(255, 255, 255, .06); }
+.ticket-wallet-qr-close svg { width: 18px; height: 18px; }
+
+.ticket-wallet-qr-event {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #111415;
 }
 
-.ticket-wallet-qr-hint,
-.ticket-wallet-qr-message {
-  margin: 14px 0 0;
-  color: #c4c9ce;
-  font-size: 13px;
-  line-height: 1.55;
-  text-align: center;
-}
+.ticket-wallet-qr-event .ticket-wallet-date-tile { width: 44px; height: 48px; }
+.ticket-wallet-qr-event .ticket-wallet-date-tile strong { font-size: 18px; }
+.ticket-wallet-qr-event p { display: grid; min-width: 0; gap: 2px; margin: 0; color: var(--tbx-ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.ticket-wallet-qr-event p span { color: #a9b7ad; font-size: 13px; font-weight: 400; }
 
-.ticket-wallet-qr-message p {
+.ticket-wallet-qr-code { display: grid; width: fit-content; place-items: center; margin: 0 auto; border-radius: 12px; padding: 12px; background: #fff; }
+.ticket-wallet-qr-code canvas { display: block; width: min(248px, 64vw) !important; height: auto !important; }
+
+.ticket-wallet-qr-message { display: grid; min-height: 200px; place-items: center; border-radius: 12px; padding: 20px; background: #111415; text-align: center; }
+.ticket-wallet-qr-message p { margin: 0; color: #cbd5ce; font-size: 14px; line-height: 1.5; }
+
+.ticket-wallet-qr-hint {
+  display: flex;
+  gap: 10px;
   margin: 0;
+  border-radius: 8px;
+  padding: 14px;
+  background: #15251d;
+  color: #bccdc2;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
-/* ---- V5: cùng panel, tab và nút với Checkout V4 / các màn tài khoản ---- */
-.ticket-wallet { padding: 0; }
-.ticket-wallet-heading h1 { margin-bottom: 6px; font-size: 32px; font-weight: 700; }
-.ticket-wallet-heading > p:last-child { color: #b1bdb5; }
-.ticket-wallet-tabs { margin: 0 0 16px; border-bottom: 0; }
-.ticket-wallet-tab { min-height: 40px; gap: 8px; border: 1px solid #38423c; border-radius: 8px; padding: 0 14px; background: #191e1b; color: #cbd5ce; font-size: 14px; font-weight: 500; }
-.ticket-wallet-tab:hover { border-color: #727e79; background: #191e1b; }
-.ticket-wallet-tab.is-active { border-color: var(--tbx-accent); background: #15251d; color: var(--tbx-accent); font-weight: 600; }
-.ticket-wallet-tab-count { min-width: 0; padding: 0; background: transparent; color: #a9b7ad; font-size: 12px; font-weight: 600; }
-.ticket-wallet-tab.is-active .ticket-wallet-tab-count { color: var(--tbx-accent); }
-.ticket-wallet-groups { gap: 16px; }
-.ticket-wallet-group { border-color: #38423c; background: #191e1b; }
-.ticket-wallet-group-heading { padding: 20px 24px; }
-.ticket-wallet-group-title h2 { font-size: 17px; font-weight: 700; }
-.ticket-wallet-group-meta { gap: 6px 20px; margin-top: 8px; color: #c1cac4; font-size: 13px; }
-.ticket-wallet-group-meta svg { width: 16px; height: 16px; margin-top: 2px; color: var(--tbx-accent); }
-.ticket-wallet-group-count { border: 0; padding: 4px 10px; background: #25362c; color: #bed0c5; font-size: 12px; font-weight: 600; }
-.ticket-wallet-orders,
-.ticket-wallet-order + .ticket-wallet-order,
-.ticket-wallet-row { border-color: #343b38; }
-.ticket-wallet-order-summary { padding: 8px 24px; }
-.ticket-wallet-row { padding: 14px 24px; }
-.ticket-wallet-row-title strong { font-size: 14px; }
-.ticket-wallet-row-seat { color: #a9b7ad; }
-.ticket-wallet-status { border: 0; padding: 4px 10px; background: #15251d; color: var(--tbx-accent); font-size: 12px; font-weight: 600; }
-.ticket-wallet-status.is-revoked { border: 0; background: #2e1a1a; color: #ff9999; }
-.ticket-wallet-row-actions a { min-height: 40px; border-color: #727e79; padding: 0 16px; color: var(--tbx-ink); font-size: 14px; font-weight: 600; }
-.ticket-wallet-row-actions a:hover { border-color: var(--tbx-accent); background: rgba(0, 230, 118, .06); color: var(--tbx-ink); }
-.ticket-wallet-row-actions .ticket-wallet-qr-link { border-color: var(--tbx-accent); background: var(--tbx-accent); color: var(--tbx-on-accent); }
-.ticket-wallet-row-actions .ticket-wallet-qr-link:hover { border-color: var(--tbx-accent-600); background: var(--tbx-accent-600); color: var(--tbx-on-accent); }
+.ticket-wallet-qr-hint svg { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; color: var(--tbx-accent); }
+.ticket-wallet-qr-panel > .ticket-wallet-primary-link { width: 100%; min-height: 48px; }
 
-@media (max-width: 600px) {
-  .account-settings-shell--tickets .account-settings-nav {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    overflow: visible;
-  }
+/* ---- Responsive ---- */
+@media (max-width: 1180px) {
+  .ticket-wallet-detail { grid-template-columns: minmax(0, 1fr); }
+}
 
-  .account-settings-shell--tickets .account-settings-nav-link {
-    min-width: 0;
-    justify-content: center;
-    white-space: normal;
-  }
-
-  .ticket-wallet {
-    padding-top: 12px;
-  }
-
-  .ticket-wallet-heading {
-    margin-bottom: 17px;
-  }
-
-  .ticket-wallet-tabs {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    border: 0;
-  }
-
-  .ticket-wallet-tab {
-    justify-content: space-between;
-    border: 1px solid var(--tbx-border);
-    border-radius: 8px;
-    padding: 0 10px;
-  }
-
-  .ticket-wallet-tab.is-active {
-    border-color: rgba(0, 230, 118, .35);
-    background: var(--tbx-accent-soft);
-  }
-
-  .ticket-wallet-group-heading {
-    gap: 8px;
-    padding: 14px 13px 12px;
-  }
-
-  .ticket-wallet-group-title h2 {
-    font-size: 15px;
-  }
-
-  .ticket-wallet-group-count {
-    padding: 3px 7px;
-    font-size: 10px;
-  }
-
-  .ticket-wallet-order-summary {
-    padding-right: 13px;
-    padding-left: 13px;
-  }
-
-  .ticket-wallet-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px 13px;
-  }
-
-  .ticket-wallet-row-main {
-    width: 100%;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .ticket-wallet-row-title,
-  .ticket-wallet-row-seat {
-    gap: 6px;
-    font-size: 12px;
-  }
-
-  .ticket-wallet-row-actions {
-    width: 100%;
-  }
-
-  .ticket-wallet-row-actions a {
-    min-height: 44px;
-    flex: 1 1 0;
-  }
-
-  .ticket-wallet-detail {
-    padding: 14px;
-  }
-
-  .ticket-wallet-detail-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ticket-wallet-id-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .ticket-wallet-id-row button {
-    width: 100%;
-    min-height: 44px;
-  }
-
-  .ticket-wallet-qr-panel {
-    padding: 16px;
-  }
+@media (max-width: 720px) {
+  .ticket-wallet-heading { margin-bottom: 16px; }
+  .ticket-wallet-heading h1 { font-size: 26px; }
+  .ticket-wallet-toolbar { align-items: stretch; flex-direction: column; }
+  .ticket-wallet-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .ticket-wallet-tabs::-webkit-scrollbar { display: none; }
+  .ticket-wallet-tab { flex: 0 0 auto; min-height: 36px; padding: 0 12px; font-size: 13px; }
+  .ticket-wallet-dates { width: 100%; }
+  .ticket-wallet-dates input { flex: 1; width: auto; }
+  .ticket-wallet-group-heading { align-items: flex-start; gap: 14px; padding: 18px; }
+  .ticket-wallet-date-tile { width: 56px; height: 60px; }
+  .ticket-wallet-date-tile strong { font-size: 20px; }
+  .ticket-wallet-group-title h2 { font-size: 16px; }
+  .ticket-wallet-group-meta { flex-direction: column; gap: 6px; }
+  .ticket-wallet-group-count { display: none; }
+  .ticket-wallet-order-bar { padding: 10px 18px; }
+  .ticket-wallet-row { flex-wrap: wrap; gap: 12px; padding: 14px 18px; }
+  .ticket-wallet-row-actions { width: 100%; }
+  .ticket-wallet-row-actions a { flex: 1 1 0; min-height: 44px; }
+  .ticket-wallet-detail-heading { padding: 18px; }
+  .ticket-wallet-detail-heading h2 { font-size: 18px; }
+  .ticket-wallet-detail-grid { padding: 4px 18px; }
+  .ticket-wallet-id-row { padding: 16px 18px 18px; }
+  .ticket-wallet-pass { padding: 18px; }
+  .ticket-wallet-pass-preview { min-height: 160px; }
+  .ticket-wallet-qr-panel { padding: 18px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ticket-wallet-tab,
   .ticket-wallet-row-actions a,
   .ticket-wallet-id-row button,
-  .ticket-wallet-back,
-  .ticket-wallet-order-summary::before {
-    scroll-behavior: auto;
-    transition: none;
-  }
+  .ticket-wallet-primary-link,
+  .ticket-wallet-load-more,
+  .ticket-wallet-secondary-button { transition: none; }
 }
