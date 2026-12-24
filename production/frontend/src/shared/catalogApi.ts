@@ -568,11 +568,19 @@ export const catalogApi = {
   },
 
   /** Organizer: hủy event; server kiểm tra ownership và trạng thái. */
-  cancelEvent(id: string, reason: string): Promise<CatalogEventDto> {
+  /**
+   * Hủy sự kiện. `expectedUpdatedAt` = `version` từ cancel-preview: server trả 409 nếu sự kiện đã
+   * đổi sau khi người dùng xem số liệu. `notifyBuyers: false` chỉ bỏ thư báo hủy, hoàn tiền vẫn chạy.
+   */
+  cancelEvent(
+    id: string,
+    reason: string,
+    options: { notifyBuyers?: boolean; expectedUpdatedAt?: string } = {},
+  ): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/cancel`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, ...options }),
     });
   },
 

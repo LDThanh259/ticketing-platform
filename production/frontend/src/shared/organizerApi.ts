@@ -112,6 +112,21 @@ export interface OrganizerPortfolioEvent {
   capacity?: number;
 }
 
+/** GET /mine/{eventId}/cancel-preview — tác động của việc hủy, đúng tập mà luồng hoàn tiền xử lý. */
+export interface OrganizerCancelPreview {
+  eventId: string;
+  status: EventStatusNumber;
+  canCancel: boolean;
+  /** UpdatedAt hiện tại; gửi lại khi hủy để chống hủy trên số liệu cũ. */
+  version: string;
+  paidOrders: number;
+  ticketsIssued: number;
+  pendingPaymentOrders: number;
+  refundTotalMinor: number;
+  currency: string;
+  refundablePayments: number;
+}
+
 export interface OrganizerPortfolioOverview {
   eventCount: number;
   publishedEventCount: number;
@@ -384,6 +399,11 @@ export const organizerApi = {
   getEventMetrics(eventIds: string[], signal?: AbortSignal): Promise<OrganizerPortfolioEvent[]> {
     if (eventIds.length === 0) return Promise.resolve([]);
     return scoped<OrganizerPortfolioEvent[]>(`${BASE}/metrics${queryString({ ids: eventIds.join(',') })}`, signal);
+  },
+
+  /** Số đơn đã trả, vé đã phát hành và tổng tiền sẽ hoàn nếu hủy sự kiện. */
+  getCancelPreview(eventId: string, signal?: AbortSignal): Promise<OrganizerCancelPreview> {
+    return scoped<OrganizerCancelPreview>(`${BASE}/${encodeURIComponent(eventId)}/cancel-preview`, signal);
   },
 
   /** All issued tickets across the organizer's events, filtered and paged by the server. */

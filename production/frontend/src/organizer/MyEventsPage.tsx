@@ -25,12 +25,14 @@ import { objectApi } from '../shared/objectApi';
 import { useToast } from '../components/ui/Toast';
 import { Dialog, DialogContent } from '../components/arc/dialog/dialog';
 import { Textarea } from '../components/arc/textarea/textarea';
+import { Checkbox } from '../components/arc/checkbox/checkbox';
+import { ApiError } from '../shared/apiTypes';
 import type { BadgeTone } from '../components/arc/badge/badge';
 import { WorkspacePagination } from './EventWorkspace';
 import { OcButton, PageHeader, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
 import { organizerApi } from '../shared/organizerApi';
-import type { OrganizerPortfolioEvent } from '../shared/organizerApi';
-import { formatCompactAmount, fromMinor } from '../shared/money';
+import type { OrganizerCancelPreview, OrganizerPortfolioEvent } from '../shared/organizerApi';
+import { formatCompactAmount, formatMinor, fromMinor } from '../shared/money';
 
 // ============================================================
 // Types
@@ -234,27 +236,103 @@ function EventRow({
   );
 }
 
-/** Hủy sự kiện: bắt buộc nhập lý do, lý do được gửi lên server và ghi vào nhật ký. */
-function CancelEventDialog({ event, onClose, onConfirm }: { event: OrganizerEventDisplay | null; onClose: () => void; onConfirm: (event: OrganizerEventDisplay, reason: string) => Promise<void> }) {
+export interface CancelEventOptions {
+  notifyBuyers: boolean;
+  expectedUpdatedAt?: string;
+}
+
+/**
+ * Hủy sự kiện có xem trước: tải số đơn đã trả, vé đã phát hành và tổng tiền sẽ hoàn từ server
+ * trước khi cho bấm hủy. Gửi kèm `version` của số liệu đó; nếu sự kiện đổi trong lúc người dùng
+ * đọc (409), số liệu được tải lại thay vì hủy trên thông tin cũ.
+ */
+function CancelEventDialog({ event, onClose, onConfirm }: {
+  event: OrganizerEventDisplay | null;
+  onClose: () => void;
+  onConfirm: (event: OrganizerEventDisplay, reason: string, options: CancelEventOptions) => Promise<'done' | 'stale' | 'failed'>;
+}) {
   const [reason, setReason] = useState('');
+  const [notifyBuyers, setNotifyBuyers] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<OrganizerCancelPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [staleNotice, setStaleNotice] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const trimmed = reason.trim();
+  const eventId = event?.id;
+
+  useEffect(() => {
+    if (!eventId) return;
+    const controller = new AbortController();
+    setPreview(null);
+    setPreviewError(null);
+    organizerApi.getCancelPreview(eventId, controller.signal)
+      .then(setPreview)
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setPreviewError(err instanceof Error ? err.message : 'Không tải được số liệu trước khi hủy.');
+      });
+    return () => controller.abort();
+  }, [eventId, reloadKey]);
+
+  const reset = () => { setReason(''); setNotifyBuyers(true); setStaleNotice(false); };
+  const close = () => { if (busy) return; reset(); onClose(); };
+  const locale = preview?.currency === 'VND' ? 'vi-VN' : 'en-US';
+  const ready = preview !== null && preview.canCancel;
+
   return (
-    <Dialog open={event !== null} onOpenChange={(open) => { if (!open && !busy) { setReason(''); onClose(); } }}>
+    <Dialog open={event !== null} onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent title="Hủy sự kiện?" description={event ? `“${event.title}” sẽ ngừng bán ngay. Thao tác này không hoàn tác được.` : undefined}>
         <form
           className="mt-4 space-y-4"
           onSubmit={async (formEvent) => {
             formEvent.preventDefault();
-            if (!event || trimmed.length < 5) return;
+            if (!event || !ready || trimmed.length < 5) return;
             setBusy(true);
-            try { await onConfirm(event, trimmed); setReason(''); } finally { setBusy(false); }
+            try {
+              const result = await onConfirm(event, trimmed, { notifyBuyers, expectedUpdatedAt: preview.version });
+              if (result === 'done') reset();
+              if (result === 'stale') { setStaleNotice(true); setReloadKey((key) => key + 1); }
+            } finally { setBusy(false); }
           }}
         >
-          <Textarea label="Lý do hủy" description="Lưu vào nhật ký sự kiện. Tối thiểu 5 ký tự." value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} required />
+          <section aria-label="Tác động khi hủy" className="rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] p-3">
+            {previewError ? (
+              <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--tbx-danger)]">
+                <span>{previewError}</span>
+                <OcButton type="button" size="sm" variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>Thử lại</OcButton>
+              </div>
+            ) : !preview ? (
+              <p className="text-[13px] text-[var(--tbx-muted)]">Đang tính số đơn và tiền hoàn…</p>
+            ) : (
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
+                <dt className="text-[var(--tbx-muted)]">Đơn đã thanh toán</dt>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{preview.paidOrders.toLocaleString('vi-VN')}</dd>
+                <dt className="text-[var(--tbx-muted)]">Vé đã phát hành</dt>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{preview.ticketsIssued.toLocaleString('vi-VN')}</dd>
+                <dt className="text-[var(--tbx-muted)]">Tiền sẽ hoàn cho người mua</dt>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{formatMinor(preview.refundTotalMinor, preview.currency, locale)}</dd>
+                {preview.pendingPaymentOrders > 0 && (
+                  <p className="col-span-2 text-xs text-[var(--tbx-text-secondary)]">
+                    {preview.pendingPaymentOrders.toLocaleString('vi-VN')} đơn đang chờ thanh toán; nếu khách vẫn trả sau khi hủy, khoản đó được hoàn tự động.
+                  </p>
+                )}
+              </dl>
+            )}
+            {preview && !preview.canCancel && <p className="mt-2 text-[13px] text-[var(--tbx-danger)]">Sự kiện ở trạng thái này không hủy được nữa.</p>}
+          </section>
+          {staleNotice && (
+            <p role="status" className="text-[13px] text-[var(--tbx-warning)]">Sự kiện vừa thay đổi. Số liệu đã được tải lại, hãy kiểm tra rồi xác nhận lần nữa.</p>
+          )}
+          <Textarea label="Lý do hủy" description="Gửi trong thư cho người mua và lưu vào nhật ký. Tối thiểu 5 ký tự." value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={1000} required />
+          <Checkbox
+            label="Gửi email báo hủy cho người mua"
+            description="Bỏ chọn nếu bạn tự thông báo. Hoàn tiền vẫn chạy dù không gửi thư."
+            checked={notifyBuyers}
+            onCheckedChange={(value) => setNotifyBuyers(value === true)}
+          />
           <div className="flex justify-end gap-2">
-            <OcButton type="button" variant="ghost" onClick={() => { setReason(''); onClose(); }} disabled={busy}>Giữ sự kiện</OcButton>
-            <OcButton type="submit" variant="danger" loading={busy} disabled={trimmed.length < 5}>Hủy sự kiện</OcButton>
+            <OcButton type="button" variant="ghost" onClick={close} disabled={busy}>Giữ sự kiện</OcButton>
+            <OcButton type="submit" variant="danger" loading={busy} disabled={!ready || trimmed.length < 5}>Hủy sự kiện</OcButton>
           </div>
         </form>
       </DialogContent>
@@ -372,15 +450,20 @@ export default function MyEventsPage({
     }
   };
 
-  const cancelEvent = async (event: OrganizerEventDisplay, reason: string) => {
-    if (!canCancel) return;
+  const cancelEvent = async (event: OrganizerEventDisplay, reason: string, options: CancelEventOptions) => {
+    if (!canCancel) return 'failed' as const;
     try {
-      await catalogApi.cancelEvent(event.id, reason);
+      await catalogApi.cancelEvent(event.id, reason, options);
       setCancelTarget(null);
       await reload();
-      toast.success('Đã hủy sự kiện và đồng bộ trạng thái từ máy chủ.');
+      toast.success(options.notifyBuyers
+        ? 'Đã hủy sự kiện. Người mua sẽ nhận email và được hoàn tiền.'
+        : 'Đã hủy sự kiện. Hoàn tiền đang chạy; không gửi email cho người mua.');
+      return 'done' as const;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) return 'stale' as const;
       toast.error(err instanceof Error ? err.message : 'Hủy sự kiện thất bại.');
+      return 'failed' as const;
     }
   };
 
