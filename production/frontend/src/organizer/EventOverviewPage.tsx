@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  CalendarDays,
   CheckCircle2,
   Circle,
   CircleHelp,
   Clock3,
   ExternalLink,
-  MapPin,
   Pencil,
   RefreshCw,
   Receipt,
@@ -28,7 +26,7 @@ import type {
   OrganizerSalesTimeseries,
 } from '../shared/organizerApi';
 import { catalogApi } from '../shared/catalogApi';
-import type { CatalogEventDto, VenueDto } from '../shared/catalogApi';
+import type { CatalogEventDto } from '../shared/catalogApi';
 import { formatMinor } from '../shared/money';
 import { useOrganizerLocale } from './OrganizerLocaleContext';
 import { estimateSalesPace, resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
@@ -454,7 +452,6 @@ export default function EventOverviewPage() {
   const [recentOrders, setRecentOrders] = useState<OrganizerRecentOrders | null>(null);
   const [checkInOps, setCheckInOps] = useState<OrganizerCheckInOperations | null>(null);
   const [readiness, setReadiness] = useState<OrganizerEventReadiness | null>(null);
-  const [venue, setVenue] = useState<VenueDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clockMode, setClockMode] = useState<ClockMode>('local');
@@ -496,23 +493,8 @@ export default function EventOverviewPage() {
 
       if (eventResult.status === 'fulfilled') {
         setCatalogEvent(eventResult.value);
-        if (eventResult.value.venueId) {
-          try {
-            const nextVenue = eventResult.value.venueSnapshot ?? await catalogApi.getVenue(
-              eventResult.value.venueId,
-              controller.signal
-            );
-            if (currentRequest === requestId.current && !controller.signal.aborted)
-              setVenue(nextVenue);
-          } catch {
-            if (currentRequest === requestId.current) setVenue(null);
-          }
-        } else {
-          setVenue(null);
-        }
       } else {
         setCatalogEvent(null);
-        setVenue(null);
       }
       if (currentRequest === requestId.current) setUpdatedAt(new Date());
     } catch (err) {
@@ -531,7 +513,6 @@ export default function EventOverviewPage() {
     setRecentOrders(null);
     setCheckInOps(null);
     setReadiness(null);
-    setVenue(null);
   }, [eventId]);
 
   useEffect(() => {
@@ -622,17 +603,9 @@ export default function EventOverviewPage() {
   const startDate = data ? new Date(data.event.startAt) : null;
   const timeZone = clockMode === 'utc' ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone;
   const timeZoneLabel = clockMode === 'utc' ? t.utc : `${t.localTime} · ${timeZone}`;
-  const venueLabel = venue
-    ? [venue.name, venue.addressDetail, venue.ward, venue.district, venue.province]
-        .filter(Boolean)
-        .join(', ')
-    : t.noVenue;
   const checkInContext = data
     ? resolveCheckInContext(data.event.startAt, data.event.endAt)
     : 'upcoming';
-  const checkedInCount = checkInOps?.byGate.length
-    ? checkInOps.byGate.reduce((total, gate) => total + gate.checkedInCount, 0)
-    : data?.checkedIn ?? 0;
   const issuedProgress =
     totalCapacity > 0 && data ? (data.ticketsIssued / totalCapacity) * 100 : undefined;
   const showCount = data?.event.showCount ?? shows.length;
@@ -648,16 +621,7 @@ export default function EventOverviewPage() {
   const checkInSetupNeeded = readiness === null && checkInContext !== 'ended' &&
     (checkInContext === 'live' || (countdownDays !== undefined && countdownDays <= 7)) && checkInOps !== null &&
     (checkInOps.configuredGateCount === 0 || checkInOps.assignedStaffCount === 0);
-  const statusLabel = t.status[lifecycle];
   const isPublic = data?.event.status === 2 || data?.event.status === 3;
-  const statusTone =
-    lifecycle === 'cancelled'
-      ? 'border-red-400/40 bg-red-400/10 text-red-200'
-      : lifecycle === 'draft' || lifecycle === 'pending'
-        ? 'border-amber-300/40 bg-amber-300/10 text-amber-100'
-        : lifecycle === 'onSale'
-          ? 'border-[var(--tbx-border-strong)] bg-[var(--tbx-accent-subtle)] text-[var(--tbx-ink)]'
-          : 'border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] text-[var(--tbx-text-secondary)]';
 
   const shareEvent = async () => {
     const url = new URL(`/event/${encodeURIComponent(eventId)}`, window.location.origin);
@@ -672,7 +636,6 @@ export default function EventOverviewPage() {
 
   const title = data?.event.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…');
   const startLabel = data ? formatDateTime(data.event.startAt, locale, clockMode) : '—';
-  const endLabel = data ? formatDateTime(data.event.endAt, locale, clockMode) : '—';
 
   return (
     <EventWorkspace
@@ -698,42 +661,39 @@ export default function EventOverviewPage() {
       >
         {data && (
           <div className="space-y-5">
-            <header className="flex flex-col gap-4 border-b border-[var(--tbx-border)] pb-5 xl:flex-row xl:items-end xl:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-xl font-bold text-[var(--tbx-ink)] sm:text-2xl">{title}</h2>
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${statusTone}`}
-                  >
-                    <span aria-hidden="true">
-                      {lifecycle === 'onSale' ? '●' : lifecycle === 'cancelled' ? '×' : '•'}
-                    </span>
-                    {statusLabel}
+            {/* Design C: tên, trạng thái và giờ diễn đã có ở thẻ sự kiện trên sidebar; ở đây chỉ còn
+                thanh thao tác. */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-h-6 items-center gap-2 text-xs text-[var(--tbx-text-secondary)]">
+                <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+                {updatedAt && (
+                  <span>
+                    {t.updated}{' '}
+                    {updatedAt.toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </span>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--tbx-text-secondary)]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <CalendarDays className="h-4 w-4 text-[var(--tbx-accent)]" aria-hidden="true" />
-                    {t.eventDate}: {startLabel} – {endLabel}
+                )}
+                {notice && (
+                  <span role="status" className="text-[var(--tbx-accent)]">
+                    {notice}
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 shrink-0 text-[var(--tbx-accent)]" aria-hidden="true" />
-                    {catalogEvent?.mode === 1 ? t.online : venueLabel}
-                  </span>
-                  <span>{showCount === 1 ? t.oneShow : t.shows(showCount)}</span>
-                  {countdownDays !== undefined && (
-                    <span className="rounded-full bg-[var(--tbx-surface)] px-2.5 py-1 text-xs font-medium text-[var(--tbx-text-secondary)]">
-                      {t.startsIn(countdownDays)}
-                    </span>
-                  )}
-                  {lifecycle === 'completed' && (
-                    <span className="rounded-full bg-[var(--tbx-surface)] px-2.5 py-1 text-xs font-medium text-[var(--tbx-text-secondary)]">
-                      {t.started}
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
-
+              <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void load()}
+                disabled={loading}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)] transition hover:border-[var(--tbx-border-strong)] disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {loading ? t.refreshing : t.refresh}
+              </button>
               <div className="flex flex-wrap items-center gap-2">
                 <div
                   role="group"
@@ -785,47 +745,12 @@ export default function EventOverviewPage() {
                   {t.edit}
                 </button>
               </div>
-            </header>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-h-6 items-center gap-2 text-xs text-[var(--tbx-text-secondary)]">
-                <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-                {updatedAt && (
-                  <span>
-                    {t.updated}{' '}
-                    {updatedAt.toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                )}
-                {notice && (
-                  <span role="status" className="text-[var(--tbx-accent)]">
-                    {notice}
-                  </span>
-                )}
               </div>
-              <button
-                type="button"
-                onClick={() => void load()}
-                disabled={loading}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)] transition hover:border-[var(--tbx-border-strong)] disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                {loading ? t.refreshing : t.refresh}
-              </button>
             </div>
 
-            {readiness && readiness.items.length > 0 && lifecycle !== 'cancelled' && lifecycle !== 'completed' && (
-              <ReadinessPanel
-                readiness={readiness}
-                labels={t}
-                onFix={(key) => navigate(readinessRoute(key, eventId, eventRouteBase))}
-              />
-            )}
+            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="min-w-0 space-y-5 xl:order-1">
+
 
             {((lifecycle === 'draft' && readiness === null) || lowStockTypes.length > 0 || checkInSetupNeeded) && (
               <section
@@ -858,7 +783,7 @@ export default function EventOverviewPage() {
 
             <section
               aria-label={t.overview}
-              className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-5"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4"
             >
               <KpiCard
                 icon={Ticket}
@@ -899,26 +824,6 @@ export default function EventOverviewPage() {
                 label={t.paidOrders}
                 value={formatCount(data.paidOrders, locale)}
                 hint={t.paidOrdersHint}
-              />
-              <KpiCard
-                icon={CheckCircle2}
-                label={t.checkIn}
-                value={
-                  checkInContext === 'upcoming'
-                    ? t.checkInUpcoming
-                    : data.ticketsIssued > 0
-                      ? `${formatCount(checkedInCount, locale)} / ${formatCount(data.ticketsIssued, locale)}`
-                      : '—'
-                }
-                hint={
-                  checkInContext === 'upcoming'
-                    ? t.checkInUpcomingHint
-                    : data.ticketsIssued > 0
-                      ? checkInContext === 'live'
-                        ? `${t.checkInLive} · ${t.checkInRate(Math.round((checkedInCount / data.ticketsIssued) * 100))}`
-                        : `${t.checkInEnded} · ${t.checkInRate(Math.round((checkedInCount / data.ticketsIssued) * 100))}`
-                      : t.noIssuedTickets
-                }
               />
             </section>
 
@@ -1362,6 +1267,17 @@ export default function EventOverviewPage() {
             )}
 
             <p className="text-xs leading-relaxed text-[var(--tbx-text-secondary)]">{t.definitions}</p>
+            </div>
+            <aside className="min-w-0 xl:order-2 xl:sticky xl:top-4">
+            {readiness && readiness.items.length > 0 && lifecycle !== 'cancelled' && lifecycle !== 'completed' && (
+              <ReadinessPanel
+                readiness={readiness}
+                labels={t}
+                onFix={(key) => navigate(readinessRoute(key, eventId, eventRouteBase))}
+              />
+            )}
+            </aside>
+            </div>
           </div>
         )}
       </WorkspaceState>

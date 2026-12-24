@@ -179,12 +179,13 @@ describe('EventOverviewPage', () => {
     getVenue.mockResolvedValue(null);
   });
 
-  it('hides the one-show breakdown and avoids a pre-event zero check-in rate', async () => {
+  it('hides the one-show breakdown and shows no check-in rate on the overview', async () => {
     renderPage();
 
-    expect(await screen.findByRole('heading', { level: 2, name: 'Summer Music' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Doanh thu gộp' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Theo suất diễn' })).toBeNull();
-    expect(screen.getByText('Chưa mở check-in')).toBeInTheDocument();
+    // Design C: chỉ bốn ô số; số liệu check-in nằm ở mục Check-in & cổng.
+    expect(screen.queryByRole('heading', { name: 'Check-in' })).toBeNull();
     expect(screen.queryByText(/0%/)).toBeNull();
   });
 

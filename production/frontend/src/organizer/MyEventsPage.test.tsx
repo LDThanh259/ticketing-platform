@@ -196,28 +196,31 @@ describe('MyEventsPage quick actions', () => {
     expect(screen.queryByRole('button', { name: /Đã qua$/ })).not.toBeNull();
   });
 
-  it.each([
-    ['Tổng quan', '/my-events/overview?eventId=event-1'],
-    ['Tra cứu vé', '/my-events/tickets?eventId=event-1'],
-    ['Đơn hàng', '/my-events/orders?eventId=event-1'],
-    ['Sơ đồ ghế', '/my-events/event-1/map'],
-  ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
+  it('bấm tên sự kiện mở sự kiện; không còn nút tắt sang trang cấp tổ chức', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('link', { name: 'Đêm nhạc' }));
+    await waitFor(() => expect(currentPath).toBe('/my-events/event-1'));
+    for (const label of ['Tổng quan', 'Tra cứu vé', 'Đơn hàng']) {
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+    }
+  });
 
-    const actions = screen.getAllByRole('button', { name: label });
-    const eventAction = actions[actions.length - 1];
-    if (!eventAction) throw new Error(`quick action not found: ${label}`);
-    fireEvent.click(eventAction);
-
-    await waitFor(() => expect(currentPath).toBe(expected));
+  it('menu ⋮ có Sơ đồ chỗ ngồi cho sự kiện tại địa điểm', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [{ ...event, mode: 0 }], totalCount: 1, pageNumber: 1, pageSize: 5,
+      totalPages: 1, hasNext: false, hasPrevious: false,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sơ đồ chỗ ngồi' }));
+    await waitFor(() => expect(currentPath).toBe('/my-events/event-1/map'));
   });
 
   // Sự kiện đã phát hành mở wizard ra chỉ là form khoá toàn bộ, nên không hiện nút.
   it('hides "Chỉnh sửa" for a published (upcoming) event', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Đêm nhạc')).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    expect(screen.queryByRole('menuitem', { name: 'Chỉnh sửa sự kiện' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -229,10 +232,8 @@ describe('MyEventsPage quick actions', () => {
       totalPages: 1, hasNext: false, hasPrevious: false,
     });
     renderPage();
-    const actions = await screen.findAllByRole('button', { name: 'Chỉnh sửa' });
-    const editAction = actions[actions.length - 1];
-    if (!editAction) throw new Error('quick action not found: Chỉnh sửa');
-    fireEvent.click(editAction);
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Chỉnh sửa sự kiện' }));
 
     await waitFor(() => expect(currentPath).toBe('/edit/event-1'));
   });
@@ -277,7 +278,7 @@ describe('MyEventsPage quick actions', () => {
     expect(screen.queryByRole('button', { name: /Tra cứu vé/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Tổng quan/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Đơn hàng/ })).toBeNull();
-    // "Sơ đồ ghế" không phụ thuộc quyền bán hàng nên vẫn còn.
-    expect(screen.getByRole('button', { name: /Sơ đồ ghế/ })).toBeInTheDocument();
+    // Không được xem mục nào của sự kiện thì tên không là liên kết vào ngõ cụt.
+    expect(screen.queryByRole('link', { name: 'Đêm nhạc' })).toBeNull();
   });
 });
