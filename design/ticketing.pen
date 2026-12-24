@@ -278593,7 +278593,7 @@
                               "width": 280,
                               "descendants": {
                                 "b6js1x": {
-                                  "content": "Mã vé hoặc email"
+                                  "content": "Mã vé đầy đủ hoặc ghế"
                                 }
                               }
                             }
@@ -279707,7 +279707,7 @@
           "y": 2668,
           "name": "Nhãn · Vé tổ chức",
           "fill": "$tbx-muted",
-          "content": "I · Vé & check-in tổ chức /my-events/tickets — [API có sẵn: GET /api/catalog/events/mine/attendees?eventId&status&q&page] · Số liệu chỉ hiện khi có quyền báo cáo · API chỉ trả đã/chưa check-in, không có giờ",
+          "content": "I · Vé & check-in tổ chức /my-events/tickets — [API có sẵn: GET /api/catalog/events/mine/attendees?eventId&status&q&page] · q tìm theo mã vé đầy đủ hoặc ghế · Số liệu lấy từ /mine/overview, ẩn nếu thiếu quyền · API chỉ trả đã/chưa check-in",
           "fontFamily": "$font-ui",
           "fontSize": 14,
           "fontWeight": "500"
@@ -288333,30 +288333,6 @@
                                   "name": "Spacer",
                                   "width": "fill_container",
                                   "height": 1
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "AOAEG",
-                                  "name": "Reset",
-                                  "height": 36,
-                                  "cornerRadius": 8,
-                                  "padding": [
-                                    0,
-                                    14
-                                  ],
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "a18hdy",
-                                      "name": "L",
-                                      "fill": "$tbx-text-secondary",
-                                      "content": "Hoàn tác",
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 13,
-                                      "fontWeight": "500"
-                                    }
-                                  ]
                                 },
                                 {
                                   "id": "GLJ0i",
