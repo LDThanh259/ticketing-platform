@@ -88,6 +88,7 @@ public static class CatalogDtoMapper
         OrganizerLogoMediaId = eventAggregate.OrganizerLogoMediaId,
         OrganizerId = eventAggregate.OrganizerId,
         Currency = eventAggregate.Currency,
+        TimeZone = eventAggregate.TimeZone,
         StartAt = eventAggregate.StartAt,
         EndAt = eventAggregate.EndAt,
         Status = eventAggregate.Status,
@@ -106,7 +107,8 @@ public static class CatalogDtoMapper
         Province = venue.Province,
         District = venue.District,
         Ward = venue.Ward,
-        AddressDetail = venue.AddressDetail
+        AddressDetail = venue.AddressDetail,
+        TimeZone = venue.TimeZone
     };
 
     private static VenueDto? VenueSnapshotFor(Event e) => e.VenueId is { } venueId && e.VenueName is not null
@@ -160,6 +162,7 @@ public static class CatalogDtoMapper
         StartAt = e.StartAt, EndAt = e.EndAt, Status = e.Status,
         IsFeatured = e.IsFeatured,
         Currency = e.Currency,
+        TimeZone = e.TimeZone,
         // Cancelled shows are not sellable anywhere else either (public map scope,
         // publish payload, booking hold); keeping them here would advertise a
         // schedule nobody can buy. Completed shows stay as event history.

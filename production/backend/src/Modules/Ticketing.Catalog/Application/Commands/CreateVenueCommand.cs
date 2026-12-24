@@ -8,4 +8,5 @@ public sealed record CreateVenueCommand(
     string? AddressDetail,
     Guid OrganizerId,
     Guid OrganizationId = default,
-    Guid? ClientId = null);
+    Guid? ClientId = null,
+    string? TimeZone = null);

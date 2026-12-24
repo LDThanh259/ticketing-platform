@@ -290,6 +290,43 @@ public sealed class OrganizerOrderQueries(BookingDbContext db)
             .ToArray();
     }
 
+    /// <summary>
+    /// Như <see cref="GetSalesByDayAsync"/> nhưng chia ngày theo lịch của <paramref name="timeZone"/>.
+    /// SQL không có phép đổi múi giờ dùng chung cho Postgres và SQLite, nên chỉ lấy các cột cần
+    /// (một dòng mỗi đơn trong khoảng của một sự kiện) rồi chia nhóm ở bộ nhớ. <c>DateUtc</c> của
+    /// mỗi dòng là nửa đêm địa phương quy về UTC, để client định dạng lại bằng cùng múi giờ.
+    /// </summary>
+    public async Task<IReadOnlyList<SalesDay>> GetSalesByLocalDayAsync(
+        IReadOnlyCollection<Guid> showIds,
+        DateTime? fromUtc,
+        DateTime? toUtcExclusive,
+        TimeZoneInfo timeZone,
+        CancellationToken ct = default)
+    {
+        if (showIds.Count == 0) return [];
+
+        var paid = InWindow(Scoped(showIds), fromUtc, toUtcExclusive)
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.RefundPending || o.Status == OrderStatus.Refunded);
+        var orderRows = await paid
+            .Select(o => new { o.Id, PaidAt = o.PaidAt!.Value, o.AmountMinor })
+            .ToListAsync(ct);
+        var quantities = await paid
+            .Join(db.OrderItems.AsNoTracking(), o => o.Id, i => i.OrderId, (o, i) => new { o.Id, i.Quantity })
+            .GroupBy(x => x.Id)
+            .Select(g => new { OrderId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.OrderId, x => x.Quantity, ct);
+
+        return orderRows
+            .GroupBy(o => TimeZoneInfo.ConvertTimeFromUtc(Utc(o.PaidAt), timeZone).Date)
+            .OrderBy(g => g.Key)
+            .Select(g => new SalesDay(
+                TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(g.Key, DateTimeKind.Unspecified), timeZone),
+                g.Count(),
+                g.Sum(o => quantities.GetValueOrDefault(o.Id)),
+                g.Sum(o => o.AmountMinor)))
+            .ToArray();
+    }
+
     /// <summary>Latest event orders for the dashboard. Exposes buyer email only when explicitly requested.</summary>
     public async Task<IReadOnlyList<RecentRow>> ListRecentAsync(
         IReadOnlyCollection<Guid> showIds,

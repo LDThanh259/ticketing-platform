@@ -117,6 +117,29 @@ public class CatalogFlowIntegrationTests
                 .Select(number => new MapSeatDto(Guid.NewGuid(), number.ToString(), null, null, true))
                 .ToList(), true)]);
 
+    // ======================= Múi giờ =======================
+
+    [Fact]
+    public async Task CreateEvent_InheritsVenueTimeZone_UnlessOverridden_AndRejectsInvalid()
+    {
+        var h = NewHarness();
+        await UpdateVenue(h).HandleAsync(new UpdateVenueCommand(VenueA, OrganizerA, "Test Hall", null, null, null, null,
+            OrganizationA, TimeZone: "Asia/Bangkok"));
+
+        var inherited = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var overridden = await CreateEvent(h).HandleAsync(
+            NewOfflineCommand(OrganizerA, h.Banner(), VenueA) with { TimeZone = "Asia/Tokyo" });
+        var online = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+
+        Assert.Equal("Asia/Bangkok", inherited.TimeZone);
+        Assert.Equal("Asia/Tokyo", overridden.TimeZone);
+        Assert.Equal("Asia/Ho_Chi_Minh", online.TimeZone);
+        await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(
+            NewCreateCommand(OrganizerA, h.Banner()) with { TimeZone = "Nowhere/Here" }));
+        await Assert.ThrowsAsync<ValidationException>(() => UpdateVenue(h).HandleAsync(
+            new UpdateVenueCommand(VenueA, OrganizerA, "Test Hall", null, null, null, null, OrganizationA, TimeZone: "GMT+7")));
+    }
+
     // ======================= 1. Tạo Event — banner bắt buộc =======================
 
     [Fact]

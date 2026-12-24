@@ -79,21 +79,28 @@ public sealed class OrganizerEventAnalyticsController(
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerSalesTimeseriesDto>>> GetSalesTimeseries(
-        Guid eventId, string range = "30d", CancellationToken ct = default)
+        Guid eventId, string range = "30d", string? tz = null, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
+        // tz bỏ trống = múi giờ của sự kiện; "UTC" giữ hành vi cũ cho client chưa cập nhật.
+        var timeZoneId = string.IsNullOrWhiteSpace(tz) ? scope.Event.TimeZone : tz.Trim();
+        if (!global::Ticketing.Catalog.Domain.EventTimeZone.IsValid(timeZoneId))
+            throw new BadHttpRequestException("tz must be an IANA time zone.");
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
         var now = DateTime.UtcNow;
-        var today = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc);
+        var localToday = TimeZoneInfo.ConvertTimeFromUtc(now, zone).Date;
+        DateTime LocalMidnightUtc(int daysBack) => TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localToday.AddDays(-daysBack), DateTimeKind.Unspecified), zone);
         var normalizedRange = range.Trim().ToLowerInvariant();
         var from = normalizedRange switch
         {
-            "7d" => today.AddDays(-6),
-            "30d" => today.AddDays(-29),
+            "7d" => LocalMidnightUtc(6),
+            "30d" => LocalMidnightUtc(29),
             "all" => (DateTime?)null,
             _ => throw new BadHttpRequestException("range must be 7d, 30d, or all.")
         };
-        var window = new OrganizerWindowDto(from, DateTime.SpecifyKind(now, DateTimeKind.Utc));
-        var rows = await orders.GetSalesByDayAsync(scope.ShowIds, window.From, window.ToExclusive, ct);
+        var window = new OrganizerWindowDto(from, DateTime.SpecifyKind(now, DateTimeKind.Utc)) { TimeZone = timeZoneId };
+        var rows = await orders.GetSalesByLocalDayAsync(scope.ShowIds, window.From, window.ToExclusive, zone, ct);
 
         return Ok(ApiResponse<OrganizerSalesTimeseriesDto>.Ok(new OrganizerSalesTimeseriesDto(
             window,
@@ -208,7 +215,7 @@ public sealed class OrganizerEventAnalyticsController(
     }
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
-        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count);
+        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
 
     private static string? MaskEmail(string? email)
     {

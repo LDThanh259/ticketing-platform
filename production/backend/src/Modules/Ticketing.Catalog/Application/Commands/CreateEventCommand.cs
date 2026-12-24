@@ -30,4 +30,5 @@ public sealed record CreateEventCommand(
     Guid? ClientId = null,
     string? Currency = null,
     Dtos.VenueDto? VenueSnapshot = null,
-    Dtos.ExternalEventSourceRegistration? ExternalSource = null);
+    Dtos.ExternalEventSourceRegistration? ExternalSource = null,
+    string? TimeZone = null);

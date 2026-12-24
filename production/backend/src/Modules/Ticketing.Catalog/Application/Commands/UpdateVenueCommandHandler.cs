@@ -18,7 +18,8 @@ public sealed record UpdateVenueCommand(
     string? District,
     string? Ward,
     string? AddressDetail,
-    Guid OrganizationId = default);
+    Guid OrganizationId = default,
+    string? TimeZone = null);
 
 public sealed class UpdateVenueCommandHandler
 {
@@ -41,6 +42,8 @@ public sealed class UpdateVenueCommandHandler
         {
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Venue name is required.");
         }
+        if (command.TimeZone is not null && !Domain.EventTimeZone.IsValid(command.TimeZone))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, $"Time zone '{command.TimeZone}' is not a valid IANA time zone.");
 
         var venue = await _repository.GetVenueByIdAsync(command.Id, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
@@ -49,7 +52,7 @@ public sealed class UpdateVenueCommandHandler
             throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
 
         if (!await _repository.UpdateVenueWithLockAsync(venue.Id,
-                locked => locked.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail), ct))
+                locked => locked.Update(command.Name.Trim(), command.Province, command.District, command.Ward, command.AddressDetail, command.TimeZone), ct))
             throw new NotFoundException(BusinessErrorCodes.NotFound, $"Venue {command.Id} không tồn tại.");
 
         _logger.LogInformation("Catalog venue {VenueId} updated.", venue.Id);

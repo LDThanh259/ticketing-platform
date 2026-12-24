@@ -11,6 +11,7 @@
     <Compile Remove="**\*.cs" />
     <Compile Include="Application\ImportSourceTests.cs" />
     <Compile Include="Application\CatalogFlowIntegrationTests.cs" />
+    <Compile Include="Domain\EventTimeZoneTests.cs" />
     <Compile Include="Infrastructure\TicketSectionLinkConcurrencyTests.cs" />
     <Compile Include="Infrastructure\ShowStatusWorkerTests.cs" />
     <Compile Include="Infrastructure\ShowAccessibilityCheckerTests.cs" />

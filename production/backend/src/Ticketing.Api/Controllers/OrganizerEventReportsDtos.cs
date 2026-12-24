@@ -9,7 +9,8 @@ namespace Ticketing.Api.Controllers;
 // Organizer Center — DTO dùng chung cho Tổng quan / Thành viên / Báo cáo.
 //
 // Mỗi trường số liệu đều kèm nguồn ở tên property. Quy ước chung:
-//   * Mọi mốc thời gian là UTC (TimeZone = "UTC").
+//   * Mọi mốc thời gian là UTC. Header sự kiện mang TimeZone (IANA) để client hiển thị giờ
+//     địa phương; Window.TimeZone cho biết khoảng ngày được chia theo lịch nào.
 //   * Mọi số tiền là MINOR UNIT của đúng một currency của sự kiện. Một sự kiện chỉ có một
 //     currency (Catalog chốt từ đầu), nên cộng dồn không cần quy đổi tỷ giá.
 //   * Window là [From, ToExclusive) — To là đầu ngày kế tiếp nên không bỏ sót ngày.
@@ -29,7 +30,8 @@ public sealed record OrganizerEventHeaderDto(
     string Currency,
     DateTime StartAt,
     DateTime EndAt,
-    int ShowCount);
+    int ShowCount,
+    string TimeZone = "Asia/Ho_Chi_Minh");
 
 // ============================================================
 // Tổng quan
@@ -109,6 +111,9 @@ public sealed record OrganizerPortfolioEventDto(
     long RefundedRevenueMinor)
 {
     public long NetRevenueMinor => GrossRevenueMinor - RefundedRevenueMinor;
+
+    /// <summary>Múi giờ IANA của sự kiện để hiển thị StartAt/EndAt.</summary>
+    public string TimeZone { get; init; } = "Asia/Ho_Chi_Minh";
 }
 
 /// <summary>Tổng theo suất diễn. Ghép từ Ticket (vé) + Booking (đơn) + Admission (check-in).</summary>

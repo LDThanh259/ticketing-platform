@@ -302,6 +302,7 @@ public class EventsController : ControllerBase
         {
             eventId = id,
             eventTitle = eventAggregate.Title,
+            timeZone = eventAggregate.TimeZone,
             items = eventAggregate.Shows.Select(show => new
             {
                 showId = show.Id,
@@ -340,7 +341,7 @@ public class EventsController : ControllerBase
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             userId.Value, request.StartAt, request.EndAt,
             OrganizationId: organizationId.Value, ClientId: request.ClientId, Currency: request.Currency,
-            VenueSnapshot: request.VenueSnapshot,
+            VenueSnapshot: request.VenueSnapshot, TimeZone: request.TimeZone,
             ExternalSource: request.ExternalSource is { } source
                 ? new ExternalEventSourceRegistration(source.Provider, source.SourceId, source.DatasetId,
                     source.PayloadSha256, source.SourceUrl, source.SourcePayload, source.ResolvedPayload,
@@ -376,7 +377,7 @@ public class EventsController : ControllerBase
             request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch,
             request.OrganizerName, request.OrganizerInfo, request.OrganizerLogoMediaId,
             request.StartAt, request.EndAt, OrganizationId: organizationId.Value, Currency: request.Currency,
-            VenueSnapshot: request.VenueSnapshot);
+            VenueSnapshot: request.VenueSnapshot, TimeZone: request.TimeZone);
 
         var eventAggregate = await handler.HandleAsync(command, userId.Value, ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event updated."));

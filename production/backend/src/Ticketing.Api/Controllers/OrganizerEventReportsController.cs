@@ -115,7 +115,10 @@ public sealed class OrganizerEventReportsController(
                 showIds.Sum(id => checkInByShow.GetValueOrDefault(id)?.CheckedInCount ?? 0),
                 showIds.Sum(id => paidByShow.GetValueOrDefault(id)?.PaidOrderCount ?? 0),
                 showIds.Sum(id => paidByShow.GetValueOrDefault(id)?.GrossAmountMinor ?? 0),
-                showIds.Sum(id => refundedByShow.GetValueOrDefault(id)));
+                showIds.Sum(id => refundedByShow.GetValueOrDefault(id)))
+            {
+                TimeZone = e.TimeZone
+            };
         }).ToList();
 
         var byCurrency = currencyTotals.Select(pair => new OrganizerPortfolioCurrencyDto(
@@ -528,7 +531,7 @@ public sealed class OrganizerEventReportsController(
     private static OrganizerWindowDto ResolveWindow(DateTime? from, DateTime? to) => OrganizerReportWindow.Resolve(from, to);
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
-        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count);
+        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
 
     private static TicketStatus? ParseTicketStatus(string? status) => status?.Trim().ToLowerInvariant() switch
     {

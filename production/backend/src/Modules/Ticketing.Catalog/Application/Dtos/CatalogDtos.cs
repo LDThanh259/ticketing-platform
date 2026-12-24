@@ -79,6 +79,9 @@ public sealed record EventDto
     /// <summary>Tiền tệ của toàn bộ giá vé của sự kiện. Xem <see cref="CurrencyCatalog"/>.</summary>
     public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;
 
+    /// <summary>Múi giờ IANA để hiển thị StartAt/EndAt (các mốc vẫn là UTC).</summary>
+    public string TimeZone { get; init; } = Domain.EventTimeZone.Default;
+
     public DateTime StartAt { get; init; }
     public DateTime EndAt { get; init; }
     public EventStatus Status { get; init; }
@@ -153,6 +156,9 @@ public sealed record PublicEventDto
     /// <summary>Tiền tệ của toàn bộ giá vé của sự kiện.</summary>
     public string Currency { get; init; } = CurrencyCatalog.LegacyDefaultCode;
 
+    /// <summary>Múi giờ IANA để hiển thị giờ diễn.</summary>
+    public string TimeZone { get; init; } = Domain.EventTimeZone.Default;
+
     public List<PublicShowDto> Shows { get; init; } = new();
 }
 
@@ -167,4 +173,7 @@ public sealed record VenueDto
     public string? District { get; init; }
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
+
+    /// <summary>Múi giờ IANA; null trong snapshot cũ của sự kiện (dùng EventDto.TimeZone).</summary>
+    public string? TimeZone { get; init; }
 }

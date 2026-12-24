@@ -139,6 +139,7 @@ public sealed class UpdateEventCommandHandler
                     throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Only draft events can be edited.");
                 try
                 {
+                    var venueChanged = current.VenueId != command.VenueId;
                     if (_showMaps is not null && (current.VenueId != command.VenueId || current.Mode != command.Mode))
                         await _showMaps.ResetForVenueChangeAsync(current, ct);
                     current.UpdateDetails(
@@ -153,6 +154,8 @@ public sealed class UpdateEventCommandHandler
                         currency: requestedCurrency);
                     current.SetCategories(await _repository.GetCategoriesBySlugsAsync(categorySlugs, ct));
                     current.CaptureVenueDetails(venue);
+                    // Đổi địa điểm mà không ghi đè thì theo múi giờ địa điểm mới.
+                    current.SetTimeZone(command.TimeZone ?? (venueChanged ? venue?.TimeZone : null));
                     if (command.VenueSnapshot is { } snapshot)
                     {
                         if (command.Mode != Domain.Enums.EventMode.Offline || snapshot.Id != current.VenueId)

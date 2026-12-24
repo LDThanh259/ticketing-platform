@@ -184,6 +184,8 @@ public sealed class CreateEventCommandHandler
                 currency: currency);
             eventAggregate.SetCategories(categories);
             eventAggregate.CaptureVenueDetails(venue);
+            // Ghi đè tường minh > múi giờ địa điểm > mặc định.
+            eventAggregate.SetTimeZone(command.TimeZone ?? venue?.TimeZone);
             if (command.VenueSnapshot is { } snapshot)
             {
                 if (command.Mode != Domain.Enums.EventMode.Offline || snapshot.Id != eventAggregate.VenueId)
