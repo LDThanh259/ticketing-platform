@@ -1,4 +1,4 @@
-import { formatInEventZone } from '../shared/eventTime';
+import { calendarDateInZone, formatInEventZone, zoneLabel } from '../shared/eventTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -25,7 +25,7 @@ const SEARCH_DEBOUNCE_MS = 350;
 
 type ReportTab = 'revenue' | 'orders' | 'checkin';
 
-/** Giờ hiển thị theo múi giờ sự kiện; khoảng ngày lọc vẫn tính theo ngày UTC như server. */
+/** Giờ hiển thị và khoảng ngày lọc đều theo múi giờ sự kiện (server dùng cùng múi giờ). */
 function formatDateTime(iso?: string | null, timeZone?: string): string {
   return formatInEventZone(iso, timeZone);
 }
@@ -56,14 +56,15 @@ function MoneyRow({ label, value, strong, muted, divider }: { label: string; val
   );
 }
 
-function todayUtcIso(): string {
-  return new Date().toISOString().slice(0, 10);
+/** Mặc định theo lịch Việt Nam; múi giờ khác chỉ lệch ngày mặc định quanh nửa đêm, server vẫn tính đúng theo sự kiện. */
+function todayLocalIso(): string {
+  return calendarDateInZone(new Date());
 }
 
 function isoYearAgo(): string {
   const value = new Date();
   value.setUTCFullYear(value.getUTCFullYear() - 1);
-  return value.toISOString().slice(0, 10);
+  return calendarDateInZone(value);
 }
 
 export default function EventReportsPage() {
@@ -86,11 +87,12 @@ export default function EventReportsPage() {
       : searchParams.get('tab') === 'checkin' ? 'checkin' : 'revenue'
   );
   const [from, setFrom] = useState(isoYearAgo());
-  const [to, setTo] = useState(todayUtcIso());
+  const [to, setTo] = useState(todayLocalIso());
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<OrganizerRevenueReport | null>(null);
+  const eventZone = data ? zoneLabel(data.event.timeZone, data.event.startAt) : '';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Lỗi riêng của bộ lọc — không thay thế trạng thái lỗi của cả trang. */
@@ -179,7 +181,7 @@ export default function EventReportsPage() {
       eventId={eventId}
       activeTab={ordersRoute || tab === 'orders' ? 'orders' : 'reports'}
       title={data?.event.title ?? (tab === 'checkin' ? 'Báo cáo sự kiện' : 'Đang tải sự kiện…')}
-      subtitle={tab === 'checkin' ? 'Check-in theo cổng, nhân viên, giờ và kết quả quét.' : 'Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo UTC.'}
+      subtitle={tab === 'checkin' ? 'Check-in theo cổng, nhân viên, giờ và kết quả quét.' : `Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo giờ sự kiện${eventZone ? ` (${eventZone})` : ''}.`}
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
@@ -187,11 +189,11 @@ export default function EventReportsPage() {
         {tab !== 'checkin' && (
           <>
             <div>
-              <label htmlFor="report-from" className="mb-1 block text-xs text-[var(--tbx-muted)]">Từ ngày (UTC)</label>
+              <label htmlFor="report-from" className="mb-1 block text-xs text-[var(--tbx-muted)]">Từ ngày</label>
               <input id="report-from" type="date" value={from} onChange={(event) => changeFilter(() => setFrom(event.target.value))} className={dateInputClass} />
             </div>
             <div>
-              <label htmlFor="report-to" className="mb-1 block text-xs text-[var(--tbx-muted)]">Đến ngày (UTC)</label>
+              <label htmlFor="report-to" className="mb-1 block text-xs text-[var(--tbx-muted)]">Đến ngày</label>
               <input id="report-to" type="date" value={to} onChange={(event) => changeFilter(() => setTo(event.target.value))} className={dateInputClass} />
             </div>
           </>
@@ -399,7 +401,7 @@ export default function EventReportsPage() {
               </section>
 
               <p className="mt-5 text-xs leading-relaxed text-[var(--tbx-muted)]">
-                Khoảng ngày tính trên thời điểm thanh toán (UTC). Doanh thu sau hoàn = tổng đơn đã
+                Khoảng ngày tính trên thời điểm thanh toán, theo giờ của sự kiện. Doanh thu sau hoàn = tổng đơn đã
                 thanh toán trừ phần đã hoàn mà hệ thống đã xác nhận; chỉ số này chưa trừ phí. Giữ chỗ và đơn chờ trả tiền
                 không được tính vào doanh thu.
               </p>

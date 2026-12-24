@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatEventStart, formatInEventZone, zoneLabel } from './eventTime';
+import { calendarDateInZone, formatEventStart, formatInEventZone, zoneLabel } from './eventTime';
 
 describe('eventTime', () => {
   // 17:30 UTC = 00:30 ngày hôm sau ở Việt Nam: ngày và thứ phải theo giờ sự kiện, không theo UTC.
@@ -16,5 +16,13 @@ describe('eventTime', () => {
     expect(zoneLabel('UTC', iso)).toBe('UTC');
     expect(formatInEventZone(iso, 'Not/AZone')).toBe(formatInEventZone(iso, 'Asia/Ho_Chi_Minh'));
     expect(formatInEventZone(null, 'UTC')).toBe('—');
+  });
+});
+
+describe('calendarDateInZone', () => {
+  it('returns the calendar day of the event zone, not of UTC', () => {
+    // 17:30Z ngày 31/12 đã là 01/01 ở Việt Nam.
+    expect(calendarDateInZone(new Date('2026-12-31T17:30:00Z'), 'Asia/Ho_Chi_Minh')).toBe('2027-01-01');
+    expect(calendarDateInZone(new Date('2026-12-31T17:30:00Z'), 'UTC')).toBe('2026-12-31');
   });
 });

@@ -43,6 +43,13 @@ export function formatInEventZone(
 }
 
 /** Nhãn ngắn của múi giờ tại thời điểm đó, ví dụ "GMT+7". */
+/** Ngày lịch yyyy-mm-dd của `date` tại múi giờ `timeZone` (dùng cho ô `<input type="date">`). */
+export function calendarDateInZone(date: Date, timeZone: string = DEFAULT_EVENT_TIME_ZONE): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${pick('year')}-${pick('month')}-${pick('day')}`;
+}
+
 export function zoneLabel(timeZone: string | null | undefined, iso?: string | null): string {
   const zone = safeZone(timeZone);
   if (zone === 'UTC') return 'UTC';

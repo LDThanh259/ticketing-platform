@@ -194,10 +194,10 @@ public sealed class OrganizerEventReportsController(
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerEventOverviewDto>>> GetOverview(
-        Guid eventId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+        Guid eventId, DateTime? from = null, DateTime? to = null, string? tz = null, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
-        var window = ResolveWindow(from, to);
+        var window = ResolveWindow(from, to, tz, scope.Event);
         var showIds = scope.ShowIds;
 
         var ticketTotals = await tickets.GetTotalsAsync(showIds, ct);
@@ -330,10 +330,10 @@ public sealed class OrganizerEventReportsController(
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerRevenueReportDto>>> GetRevenueReport(
         Guid eventId, DateTime? from = null, DateTime? to = null, string? q = null,
-        int page = 1, int pageSize = 20, CancellationToken ct = default)
+        int page = 1, int pageSize = 20, string? tz = null, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
-        var window = ResolveWindow(from, to);
+        var window = ResolveWindow(from, to, tz, scope.Event);
         var showIds = scope.ShowIds;
 
         // `q` lọc theo email người mua. Response không trả email, nhưng đứng ngoài quyền báo
@@ -580,6 +580,18 @@ public sealed class OrganizerEventReportsController(
     /// <c>GET /api/catalog/events</c>.
     /// </summary>
     private static OrganizerWindowDto ResolveWindow(DateTime? from, DateTime? to) => OrganizerReportWindow.Resolve(from, to);
+
+    /// <summary>
+    /// Khoảng ngày của báo cáo theo lịch của <paramref name="tz"/>; bỏ trống = múi giờ sự kiện,
+    /// "UTC" = ngày UTC như trước (client cũ). Cùng quy ước với <c>reports/timeseries</c>.
+    /// </summary>
+    private static OrganizerWindowDto ResolveWindow(DateTime? from, DateTime? to, string? tz, EventDto e)
+    {
+        var timeZoneId = string.IsNullOrWhiteSpace(tz) ? e.TimeZone : tz.Trim();
+        if (!global::Ticketing.Catalog.Domain.EventTimeZone.IsValid(timeZoneId))
+            throw new BadHttpRequestException("tz must be an IANA time zone.");
+        return timeZoneId == "UTC" ? ResolveWindow(from, to) : OrganizerReportWindow.ResolveLocalDays(from, to, timeZoneId);
+    }
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
         e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
