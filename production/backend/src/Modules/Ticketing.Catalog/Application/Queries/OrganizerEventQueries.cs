@@ -122,6 +122,16 @@ public sealed class OrganizerEventQueries
         return new OrganizerEventPage(page, facets);
     }
 
+    /// <summary>Sự kiện của mình theo danh sách id (tối đa <see cref="MaxPageSize"/>); id lạ bị bỏ qua.</summary>
+    public async Task<List<EventDto>> GetMyEventsByIdsAsync(
+        IReadOnlyCollection<Guid> eventIds, Guid organizerId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (eventIds.Count > MaxPageSize)
+            throw new ValidationException(BusinessErrorCodes.ValidationError, $"At most {MaxPageSize} event ids per request.");
+        var events = await _repository.GetEventsForOrganizerByIdsAsync(eventIds, organizerId, organizationId, ct);
+        return events.Select(e => e.ToDto()).ToList();
+    }
+
     public async Task<List<EventDto>> GetMyEventsAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
     {
         var events = await _repository.GetEventsForOrganizerAsync(organizerId, organizationId, ct);

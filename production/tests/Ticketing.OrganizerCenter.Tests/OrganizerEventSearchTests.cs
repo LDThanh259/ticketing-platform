@@ -316,6 +316,25 @@ public sealed class OrganizerEventSearchTests
         Assert.Equal(7, withoutFacets.TotalCount);
     }
 
+    [Fact]
+    public async Task TheoDanhSachId_ChiTraSuKienCuaMinh_KemSuatVaHangVe()
+    {
+        using var holder = NewDb();
+        var db = holder.Context;
+        var mine = Seed(db, "Của mình", EventStatus.Published, Now.AddDays(10));
+        var otherOrg = Seed(db, "Tổ chức khác", EventStatus.Published, Now.AddDays(10), organizationId: OtherOrganization);
+        var otherOrganizer = Seed(db, "Người khác", EventStatus.Published, Now.AddDays(10), organizerId: OtherOrganizer);
+
+        var events = await Queries(db).GetMyEventsByIdsAsync(
+            [mine, otherOrg, otherOrganizer, Guid.NewGuid()], Organizer, Organization);
+
+        var only = Assert.Single(events);
+        Assert.Equal(mine, only.Id);
+        Assert.Equal(100, Assert.Single(Assert.Single(only.Shows).TicketTypes).Capacity);
+        await Assert.ThrowsAsync<ValidationException>(() => Queries(db).GetMyEventsByIdsAsync(
+            Enumerable.Range(0, 101).Select(_ => Guid.NewGuid()).ToArray(), Organizer, Organization));
+    }
+
     private static OrganizerEventQueries Queries(CatalogDbContext db) =>
         new(new CatalogRepository(db), new FixedClock(Now));
 

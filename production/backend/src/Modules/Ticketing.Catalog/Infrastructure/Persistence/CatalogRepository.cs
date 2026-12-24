@@ -159,6 +159,21 @@ public sealed class CatalogRepository : ICatalogRepository
             .ToListAsync(ct);
     }
 
+    public async Task<List<Event>> GetEventsForOrganizerByIdsAsync(
+        IReadOnlyCollection<Guid> eventIds, Guid organizerId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        if (eventIds.Count == 0) return [];
+        var ids = eventIds.Distinct().ToArray();
+        return await _db.Events
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .Where(e => ids.Contains(e.Id) && e.OrganizerId == organizerId && e.OrganizationId == organizationId)
+            .ToListAsync(ct);
+    }
+
     /// <summary>
     /// Lọc + đếm + phân trang ở DB cho danh sách Ban tổ chức. `where` và `LongCount` chạy
     /// trên cùng một IQueryable nên totalCount luôn khớp với items trả về — tải hết

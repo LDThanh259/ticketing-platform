@@ -114,6 +114,9 @@ public sealed record OrganizerPortfolioEventDto(
 
     /// <summary>Múi giờ IANA của sự kiện để hiển thị StartAt/EndAt.</summary>
     public string TimeZone { get; init; } = "Asia/Ho_Chi_Minh";
+
+    /// <summary>Catalog: tổng capacity hạng vé của các suất chưa hủy. 0 khi chưa khai báo hạng vé.</summary>
+    public int Capacity { get; init; }
 }
 
 /// <summary>Tổng theo suất diễn. Ghép từ Ticket (vé) + Booking (đơn) + Admission (check-in).</summary>
