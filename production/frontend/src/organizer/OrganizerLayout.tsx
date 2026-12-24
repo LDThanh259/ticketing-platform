@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ChevronDown,
-  ClipboardList,
+  CalendarDays,
+  ChevronsUpDown,
   LayoutDashboard,
+  Languages,
   LogOut,
   MapPin,
   Menu,
-  PieChart,
   Plus,
-  Ticket,
+  ReceiptText,
+  ScanLine,
   User,
   Users,
 } from 'lucide-react';
+import './organizer.css';
+import { OcButton } from './ui';
 import { apiFetch } from '../shared/apiClient.v2';
 import { useNavigate } from 'react-router-dom';
 import { getCurrentOrganizationId, setCurrentOrganizationId } from '../shared/organizationContext';
@@ -60,12 +63,12 @@ export interface OrganizerLayoutProps {
  * parent không truyền `onNavigate`; mục không có cả hai thì hiện `disabled` kèm `note` —
  * tốt hơn một nút im lặng không phản hồi.
  */
-const NAV_ITEMS: { key: OrganizerNavItem; icon: typeof PieChart; to?: string }[] = [
+const NAV_ITEMS: { key: OrganizerNavItem; icon: typeof LayoutDashboard; to?: string }[] = [
   { key: 'overview', icon: LayoutDashboard, to: ORGANIZER_NAV_ROUTES.overview },
-  { key: 'events', icon: PieChart, to: ORGANIZER_NAV_ROUTES.events },
+  { key: 'events', icon: CalendarDays, to: ORGANIZER_NAV_ROUTES.events },
+  { key: 'orders', icon: ReceiptText, to: ORGANIZER_NAV_ROUTES.orders },
+  { key: 'tickets', icon: ScanLine, to: ORGANIZER_NAV_ROUTES.tickets },
   { key: 'venues', icon: MapPin, to: ORGANIZER_NAV_ROUTES.venues },
-  { key: 'orders', icon: ClipboardList, to: ORGANIZER_NAV_ROUTES.orders },
-  { key: 'tickets', icon: Ticket, to: ORGANIZER_NAV_ROUTES.tickets },
   { key: 'members', icon: Users, to: ORGANIZER_NAV_ROUTES.members },
 ];
 
@@ -76,6 +79,7 @@ function OrganizerSidebar({
   setLocale,
   mobile = false,
   onMobileNavigate,
+  footer,
 }: {
   activeItem: OrganizerNavItem;
   onNavigate?: (item: OrganizerNavItem) => void;
@@ -83,6 +87,7 @@ function OrganizerSidebar({
   setLocale: (locale: 'vi' | 'en') => void;
   mobile?: boolean;
   onMobileNavigate?: () => void;
+  footer?: ReactNode;
 }) {
   const [organizations, setOrganizations] = useState<{ id: string; displayName: string }[]>([]);
   const navigate = useNavigate();
@@ -120,8 +125,8 @@ function OrganizerSidebar({
     )),
   );
   const labels: Record<OrganizerNavItem, string> = locale === 'en'
-    ? { overview: 'Overview', events: 'My events', venues: 'Venues', orders: 'Orders', tickets: 'Tickets & check-in', members: 'Organization members', reports: 'Reports', terms: 'Organizer terms' }
-    : { overview: 'Tổng quan', events: 'Sự kiện của tôi', venues: 'Địa điểm', orders: 'Đơn hàng', tickets: 'Vé & check-in', members: 'Thành viên tổ chức', reports: 'Báo cáo', terms: 'Điều khoản' };
+    ? { overview: 'Overview', events: 'Events', venues: 'Venues', orders: 'Orders', tickets: 'Tickets & check-in', members: 'Members', reports: 'Reports', terms: 'Organizer terms' }
+    : { overview: 'Tổng quan', events: 'Sự kiện', venues: 'Địa điểm', orders: 'Đơn hàng', tickets: 'Vé & check-in', members: 'Thành viên', reports: 'Báo cáo', terms: 'Điều khoản' };
   const notes: Partial<Record<OrganizerNavItem, string>> = {};
   const displayOrganizationName = (displayName: string) => {
     const value = displayName.trim();
@@ -129,42 +134,51 @@ function OrganizerSidebar({
     return value;
   };
 
+  const currentOrganization = organizations.find((organization) => organization.id === organizationId);
+  const organizationName = currentOrganization ? displayOrganizationName(currentOrganization.displayName || '') : (locale === 'en' ? 'Organization' : 'Ban tổ chức');
+  const initials = organizationName.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('') || 'TB';
+
   return (
-    <aside className={`${mobile ? 'flex h-full w-72' : 'hidden w-60 lg:flex'} shrink-0 flex-col border-r border-[#1f2937] bg-[#111419]`}>
-      {/* Header: logo + dropdown */}
-      <div className="flex items-center justify-between border-b border-[#1f2937] px-5 py-5">
-        <div className="flex items-center gap-2.5">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#22c55e] text-sm font-black text-black">
-            tb
-          </div>
-          <span className="text-sm font-black uppercase tracking-wide text-white">
-            Organizer Center
-          </span>
-        </div>
-        {organizations.length > 0 ? (
-          <select aria-label={locale === 'en' ? 'Organization' : 'Tổ chức'} value={organizationId} onChange={(event) => {
-            const nextOrganizationId = event.target.value;
-            setOrganizationId(nextOrganizationId);
-            setCurrentOrganizationId(nextOrganizationId);
-            if (nextOrganizationId !== organizationId && window.location.pathname.startsWith('/org/')) navigate('/my-events');
-          }} className="max-w-36 rounded bg-[#1c212b] px-2 py-1.5 text-xs text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">
-            {organizations.map((organization) => <option key={organization.id} value={organization.id}>{displayOrganizationName(organization.displayName || '')}</option>)}
-          </select>
-        ) : <ChevronDown className="h-4 w-4 text-[#9ca3af]" />}
+    <aside className={`${mobile ? 'flex h-full w-72' : 'hidden w-[248px] lg:flex'} shrink-0 flex-col border-r border-[var(--tbx-border)] bg-[var(--tbx-bg)]`}>
+      <div className="flex items-center gap-2.5 px-4 pb-3 pt-5">
+        <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--tbx-accent)] text-sm font-medium text-[var(--tbx-on-accent)]" aria-hidden="true">tb</span>
+        <span className="text-[15px] font-medium text-[var(--tbx-ink)]">{locale === 'en' ? 'Organizer Center' : 'Trung tâm ban tổ chức'}</span>
       </div>
 
-      {/* Menu — chỉ mục có nơi để đi */}
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4">
+      {/* Tổ chức đang thao tác: thẻ hiển thị, native select phủ lên để giữ bàn phím và trình đọc màn hình. */}
+      <div className="px-3 pb-2">
+        <div className="relative flex items-center gap-3 rounded-xl border border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-3 py-2.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--tbx-surface-muted)] text-xs font-medium text-[var(--tbx-ink)]" aria-hidden="true">{initials}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-[var(--tbx-ink)]">{organizationName}</span>
+            <span className="block truncate text-xs text-[var(--tbx-muted)]">{locale === 'en' ? 'Current organization' : 'Tổ chức đang thao tác'}</span>
+          </span>
+          <ChevronsUpDown className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
+          {organizations.length > 0 && (
+            <select aria-label={locale === 'en' ? 'Organization' : 'Tổ chức'} value={organizationId} onChange={(event) => {
+              const nextOrganizationId = event.target.value;
+              setOrganizationId(nextOrganizationId);
+              setCurrentOrganizationId(nextOrganizationId);
+              if (nextOrganizationId !== organizationId && window.location.pathname.startsWith('/org/')) navigate('/my-events');
+            }} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+              {organizations.map((organization) => <option key={organization.id} value={organization.id}>{displayOrganizationName(organization.displayName || '')}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+
+      <nav aria-label={locale === 'en' ? 'Organizer' : 'Ban tổ chức'} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
         {available.map((item) => {
           // Không có onNavigate VÀ không có đường đi mặc định ⇒ không đi đâu được. Hiện
           // disabled + lý do, tuyệt đối không render một nút bấm không phản hồi.
           const go = onNavigate || item.to
             ? () => {
               if (onNavigate) onNavigate(item.key);
-              else if (item.key === 'members') navigate(`${item.to}?orgId=${encodeURIComponent(organizationId)}`);
+              else if (item.key === 'members' && item.to?.startsWith('/admin')) navigate(`${item.to}?orgId=${encodeURIComponent(organizationId)}`);
               else navigate(item.to!);
             }
             : undefined;
+          const active = activeItem === item.key;
           return (
             <button
               key={item.key}
@@ -172,33 +186,35 @@ function OrganizerSidebar({
               onClick={() => { go?.(); onMobileNavigate?.(); }}
               disabled={!go}
               title={go ? notes[item.key] : (notes[item.key] ?? (locale === 'en' ? 'No page available yet' : 'Chưa có màn hình cho mục này'))}
-              aria-current={activeItem === item.key ? 'page' : undefined}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold transition ${activeItem === item.key
-                  ? 'bg-[#22c55e]/10 text-[#22c55e]'
-                  : 'text-[#9ca3af] hover:bg-[#1f2937] hover:text-white'
-                } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent`}
+              aria-current={active ? 'page' : undefined}
+              className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors ${active
+                  ? 'oc-selected font-medium text-[var(--tbx-ink)]'
+                  : 'text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface)] hover:text-[var(--tbx-ink)]'
+                } disabled:cursor-not-allowed disabled:opacity-40`}
             >
-              <item.icon className="h-4 w-4 shrink-0" />
+              <item.icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--tbx-ink)]' : 'text-[var(--tbx-muted)]'}`} strokeWidth={1.75} aria-hidden="true" />
               {labels[item.key]}
             </button>
           );
         })}
       </nav>
 
-      {/* Footer: language selector */}
-      <div className="border-t border-[#1f2937] px-5 py-4">
-        <div className="flex items-center justify-between gap-3 text-xs text-[#9ca3af]">
-          <label htmlFor="organizer-language">{locale === 'en' ? 'Language' : 'Ngôn ngữ'}</label>
+      <div className="border-t border-[var(--tbx-border)] px-3 py-3">
+        <label className="relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface)]">
+          <Languages className="h-4 w-4 text-[var(--tbx-muted)]" strokeWidth={1.75} aria-hidden="true" />
+          <span className="sr-only">{locale === 'en' ? 'Language' : 'Ngôn ngữ'}</span>
           <select
-            id="organizer-language"
+            id={mobile ? 'organizer-language-mobile' : 'organizer-language'}
+            aria-label={locale === 'en' ? 'Language' : 'Ngôn ngữ'}
             value={locale}
             onChange={(event) => setLocale(event.target.value as 'vi' | 'en')}
-            className="rounded-md border border-[#374151] bg-[#1f2937] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+            className="min-w-0 flex-1 cursor-pointer appearance-none bg-transparent text-sm text-[var(--tbx-text-secondary)] outline-none [&>option]:bg-[var(--tbx-surface)]"
           >
             <option value="vi">Tiếng Việt</option>
             <option value="en">English</option>
           </select>
-        </div>
+        </label>
+        {footer}
       </div>
     </aside>
   );
@@ -222,49 +238,29 @@ function AccountMenu({
   const [open, setOpen] = useState(false);
   const label = userName?.trim() || (locale === 'en' ? 'Account' : 'Tài khoản');
   const initial = label.slice(0, 1).toUpperCase();
+  const itemClass = 'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-[var(--tbx-ink)] transition-colors hover:bg-[var(--tbx-surface-muted)]';
 
   return (
-    <div className="relative">
+    <div className="relative mt-1">
       <button
         type="button"
         aria-label={locale === 'en' ? 'Account' : 'Tài khoản'}
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-9 items-center gap-2 rounded-full border border-[#1f2937] bg-[#1c212b] py-1 pl-1 pr-2.5 transition hover:border-[#22c55e]"
+        className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[var(--tbx-surface)]"
       >
-        <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-[11px] font-black text-white">
-          {initial}
-        </span>
-        <span className="hidden max-w-28 truncate text-xs font-semibold text-white sm:block">
-          {label}
-        </span>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--tbx-warning)] text-xs font-medium text-[#1a1406]" aria-hidden="true">{initial}</span>
+        <span className="min-w-0 truncate text-sm font-medium text-[var(--tbx-ink)]">{label}</span>
       </button>
 
       {open && (
-        <div className="absolute right-0 top-12 z-50 w-56 overflow-hidden rounded-lg bg-[#1c212b] py-2 shadow-2xl ring-1 ring-[#2d323f]">
-          <div className="border-b border-[#2d323f] px-4 py-2.5">
-            <p className="truncate text-xs font-bold text-white">{label}</p>
-            <p className="mt-0.5 text-xs text-[#9ca3af]">{locale === 'en' ? 'Signed in' : 'Đã đăng nhập'}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onNavigateAccount?.();
-            }}
-            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-[#d1d5db] transition hover:bg-[#2d323f] hover:text-white"
-          >
-            <User className="h-4 w-4 text-[#9ca3af]" />
+        <div className="absolute bottom-12 left-0 z-50 w-full rounded-xl border border-[var(--tbx-border-strong)] bg-[var(--tbx-surface-elevated)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
+          <button type="button" onClick={() => { setOpen(false); onNavigateAccount?.(); }} className={itemClass}>
+            <User className="h-4 w-4 text-[var(--tbx-muted)]" aria-hidden="true" />
             {locale === 'en' ? 'My account' : 'Tài khoản của tôi'}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onLogout?.();
-            }}
-            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-[#d1d5db] transition hover:bg-[#2d323f] hover:text-white"
-          >
-            <LogOut className="h-4 w-4 text-[#9ca3af]" />
+          <button type="button" onClick={() => { setOpen(false); onLogout?.(); }} className={itemClass}>
+            <LogOut className="h-4 w-4 text-[var(--tbx-muted)]" aria-hidden="true" />
             {locale === 'en' ? 'Sign out' : 'Đăng xuất'}
           </button>
         </div>
@@ -300,6 +296,21 @@ export default function OrganizerLayout({
     window.requestAnimationFrame(() => menuButtonRef.current?.focus());
   }, []);
 
+  // Arc components read their theme from <html>, same as the admin layout.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute('data-theme');
+    const previousAccent = root.getAttribute('data-accent');
+    root.setAttribute('data-theme', 'dark');
+    root.setAttribute('data-accent', 'green');
+    return () => {
+      if (previousTheme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', previousTheme);
+      if (previousAccent === null) root.removeAttribute('data-accent');
+      else root.setAttribute('data-accent', previousAccent);
+    };
+  }, []);
+
   useEffect(() => {
     if (!mobileOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -326,66 +337,53 @@ export default function OrganizerLayout({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen, closeMobileMenu]);
 
+  const account = (
+    <AccountMenu userName={userName} locale={locale} onNavigateAccount={onNavigateAccount} onLogout={onLogout} />
+  );
+
   return (
-    <div className="flex h-screen overflow-hidden bg-[#111419] text-white">
-      {/* ── LEFT SIDEBAR ── */}
+    <div className="oc flex h-screen overflow-hidden">
       {!hideSidebar && (
-        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} />
+        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} footer={account} />
       )}
       {!hideSidebar && mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" aria-label={locale === 'en' ? 'Close menu' : 'Đóng menu'} onClick={closeMobileMenu} className="absolute inset-0 bg-black/70" />
-          <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Organizer navigation' : 'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0 shadow-2xl">
-            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} />
+          <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Organizer navigation' : 'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0">
+            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} footer={account} />
           </div>
         </div>
       )}
 
-      {/* ── MAIN COLUMN ── */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top bar */}
-        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#1f2937] bg-[#111419] px-5 sm:px-7">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--tbx-border)] px-4 sm:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {!hideSidebar && (
-              <button ref={menuButtonRef} type="button" aria-label={locale === 'en' ? 'Open menu' : 'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#374151] text-[#e5e7eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] lg:hidden">
+              <button ref={menuButtonRef} type="button" aria-label={locale === 'en' ? 'Open menu' : 'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--tbx-border)] text-[var(--tbx-ink)] lg:hidden">
                 <Menu className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
-            <div className="min-w-0 flex-1">{title}</div>
+            <div className="min-w-0 flex-1 text-sm">{title}</div>
           </div>
 
           {headerCenter && (
             <div className="hidden flex-1 justify-center md:flex">{headerCenter}</div>
           )}
 
-          {/* KHÔNG đặt overflow ở đây. CSS không cho một vùng vừa `visible` vừa `hidden`:
-              `overflow-x-auto` ngầm biến overflow-y thành `auto`, và vùng đó trở thành
-              containing block cắt mọi menu xổ xuống bên trong — tức là dropdown tài
-              khoản bị khuất và sinh scrollbar. Tiêu đề bên trái đã có `truncate`, nên
-              tràn ngang đã được xử lý sẵn ở đó. */}
+          {/* KHÔNG đặt overflow ở đây: vùng overflow cắt mọi menu xổ xuống bên trong. */}
           <div className="flex shrink-0 items-center justify-end gap-2.5">
             {headerActions ?? (
               onCreateEvent && (
-                <button
-                  type="button"
-                  onClick={onCreateEvent}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
-                >
-                  <Plus className="h-4 w-4" strokeWidth={3} />
+                <OcButton variant="primary" size="sm" onClick={onCreateEvent}>
                   {locale === 'en' ? 'Create event' : 'Tạo sự kiện'}
-                </button>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </OcButton>
               )
             )}
-            <AccountMenu
-              userName={userName}
-              locale={locale}
-              onNavigateAccount={onNavigateAccount}
-              onLogout={onLogout}
-            />
+            {hideSidebar && account}
           </div>
         </header>
 
-        {/* Scrollable content */}
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>
     </div>

@@ -1,0 +1,63 @@
+/* Organizer Center V2 — design/ticketing.pen, frame "24 · Ban tổ chức · Organizer Center V2".
+   The organizer shell maps Arc's semantic tokens to the shared --tbx-* palette, so Arc
+   components (button, badge, tabs, dialog, pagination) render in the brand dark/green theme. */
+.oc {
+  --background: var(--tbx-bg);
+  --surface: var(--tbx-surface);
+  --surface-raised: var(--tbx-surface-elevated);
+  --surface-muted: var(--tbx-surface-muted);
+  --foreground: var(--tbx-ink);
+  --text-secondary: var(--tbx-text-secondary);
+  --text-muted: var(--tbx-muted);
+  --border: var(--tbx-border);
+  --border-subtle: var(--tbx-border);
+  --border-strong: var(--tbx-border-strong);
+  --accent: var(--tbx-accent);
+  --accent-strong: var(--tbx-accent);
+  --accent-subtle: var(--tbx-accent-subtle);
+  --accent-foreground: var(--tbx-on-accent);
+  --control-on: var(--tbx-accent);
+  --success: var(--tbx-success);
+  --warning: var(--tbx-warning);
+  --danger: var(--tbx-danger);
+  --info: var(--tbx-info);
+  --radius-control: 10px;
+  --radius-panel: 14px;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-display: "Inter", system-ui, sans-serif;
+  --focus-outline: var(--tbx-focus);
+  color: var(--tbx-ink);
+  background: var(--tbx-bg);
+  font-family: var(--font-body);
+}
+
+.oc :focus-visible { outline: 2px solid var(--tbx-focus); outline-offset: 2px; }
+
+.oc-mono { font-family: var(--tbx-font-mono); font-variant-numeric: tabular-nums; }
+.oc-num { font-variant-numeric: tabular-nums; }
+
+.oc-panel { border: 1px solid var(--tbx-border); border-radius: 14px; background: var(--tbx-surface); }
+
+/* Primary action: brand accent with dark text (contrast > 10:1). One per screen. */
+.oc .oc-primary { color: var(--tbx-on-accent); background: var(--tbx-accent); border-color: var(--tbx-accent); }
+
+/* Status badge: neutral surface, tone carried by the dot, label in secondary text. */
+.oc .oc-status { --badge-background: var(--tbx-surface-muted); --badge-foreground: var(--tbx-text-secondary); }
+
+/* Selected surface step with a hairline top highlight (nav item, chip, row). */
+.oc-selected { background: var(--tbx-surface-elevated); box-shadow: inset 0 0 0 1px var(--tbx-border), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+
+/* Tables: sticky header, right-aligned numeric columns. */
+.oc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.oc-table th { position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 16px; background: var(--tbx-surface-elevated); color: var(--tbx-muted); font-weight: 500; text-align: left; white-space: nowrap; }
+.oc-table td { padding: 12px 16px; border-top: 1px solid var(--tbx-border); vertical-align: middle; }
+.oc-table .num { text-align: right; }
+.oc-table tbody tr { transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+.oc-table tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+.oc-table tbody tr[aria-selected="true"] { background: var(--tbx-surface-elevated); box-shadow: inset 2px 0 0 var(--tbx-accent); }
+
+.oc-kbd { display: inline-grid; min-width: 20px; height: 20px; place-items: center; border: 1px solid var(--tbx-border-strong); border-radius: 4px; color: var(--tbx-muted); font-family: var(--tbx-font-mono); font-size: 11px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .oc * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

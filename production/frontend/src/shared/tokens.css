@@ -55,6 +55,12 @@
   --tbx-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
   --tbx-shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
   --tbx-glow: 0 0 24px rgba(0, 230, 118, 0.25);
+  /* Organizer Center V2 (design/ticketing.pen): dense data screens. */
+  --tbx-surface-muted: #26292c;
+  --tbx-border-strong: rgba(255, 255, 255, 0.16);
+  --tbx-text-secondary: #c9ced6;
+  --tbx-accent-subtle: rgba(0, 230, 118, 0.12);
+  --tbx-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .btn{
