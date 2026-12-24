@@ -86,7 +86,7 @@ describe('VenuesPage', () => {
     ['Tổng quan', '/my-events/overview'],
     ['Đơn hàng', '/my-events/orders'],
     ['Vé & check-in', '/my-events/tickets'],
-    ['Thành viên', '/admin/orgs'],
+    ['Thành viên', '/my-events/members'],
   ])('navigates to %s from the venue menu', async (label, path) => {
     renderVenuesPage();
     await waitFor(() => expect(catalogApi.getMyVenues).toHaveBeenCalled());

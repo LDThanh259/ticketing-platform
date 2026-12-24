@@ -30,7 +30,7 @@ export const ORGANIZER_NAV_ROUTES: Record<OrganizerNavItem, string> = {
   venues: '/my-events/venues',
   orders: '/my-events/orders',
   tickets: '/my-events/tickets',
-  members: '/admin/orgs',
+  members: '/my-events/members',
   reports: '/my-events/overview',
   terms: '/my-events',
 };

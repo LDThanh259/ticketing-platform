@@ -62,12 +62,12 @@ describe('OrganizerLayout sidebar', () => {
     await waitFor(() => expect(currentPath).toBe('/my-events'));
   });
 
-  it('opens the common members page for the selected organization', async () => {
+  it('opens the organizer members page', async () => {
     renderLayout('events');
     const button = await screen.findByRole('button', { name: 'Thành viên' });
 
     fireEvent.click(button);
-    await waitFor(() => expect(currentPath).toBe('/admin/orgs?orgId=org-1'));
+    await waitFor(() => expect(currentPath).toBe('/my-events/members'));
   });
 
   it.each([
