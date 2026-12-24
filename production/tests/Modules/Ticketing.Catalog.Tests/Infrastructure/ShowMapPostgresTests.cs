@@ -189,6 +189,8 @@ public sealed class ShowMapPostgresTests
     public async Task CompatibilityMigration_RepairsMissingAndStalePointers_WithoutChangingShowMapsOrHistory()
     {
         await using var fixture = await Fixture.CreateAsync("20261129000223_HardenShowMapIntegrity");
+        // Phần chuẩn bị dùng model EF hiện tại trên schema cũ: giữ cột TimeZone tạm tới ngay trước khi migrate.
+        await fixture.SetLegacyTimeZoneColumnsAsync(add: true);
         var ev = await fixture.SeedAsync(includeTicket: false, offline: true);
         await using var db = fixture.CreateContext();
         var aggregate = await db.Events.Include(e => e.Shows).SingleAsync(e => e.Id == ev.Id);
@@ -207,6 +209,7 @@ public sealed class ShowMapPostgresTests
         await db.SaveChangesAsync();
         var configRevision = second.ConfigRevision;
 
+        await fixture.SetLegacyTimeZoneColumnsAsync(add: false);
         await db.Database.MigrateAsync();
         db.ChangeTracker.Clear();
         var reader = new Ticketing.MapDefinition.Infrastructure.Services.DbMapVersionReader(maps);

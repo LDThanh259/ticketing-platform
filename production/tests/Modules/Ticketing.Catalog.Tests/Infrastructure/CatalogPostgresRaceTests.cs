@@ -908,6 +908,44 @@ public sealed class CatalogPostgresRaceTests
 
         public async Task<Event> SeedAsync(bool includeTicket, bool offline = false)
         {
+            // Seed dùng model EF hiện tại. Khi fixture dừng ở migration cũ (trước
+            // AddEventAndVenueTimeZone), tạm thêm cột TimeZone để INSERT chạy được rồi bỏ đi,
+            // trả schema về đúng trạng thái cũ cho phần migration mà test muốn kiểm.
+            var addedTimeZone = !await TimeZoneColumnExistsAsync();
+            if (addedTimeZone) await SetLegacyTimeZoneColumnsAsync(add: true);
+            try
+            {
+                return await SeedCurrentModelAsync(includeTicket, offline);
+            }
+            finally
+            {
+                if (addedTimeZone) await SetLegacyTimeZoneColumnsAsync(add: false);
+            }
+        }
+
+        private async Task<bool> TimeZoneColumnExistsAsync()
+        {
+            await using var connection = new NpgsqlConnection(ConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'events' AND column_name = 'TimeZone')",
+                connection);
+            return (bool)(await command.ExecuteScalarAsync())!;
+        }
+
+        public async Task SetLegacyTimeZoneColumnsAsync(bool add)
+        {
+            await using var connection = new NpgsqlConnection(ConnectionString);
+            await connection.OpenAsync();
+            var sql = add
+                ? """ALTER TABLE venues ADD COLUMN "TimeZone" character varying(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh'; ALTER TABLE events ADD COLUMN "TimeZone" character varying(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh';"""
+                : """ALTER TABLE venues DROP COLUMN "TimeZone"; ALTER TABLE events DROP COLUMN "TimeZone";""";
+            await using var command = new NpgsqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private async Task<Event> SeedCurrentModelAsync(bool includeTicket, bool offline)
+        {
             await using var db = CreateContext();
             var venue = offline
                 ? Venue.Create("Race venue", null, null, null, null, Organizer, Organization, VenueId)
