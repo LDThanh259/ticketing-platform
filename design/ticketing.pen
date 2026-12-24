@@ -264416,7 +264416,7 @@
           "name": "OC V2 / Sự kiện / Desktop",
           "clip": true,
           "width": 1440,
-          "height": 1100,
+          "height": 912,
           "fill": "$tbx-bg",
           "children": [
             {
@@ -269399,6 +269399,9 @@
                             "f0JAms": {
                               "content": "3 đơn"
                             },
+                            "N6D6s": {
+                              "enabled": false
+                            },
                             "S9d55": {
                               "enabled": false
                             },
@@ -269432,7 +269435,7 @@
                             "bottom": 1
                           },
                           "layout": "vertical",
-                          "gap": 10,
+                          "gap": 8,
                           "padding": [
                             20,
                             20,
@@ -269512,8 +269515,18 @@
                               "fill": "$tbx-muted",
                               "textGrowth": "fixed-width",
                               "width": "fill_container",
-                              "content": "VIETNAM PRO-AM BASKETBALL CHAMPIONSHIP 2026 · Suất 14/12 · 06:59",
+                              "content": "VIETNAM PRO-AM BASKETBALL CHAMPIONSHIP 2026",
                               "fontFamily": "$font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "text",
+                              "id": "xMqk3",
+                              "name": "Drawer show time",
+                              "fill": "$tbx-muted",
+                              "content": "Suất 14/12/2026 · 06:59 (GMT+7)",
+                              "fontFamily": "$font-mono",
                               "fontSize": 12,
                               "fontWeight": "normal"
                             }
@@ -272832,7 +272845,7 @@
           "name": "OC V2 / Sự kiện / Desktop / Xác nhận hủy",
           "clip": true,
           "width": 1440,
-          "height": 1100,
+          "height": 912,
           "fill": "$tbx-bg",
           "children": [
             {
@@ -274969,7 +274982,7 @@
               "name": "Scrim",
               "fill": "#000000B3",
               "width": 1440,
-              "height": 1100
+              "height": 912
             },
             {
               "id": "IZFpJ",
@@ -274978,7 +274991,7 @@
               "name": "Dialog hủy",
               "layoutPosition": "absolute",
               "x": 500,
-              "y": 340
+              "y": 292
             }
           ]
         },
