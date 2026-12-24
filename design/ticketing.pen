@@ -262316,7 +262316,7 @@
       "y": 0,
       "name": "24 · Ban tổ chức · Organizer Center V2",
       "width": 7800,
-      "height": 2420,
+      "height": 6100,
       "fill": "#0A0B0C",
       "layout": "none",
       "children": [
@@ -284967,6 +284967,3556 @@
           "name": "Nhãn · Khuyến mãi",
           "fill": "$tbx-muted",
           "content": "M · Khuyến mãi /my-events/:id/promotions — [Chưa có API] · Trạng thái trống trung thực, không có nút tạo mã · [Đề xuất API: promotions service (mã, % / số tiền, hạn mức, hạng vé áp dụng)]",
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "500"
+        },
+        {
+          "type": "frame",
+          "id": "FT7y5",
+          "x": 4640,
+          "y": 3900,
+          "name": "OC V2 / Địa điểm / Desktop",
+          "clip": true,
+          "width": 1440,
+          "height": 900,
+          "fill": "$tbx-bg",
+          "children": [
+            {
+              "id": "YcJ8L",
+              "type": "ref",
+              "ref": "gK5XA",
+              "name": "Sidebar",
+              "height": "fill_container",
+              "descendants": {
+                "pSCQm": {
+                  "content": "Chủ sở hữu · 3 thành viên"
+                },
+                "X0h8c": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "X0h8c/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "X0h8c/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "t5U8Z": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "t5U8Z/vRDaV": {
+                  "fill": "$tbx-muted"
+                },
+                "t5U8Z/KzvQU": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "vUXFy": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "vUXFy/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "vUXFy/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "BGsAg": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "BGsAg/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "BGsAg/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "cvi5e": {
+                  "fill": "$tbx-surface-elevated",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "color": "#FFFFFF14",
+                    "offset": {
+                      "x": 0,
+                      "y": 1
+                    }
+                  }
+                },
+                "cvi5e/jbeNa": {
+                  "fill": "$tbx-ink"
+                },
+                "cvi5e/gC13X": {
+                  "fill": "$tbx-ink",
+                  "fontWeight": "500"
+                },
+                "m1yUt": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "m1yUt/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "m1yUt/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "DGMKM",
+              "name": "Main",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "AKGn9",
+                  "type": "ref",
+                  "ref": "Y4WgyC",
+                  "name": "Top bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Nl6OP": {
+                      "content": "La Maritza Show"
+                    },
+                    "Bjhoq": {
+                      "content": "Địa điểm"
+                    },
+                    "Qvzgo": {
+                      "id": "t6pWI",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "width": 16,
+                          "height": 16,
+                          "icon": "plus"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "yb4za",
+                  "name": "Content",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    28,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "emdeF",
+                      "name": "Page header",
+                      "width": "fill_container",
+                      "justifyContent": "space_between",
+                      "alignItems": "end",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Xrrlc",
+                          "name": "Heading",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "NsJ3e",
+                              "name": "H1",
+                              "fill": "$tbx-ink",
+                              "content": "Địa điểm",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 26,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "QqLRX",
+                              "name": "Sub",
+                              "fill": "$tbx-muted",
+                              "content": "Địa điểm dùng lại khi tạo sự kiện, kèm sơ đồ ghế mẫu",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "J3WkA",
+                          "type": "ref",
+                          "ref": "AR03J",
+                          "name": "Button Tạo địa điểm",
+                          "height": 36,
+                          "descendants": {
+                            "WJM4C": {
+                              "content": "Tạo địa điểm"
+                            },
+                            "Z4Ands": {
+                              "icon": "plus"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ZhivT",
+                      "name": "Venues panel",
+                      "clip": true,
+                      "width": "fill_container",
+                      "fill": "$tbx-surface",
+                      "cornerRadius": 14,
+                      "stroke": "$tbx-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "YWL07",
+                          "name": "Filters",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "padding": 16,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "XoG2z",
+                              "type": "ref",
+                              "ref": "hwlW3",
+                              "name": "Search",
+                              "width": 360,
+                              "descendants": {
+                                "b6js1x": {
+                                  "content": "Tên hoặc địa chỉ"
+                                }
+                              }
+                            },
+                            {
+                              "type": "text",
+                              "id": "lmj62",
+                              "name": "Count",
+                              "fill": "$tbx-muted",
+                              "content": "6 địa điểm",
+                              "fontFamily": "$font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "iE7ll",
+                          "name": "Table",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "BV5Yf",
+                              "name": "Header row",
+                              "width": "fill_container",
+                              "height": 40,
+                              "fill": "$tbx-surface-elevated",
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "W5QD5",
+                                  "name": "H · Địa điểm",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Địa điểm",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "BWMiR",
+                                  "name": "H · Tỉnh / thành",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "Tỉnh / thành",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "JfOpP",
+                                  "name": "H · actions",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 220,
+                                  "textAlign": "right",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "H11wZH",
+                              "name": "Row 1",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "dhYey",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "I4eq6",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "SL9x4",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "LOTTE Sài Gòn",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Q1HrA",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "469 Nguyễn Hữu Thọ, Tân Hưng, Quận 7",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "IfPk9",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "MLlT0",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "DVhXT",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "Wp5SO",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "icon": "armchair",
+                                              "width": 14,
+                                              "height": 14
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "AVtXF",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "RD2QQ",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "pbtJD",
+                              "name": "Row 2",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "zFAco",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "C02SS",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "r96Tq",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Nhà hát Hòa Bình",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "ZYo60",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "240 Đường 3/2, Phường 12, Quận 10",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "fM78Q",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "bxDc0",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "V430J2",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "GgIsP",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "icon": "armchair",
+                                              "width": 14,
+                                              "height": 14
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "tXM0p",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "aUFqB",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "VjtxX",
+                              "name": "Row 3",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "A6pn2L",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "mFCN2",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "qsMjA",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Cung Văn hóa Lao động",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "skTUb",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "55B Nguyễn Thị Minh Khai, Bến Thành",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "KnsSx",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "RGwP4",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "cVbhe",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "Y7w5Or",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "icon": "armchair",
+                                              "width": 14,
+                                              "height": 14
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "ffepU",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "W8Xv5",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "tMl4T",
+                              "name": "Row 4",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "LfZMm",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "KFJAP",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "adnqz",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Trung tâm Hội nghị Quốc gia",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "R1Dnj",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "Đại lộ Thăng Long, Mễ Trì, Nam Từ Liêm",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "jQzbl",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "Hà Nội",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "L9GkJd",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "qNibB",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "n6ahK",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "icon": "armchair",
+                                              "width": 14,
+                                              "height": 14
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "jGjE9",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "ahSzA",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "i7ByHE",
+                              "name": "Row 5",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "F4tin",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "JM9hY",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "LlQHH",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Sân khấu Lan Anh",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "YidhM",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "291 Cách Mạng Tháng 8, Phường 12",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ABhb8",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "mH77u",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "FIljd",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "VaL3N",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "icon": "armchair",
+                                              "width": 14,
+                                              "height": 14
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "nGIs6",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "PnjST",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "TBVsi",
+                              "name": "Row 6",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "cMGDP",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "rOTtJ",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "j5U1hx",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Xưởng gốm Bát Tràng",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "hIKTf",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "Chưa có địa chỉ chi tiết",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "tWDYw",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "Hà Nội",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "l3spA",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "AgpoL",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "p0NjiP",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "icon": "armchair",
+                                              "width": 14,
+                                              "height": 14
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "T1Ksio",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "g5KaGT",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "pD2Xd",
+          "x": 4640,
+          "y": 3868,
+          "name": "Nhãn · Địa điểm",
+          "fill": "$tbx-muted",
+          "content": "N · Địa điểm /my-events/venues — [API có sẵn: GET /api/catalog/venues/mine, POST /api/catalog/venues] · Tìm kiếm trên client · Mỗi dòng: Sơ đồ mẫu → /venues/:id/map, bút chì → chi tiết",
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "500"
+        },
+        {
+          "type": "frame",
+          "id": "qSTrY",
+          "x": 6160,
+          "y": 3900,
+          "name": "OC V2 / Địa điểm / Tạo địa điểm / Desktop",
+          "clip": true,
+          "width": 1440,
+          "height": 900,
+          "fill": "$tbx-bg",
+          "children": [
+            {
+              "id": "c3j0hG",
+              "type": "ref",
+              "ref": "gK5XA",
+              "name": "Sidebar",
+              "height": "fill_container",
+              "descendants": {
+                "pSCQm": {
+                  "content": "Chủ sở hữu · 3 thành viên"
+                },
+                "X0h8c": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "X0h8c/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "X0h8c/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "t5U8Z": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "t5U8Z/vRDaV": {
+                  "fill": "$tbx-muted"
+                },
+                "t5U8Z/KzvQU": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "vUXFy": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "vUXFy/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "vUXFy/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "BGsAg": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "BGsAg/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "BGsAg/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "cvi5e": {
+                  "fill": "$tbx-surface-elevated",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "color": "#FFFFFF14",
+                    "offset": {
+                      "x": 0,
+                      "y": 1
+                    }
+                  }
+                },
+                "cvi5e/jbeNa": {
+                  "fill": "$tbx-ink"
+                },
+                "cvi5e/gC13X": {
+                  "fill": "$tbx-ink",
+                  "fontWeight": "500"
+                },
+                "m1yUt": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "m1yUt/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "m1yUt/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "lLavL",
+              "name": "Main",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "Qo5ih",
+                  "type": "ref",
+                  "ref": "Y4WgyC",
+                  "name": "Top bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Nl6OP": {
+                      "content": "La Maritza Show"
+                    },
+                    "Bjhoq": {
+                      "content": "Địa điểm"
+                    },
+                    "Qvzgo": {
+                      "id": "h6t71",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "width": 16,
+                          "height": 16,
+                          "icon": "plus"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "Y0N9O",
+                  "name": "Content",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    28,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "d4P6Lo",
+                      "name": "Page header",
+                      "width": "fill_container",
+                      "justifyContent": "space_between",
+                      "alignItems": "end",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "QObBN",
+                          "name": "Heading",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "dfZTw",
+                              "name": "H1",
+                              "fill": "$tbx-ink",
+                              "content": "Địa điểm",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 26,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Y7GprT",
+                              "name": "Sub",
+                              "fill": "$tbx-muted",
+                              "content": "Địa điểm dùng lại khi tạo sự kiện, kèm sơ đồ ghế mẫu",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "KjIF6",
+                          "type": "ref",
+                          "ref": "AR03J",
+                          "name": "Button Tạo địa điểm",
+                          "height": 36,
+                          "descendants": {
+                            "WJM4C": {
+                              "content": "Tạo địa điểm"
+                            },
+                            "Z4Ands": {
+                              "icon": "plus"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "DFhi5",
+                      "name": "Venues panel",
+                      "clip": true,
+                      "width": "fill_container",
+                      "fill": "$tbx-surface",
+                      "cornerRadius": 14,
+                      "stroke": "$tbx-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "dALXE",
+                          "name": "Filters",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "padding": 16,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "LLb87",
+                              "type": "ref",
+                              "ref": "hwlW3",
+                              "name": "Search",
+                              "width": 360,
+                              "descendants": {
+                                "b6js1x": {
+                                  "content": "Tên hoặc địa chỉ"
+                                }
+                              }
+                            },
+                            {
+                              "type": "text",
+                              "id": "B2e0K",
+                              "name": "Count",
+                              "fill": "$tbx-muted",
+                              "content": "6 địa điểm",
+                              "fontFamily": "$font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "y7LOtB",
+                          "name": "Table",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "EAuMR",
+                              "name": "Header row",
+                              "width": "fill_container",
+                              "height": 40,
+                              "fill": "$tbx-surface-elevated",
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "L45Igt",
+                                  "name": "H · Địa điểm",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Địa điểm",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "k4qo9",
+                                  "name": "H · Tỉnh / thành",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "Tỉnh / thành",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "wHidF",
+                                  "name": "H · actions",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 220,
+                                  "textAlign": "right",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "bC7Yv",
+                              "name": "Row 1",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "Vme4t",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "elTBk",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "oEkGb",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "LOTTE Sài Gòn",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "R8dmZ",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "469 Nguyễn Hữu Thọ, Tân Hưng, Quận 7",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ChAoK",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "cvvN5",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "r82h9l",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "G1eW7",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "armchair"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "Oy97W",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "B6fnAi",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "sxNwC",
+                              "name": "Row 2",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "aIphL",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "KREyg",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "hMlgh",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Nhà hát Hòa Bình",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "mVo0Z",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "240 Đường 3/2, Phường 12, Quận 10",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "hAy9Q",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "f1EYJh",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "najIX",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "eNgia",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "armchair"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "gOzue",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "kJyQ0",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Ws72l",
+                              "name": "Row 3",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "sA7Hh",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "Q3dsA",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "qDp0Z",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Cung Văn hóa Lao động",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "n0TFS",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "55B Nguyễn Thị Minh Khai, Bến Thành",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "JJpGJ",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "QM14E",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "EtYix",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "hWcV9",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "armchair"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "hWBli",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "sZHNg",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "K7ztkn",
+                              "name": "Row 4",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "C2A6Q",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "WFVh2",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "FQScS",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Trung tâm Hội nghị Quốc gia",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "EJg9l",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "Đại lộ Thăng Long, Mễ Trì, Nam Từ Liêm",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "mw5qt",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "Hà Nội",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "YqgGi",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "FnBoY",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "sBaqM",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "armchair"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "sSzMK",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "sRqoB",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ovCsO",
+                              "name": "Row 5",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "I1sgrd",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "TDrgf",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "S6WLZr",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Sân khấu Lan Anh",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "j83Hv",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "291 Cách Mạng Tháng 8, Phường 12",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "PNXmW",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "fbwYz",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "TL2oC",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "w0gASH",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "armchair"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "XEyRR",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "rzQlH",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "AGUwO",
+                              "name": "Row 6",
+                              "width": "fill_container",
+                              "height": 64,
+                              "fill": "#00000000",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                0,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "fOYjt",
+                                  "name": "Cell Địa điểm",
+                                  "width": "fill_container",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "ZJ2ty",
+                                      "name": "Two line",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 2,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "r1AHW0",
+                                          "name": "Primary",
+                                          "fill": "$tbx-ink",
+                                          "textGrowth": "fixed-width",
+                                          "width": "fill_container",
+                                          "content": "Xưởng gốm Bát Tràng",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "i9juem",
+                                          "name": "Secondary",
+                                          "fill": "$tbx-muted",
+                                          "content": "Chưa có địa chỉ chi tiết",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ufEMm",
+                                  "name": "Cell Tỉnh / thành",
+                                  "fill": "$tbx-text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": 200,
+                                  "content": "Hà Nội",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "HNZ1S",
+                                  "name": "Cell ",
+                                  "width": 220,
+                                  "gap": 8,
+                                  "justifyContent": "end",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "v7fQPi",
+                                      "name": "Actions",
+                                      "gap": 6,
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "id": "Eo3IR",
+                                          "type": "ref",
+                                          "ref": "as8v7",
+                                          "name": "Button Sơ đồ mẫu",
+                                          "height": 36,
+                                          "descendants": {
+                                            "ghZzr": {
+                                              "content": "Sơ đồ mẫu",
+                                              "fontSize": 13
+                                            },
+                                            "fShng": {
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "armchair"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "gslCm",
+                                          "name": "Edit",
+                                          "width": 32,
+                                          "height": 32,
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "justifyContent": "center",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "icon",
+                                              "id": "gYqat",
+                                              "name": "I",
+                                              "width": 14,
+                                              "height": 14,
+                                              "icon": "pencil",
+                                              "library": "lucide",
+                                              "fill": "$tbx-text-secondary"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "id": "Y6Mo1Y",
+              "layoutPosition": "absolute",
+              "x": 0,
+              "y": 0,
+              "name": "Scrim",
+              "fill": "#000000A6",
+              "width": 1440,
+              "height": 900
+            },
+            {
+              "type": "frame",
+              "id": "faUYg",
+              "layoutPosition": "absolute",
+              "x": 460,
+              "y": 150,
+              "name": "Create venue dialog",
+              "width": 520,
+              "fill": "$tbx-surface",
+              "cornerRadius": 16,
+              "stroke": "$tbx-border",
+              "strokeWidth": 1,
+              "effect": {
+                "type": "shadow",
+                "shadowType": "outer",
+                "color": "#00000080",
+                "offset": {
+                  "x": 0,
+                  "y": 16
+                },
+                "blur": 48
+              },
+              "layout": "vertical",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "V3tbAz",
+                  "name": "Head",
+                  "width": "fill_container",
+                  "padding": [
+                    20,
+                    24,
+                    8,
+                    24
+                  ],
+                  "justifyContent": "space_between",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "OhC3v",
+                      "name": "Text",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "j4le9",
+                          "name": "Title",
+                          "fill": "$tbx-ink",
+                          "content": "Tạo địa điểm",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 18,
+                          "fontWeight": "500"
+                        },
+                        {
+                          "type": "text",
+                          "id": "mzmQd",
+                          "name": "Sub",
+                          "fill": "$tbx-muted",
+                          "content": "Dùng lại cho mọi sự kiện của tổ chức",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "G6jTO",
+                      "name": "Close",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "x",
+                      "library": "lucide",
+                      "fill": "$tbx-muted"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "xaC5S",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 14,
+                  "padding": [
+                    12,
+                    24,
+                    20,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "TufPj",
+                      "name": "Field Tên địa điểm",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "CKPSJ",
+                          "name": "Label",
+                          "fill": "$tbx-text-secondary",
+                          "content": "Tên địa điểm *",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "MBgGP",
+                          "name": "Input",
+                          "width": "fill_container",
+                          "height": 40,
+                          "fill": "$tbx-surface-elevated",
+                          "cornerRadius": 8,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "P9hLL",
+                              "name": "Value",
+                              "fill": "$tbx-ink",
+                              "content": "Nhà văn hóa Thanh niên",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "NfyXl",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "gap": 12,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "M5nPne",
+                          "name": "Field Tỉnh / thành phố",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "S8WPJ",
+                              "name": "Label",
+                              "fill": "$tbx-text-secondary",
+                              "content": "Tỉnh / thành phố",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "D9zZi",
+                              "name": "Input",
+                              "width": "fill_container",
+                              "height": 40,
+                              "fill": "$tbx-surface-elevated",
+                              "cornerRadius": 8,
+                              "stroke": "$tbx-border",
+                              "strokeWidth": 1,
+                              "padding": [
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "mGLPJ",
+                                  "name": "Value",
+                                  "fill": "$tbx-ink",
+                                  "content": "TP. Hồ Chí Minh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "VIBik",
+                          "name": "Field Quận / huyện",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "pTp1K",
+                              "name": "Label",
+                              "fill": "$tbx-text-secondary",
+                              "content": "Quận / huyện",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "w6hVG",
+                              "name": "Input",
+                              "width": "fill_container",
+                              "height": 40,
+                              "fill": "$tbx-surface-elevated",
+                              "cornerRadius": 8,
+                              "stroke": "$tbx-border",
+                              "strokeWidth": 1,
+                              "padding": [
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "yokkK",
+                                  "name": "Value",
+                                  "fill": "$tbx-ink",
+                                  "content": "Quận 1",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "RyLoZ",
+                      "name": "Field Phường / xã",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "b11Nf",
+                          "name": "Label",
+                          "fill": "$tbx-text-secondary",
+                          "content": "Phường / xã",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zP4wd",
+                          "name": "Input",
+                          "width": "fill_container",
+                          "height": 40,
+                          "fill": "$tbx-surface-elevated",
+                          "cornerRadius": 8,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": 1,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ehHia",
+                              "name": "Value",
+                              "fill": "$tbx-ink",
+                              "content": "Phường Bến Nghé",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "WOijc",
+                      "name": "Field Địa chỉ chi tiết",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "QrrFz",
+                          "name": "Label",
+                          "fill": "$tbx-text-secondary",
+                          "content": "Địa chỉ chi tiết",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "i0aO02",
+                          "name": "Input",
+                          "width": "fill_container",
+                          "height": 40,
+                          "fill": "$tbx-surface-elevated",
+                          "cornerRadius": 8,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": 1,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "cKbrm",
+                              "name": "Value",
+                              "fill": "$tbx-muted",
+                              "content": "Số nhà, tên đường",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "z6CIzu",
+                  "name": "Footer",
+                  "width": "fill_container",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": {
+                    "top": 1
+                  },
+                  "gap": 8,
+                  "padding": [
+                    16,
+                    24
+                  ],
+                  "justifyContent": "end",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "WHbGD",
+                      "name": "Cancel",
+                      "height": 36,
+                      "cornerRadius": 8,
+                      "padding": [
+                        0,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "nlPqv",
+                          "name": "L",
+                          "fill": "$tbx-text-secondary",
+                          "content": "Hủy",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "flDpd",
+                      "type": "ref",
+                      "ref": "AR03J",
+                      "name": "Button Tạo địa điểm",
+                      "height": 36,
+                      "descendants": {
+                        "WJM4C": {
+                          "content": "Tạo địa điểm"
+                        },
+                        "Z4Ands": {
+                          "icon": "check"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "yFlK9",
+          "x": 6160,
+          "y": 3868,
+          "name": "Nhãn · Tạo địa điểm",
+          "fill": "$tbx-muted",
+          "content": "N2 · Hộp thoại Tạo địa điểm — [API có sẵn: POST /api/catalog/venues {name, province, district, ward, addressDetail, clientId}] · Chỉ tên bắt buộc · Esc/nút X đóng",
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "500"
+        },
+        {
+          "type": "frame",
+          "id": "EROA2",
+          "x": 1600,
+          "y": 5100,
+          "name": "OC V2 / Chi tiết địa điểm / Desktop",
+          "clip": true,
+          "width": 1440,
+          "height": 900,
+          "fill": "$tbx-bg",
+          "children": [
+            {
+              "id": "t0hgyO",
+              "type": "ref",
+              "ref": "gK5XA",
+              "name": "Sidebar",
+              "height": "fill_container",
+              "descendants": {
+                "pSCQm": {
+                  "content": "Chủ sở hữu · 3 thành viên"
+                },
+                "X0h8c": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "X0h8c/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "X0h8c/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "t5U8Z": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "t5U8Z/vRDaV": {
+                  "fill": "$tbx-muted"
+                },
+                "t5U8Z/KzvQU": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "vUXFy": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "vUXFy/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "vUXFy/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "BGsAg": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "BGsAg/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "BGsAg/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                },
+                "cvi5e": {
+                  "fill": "$tbx-surface-elevated",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "color": "#FFFFFF14",
+                    "offset": {
+                      "x": 0,
+                      "y": 1
+                    }
+                  }
+                },
+                "cvi5e/jbeNa": {
+                  "fill": "$tbx-ink"
+                },
+                "cvi5e/gC13X": {
+                  "fill": "$tbx-ink",
+                  "fontWeight": "500"
+                },
+                "m1yUt": {
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
+                },
+                "m1yUt/jbeNa": {
+                  "fill": "$tbx-muted"
+                },
+                "m1yUt/gC13X": {
+                  "fill": "$tbx-text-secondary",
+                  "fontWeight": "500"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "xUQN4",
+              "name": "Main",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "w1nYmj",
+                  "type": "ref",
+                  "ref": "Y4WgyC",
+                  "name": "Top bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Nl6OP": {
+                      "content": "Địa điểm"
+                    },
+                    "Bjhoq": {
+                      "content": "LOTTE Sài Gòn"
+                    },
+                    "Qvzgo": {
+                      "id": "YvG9W",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "width": 16,
+                          "height": 16,
+                          "icon": "plus"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "fUnD6",
+                  "name": "Content",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    28,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "FMcyn",
+                      "name": "Page header",
+                      "width": "fill_container",
+                      "justifyContent": "space_between",
+                      "alignItems": "end",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "wb1AC",
+                          "name": "Heading",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "eeHc4",
+                              "name": "H1",
+                              "fill": "$tbx-ink",
+                              "content": "LOTTE Sài Gòn",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 26,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "text",
+                              "id": "TIC2D",
+                              "name": "Sub",
+                              "fill": "$tbx-muted",
+                              "content": "469 Nguyễn Hữu Thọ, Tân Hưng, Quận 7, TP. Hồ Chí Minh",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "PgVx8",
+                          "type": "ref",
+                          "ref": "as8v7",
+                          "name": "Button Mở sơ đồ mẫu",
+                          "height": 36,
+                          "descendants": {
+                            "ghZzr": {
+                              "content": "Mở sơ đồ mẫu",
+                              "fontSize": 13
+                            },
+                            "fShng": {
+                              "icon": "armchair",
+                              "width": 14,
+                              "height": 14
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "A45tv8",
+                      "name": "Columns",
+                      "width": "fill_container",
+                      "gap": 20,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "xJgAr",
+                          "name": "Form panel",
+                          "clip": true,
+                          "width": "fill_container",
+                          "fill": "$tbx-surface",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": 1,
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "pa3ij",
+                              "name": "Head",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "padding": [
+                                16,
+                                20,
+                                4,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "v8uxUR",
+                                  "name": "Title",
+                                  "fill": "$tbx-ink",
+                                  "content": "Thông tin địa điểm",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "MEnYy",
+                              "name": "Body",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 14,
+                              "padding": [
+                                12,
+                                20,
+                                20,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "tYwrm",
+                                  "name": "Field Tên địa điểm",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 6,
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "c8NBG",
+                                      "name": "Label",
+                                      "fill": "$tbx-text-secondary",
+                                      "content": "Tên địa điểm *",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "n2Ashi",
+                                      "name": "Input",
+                                      "width": "fill_container",
+                                      "height": 40,
+                                      "fill": "$tbx-surface-elevated",
+                                      "cornerRadius": 8,
+                                      "stroke": "$tbx-border",
+                                      "strokeWidth": 1,
+                                      "padding": [
+                                        0,
+                                        12
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "CGijf",
+                                          "name": "Value",
+                                          "fill": "$tbx-ink",
+                                          "content": "LOTTE Sài Gòn",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 14,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "U8lL3D",
+                                  "name": "Row",
+                                  "width": "fill_container",
+                                  "gap": 12,
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "rpCVH",
+                                      "name": "Field Tỉnh / thành phố",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "ovV5x",
+                                          "name": "Label",
+                                          "fill": "$tbx-text-secondary",
+                                          "content": "Tỉnh / thành phố",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "KlnOH",
+                                          "name": "Input",
+                                          "width": "fill_container",
+                                          "height": 40,
+                                          "fill": "$tbx-surface-elevated",
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "padding": [
+                                            0,
+                                            12
+                                          ],
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "KmJrz",
+                                              "name": "Value",
+                                              "fill": "$tbx-ink",
+                                              "content": "TP. Hồ Chí Minh",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": 14,
+                                              "fontWeight": "normal"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "syGRm",
+                                      "name": "Field Quận / huyện",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "b4V0lW",
+                                          "name": "Label",
+                                          "fill": "$tbx-text-secondary",
+                                          "content": "Quận / huyện",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "Rko5l",
+                                          "name": "Input",
+                                          "width": "fill_container",
+                                          "height": 40,
+                                          "fill": "$tbx-surface-elevated",
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "padding": [
+                                            0,
+                                            12
+                                          ],
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "XTI0d",
+                                              "name": "Value",
+                                              "fill": "$tbx-ink",
+                                              "content": "Quận 7",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": 14,
+                                              "fontWeight": "normal"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "vYHdr",
+                                  "name": "Row 2",
+                                  "width": "fill_container",
+                                  "gap": 12,
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "p0XBa",
+                                      "name": "Field Phường / xã",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "R7j4YL",
+                                          "name": "Label",
+                                          "fill": "$tbx-text-secondary",
+                                          "content": "Phường / xã",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "Yf9eD",
+                                          "name": "Input",
+                                          "width": "fill_container",
+                                          "height": 40,
+                                          "fill": "$tbx-surface-elevated",
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "padding": [
+                                            0,
+                                            12
+                                          ],
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "nlEEO",
+                                              "name": "Value",
+                                              "fill": "$tbx-ink",
+                                              "content": "Phường Tân Hưng",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": 14,
+                                              "fontWeight": "normal"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "eqvNb",
+                                      "name": "Field Địa chỉ chi tiết",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": 6,
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "ez52N",
+                                          "name": "Label",
+                                          "fill": "$tbx-text-secondary",
+                                          "content": "Địa chỉ chi tiết",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": 13,
+                                          "fontWeight": "500"
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "zqTWf",
+                                          "name": "Input",
+                                          "width": "fill_container",
+                                          "height": 40,
+                                          "fill": "$tbx-surface-elevated",
+                                          "cornerRadius": 8,
+                                          "stroke": "$tbx-border",
+                                          "strokeWidth": 1,
+                                          "padding": [
+                                            0,
+                                            12
+                                          ],
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "S5A1l",
+                                              "name": "Value",
+                                              "fill": "$tbx-ink",
+                                              "content": "469 Nguyễn Hữu Thọ",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": 14,
+                                              "fontWeight": "normal"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "zNl8g",
+                              "name": "Footer",
+                              "width": "fill_container",
+                              "stroke": "$tbx-border",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 8,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "justifyContent": "end",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "HVLkw",
+                                  "name": "Dirty",
+                                  "fill": "$tbx-muted",
+                                  "content": "Chỉ tên địa điểm là bắt buộc",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "f5oIT4",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "AOAEG",
+                                  "name": "Reset",
+                                  "height": 36,
+                                  "cornerRadius": 8,
+                                  "padding": [
+                                    0,
+                                    14
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "a18hdy",
+                                      "name": "L",
+                                      "fill": "$tbx-text-secondary",
+                                      "content": "Hoàn tác",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "GLJ0i",
+                                  "type": "ref",
+                                  "ref": "AR03J",
+                                  "name": "Button Lưu thay đổi",
+                                  "height": 36,
+                                  "descendants": {
+                                    "WJM4C": {
+                                      "content": "Lưu thay đổi"
+                                    },
+                                    "Z4Ands": {
+                                      "icon": "check"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "jqRWj",
+                          "name": "Side",
+                          "width": 380,
+                          "layout": "vertical",
+                          "gap": 16,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "k5apiH",
+                              "name": "Note Địa điểm dùng chung",
+                              "width": "fill_container",
+                              "fill": "$tbx-surface",
+                              "cornerRadius": 12,
+                              "stroke": "$tbx-border",
+                              "strokeWidth": 1,
+                              "gap": 10,
+                              "padding": 16,
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "s1Eft",
+                                  "name": "Icon",
+                                  "width": 16,
+                                  "height": 16,
+                                  "icon": "triangle-alert",
+                                  "library": "lucide",
+                                  "fill": "$tbx-warning"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "dcmYq",
+                                  "name": "Text",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "F6qTV",
+                                      "name": "Title",
+                                      "fill": "$tbx-ink",
+                                      "content": "Địa điểm dùng chung",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "tytiE",
+                                      "name": "Body",
+                                      "fill": "$tbx-text-secondary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "Thay đổi chỉ áp dụng cho sự kiện chọn địa điểm này từ bây giờ. Sự kiện đã gắn giữ nguyên tên và địa chỉ đã lưu.",
+                                      "lineHeight": 1.5,
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "BTNMh",
+                              "name": "Note Khi bị khóa",
+                              "width": "fill_container",
+                              "fill": "$tbx-surface",
+                              "cornerRadius": 12,
+                              "stroke": "$tbx-border",
+                              "strokeWidth": 1,
+                              "gap": 10,
+                              "padding": 16,
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "M5HHn",
+                                  "name": "Icon",
+                                  "width": 16,
+                                  "height": 16,
+                                  "icon": "lock",
+                                  "library": "lucide",
+                                  "fill": "$tbx-muted"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "T27Q5m",
+                                  "name": "Text",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": 4,
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "vHUln",
+                                      "name": "Title",
+                                      "fill": "$tbx-ink",
+                                      "content": "Khi bị khóa",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "TANFq",
+                                      "name": "Body",
+                                      "fill": "$tbx-text-secondary",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "Nếu địa điểm đang dùng cho sự kiện mở bán, lưu sẽ bị từ chối (409): các ô chuyển sang chỉ đọc và lý do khóa hiện ở đây.",
+                                      "lineHeight": 1.5,
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "S7xcco",
+          "x": 1600,
+          "y": 5068,
+          "name": "Nhãn · Chi tiết địa điểm",
+          "fill": "$tbx-muted",
+          "content": "O · Chi tiết địa điểm /my-events/venues/:id — [API có sẵn: GET /api/catalog/venues/:id, PUT /api/catalog/venues/:id] · 409 → trạng thái khóa · Mở sơ đồ mẫu → /venues/:id/map",
           "fontFamily": "$font-ui",
           "fontSize": 14,
           "fontWeight": "500"
