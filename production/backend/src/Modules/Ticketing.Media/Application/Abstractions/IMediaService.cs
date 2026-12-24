@@ -29,6 +29,12 @@ public interface IMediaService
         Guid id,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Ảnh catalog public thu nhỏ theo chiều rộng cho phép (WebP), hoặc null.</summary>
+    Task<(Stream Stream, string ContentType)?> OpenPublicResizedImageAsync(
+        Guid id,
+        int width,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Presigned URL để browser tải thẳng ảnh media công khai từ object storage, hoặc
     /// <c>null</c> khi phải stream qua API. Chỉ trả URL cho asset đã qua đúng chính sách

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
@@ -90,24 +91,58 @@ public class EventsController : ControllerBase
         string? sort = null,
         int page = 1,
         int pageSize = 20,
+        [FromServices] IMemoryCache? cache = null,
         CancellationToken ct = default)
     {
-        var result = await queries.SearchPublicEventsAsync(
-            new PublicEventFilter
-            {
-                Q = q,
-                CategorySlugs = ParseCategorySlugs(category, categories, categorySlug),
-                Featured = featured,
-                Uncategorized = uncategorized,
-                Ongoing = ongoing,
-                Sort = sort,
-                From = from,
-                To = to,
-                Page = page,
-                PageSize = pageSize
-            }, ct);
+        var filter = new PublicEventFilter
+        {
+            Q = q,
+            CategorySlugs = ParseCategorySlugs(category, categories, categorySlug),
+            Featured = featured,
+            Uncategorized = uncategorized,
+            Ongoing = ongoing,
+            Sort = sort,
+            From = from,
+            To = to,
+            Page = page,
+            PageSize = pageSize
+        };
+
+        // Trang chủ bắn ~10 truy vấn danh sách cho mỗi lượt xem và mọi khách nhận cùng một kết
+        // quả: giữ kết quả vài giây trong bộ nhớ để lượt truy cập đồng thời dùng chung một lần đọc
+        // DB. Truy vấn có từ khoá tìm kiếm không cache — khoá do người dùng gõ là không giới hạn.
+        var cacheKey = cache is null || !string.IsNullOrWhiteSpace(q) ? null : PublicListCacheKey(filter);
+        PagedResult<PublicEventDto>? result = null;
+        if (cacheKey is not null && cache!.TryGetValue(cacheKey, out PagedResult<PublicEventDto>? cached))
+            result = cached;
+        if (result is null)
+        {
+            result = await queries.SearchPublicEventsAsync(filter, ct);
+            if (cacheKey is not null)
+                cache!.Set(cacheKey, result, PublicListCacheDuration);
+        }
+
+        // Cho trình duyệt dùng lại khi quay lại trang (back/forward) trong thời gian ngắn.
+        // "private": không cho proxy/CDN dùng chung response của API.
+        Response.Headers.CacheControl = $"private, max-age={(int)PublicListBrowserCacheDuration.TotalSeconds}";
         return Ok(ApiResponse<PagedResult<PublicEventDto>>.Ok(result));
     }
+
+    internal static readonly TimeSpan PublicListCacheDuration = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan PublicListBrowserCacheDuration = TimeSpan.FromSeconds(15);
+
+    internal static string PublicListCacheKey(PublicEventFilter filter)
+        => string.Join('|',
+            "catalog:public-events:v1",
+            string.Join(',', filter.CategorySlugs.Select(slug => slug.Trim().ToLowerInvariant()).Order(StringComparer.Ordinal)),
+            filter.Featured ? "f" : "-",
+            filter.Uncategorized ? "u" : "-",
+            filter.Ongoing ? "o" : "-",
+            filter.Sort?.Trim().ToLowerInvariant() ?? "-",
+            filter.From?.ToUniversalTime().ToString("O") ?? "-",
+            filter.To?.ToUniversalTime().ToString("O") ?? "-",
+            Math.Max(1, filter.Page),
+            Math.Clamp(filter.PageSize, 1, PublicEventQueries.MaxPageSize));
 
     private static IReadOnlyList<string> ParseCategorySlugs(
         string? category, string? categories, string? legacyCategorySlug)

@@ -373,6 +373,62 @@ public sealed class CatalogRepository : ICatalogRepository
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.PublicEventQueries.MaxPageSize);
         var now = DateTime.UtcNow;
+        var query = BuildPublicEventQuery(filter, now);
+
+        var totalCount = await query.LongCountAsync(ct);
+        var orderedQuery = OrderPublicEvents(query, now, filter.Sort == "trending");
+
+        var events = await orderedQuery
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
+            .ToListAsync(ct);
+
+        return new PagedResult<PublicEventDto>(
+            events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
+    }
+
+    /// <summary>
+    /// Toàn bộ tập public đã khớp bộ lọc, theo thứ tự mặc định, nhưng CHỈ id sự kiện và id show:
+    /// đủ để chấm điểm trending mà không nạp aggregate (show + ticket type + category) của mọi sự kiện.
+    /// </summary>
+    public async Task<IReadOnlyList<PublicEventShowRef>> ListPublicEventShowRefsAsync(
+        Application.Queries.PublicEventFilter filter, CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        var rows = await OrderPublicEvents(BuildPublicEventQuery(filter, now), now, filter.Sort == "trending")
+            .Select(e => new { e.Id, ShowIds = e.Shows.Select(s => s.Id).ToList() })
+            .ToListAsync(ct);
+        return rows.Select(row => new PublicEventShowRef(row.Id, row.ShowIds)).ToList();
+    }
+
+    /// <summary>DTO public của đúng các id được yêu cầu, giữ nguyên thứ tự truyền vào.</summary>
+    public async Task<IReadOnlyList<PublicEventDto>> GetPublicEventDtosByIdsAsync(
+        IReadOnlyList<Guid> eventIds, CancellationToken ct = default)
+    {
+        if (eventIds.Count == 0) return [];
+        var ids = eventIds.Distinct().ToArray();
+        var events = await _db.Events
+            .AsNoTracking()
+            .Where(e => ids.Contains(e.Id)
+                && (e.Status == EventStatus.Published || e.Status == EventStatus.Completed))
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
+            .ToListAsync(ct);
+        var byId = events.ToDictionary(e => e.Id);
+        return eventIds
+            .Where(byId.ContainsKey)
+            .Select(id => byId[id].ToPublicDto())
+            .ToList();
+    }
+
+    private IQueryable<Event> BuildPublicEventQuery(Application.Queries.PublicEventFilter filter, DateTime now)
+    {
         var query = _db.Events
             .AsNoTracking()
             .Where(e => e.Status == EventStatus.Published || e.Status == EventStatus.Completed);
@@ -419,20 +475,7 @@ public sealed class CatalogRepository : ICatalogRepository
             query = query.Where(e => e.StartAt < exclusiveEnd);
         }
 
-        var totalCount = await query.LongCountAsync(ct);
-        var orderedQuery = OrderPublicEvents(query, now, filter.Sort == "trending");
-
-        var events = await orderedQuery
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .AsSplitQuery()
-            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
-            .Include(e => e.Shows)
-            .ThenInclude(s => s.TicketTypes)
-            .ToListAsync(ct);
-
-        return new PagedResult<PublicEventDto>(
-            events.Select(e => e.ToPublicDto()).ToList(), totalCount, page, pageSize);
+        return query;
     }
 
     // All lifecycle groups are contiguous before Skip/Take. A multi-show event's

@@ -14,3 +14,16 @@ describe('formatEventTimeRange', () => {
     expect(range).toContain('30/11/2026');
   });
 });
+
+describe('publicImageUrl / imageSrcSet', () => {
+  it('points cards at the resized public image and lists every allowed width', async () => {
+    const { publicImageUrl, imageSrcSet } = await import('./catalogUtils');
+    const src = publicImageUrl('media 1');
+    expect(src).toMatch(/\/api\/media\/media%201\/image\?w=960$/);
+    expect(imageSrcSet(src)).toBe(
+      ['480', '960', '1600'].map((w) => src!.replace(/w=960$/, `w=${w}`) + ` ${w}w`).join(', '),
+    );
+    expect(publicImageUrl(undefined)).toBeUndefined();
+    expect(imageSrcSet('data:image/svg+xml;utf8,x')).toBeUndefined();
+  });
+});

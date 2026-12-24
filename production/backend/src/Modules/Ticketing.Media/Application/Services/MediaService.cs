@@ -254,6 +254,61 @@ public sealed class MediaService : IMediaService
             : (stream, thumbnail is null ? asset.ContentType : "image/png");
     }
 
+    /// <summary>Chiều rộng được phép cho ảnh public đã thu nhỏ — danh sách đóng để khoá cache không phình.</summary>
+    public static readonly IReadOnlyList<int> PublicImageWidths = [480, 960, 1600];
+
+    /// <summary>
+    /// Ảnh catalog public đã thu nhỏ về <paramref name="width"/> (WebP). Bản thu nhỏ sinh một lần
+    /// rồi lưu cạnh object gốc với khoá cố định, các lần sau chỉ đọc lại. Cùng điều kiện public
+    /// với <see cref="OpenAssetStreamAsync"/>; ảnh không decode được thì trả ảnh gốc.
+    /// </summary>
+    public async Task<(Stream Stream, string ContentType)?> OpenPublicResizedImageAsync(
+        Guid id, int width, CancellationToken ct = default)
+    {
+        if (!PublicImageWidths.Contains(width)) return null;
+        var asset = await _mediaRepository.GetByIdAsync(id, ct);
+        if (asset is null || !await IsPublicCatalogImageAsync(asset, ct))
+            return null;
+
+        var variantKey = $"{asset.StorageKey}.w{width}.webp";
+        try
+        {
+            return (await _storageProvider.GetAsync(variantKey, ct), "image/webp");
+        }
+        catch (Exception ex) when (ex is Minio.Exceptions.ObjectNotFoundException or FileNotFoundException)
+        {
+            // Chưa có bản thu nhỏ — sinh ở dưới.
+        }
+
+        await using var original = await OpenStoredAssetAsync(asset, ct);
+        if (original is null) return null;
+        var buffer = new MemoryStream();
+        await original.CopyToAsync(buffer, ct);
+        buffer.Position = 0;
+        try
+        {
+            var (bytes, _, _, contentType) = _imageProcessingService.ResizeToWidth(buffer, width, cancellationToken: ct);
+            try
+            {
+                await using var upload = new MemoryStream(bytes, writable: false);
+                await _storageProvider.SaveAsync(variantKey, upload, contentType, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Lưu bản thu nhỏ chỉ là tối ưu: lỗi storage không được làm hỏng lượt xem ảnh.
+                _logger.LogWarning(ex, "Could not store resized media variant. AssetId={AssetId} Width={Width}", asset.Id, width);
+            }
+            await buffer.DisposeAsync();
+            return (new MemoryStream(bytes, writable: false), contentType);
+        }
+        catch (ValidationException ex)
+        {
+            _logger.LogWarning(ex, "Could not resize public media. AssetId={AssetId}", asset.Id);
+            buffer.Position = 0;
+            return (buffer, asset.ContentType);
+        }
+    }
+
     private async Task<Stream?> OpenStoredAssetAsync(MediaAsset asset, CancellationToken ct)
         => await OpenStoredObjectAsync(asset.Id, asset.StorageKey, ct);
 

@@ -72,14 +72,15 @@ public sealed class PublicEventQueries
         // từng sự kiện (tổng điểm các show của nó), sắp xếp lại ổn định rồi mới cắt trang.
         // Lỗi đọc điểm không được làm hỏng danh sách công khai — thiếu điểm thì mọi
         // sự kiện bằng 0 và thứ tự mặc định vẫn nguyên vẹn (xem IShowTrendingScoreReader).
+        // Chỉ nạp id (sự kiện + show) của tập đã khớp — không nạp aggregate của mọi sự kiện —
+        // rồi mới nạp đầy đủ đúng trang cần trả về.
         var asOf = DateTime.UtcNow;
-        var all = await _repository.SearchPublicEventsAsync(
-            normalized with { Page = 1, PageSize = PublicEventQueries.MaxPageSize * 100 }, ct);
+        var refs = await _repository.ListPublicEventShowRefsAsync(normalized, ct);
         IReadOnlyDictionary<Guid, double> scores;
         try
         {
-            var showIds = all.Items
-                .SelectMany(e => e.Shows.Select(s => s.Id))
+            var showIds = refs
+                .SelectMany(e => e.ShowIds)
                 .Distinct()
                 .ToArray();
             scores = showIds.Length == 0
@@ -95,20 +96,23 @@ public sealed class PublicEventQueries
             scores = new Dictionary<Guid, double>();
         }
 
-        var ranked = all.Items
+        var pageIds = refs
             .Select((item, index) => new
             {
-                Item = item,
+                item.EventId,
                 Index = index,
-                Score = item.Shows.Sum(s => scores.GetValueOrDefault(s.Id)),
+                Score = item.ShowIds.Sum(id => scores.GetValueOrDefault(id)),
             })
             .OrderByDescending(x => x.Score)
             .ThenBy(x => x.Index)
-            .Select(x => x.Item)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => x.EventId)
             .ToArray();
+        var items = await _repository.GetPublicEventDtosByIdsAsync(pageIds, ct);
         return new PagedResult<PublicEventDto>(
-            ranked.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
-            ranked.Length,
+            items.ToList(),
+            refs.Count,
             page,
             pageSize);
     }

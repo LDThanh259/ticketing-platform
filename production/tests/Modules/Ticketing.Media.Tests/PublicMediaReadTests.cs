@@ -173,6 +173,43 @@ public sealed class PublicMediaReadTests
         await Assert.ThrowsAsync<UnauthorizedException>(() => _service.OpenAssetStreamAsync(asset.Id));
     }
     [Fact]
+    public async Task ResizedPublicImage_IsGeneratedOnceAsWebpThenReadFromStorage()
+    {
+        var asset = await SeedReadyImageAsync();
+        _publicCatalogEventReader.PublicEventIds.Add(_publicEventId);
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        var first = await _service.OpenPublicResizedImageAsync(asset.Id, 480);
+        Assert.NotNull(first);
+        Assert.Equal("image/webp", first.Value.ContentType);
+        var variantKey = $"{asset.StorageKey}.w480.webp";
+        Assert.True(_storage.Objects.ContainsKey(variantKey));
+        await first.Value.Stream.DisposeAsync();
+
+        _storage.Objects[variantKey] = [1, 2, 3];
+        var second = await _service.OpenPublicResizedImageAsync(asset.Id, 480);
+        Assert.NotNull(second);
+        using var copy = new MemoryStream();
+        await second.Value.Stream.CopyToAsync(copy);
+        Assert.Equal([1, 2, 3], copy.ToArray());
+    }
+
+    [Fact]
+    public async Task ResizedPublicImage_RejectsPrivateAssetsAndUnlistedWidths()
+    {
+        var asset = await SeedReadyImageAsync();
+        _user.IsAuthenticated = false;
+        _user.UserId = null;
+
+        Assert.Null(await _service.OpenPublicResizedImageAsync(asset.Id, 480));
+
+        _publicCatalogEventReader.PublicEventIds.Add(_publicEventId);
+        Assert.Null(await _service.OpenPublicResizedImageAsync(asset.Id, 333));
+        Assert.DoesNotContain(_storage.Objects.Keys, key => key.EndsWith(".webp", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AnonymousUser_CannotReadPrivateImageAsset()
     {
         var asset = await SeedReadyImageAsync();

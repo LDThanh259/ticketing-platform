@@ -179,6 +179,24 @@ public class MediaController : ControllerBase
     }
 
     /// <summary>
+    /// GET /api/media/{id}/image?w=480|960|1600 — ảnh catalog public đã thu nhỏ (WebP) cho thẻ
+    /// sự kiện và banner. Media id gắn với đúng một nội dung (đổi ảnh là id mới) nên cho phép
+    /// trình duyệt cache dài; thời hạn vẫn giới hạn 1 ngày như thumbnail để sự kiện bị gỡ khỏi
+    /// public không còn ảnh nằm mãi trong cache.
+    /// </summary>
+    [HttpGet("{id:guid}/image")]
+    public async Task<ActionResult> DownloadResizedImage(Guid id, [FromQuery(Name = "w")] int width = 960)
+    {
+        var image = await _mediaService.OpenPublicResizedImageAsync(id, width, HttpContext.RequestAborted);
+        if (image is null)
+            return ApiProblem.Result(HttpContext, 404, BusinessErrorCodes.NotFound);
+
+        Response.Headers.CacheControl = "public, max-age=86400, stale-while-revalidate=604800";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(image.Value.Stream, image.Value.ContentType);
+    }
+
+    /// <summary>
     /// DELETE /api/media/{id} — soft delete.
     /// </summary>
     [HttpDelete("{id:guid}")]

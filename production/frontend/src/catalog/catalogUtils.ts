@@ -11,6 +11,28 @@ export function mediaUrl(mediaId?: string): string | undefined {
   return `${apiBaseUrl}/api/media/${encodeURIComponent(mediaId)}/download`;
 }
 
+/** Chiều rộng mà `/api/media/{id}/image` chấp nhận (khớp MediaService.PublicImageWidths). */
+export const PUBLIC_IMAGE_WIDTHS = [480, 960, 1600] as const;
+export type PublicImageWidth = (typeof PUBLIC_IMAGE_WIDTHS)[number];
+
+/**
+ * Ảnh catalog public đã thu nhỏ (WebP, cache 1 ngày) — dùng cho thẻ/banner thay vì
+ * `/download` (ảnh gốc, redirect presigned không cache được).
+ */
+export function publicImageUrl(mediaId?: string, width: PublicImageWidth = 960): string | undefined {
+  if (!mediaId) return undefined;
+  return `${apiBaseUrl}/api/media/${encodeURIComponent(mediaId)}/image?w=${width}`;
+}
+
+const PUBLIC_IMAGE_PATTERN = /\/api\/media\/[^/?#]+\/image\?w=\d+$/;
+
+/** `srcSet` đủ các bề rộng cho ảnh từ {@link publicImageUrl}; ảnh khác (placeholder) thì không có. */
+export function imageSrcSet(src?: string): string | undefined {
+  if (!src || !PUBLIC_IMAGE_PATTERN.test(src)) return undefined;
+  const base = src.replace(/\?w=\d+$/, '');
+  return PUBLIC_IMAGE_WIDTHS.map((width) => `${base}?w=${width} ${width}w`).join(', ');
+}
+
 // ============================================================
 // Helpers to map backend Catalog DTOs into display data
 // ============================================================
@@ -158,7 +180,7 @@ export function toDisplayEvent(event: PublicEventDto): CatalogDisplayEvent {
     dateMonth: formatDateMonth(presentation.displayStartAt),
     priceFrom: presentation.price ?? Number.NaN,
     currency: resolveCurrency(event.currency),
-    image: mediaUrl(event.bannerMediaId) ?? placeholderImage(event.title),
+    image: publicImageUrl(event.bannerMediaId) ?? placeholderImage(event.title),
     description: event.description,
     status: event.status,
     startAt: event.startAt,
