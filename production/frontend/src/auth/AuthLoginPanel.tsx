@@ -5,6 +5,7 @@ import { ApiError } from '../shared/apiTypes';
 import {
   accountLogin,
   isMfaChallenge,
+  POST_LOGIN_PATH,
   safeLocalPath,
   startSsoLogin,
   verifyLoginMfa,
@@ -44,7 +45,8 @@ export function AuthLoginPanel({ redirect, onSwitchToRegister }: AuthLoginPanelP
   const [busy, setBusy] = useState(false);
   const { secondsLeft, active: coolingDown, start: startCooldown } = useCountdown();
 
-  const target = safeLocalPath(redirect);
+  // Without a requested page, return via the role-aware landing route.
+  const target = redirect ? safeLocalPath(redirect) : POST_LOGIN_PATH;
 
   const handleCredentials = async (event: FormEvent) => {
     event.preventDefault();

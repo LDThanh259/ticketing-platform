@@ -50,6 +50,21 @@ describe('AuthLoginPanel (login states)', () => {
     expect(mocked.startSsoLogin).not.toHaveBeenCalled();
   });
 
+  it('returns through the role-aware landing route when no page was requested', async () => {
+    mocked.accountLogin.mockResolvedValue({});
+    render(
+      <MemoryRouter>
+        <AuthLoginPanel onSwitchToRegister={vi.fn()} />
+      </MemoryRouter>
+    );
+
+    fillCredentials('admin@example.com', 's3cret');
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+
+    await waitFor(() => expect(mocked.startSsoLogin).toHaveBeenCalledWith('/post-login'));
+    expect(mocked.accountLogin).toHaveBeenCalledWith(expect.objectContaining({ continueUrl: '/post-login' }));
+  });
+
   it('runs the SSO dance after a successful password login', async () => {
     mocked.accountLogin.mockResolvedValue({ continueUrl: '/admin' });
     renderLogin('/admin');

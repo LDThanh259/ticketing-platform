@@ -88,6 +88,13 @@ export function safeLocalPath(raw: string | null | undefined): string {
   } catch { return '/'; }
 }
 
+/**
+ * SPA route the OIDC dance returns to when the user did not ask for a page.
+ * Roles are only known once the session loads there, so it picks the landing
+ * page (admins → /admin). Not under /auth: safeLocalPath rejects those.
+ */
+export const POST_LOGIN_PATH = '/post-login';
+
 /** Absolute URL of the SPA origin the user should land on after the OIDC dance. */
 export function ssoReturnUrl(redirectPath: string | null | undefined): string {
   const target = safeLocalPath(redirectPath);
