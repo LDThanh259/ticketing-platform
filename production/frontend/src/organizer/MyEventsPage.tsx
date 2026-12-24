@@ -173,7 +173,7 @@ function EventRow({
   ];
 
   return (
-    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_200px_128px_auto]">
+    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_180px_136px_200px]">
       <div className="h-10 w-16 overflow-hidden rounded-md bg-[var(--tbx-surface-muted)]">
         {event.bannerMediaId && <ScopedMediaImage mediaId={event.bannerMediaId} alt="" className="h-full w-full object-cover" />}
       </div>
@@ -421,7 +421,7 @@ export default function MyEventsPage({
           />
         ) : (
           <div className="oc-panel overflow-hidden">
-            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_200px_128px_auto]" aria-hidden="true">
+            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_180px_136px_200px]" aria-hidden="true">
               <span />
               <span>Sự kiện</span>
               <span>Thời gian</span>
