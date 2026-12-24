@@ -32,6 +32,7 @@ jobs:
       backend: ${{ steps.scope.outputs.backend }}
       frontend: ${{ steps.scope.outputs.frontend }}
       integration: ${{ steps.scope.outputs.integration }}
+      ticketbox: ${{ steps.scope.outputs.ticketbox }}
       nuget_audit: ${{ steps.scope.outputs.nuget_audit }}
       npm_audit: ${{ steps.scope.outputs.npm_audit }}
       sbom_syft: ${{ steps.scope.outputs.sbom_syft }}
@@ -44,45 +45,29 @@ jobs:
       - uses: ./.github/actions/ci-changes
         id: scope
 
-  build-backend:
+  ticketbox-scripts:
+    name: Ticketbox import tooling tests
     needs: [changes]
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.ticketbox == 'true'
     runs-on: ubuntu-latest
-    env:
-      ConnectionStrings__Postgres: ""
-      ASPNETCORE_ENVIRONMENT: Development
-      Deployment__Tier: development
-      Migrations__ApplyOnStartup: "false"
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
-
-      - name: Setup .NET
-        uses: ./.github/actions/setup-dotnet
+      - uses: actions/setup-python@v6
         with:
-          dotnet-version: '10.0.402'
-
-      - name: Restore solution
-        run: dotnet restore production/Ticketing.sln
-
-      - name: Audit NuGet dependencies
-        if: needs.changes.outputs.nuget_audit == 'true'
-        run: pwsh -NoProfile -File ./scripts/check-dotnet-audit.ps1
-
-      - name: Build backend
-        run: dotnet build production/Ticketing.sln --configuration Release --no-restore
-
-      - name: Run DB-independent backend suites
-        shell: pwsh
+          python-version: '3.13'
+          cache: 'pip'
+          cache-dependency-path: scripts/ticketbox_pipeline/requirements.txt
+      - name: Install pipeline dependencies
+        run: python -m pip install -r scripts/ticketbox_pipeline/requirements.txt
+      - name: Run Ticketbox Python suites
+        shell: bash
         run: |
-          ./scripts/test.ps1 -NoBuild -Project @(
-            'Ticketing.Admission.Tests',
-            'Ticketing.Catalog.Tests',
-            'Ticketing.MapDefinition.Tests',
-            'Ticketing.Media.Tests',
-            'Ticketing.Notification.Tests',
-            'Ticketing.Api.Tests',
-            'Ticketing.OrganizerCenter.Tests'
-          )
+          set -euo pipefail
+          mapfile -t modules < <(git ls-files 'scripts/tests/test_*ticketbox*.py' | sed 's#/#.#g; s#\.py$##')
+          python -m unittest -v "${modules[@]}"
 
   backend-full-postgres:
     needs: [changes]
@@ -145,6 +130,9 @@ jobs:
           dotnet-version: '10.0.402'
       - name: Restore backend tests
         run: dotnet restore production/Ticketing.sln
+      - name: Audit NuGet dependencies
+        if: needs.changes.outputs.nuget_audit == 'true'
+        run: pwsh -NoProfile -File ./scripts/check-dotnet-audit.ps1
       - name: Build all backend test projects once
         run: dotnet build production/Ticketing.sln --configuration Release --no-restore
       - name: Create isolated PostgreSQL test databases
@@ -311,13 +299,13 @@ jobs:
       needs.security-scans.result == 'success' &&
       (needs.changes.outputs.frontend != 'true' || needs.build-frontend.result == 'success') &&
       (needs.changes.outputs.backend != 'true' ||
-        (needs.build-backend.result == 'success' && needs.backend-full-postgres.result == 'success' &&
+        (needs.backend-full-postgres.result == 'success' &&
          needs.migrate-foundation.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
-    needs: [changes, build-backend, backend-full-postgres, build-frontend, security-scans, migrate-foundation]
+    needs: [changes, backend-full-postgres, build-frontend, security-scans, migrate-foundation]
     timeout-minutes: 20
     env:
       GIT_SHA: ${{ github.sha }}
@@ -423,6 +411,9 @@ jobs:
           compression-level: 1
           if-no-files-found: error
           overwrite: true
+          # Image archives are only consumed by publish-images in this run; a
+          # short window still allows re-running a failed publish job.
+          retention-days: 3
 
       - name: Show integration logs on failure
         if: failure() && hashFiles('integration-runtime-compose.json') != ''
@@ -471,6 +462,9 @@ jobs:
           compression-level: 1
           if-no-files-found: error
           overwrite: true
+          # Image archives are only consumed by publish-images in this run; a
+          # short window still allows re-running a failed publish job.
+          retention-days: 3
       - name: Show frontend logs on failure
         if: failure()
         run: docker logs ci-frontend
@@ -481,7 +475,7 @@ jobs:
   lightweight-smoke:
     name: Lightweight smoke checks
     runs-on: ubuntu-latest
-    needs: [changes, build-backend, backend-full-postgres, build-frontend, migrate-foundation, security-scans, verify-integration, verify-frontend]
+    needs: [changes, backend-full-postgres, build-frontend, migrate-foundation, security-scans, verify-integration, verify-frontend, ticketbox-scripts]
     if: always()
     steps:
       - name: Require every selected check to succeed
@@ -495,11 +489,13 @@ jobs:
           scope = results['changes']['outputs']
           required = []
           if scope['backend'] == 'true':
-              required += ['build-backend', 'backend-full-postgres', 'migrate-foundation', 'security-scans', 'verify-integration']
+              required += ['backend-full-postgres', 'migrate-foundation', 'security-scans', 'verify-integration']
           if scope['frontend'] == 'true':
               required.append('build-frontend')
           if scope['frontend'] == 'true' and scope['backend'] == 'false':
               required.append('verify-frontend')
+          if scope['ticketbox'] == 'true':
+              required.append('ticketbox-scripts')
           failed = [job for job in required if results[job]['result'] != 'success']
           assert not failed, f'Required checks did not succeed: {failed}'
           print('All selected CI checks passed')
@@ -514,7 +510,7 @@ jobs:
        (needs.changes.outputs.backend == 'false' && needs.changes.outputs.frontend == 'true' &&
         needs.build-frontend.result == 'success' && needs.verify-frontend.result == 'success')) &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    needs: [changes, verify-frontend, build-frontend, verify-integration, security-scans, build-backend, backend-full-postgres, migrate-foundation]
+    needs: [changes, verify-frontend, build-frontend, verify-integration, security-scans, backend-full-postgres, migrate-foundation]
     runs-on: ubuntu-latest
     concurrency:
       group: runtime-images-publish

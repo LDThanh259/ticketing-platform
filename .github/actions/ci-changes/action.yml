@@ -10,6 +10,9 @@ outputs:
   integration:
     description: Whether the full backend integration stack is required.
     value: ${{ steps.scope.outputs.integration }}
+  ticketbox:
+    description: Whether the offline Ticketbox import tooling suite is required.
+    value: ${{ steps.scope.outputs.ticketbox }}
   nuget_audit:
     description: Whether the NuGet vulnerability audit runs (from .github/ci-security.yml).
     value: ${{ steps.security.outputs.nuget_audit }}

@@ -7,6 +7,8 @@ on:
 jobs:
   checks:
     name: Checks
+    # Drafts skip CI; ready_for_review starts the full run.
+    if: github.event.pull_request.draft == false
     permissions:
       contents: read
       # The reusable workflow declares packages: write for publish-images.
