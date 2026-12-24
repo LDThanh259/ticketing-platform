@@ -174,6 +174,44 @@ export interface OrderPage {
   pageSize: number;
 }
 
+/** `PendingCheckoutStage` — bước checkout còn thiếu. */
+export type PendingCheckoutStage = 'BuyerInfo' | 'Payment';
+/** `PendingCheckoutState` — trạng thái hiệu lực theo đồng hồ DB. */
+export type PendingCheckoutStatus = 'Active' | 'PendingPayment' | 'Expired';
+
+export interface PendingCheckoutLine {
+  ticketTypeName: string | null;
+  quantity: number;
+  unitPriceMinor: number | null;
+  seatLabels: string[];
+}
+
+/** Một lượt đang chờ: `orderId === null` nghĩa là mới giữ chỗ, chưa tạo đơn. */
+export interface PendingCheckoutView {
+  holdId: string;
+  orderId: string | null;
+  stage: PendingCheckoutStage;
+  status: PendingCheckoutStatus;
+  expiresAt: string;
+  createdAt: string;
+  eventId: string | null;
+  showId: string | null;
+  eventName: string | null;
+  showStartAt: string | null;
+  venueName: string | null;
+  currency: string | null;
+  /** null khi không định giá được; là tiền vé tạm tính khi `amountIsEstimate`. */
+  amountMinor: number | null;
+  amountIsEstimate: boolean;
+  lines: PendingCheckoutLine[];
+}
+
+/** `GET /api/booking/pending-checkouts` — `serverTime` để đếm ngược theo đồng hồ DB. */
+export interface PendingCheckoutList {
+  items: PendingCheckoutView[];
+  serverTime: string;
+}
+
 // -------------------------------------------------------------------------------------
 // Payments
 // -------------------------------------------------------------------------------------
@@ -434,6 +472,11 @@ export const bookingApi = {
 
   listOrders(page = 1, pageSize = 100, signal?: AbortSignal) {
     return apiFetch<OrderPage>(`${BOOKING}/orders?page=${page}&pageSize=${pageSize}`, { signal });
+  },
+
+  /** Hold chưa thành đơn và đơn chờ thanh toán của buyer, kèm lượt vừa hết hạn trong 24 giờ. */
+  listPendingCheckouts(signal?: AbortSignal) {
+    return apiFetch<PendingCheckoutList>(`${BOOKING}/pending-checkouts`, { signal, cache: 'no-store' });
   },
 };
 

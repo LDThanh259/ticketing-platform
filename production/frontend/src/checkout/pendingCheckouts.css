@@ -1,0 +1,293 @@
+/* "Đơn đang chờ" — thẻ đơn dạng vé có cuống giữ chỗ. Màu chỉ đậm ở đồng hồ; phần còn lại là token trung tính. */
+
+.pending-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pending-summary,
+.pending-note {
+  margin: 0;
+  color: var(--tbx-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.pending-summary { margin-bottom: 16px; }
+.pending-note { margin-top: 24px; }
+.pending-note a { color: var(--tbx-text-secondary); text-underline-offset: 3px; }
+.pending-note a:hover { color: var(--tbx-ink); }
+
+.pending-list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-figure {
+  font-family: var(--tbx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pending-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  overflow: hidden;
+  border: 1px solid var(--tbx-border);
+  border-radius: 14px;
+  background: var(--tbx-surface);
+}
+
+.pending-card--skeleton {
+  min-height: 208px;
+  background: var(--tbx-surface);
+}
+
+.pending-card-main {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px;
+}
+
+.pending-card-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pending-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.pending-badge::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.pending-badge--payment { background: var(--tbx-info-soft); color: #8ec5ff; }
+.pending-badge--hold { background: var(--tbx-warning-soft); color: var(--tbx-warning); }
+.pending-badge--expired { background: var(--tbx-danger-soft); color: #ff9c9c; }
+
+.pending-step {
+  color: var(--tbx-muted);
+  font-size: 12px;
+}
+
+.pending-card-event { display: grid; gap: 4px; min-width: 0; }
+
+.pending-card-event h2 {
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--tbx-ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.pending-card-event p {
+  margin: 0;
+  color: var(--tbx-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.pending-card--expired .pending-card-event h2,
+.pending-card--expired .pending-total strong { color: var(--tbx-text-secondary); }
+
+.pending-card-lines {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--tbx-border);
+  padding-top: 12px;
+}
+
+.pending-line {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.pending-line-qty { color: var(--tbx-muted); font-size: 13px; }
+.pending-line-name { color: var(--tbx-text-secondary); }
+.pending-line-seats { overflow: hidden; color: var(--tbx-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.pending-line-amount { color: var(--tbx-text-secondary); font-size: 13px; }
+
+.pending-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  color: var(--tbx-muted);
+  font-size: 13px;
+}
+
+.pending-total strong {
+  color: var(--tbx-ink);
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Cuống vé: đường xé bằng viền gạch, phần giữ chỗ nằm trên một bậc bề mặt. */
+.pending-card-stub {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  border-left: 1px dashed var(--tbx-border-strong);
+  padding: 24px;
+  background: var(--tbx-surface-elevated);
+}
+
+.pending-card--expired .pending-card-stub { background: transparent; }
+
+.pending-stub-label {
+  color: var(--tbx-muted);
+  font-size: 12px;
+}
+
+.pending-clock {
+  font-family: var(--tbx-font-mono);
+  font-size: 36px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+.pending-clock--ok { color: var(--tbx-accent); }
+.pending-clock--warning { color: var(--tbx-warning); }
+.pending-clock--danger { color: #ff9c9c; }
+
+.pending-expired-at {
+  color: var(--tbx-text-secondary);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.pending-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--tbx-surface-muted);
+}
+
+.pending-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+  transform-origin: left center;
+  transition: transform 1s linear;
+}
+
+.pending-bar--ok { color: var(--tbx-accent); }
+.pending-bar--warning { color: var(--tbx-warning); }
+.pending-bar--danger { color: #ff9c9c; }
+
+.pending-primary,
+.pending-secondary {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.pending-primary svg,
+.pending-secondary svg { width: 16px; height: 16px; }
+
+.pending-primary {
+  border: 0;
+  background: var(--tbx-accent);
+  color: var(--tbx-on-accent);
+}
+
+.pending-primary:hover { background: #33eb91; }
+.pending-primary:disabled { background: var(--tbx-surface-muted); color: var(--tbx-muted); cursor: not-allowed; }
+
+.pending-secondary {
+  border: 1px solid var(--tbx-border-strong);
+  background: transparent;
+  color: var(--tbx-text-secondary);
+}
+
+.pending-secondary:hover { border-color: rgba(255, 255, 255, .28); color: var(--tbx-ink); }
+
+.pending-primary:focus-visible,
+.pending-secondary:focus-visible,
+.pending-note a:focus-visible {
+  outline: 2px solid var(--tbx-focus);
+  outline-offset: 2px;
+}
+
+.pending-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  border: 1px solid var(--tbx-border);
+  border-radius: 14px;
+  padding: 48px 32px;
+  text-align: center;
+}
+
+.pending-empty h2 { margin: 0; color: var(--tbx-ink); font-size: 16px; font-weight: 600; }
+.pending-empty p { max-width: 420px; margin: 0; color: var(--tbx-text-secondary); font-size: 13px; line-height: 1.5; }
+.pending-empty-icon { width: 24px; height: 24px; color: var(--tbx-muted); }
+
+@media (max-width: 720px) {
+  .pending-card { grid-template-columns: minmax(0, 1fr); }
+  .pending-card-main { gap: 12px; padding: 16px; }
+  .pending-card-event h2 { font-size: 16px; }
+  .pending-line { grid-template-columns: auto auto minmax(0, 1fr); }
+  .pending-line-amount { display: none; }
+  .pending-card-stub {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+    border-top: 1px dashed var(--tbx-border-strong);
+    border-left: 0;
+    padding: 16px;
+  }
+  .pending-stub-label { grid-column: 1; }
+  .pending-clock, .pending-expired-at { grid-column: 1; font-size: 24px; }
+  .pending-expired-at { font-size: 15px; }
+  .pending-bar { grid-column: 1; width: 120px; }
+  .pending-card-stub > .pending-primary,
+  .pending-card-stub > .pending-secondary { grid-column: 2; grid-row: 1 / span 3; }
+  .pending-empty { padding: 32px 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending-bar > span,
+  .pending-primary,
+  .pending-secondary { transition: none; }
+}

@@ -59,6 +59,7 @@ const PaymentTestPage = lazy(() => import('./payment/PaymentTestPage').then((mod
 const PaymentReturnPage = lazy(() => import('./payment/PaymentReturnPage').then((module) => ({ default: module.PaymentReturnPage })));
 const PayPalPaymentTestPage = lazy(() => import('./payment/PayPalPaymentTestPage').then((module) => ({ default: module.PayPalPaymentTestPage })));
 const PayPalReturnPage = lazy(() => import('./payment/PayPalReturnPage').then((module) => ({ default: module.PayPalReturnPage })));
+const PendingCheckoutsPage = lazy(() => import('./checkout/PendingCheckoutsPage').then((module) => ({ default: module.PendingCheckoutsPage })));
 const CheckoutPage = lazy(() => import('./checkout/CheckoutPage').then((module) => ({ default: module.CheckoutPage })));
 const TermsPage = lazy(() => import('./checkout/TermsPage').then((module) => ({ default: module.TermsPage })));
 const TicketDetailPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketDetailPage })));
@@ -159,6 +160,7 @@ export function App() {
                   <Route path="profile" element={<AccountProfilePage />} />
                   <Route path="security" element={<AccountSecurityPage />} />
                   <Route path="devices" element={<AccountDevicesPage />} />
+                  <Route path="pending" element={<PendingCheckoutsPage />} />
                   <Route path="tickets" element={<TicketWalletPage />}>
                     <Route index element={<TicketWalletListPage />} />
                     <Route path=":ticketId" element={<TicketDetailPage />}>
