@@ -156,7 +156,7 @@ export function AccountProfilePage({ embedded = false }: { embedded?: boolean } 
           <div className="account-avatar-action" title={copy.avatarSoon}>
             <button
               type="button"
-              className="account-button account-button--ghost"
+              className="account-button account-button--secondary"
               disabled
               aria-describedby="account-avatar-help"
             >

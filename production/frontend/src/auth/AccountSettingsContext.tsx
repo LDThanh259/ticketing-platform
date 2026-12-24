@@ -5,7 +5,8 @@ const accountMessages = {
   vi: {
     common: {
       account: 'Cài đặt tài khoản', profile: 'Hồ sơ', security: 'Bảo mật', devices: 'Thiết bị đăng nhập',
-      tickets: 'Vé của tôi', comingSoon: 'Sắp có', purchases: 'Mua vé', pending: 'Đơn đang chờ', accountGroup: 'Tài khoản', cancel: 'Hủy', close: 'Đóng', back: 'Quay lại',
+      tickets: 'Vé của tôi', comingSoon: 'Sắp có', purchases: 'Mua vé', pending: 'Đơn đang chờ', accountGroup: 'Tài khoản',
+      signOut: 'Đăng xuất', cancel: 'Hủy', close: 'Đóng', back: 'Quay lại',
       save: 'Lưu thay đổi', saving: 'Đang lưu…', loading: 'Đang tải…', retry: 'Thử lại',
       copy: 'Sao chép', copied: 'Đã sao chép', download: 'Tải .txt', confirm: 'Xác nhận',
       unsaved: 'Bạn có thay đổi chưa lưu. Rời khỏi trang này?',
@@ -32,6 +33,7 @@ const accountMessages = {
       twoFactor: 'Xác thực hai bước', twoFactorDescription: 'Tăng cường bảo vệ bằng ứng dụng xác thực.',
       enabled: 'Đang bật', disabled: 'Chưa bật', manage: 'Quản lý', enable: 'Bật xác thực hai bước',
       devicesDescription: 'Xem và đăng xuất khỏi các thiết bị đang đăng nhập.',
+      signInGroup: 'Đăng nhập', signInGroupDescription: 'Cách bạn xác minh mỗi khi đăng nhập Ticketbox.',
       dangerTitle: 'Vùng nguy hiểm', deleteAccount: 'Xóa tài khoản', deleteUnavailable: 'Tính năng này chưa khả dụng.',
       statusLoading: 'Đang tải trạng thái…', statusError: 'Không tải được trạng thái xác thực hai bước.',
       rateLimit: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.',
@@ -109,7 +111,8 @@ const accountMessages = {
   en: {
     common: {
       account: 'Account settings', profile: 'Profile', security: 'Security', devices: 'Login devices',
-      tickets: 'My tickets', comingSoon: 'Coming soon', purchases: 'Purchases', pending: 'Pending orders', accountGroup: 'Account', cancel: 'Cancel', close: 'Close', back: 'Back',
+      tickets: 'My tickets', comingSoon: 'Coming soon', purchases: 'Purchases', pending: 'Pending orders', accountGroup: 'Account',
+      signOut: 'Sign out', cancel: 'Cancel', close: 'Close', back: 'Back',
       save: 'Save changes', saving: 'Saving…', loading: 'Loading…', retry: 'Try again',
       copy: 'Copy', copied: 'Copied', download: 'Download .txt', confirm: 'Confirm',
       unsaved: 'You have unsaved changes. Leave this page?',
@@ -136,6 +139,7 @@ const accountMessages = {
       twoFactor: 'Two-factor authentication', twoFactorDescription: 'Add protection with an authenticator app.',
       enabled: 'On', disabled: 'Off', manage: 'Manage', enable: 'Set up two-factor authentication',
       devicesDescription: 'Review and sign out of devices using your account.',
+      signInGroup: 'Sign-in', signInGroupDescription: 'How you prove it is you each time you sign in.',
       dangerTitle: 'Danger zone', deleteAccount: 'Delete account', deleteUnavailable: 'This feature is not available yet.',
       statusLoading: 'Loading status…', statusError: 'Could not load two-factor status.',
       rateLimit: 'Too many requests. Please wait and try again.',

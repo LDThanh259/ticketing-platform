@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, RotateCcw, TimerOff } from 'lucide-react';
+import { ArrowRight, CalendarDays, Clock3, MapPin, RotateCcw, TimerOff } from 'lucide-react';
 import { bookingApi, type PendingCheckoutView } from '../shared/bookingApi';
 import { formatEventStart, formatInEventZone } from '../shared/eventTime';
 import { formatMinor } from '../shared/money';
@@ -83,7 +83,7 @@ export function PendingCheckoutsPage() {
         <div className="pending-empty" role="alert">
           <h2>Chưa tải được đơn đang chờ</h2>
           <p>Kiểm tra kết nối rồi thử lại. Thời gian giữ chỗ vẫn tiếp tục đếm trên máy chủ.</p>
-          <button type="button" className="pending-secondary" onClick={retry}>Thử lại</button>
+          <button type="button" className="account-button account-button--secondary" onClick={retry}>Thử lại</button>
         </div>
       )}
       {state.phase === 'ready' && state.items.length === 0 && (
@@ -91,7 +91,7 @@ export function PendingCheckoutsPage() {
           <TimerOff aria-hidden="true" className="pending-empty-icon" />
           <h2>Không có đơn nào đang giữ chỗ</h2>
           <p>Khi bạn chọn vé nhưng chưa thanh toán xong, đơn sẽ nằm ở đây cho tới khi hết thời gian giữ chỗ.</p>
-          <Link className="pending-secondary" to="/catalog">Khám phá sự kiện</Link>
+          <Link className="account-button account-button--primary" to="/catalog">Khám phá sự kiện</Link>
         </div>
       )}
       {state.phase === 'ready' && state.items.length > 0 && (
@@ -130,12 +130,9 @@ function PendingCard({ item, remainingMs }: { item: PendingCheckoutView; remaini
   const navigate = useNavigate();
   const expired = remainingMs <= 0;
   const resumable = canResume(item, remainingMs);
-  const windowMs = Math.max(1, Date.parse(item.expiresAt) - Date.parse(item.createdAt));
-  const fraction = Math.min(1, Math.max(0, remainingMs / windowMs));
   const tone = expired ? 'expired' : item.stage === 'Payment' ? 'payment' : 'hold';
-  const clockTone = remainingMs <= 60_000 ? 'danger' : remainingMs <= 180_000 ? 'warning' : 'ok';
+  const timerTone = remainingMs <= 60_000 ? 'danger' : remainingMs <= 180_000 ? 'warning' : 'ok';
   const title = item.eventName ?? 'Sự kiện chưa xác định';
-  const meta = [item.showStartAt ? formatEventStart(item.showStartAt) : null, item.venueName].filter(Boolean).join(' · ');
   const totalLabel = item.amountMinor === null
     ? 'Chưa xác định được giá, xem ở bước tiếp theo'
     : item.amountIsEstimate ? 'Tạm tính, phí tính ở bước tiếp theo' : 'Tổng thanh toán, đã gồm phí';
@@ -146,63 +143,75 @@ function PendingCard({ item, remainingMs }: { item: PendingCheckoutView; remaini
   };
 
   return (
-    <article className={`pending-card pending-card--${tone}`} aria-labelledby={`pending-${item.holdId}`}>
-      <div className="pending-card-main">
-        <div className="pending-card-status">
-          <span className={`pending-badge pending-badge--${tone}`}>{pendingStatusLabel(item, remainingMs)}</span>
-          <span className="pending-step">{pendingStepLabel(item, remainingMs)}</span>
-        </div>
-        <div className="pending-card-event">
+    <article className={`pending-card${expired ? ' is-expired' : ''}`} aria-labelledby={`pending-${item.holdId}`}>
+      <header className="pending-card-heading">
+        <div className="pending-card-title">
           <h2 id={`pending-${item.holdId}`}>{title}</h2>
-          {meta && <p>{meta}</p>}
-        </div>
-        <div className="pending-card-lines">
-          {item.lines.map((line, index) => (
-            <div className="pending-line" key={`${line.ticketTypeName ?? 'unknown'}-${index}`}>
-              <span className="pending-figure pending-line-qty">{line.quantity} ×</span>
-              <span className="pending-line-name">{line.ticketTypeName ?? 'Vé'}</span>
-              <span className="pending-line-seats">
-                {line.seatLabels.length > 0 ? `Ghế ${line.seatLabels.join(', ')}` : ''}
-              </span>
-              <span className="pending-figure pending-line-amount">
-                {line.unitPriceMinor === null ? '' : formatMinor(line.unitPriceMinor * line.quantity, item.currency)}
-              </span>
-            </div>
-          ))}
-          <div className="pending-total">
-            <span>{totalLabel}</span>
-            <strong className="pending-figure">{formatMinor(item.amountMinor, item.currency)}</strong>
+          <div className="pending-card-meta">
+            {item.showStartAt && <span><CalendarDays aria-hidden="true" />{formatEventStart(item.showStartAt)}</span>}
+            {item.venueName && <span><MapPin aria-hidden="true" />{item.venueName}</span>}
           </div>
         </div>
+        <span className={`pending-status pending-status--${tone}`}>{pendingStatusLabel(item, remainingMs)}</span>
+      </header>
+
+      <div className="pending-card-body">
+        <ul className="pending-lines">
+          {item.lines.map((line, index) => (
+            <li className="pending-line" key={`${line.ticketTypeName ?? 'unknown'}-${index}`}>
+              <span className="pending-line-name">
+                <strong>{line.ticketTypeName ?? 'Vé'}</strong>
+                <span>
+                  {line.quantity} vé{line.seatLabels.length > 0 ? ` · Ghế ${line.seatLabels.join(', ')}` : ''}
+                </span>
+              </span>
+              <span className="pending-line-amount">
+                {line.unitPriceMinor === null ? '' : formatMinor(line.unitPriceMinor * line.quantity, item.currency)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="pending-total">
+          <span>{totalLabel}</span>
+          <strong>{formatMinor(item.amountMinor, item.currency)}</strong>
+        </div>
       </div>
-      <div className="pending-card-stub">
+
+      <footer className="pending-card-footer">
         {expired ? (
           <>
-            <span className="pending-stub-label">Hết hạn lúc</span>
-            <time className="pending-expired-at" dateTime={item.expiresAt}>{expiredAt(item.expiresAt)}</time>
-            <Link className="pending-secondary" to={item.eventId ? `/event/${encodeURIComponent(item.eventId)}` : '/catalog'}>
-              Chọn vé lại <RotateCcw aria-hidden="true" />
+            <p className="pending-expired-note">
+              <TimerOff aria-hidden="true" />
+              <span>
+                Hết hạn lúc <time dateTime={item.expiresAt}>{expiredAt(item.expiresAt)}</time>
+                {' · '}{pendingStepLabel(item, remainingMs)}
+              </span>
+            </p>
+            <Link
+              className="account-button account-button--secondary"
+              to={item.eventId ? `/event/${encodeURIComponent(item.eventId)}` : '/catalog'}
+            >
+              <RotateCcw aria-hidden="true" /> Chọn vé lại
             </Link>
           </>
         ) : (
           <>
-            <span className="pending-stub-label">Giữ chỗ còn</span>
-            <time
-              className={`pending-clock pending-clock--${clockTone}`}
-              dateTime={item.expiresAt}
-              aria-label={remainingSpoken(remainingMs)}
-            >
-              <span aria-hidden="true">{formatRemaining(remainingMs)}</span>
-            </time>
-            <span className={`pending-bar pending-bar--${clockTone}`} aria-hidden="true">
-              <span style={{ transform: `scaleX(${fraction})` }} />
-            </span>
-            <button type="button" className="pending-primary" onClick={resume} disabled={!resumable}>
+            <div className="pending-footer-info">
+              <span className={`pending-timer pending-timer--${timerTone}`}>
+                <Clock3 aria-hidden="true" />
+                <span className="pending-timer-label">Giữ vé còn</span>
+                <time dateTime={item.expiresAt} aria-label={remainingSpoken(remainingMs)}>
+                  <span aria-hidden="true">{formatRemaining(remainingMs)}</span>
+                </time>
+              </span>
+              <span className="pending-step">{pendingStepLabel(item, remainingMs)}</span>
+            </div>
+            <button type="button" className="account-button account-button--primary" onClick={resume} disabled={!resumable}>
               {pendingActionLabel(item)} <ArrowRight aria-hidden="true" />
             </button>
           </>
         )}
-      </div>
+      </footer>
     </article>
   );
 }

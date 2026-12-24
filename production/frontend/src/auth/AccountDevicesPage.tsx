@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { useAccountLanguage } from './AccountSettingsContext';
 
 export function AccountDevicesPage() {
@@ -11,6 +12,7 @@ export function AccountDevicesPage() {
         <p>{copy.description}</p>
       </header>
       <section className="account-surface account-coming-soon" aria-labelledby="account-devices-soon-title">
+        <Info className="account-coming-soon-icon" aria-hidden="true" />
         <div>
           <h2 id="account-devices-soon-title">{copy.emptyTitle}</h2>
           <p>{copy.emptyDescription}</p>

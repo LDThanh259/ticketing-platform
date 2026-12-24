@@ -106,7 +106,7 @@ describe('PendingCheckoutsPage', () => {
 
     const card = (await screen.findByRole('heading', { name: 'Hòa nhạc năm mới' })).closest('article')!;
     expect(within(card).getByText('Đã hết hạn')).toBeTruthy();
-    expect(within(card).getByText('Vé đã được mở bán lại')).toBeTruthy();
+    expect(within(card).getByText(/Vé đã được mở bán lại/)).toBeTruthy();
     expect(within(card).queryByRole('button')).toBeNull();
     expect(within(card).getByRole('link', { name: /Chọn vé lại/ }).getAttribute('href')).toBe('/event/event-1');
     expect(checkoutStorage.hold()).toBeNull();

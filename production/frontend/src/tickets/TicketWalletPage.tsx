@@ -298,16 +298,16 @@ export function TicketWalletListPage() {
           <label htmlFor="ticket-date-from" className="mb-1 block text-xs font-semibold text-[#c4c9ce]">{messages.tickets.fromDate}</label>
           <input id="ticket-date-from" type="date" value={from} max={to || undefined}
             onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'from', event.target.value)}
-            className="min-h-11 rounded-lg border border-[#303846] bg-[#171b22] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
+            className="min-h-11 rounded-lg border border-[#38423c] bg-[#111415] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
         </div>
         <div>
           <label htmlFor="ticket-date-to" className="mb-1 block text-xs font-semibold text-[#c4c9ce]">{messages.tickets.toDate}</label>
           <input id="ticket-date-to" type="date" value={to} min={from || undefined}
             onChange={(event) => updateWalletDate(searchParams, setSearchParams, 'to', event.target.value)}
-            className="min-h-11 rounded-lg border border-[#303846] bg-[#171b22] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
+            className="min-h-11 rounded-lg border border-[#38423c] bg-[#111415] px-3 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] sm:text-sm" />
         </div>
         {(from || to) && (
-          <button type="button" className="min-h-11 rounded-lg border border-[#303846] px-3 text-sm font-semibold text-[#c4c9ce] hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+          <button type="button" className="min-h-11 rounded-lg border border-[#727e79] px-3 text-sm font-semibold text-[#c4c9ce] hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
             onClick={() => { const next = new URLSearchParams(searchParams); next.delete('from'); next.delete('to'); setSearchParams(next); }}>
             {messages.tickets.clearDates}
           </button>
