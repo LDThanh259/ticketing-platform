@@ -7,8 +7,9 @@ import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { ToastProvider } from '../components/ui/Toast';
 import { ApiError } from '../shared/apiTypes';
 
-const { getMyEventsPaged, getVenue, cancelEvent, apiFetch } = vi.hoisted(() => ({
+const { getMyEventsPaged, getVenue, getMyVenues, cancelEvent, apiFetch } = vi.hoisted(() => ({
   getMyEventsPaged: vi.fn(),
+  getMyVenues: vi.fn(),
   getVenue: vi.fn(),
   cancelEvent: vi.fn(),
   apiFetch: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('../shared/auth', () => ({
     session: { authenticated: true, subject: 'internal-user-id', userName: 'an@example.com' },
   }),
 }));
-vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue, cancelEvent } }));
+vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue, getMyVenues, cancelEvent } }));
 vi.mock('./useAccountDisplayName', () => ({
   useAccountDisplayName: () => 'An Nguyễn',
   ACCOUNT_FALLBACK_LABEL: 'Tài khoản',
@@ -188,6 +189,34 @@ describe('MyEventsPage quick actions', () => {
 
     await waitFor(() => expect(currentPath).toBe('/my-events?tab=cancelled&q=nh%E1%BA%A1c'));
     expect(eventsListPath()).toBe('/my-events?tab=cancelled&q=nh%E1%BA%A1c');
+  });
+
+  it('có tab Đang mở bán và Đang diễn, đếm theo facet của server', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [event], totalCount: 1, pageNumber: 1, pageSize: 5, totalPages: 1, hasNext: false, hasPrevious: false,
+      facets: { all: 9, upcoming: 4, onSale: 3, live: 1, past: 2, pending: 1, draft: 1, cancelled: 1 },
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: /Đang mở bán\s*3/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Đang diễn\s*1/ }));
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'live', page: 1 }),
+    ));
+  });
+
+  it('lọc theo thời gian, địa điểm và sắp xếp gửi lên server và giữ trên URL', async () => {
+    getMyVenues.mockResolvedValue([{ id: 'v-1', name: 'Nhà hát Hòa Bình' }]);
+    renderPage();
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('Lọc theo thời gian diễn'), { target: { value: 'next7' } });
+    fireEvent.change(await screen.findByLabelText('Lọc theo địa điểm'), { target: { value: 'v-1' } });
+    fireEvent.change(screen.getByLabelText('Sắp xếp sự kiện'), { target: { value: 'start_asc' } });
+
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ venueId: 'v-1', sort: 'start_asc', from: expect.any(String), to: expect.any(String), page: 1 }),
+    ));
+    expect(currentPath).toBe('/my-events?time=next7&venue=v-1&sort=start_asc');
   });
 
   it('exposes a cancelled tab — a cancelled event is not "past"', async () => {

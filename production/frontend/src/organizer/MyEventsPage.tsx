@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatEventStart, zoneLabel } from '../shared/eventTime';
 import {
   Armchair,
@@ -14,7 +14,7 @@ import { rememberEventsListSearch } from './eventsListReturn';
 import { useOrganizerEvents } from './useOrganizerEvents';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import { useAuth } from '../shared/auth';
-import type { OrganizerEventStatusFilter } from '../shared/catalogApi';
+import type { OrganizerEventFacets, OrganizerEventSort, OrganizerEventStatusFilter, VenueDto } from '../shared/catalogApi';
 import OrganizerLayout from './OrganizerLayout';
 import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
@@ -28,7 +28,7 @@ import { Checkbox } from '../components/arc/checkbox/checkbox';
 import { ApiError } from '../shared/apiTypes';
 import type { BadgeTone } from '../components/arc/badge/badge';
 import { WorkspacePagination } from './EventWorkspace';
-import { OcButton, PageHeader, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
+import { OcButton, PageHeader, PrefixSelect, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
 import { organizerApi } from '../shared/organizerApi';
 import type { OrganizerCancelPreview, OrganizerPortfolioEvent } from '../shared/organizerApi';
 import { formatCompactAmount, formatMinor, fromMinor } from '../shared/money';
@@ -43,6 +43,50 @@ export interface MyEventsFilters {
   tab: EventTab;
   keyword: string;
   page: number;
+  /** Khoảng thời gian diễn: một trong TIME_RANGES. */
+  time: TimeRange;
+  /** Id địa điểm; rỗng = mọi địa điểm. */
+  venue: string;
+  sort: SortKey;
+}
+
+type TimeRange = 'all' | 'next7' | 'next30' | 'month' | 'past30';
+type SortKey = OrganizerEventSort;
+
+const TIME_RANGES: { key: TimeRange; label: string }[] = [
+  { key: 'all', label: 'Mọi thời điểm' },
+  { key: 'next7', label: '7 ngày tới' },
+  { key: 'next30', label: '30 ngày tới' },
+  { key: 'month', label: 'Tháng này' },
+  { key: 'past30', label: '30 ngày qua' },
+];
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'created_desc', label: 'Mới tạo gần đây' },
+  { key: 'start_asc', label: 'Ngày diễn sớm nhất' },
+  { key: 'start_desc', label: 'Ngày diễn muộn nhất' },
+  { key: 'title_asc', label: 'Tên A–Z' },
+];
+
+/** Khoảng [from, to) theo giờ máy người xem, gửi lên server dạng ISO UTC. */
+function timeRangeBounds(range: TimeRange, now = new Date()): { from?: string; to?: string } {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  switch (range) {
+    case 'next7': return { from: now.toISOString(), to: addDays(day, 8).toISOString() };
+    case 'next30': return { from: now.toISOString(), to: addDays(day, 31).toISOString() };
+    case 'month': return { from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(), to: new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString() };
+    case 'past30': return { from: addDays(day, -30).toISOString(), to: now.toISOString() };
+    default: return {};
+  }
+}
+
+/** Khóa tab → khóa facet của server (onsale → onSale). */
+function facetCount(facets: OrganizerEventFacets | null | undefined, key: EventTab): number | undefined {
+  if (!facets) return undefined;
+  if (key === 'onsale') return facets.onSale;
+  if (key === 'live') return facets.live;
+  return facets[key as keyof OrganizerEventFacets];
 }
 
 export interface MyEventsPageProps {
@@ -65,8 +109,9 @@ export interface MyEventsPageProps {
  */
 
 const TABS: { key: EventTab; label: string }[] = [
-  { key: 'upcoming', label: 'Sắp tới' },
   { key: 'all', label: 'Tất cả' },
+  { key: 'onsale', label: 'Đang mở bán' },
+  { key: 'live', label: 'Đang diễn' },
   { key: 'past', label: 'Đã qua' },
   { key: 'pending', label: 'Chờ duyệt' },
   { key: 'draft', label: 'Nháp' },
@@ -77,7 +122,8 @@ const TABS: { key: EventTab; label: string }[] = [
 const PAGE_SIZE = 5;
 
 const STATUS_LABELS: Record<EventStatusLabel, string> = {
-  upcoming: 'Sắp tới',
+  upcoming: 'Đang mở bán',
+  live: 'Đang diễn',
   past: 'Đã qua',
   pending: 'Chờ duyệt',
   draft: 'Nháp',
@@ -90,6 +136,7 @@ const STATUS_LABELS: Record<EventStatusLabel, string> = {
 
 const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
   upcoming: 'success',
+  live: 'info',
   past: 'neutral',
   pending: 'warning',
   draft: 'info',
@@ -160,7 +207,7 @@ function EventRow({
   // (chỉ sửa capacity/liên kết sơ đồ). Event đã phát hành / đã qua / đã hủy mở ra chỉ là
   // form khoá toàn bộ, nên ẩn hẳn thay vì dẫn người dùng vào ngõ cụt.
   const editable = canEdit && (event.status === 'draft' || event.status === 'pending');
-  const isPublic = event.status === 'upcoming' || event.status === 'past';
+  const isPublic = event.status === 'upcoming' || event.status === 'live' || event.status === 'past';
   const cancellable = event.status !== 'cancelled' && event.status !== 'past';
   // Design A: các thao tác gom vào menu "⋮". Vào quản lý một sự kiện thì bấm tên sự kiện —
   // không còn nút tắt nhảy sang trang cấp tổ chức đã lọc sẵn.
@@ -340,16 +387,24 @@ export default function MyEventsPage({
   const [filters, setFilters] = useState<MyEventsFilters>(() => {
     const tab = searchParams.get('tab');
     const page = Number(searchParams.get('page'));
+    const time = searchParams.get('time');
+    const sort = searchParams.get('sort');
     return {
       tab: TABS.some((item) => item.key === tab) ? tab as EventTab : 'all',
       keyword: searchParams.get('q') ?? '',
       page: Number.isInteger(page) && page > 1 ? page : 1,
+      time: TIME_RANGES.some((item) => item.key === time) ? time as TimeRange : 'all',
+      venue: searchParams.get('venue') ?? '',
+      sort: SORTS.some((item) => item.key === sort) ? sort as SortKey : 'created_desc',
     };
   });
   useEffect(() => {
     const next = new URLSearchParams();
     if (filters.tab !== 'all') next.set('tab', filters.tab);
     if (filters.keyword) next.set('q', filters.keyword);
+    if (filters.time !== 'all') next.set('time', filters.time);
+    if (filters.venue) next.set('venue', filters.venue);
+    if (filters.sort !== 'created_desc') next.set('sort', filters.sort);
     if (filters.page > 1) next.set('page', String(filters.page));
     const search = next.toString();
     rememberEventsListSearch(search ? `?${search}` : '');
@@ -357,6 +412,19 @@ export default function MyEventsPage({
   }, [filters, setSearchParams]);
   const [duplicatingEventId, setDuplicatingEventId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OrganizerEventDisplay | null>(null);
+  // Địa điểm cho bộ lọc: chỉ các địa điểm của tổ chức; lỗi tải chỉ ẩn bộ lọc này.
+  const [venues, setVenues] = useState<VenueDto[]>([]);
+  useEffect(() => {
+    if (!canRead) return;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => catalogApi.getMyVenues?.(controller.signal))
+      .then((items) => { if (!controller.signal.aborted && Array.isArray(items)) setVenues(items); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [canRead]);
+  // Ghim mốc "bây giờ" theo lựa chọn để không tạo request mới ở mỗi lần render.
+  const bounds = useMemo(() => timeRangeBounds(filters.time), [filters.time]);
 
   // Lọc/phân trang gửi lên server; `page` luôn được ép về 1 khi đổi tab hoặc từ khóa.
   const {
@@ -375,6 +443,10 @@ export default function MyEventsPage({
     page: filters.page,
     pageSize: PAGE_SIZE,
     includeFacets: true,
+    from: bounds.from,
+    to: bounds.to,
+    venueId: filters.venue || undefined,
+    sort: filters.sort === 'created_desc' ? undefined : filters.sort,
   });
 
   // Chỉ số bán của đúng các dòng đang hiện; thiếu quyền báo cáo thì không gọi và cột hiện "—".
@@ -458,6 +530,7 @@ export default function MyEventsPage({
   const setTab = (tab: EventTab) => setFilters((f) => ({ ...f, tab, page: 1 }));
   const setKeyword = (keyword: string) => setFilters((f) => ({ ...f, keyword, page: 1 }));
   const setPage = (page: number) => setFilters((f) => ({ ...f, page }));
+  const setFilter = (patch: Partial<MyEventsFilters>) => setFilters((f) => ({ ...f, ...patch, page: 1 }));
 
   const handleSidebarNav = (item: OrganizerNavItem) => {
     if (item === 'events') {
@@ -487,7 +560,8 @@ export default function MyEventsPage({
           title="Sự kiện"
           description={<span aria-live="polite">{loading ? 'Đang tải…' : [
             `${(facets?.all ?? totalCount).toLocaleString('vi-VN')} sự kiện`,
-            facets?.upcoming ? `${facets.upcoming.toLocaleString('vi-VN')} sắp tới` : null,
+            facets?.onSale ? `${facets.onSale.toLocaleString('vi-VN')} đang mở bán` : null,
+            facets?.live ? `${facets.live.toLocaleString('vi-VN')} đang diễn` : null,
             facets?.pending ? `${facets.pending.toLocaleString('vi-VN')} chờ duyệt` : null,
           ].filter(Boolean).join(' · ')}</span>}
         />
@@ -495,19 +569,33 @@ export default function MyEventsPage({
         <UnderlineTabs
           label="Lọc theo trạng thái"
           active={filters.tab}
-          items={TABS.map(({ key, label }) => ({ key, label, count: facets?.[key], onSelect: () => setTab(key) }))}
+          items={TABS.map(({ key, label }) => ({ key, label, count: facetCount(facets, key), onSelect: () => setTab(key) }))}
         />
 
         {/* Lọc chạy ngay khi gõ (debounce 350ms). Không có nút "Tìm kiếm": một nút submit
             chỉ preventDefault là nút bấm không phản hồi. */}
-        <SearchField
-          label="Tìm kiếm sự kiện"
-          id="organizer-event-search"
-          value={filters.keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-          placeholder="Tên sự kiện, lọc ngay khi bạn nhập"
-          className="max-w-md"
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SearchField
+            label="Tìm kiếm sự kiện"
+            id="organizer-event-search"
+            value={filters.keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="Tên sự kiện, lọc ngay khi bạn nhập"
+            className="w-full sm:w-80"
+          />
+          <PrefixSelect prefix="Thời gian" aria-label="Lọc theo thời gian diễn" value={filters.time} onChange={(e) => setFilter({ time: e.target.value as TimeRange })}>
+            {TIME_RANGES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </PrefixSelect>
+          {venues.length > 0 && (
+            <PrefixSelect prefix="Địa điểm" aria-label="Lọc theo địa điểm" value={filters.venue} onChange={(e) => setFilter({ venue: e.target.value })}>
+              <option value="">Tất cả</option>
+              {venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
+            </PrefixSelect>
+          )}
+          <PrefixSelect prefix="Sắp xếp" aria-label="Sắp xếp sự kiện" value={filters.sort} onChange={(e) => setFilter({ sort: e.target.value as SortKey })} className="sm:ml-auto">
+            {SORTS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </PrefixSelect>
+        </div>
 
         {/* Cảnh báo duyệt — CHỈ hiện khi trang hiện tại thực sự có sự kiện chờ duyệt.
             Đếm trên chính các dòng server đã trả về, không suy đoán. */}

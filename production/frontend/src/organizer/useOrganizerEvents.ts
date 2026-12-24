@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi } from '../shared/catalogApi';
-import type { CatalogEventDto, OrganizerEventFacets, OrganizerEventStatusFilter, PagedResult, VenueDto } from '../shared/catalogApi';
+import type { CatalogEventDto, OrganizerEventFacets, OrganizerEventSort, OrganizerEventStatusFilter, PagedResult, VenueDto } from '../shared/catalogApi';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
 
 // ============================================================
@@ -47,10 +47,10 @@ export interface OrganizerEventDisplay {
   shows: CatalogEventDto['shows'];
 }
 
-export type EventStatusLabel = 'upcoming' | 'past' | 'pending' | 'draft' | 'cancelled';
+export type EventStatusLabel = 'upcoming' | 'live' | 'past' | 'pending' | 'draft' | 'cancelled';
 
 /** Map backend EventStatusNumber → frontend status label. */
-function mapStatus(status: number, now: number, endAt: string): EventStatusLabel {
+function mapStatus(status: number, now: number, startAt: string, endAt: string): EventStatusLabel {
   // 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled
   switch (status) {
     case 0:
@@ -59,7 +59,8 @@ function mapStatus(status: number, now: number, endAt: string): EventStatusLabel
       return 'pending';
     case 2:
       // Published nhưng đã qua EndAt vẫn là "đã qua" — cùng quy tắc server dùng cho tab.
-      return Date.parse(endAt) < now ? 'past' : 'upcoming';
+      if (Date.parse(endAt) < now) return 'past';
+      return Date.parse(startAt) <= now ? 'live' : 'upcoming';
     case 3:
       return 'past';
     case 4:
@@ -95,6 +96,11 @@ export interface UseOrganizerEventsOptions {
   immediate?: boolean;
   /** Yêu cầu số đếm mỗi tab từ server. */
   includeFacets?: boolean;
+  /** Khoảng thời gian diễn (ISO UTC) và địa điểm — server lọc, facet cùng phạm vi. */
+  from?: string;
+  to?: string;
+  venueId?: string;
+  sort?: OrganizerEventSort;
 }
 
 /** Độ trễ ô tìm kiếm: đủ để gõ xong một từ, ngắn để không tạo cảm giác "chết". */
@@ -119,6 +125,10 @@ export function useOrganizerEvents({
   pageSize = 5,
   immediate = false,
   includeFacets = false,
+  from,
+  to,
+  venueId,
+  sort,
 }: UseOrganizerEventsOptions = {}) {
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
   const [data, setData] = useState<OrganizerEventPage>(() => EMPTY_PAGE(pageSize));
@@ -161,6 +171,10 @@ export function useOrganizerEvents({
         page,
         pageSize,
         ...(includeFacets ? { includeFacets: true } : {}),
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        ...(venueId ? { venueId } : {}),
+        ...(sort ? { sort } : {}),
       });
       if (!mountedRef.current || version !== requestVersion.current) return;
 
@@ -170,7 +184,7 @@ export function useOrganizerEvents({
         return {
           id: dto.id,
           title: dto.title,
-          status: mapStatus(dto.status, now, dto.endAt),
+          status: mapStatus(dto.status, now, dto.startAt, dto.endAt),
           bannerMediaId: dto.bannerMediaId ?? undefined,
           startAt: dto.startAt,
           endAt: dto.endAt,
@@ -214,7 +228,7 @@ export function useOrganizerEvents({
     } finally {
       if (mountedRef.current && version === requestVersion.current) setLoading(false);
     }
-  }, [enabled, organizationId, debouncedKeyword, status, page, pageSize, includeFacets]);
+  }, [enabled, organizationId, debouncedKeyword, status, page, pageSize, includeFacets, from, to, venueId, sort]);
 
   useEffect(() => {
     const onOrganizationChanged = () => {
