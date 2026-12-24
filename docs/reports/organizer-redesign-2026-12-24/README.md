@@ -13,7 +13,7 @@ Thiết kế: `design/ticketing.pen` → khung gốc **`24 · Ban tổ chức ·
 | D · Workspace / Check-in | **Vừa**: số liệu trực tiếp, bảng cổng có bật/tắt, thêm cổng ngay trong bảng | **Gần đủ**: thiếu realtime lượt quét, giờ suất bị lệch | [D](images/D-workspace-check-in.png) |
 | E · Sự kiện / Mobile | **Vừa**: thẻ gọn, chip cuộn ngang, nút tạo ở header | Như màn A | [E](images/E-su-kien-mobile.png) |
 | F · Xác nhận hủy sự kiện | **Vừa**: dialog modal, nêu tác động, bắt buộc lý do | **Một phần**: thiếu preview tác động và trường lý do | [F](images/F-xac-nhan-huy.png) |
-| G · Thành viên | **Lớn**: đưa vào shell tổ chức thay vì nhảy sang `/admin/orgs` | **Một phần**: có API members/roles, chưa có mời qua email | [G](images/G-thanh-vien.png) |
+| G · Thành viên | **Lớn**: đưa vào shell tổ chức thay vì nhảy sang `/admin/orgs`; BTC chỉ gán vai trò, admin hệ thống thêm người | **Đủ**: members, roles, permissions theo tổ chức | [G](images/G-thanh-vien.png) |
 | Thư viện thành phần | Mới: Organizer V2 / * | — | [Kit](images/00-thu-vien-thanh-phan.png) |
 
 ## 2. Hiện trạng: các vấn đề đã ghi nhận trên vemoi.me
@@ -199,14 +199,32 @@ Dialog modal `<dialog>` + `showModal()`: tiêu đề có tên sự kiện, nêu 
 
 ### G · Thành viên: `/my-events/members` (giữ trong shell)
 
-Bảng thành viên (avatar, email đã che, vai trò chọn tại chỗ, trạng thái, hoạt động gần nhất) cùng phần giải thích 3 vai trò. Chủ sở hữu bị khóa đổi vai trò.
+**Luồng nghiệp vụ** (đối chiếu `AdminOrgsController` và `OrganizationReferencesController`):
+- **Admin hệ thống** (`identity.organizations.manage.global`) thêm, tạm ngưng hoặc xoá thành viên khỏi tổ chức (`POST/PATCH/DELETE /api/v1/orgs/{orgId}/members`).
+- **BTC** (`identity.roles.manage.org` trong tổ chức) chỉ xem danh sách thành viên, rồi gán hoặc gỡ vai trò tổ chức và quyền riêng cho từng người. BTC không thêm được người.
+
+**Thiết kế:**
+- Không có nút "Mời" hay "Thêm". Góc phải có dòng "Cần thêm người? Liên hệ quản trị viên hệ thống".
+- Bảng gồm: thành viên, các vai trò (chip), trạng thái và nút "Phân quyền".
+- Ngăn bên phải "Phân quyền · tên người" có hai phần:
+  - **Vai trò**: vai trò đã gán, mỗi vai trò kèm mô tả việc được làm và nút "Gỡ"; chọn vai trò rồi bấm "Gán" để thêm.
+  - **Quyền riêng** (nâng cao): cho phép hoặc từ chối ghi đè.
+- Chân ngăn ghi rằng mọi thay đổi đều vào nhật ký tổ chức.
+
+**Kiểm tra màn hiện tại trên vemoi.me (24/12/2026)**, chỉ mở xem, không lưu:
+1. BTC bị đưa sang "Không gian quản trị" (`/admin/orgs`, giao diện sáng): mất sidebar của Trung tâm ban tổ chức, xuất hiện khái niệm admin như "Danh sách tổ chức", "Danh tính".
+2. Ô chọn vai trò có "Khách hàng (customer)", do seed khai báo `customer` với phạm vi `organization` (`SeedCatalog.cs`). UI organizer lọc vai trò này đi; backend nên đổi seed về `global`.
+3. Danh sách quyền riêng hiển thị mô tả tiếng Anh kỹ thuật ("Grant and revoke staff check-in assignments…"). Cần nhãn tiếng Việt theo nhóm (Sự kiện, Vé & check-in, Đơn hàng, Thành viên).
+4. BTC tự gỡ được vai trò Chủ sở hữu hoặc Quản trị tổ chức của chính mình mà không có cảnh báo. Backend chỉ chặn trường hợp tổ chức mất chủ sở hữu cuối cùng. UI khoá nút "Gỡ" trên chính mình với hai vai trò này.
 
 | Cần | API | Trạng thái |
 |---|---|---|
-| Liệt kê, gán/bỏ vai trò, xóa | `/api/v1/orgs/{orgId}/members` (`…/roles`, `DELETE …/{userId}`) | ✅ (đang đặt dưới admin; cần mở quyền `identity.users.read.org` / `identity.roles.manage.org` cho UI organizer) |
-| Thêm từ người dùng có sẵn | `GET …/members/candidates` | ✅ |
-| **Mời qua email** (người chưa có tài khoản), trạng thái "Chờ chấp nhận" | — | ❌ P2: `POST /api/v1/orgs/{orgId}/invitations` |
-| Hoạt động gần nhất | — | ⚠️ P2 (có thể lấy từ audit) |
+| Liệt kê thành viên | `GET /api/v1/orgs/{orgId}/members` (`identity.users.read.org` hoặc `identity.roles.manage.org`) | ✅ |
+| Vai trò và quyền có thể gán | `GET /api/v1/orgs/{orgId}/roles`, `GET /api/v1/orgs/{orgId}/permissions` | ✅ |
+| Gán / gỡ vai trò | `GET/POST /members/{userId}/roles`, `DELETE /members/{userId}/roles/{roleId}` | ✅ |
+| Quyền riêng cho phép / từ chối | `GET/POST /members/{userId}/permissions`, `DELETE …/{permissionId}` | ✅ |
+| Thêm, tạm ngưng, xoá thành viên | `POST/PATCH/DELETE /members` | ✅ chỉ admin hệ thống, không hiện cho BTC |
+| Nhãn tiếng Việt cho quyền | — | ⚠️ P2: thêm `displayName`/`group` vào `PermissionDto` hoặc bảng nhãn ở FE |
 
 ## 5. Đề xuất API (theo mức ưu tiên)
 
@@ -222,7 +240,7 @@ Bảng thành viên (avatar, email đã che, vai trò chọn tại chỗ, trạn
 
 ### P2: nâng cao
 7. Check-in theo cổng (`byGate[]`) và luồng realtime lượt quét.
-8. Mời thành viên qua email, theo dõi trạng thái lời mời.
+8. Nhãn tiếng Việt và nhóm cho quyền tổ chức (`PermissionDto.displayName`, `group`); sửa seed `customer` về phạm vi `global`.
 9. Gửi lại email vé; organizer khởi tạo hoàn tiền (có duyệt).
 
 ## 6. Lộ trình triển khai đề xuất
@@ -238,4 +256,4 @@ Bảng thành viên (avatar, email đã che, vai trò chọn tại chỗ, trạn
 - Đã chụp và đối chiếu toàn bộ màn trên production bằng tài khoản ban tổ chức; không thao tác ghi (không tạo cổng, không hủy, không sửa).
 - Thiết kế đã kiểm tra bằng ảnh chụp từng khung trong Pencil (layout, tràn chữ, vị trí menu và dialog).
 - **Chưa** kiểm tra độ tương phản bằng công cụ đo; `tbx-muted` (`#9CA3AF`) trên `tbx-surface` cần đo lại khi code.
-- Dữ liệu trong màn D (2 cổng, tên nhân viên) và G (lời mời) là **minh họa**, đã ghi nhãn trên canvas. Sự kiện, đơn và mã vé lấy từ dữ liệu thật trên vemoi.me.
+- Dữ liệu trong màn D (2 cổng, tên nhân viên) và G (Trần Minh, Lê Hà) là **minh họa**, đã ghi nhãn trên canvas. Sự kiện, đơn và mã vé lấy từ dữ liệu thật trên vemoi.me.
