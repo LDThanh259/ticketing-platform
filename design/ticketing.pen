@@ -266605,6 +266605,23 @@
                     },
                     "Bjhoq": {
                       "content": "Countdown Party | SPIN INTO 2027"
+                    },
+                    "Qvzgo": {
+                      "id": "wUzGp",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "icon": "plus",
+                          "width": 16,
+                          "height": 16
+                        }
+                      }
                     }
                   }
                 },
@@ -268440,6 +268457,23 @@
                   "descendants": {
                     "Bjhoq": {
                       "content": "Đơn hàng"
+                    },
+                    "Qvzgo": {
+                      "id": "ySGHi",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "icon": "plus",
+                          "width": 16,
+                          "height": 16
+                        }
+                      }
                     }
                   }
                 },
@@ -270198,7 +270232,7 @@
           "y": 168,
           "name": "Nhãn · Check-in",
           "fill": "$tbx-muted",
-          "content": "D · Workspace / Check-in — [API có sẵn: admission-shows, gates CRUD/activate, assignments, organizations/members, checkin/summary] · [Cần API: luồng realtime lượt quét, tạo cổng hàng loạt]",
+          "content": "D · Workspace / Check-in — [API có sẵn: admission-shows, gates CRUD/activate, assignments, organizations/members, checkin/summary] · [Cần API: luồng realtime lượt quét, tạo cổng hàng loạt] · Dữ liệu cổng và nhân viên là minh họa",
           "fontFamily": "$font-ui",
           "fontSize": 14,
           "fontWeight": "500"
@@ -270241,6 +270275,23 @@
                     },
                     "Bjhoq": {
                       "content": "Countdown Party | SPIN INTO 2027"
+                    },
+                    "Qvzgo": {
+                      "id": "Bax1Y",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "icon": "plus",
+                          "width": 16,
+                          "height": 16
+                        }
+                      }
                     }
                   }
                 },
@@ -270474,20 +270525,19 @@
                               }
                             },
                             {
-                              "id": "wLlby",
+                              "id": "syECG",
                               "type": "ref",
-                              "ref": "AR03J",
+                              "ref": "as8v7",
                               "name": "Edit",
-                              "height": 36,
                               "descendants": {
-                                "WJM4C": {
+                                "ghZzr": {
                                   "content": "Chỉnh sửa",
                                   "fontSize": 13
                                 },
-                                "Z4Ands": {
+                                "fShng": {
+                                  "icon": "pencil",
                                   "width": 14,
-                                  "height": 14,
-                                  "icon": "pencil"
+                                  "height": 14
                                 }
                               }
                             }
@@ -270679,16 +270729,6 @@
                               "name": "Spacer",
                               "width": "fill_container",
                               "height": 1
-                            },
-                            {
-                              "type": "text",
-                              "id": "TPUkg",
-                              "name": "Demo note",
-                              "fill": "$tbx-warning",
-                              "content": "Dữ liệu cổng là minh họa",
-                              "fontFamily": "$font-ui",
-                              "fontSize": 12,
-                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -270965,7 +271005,13 @@
                                   "type": "frame",
                                   "id": "qaaua",
                                   "name": "H · Hoạt động",
-                                  "width": 90,
+                                  "width": 114,
+                                  "padding": [
+                                    0,
+                                    0,
+                                    0,
+                                    24
+                                  ],
                                   "children": [
                                     {
                                       "type": "text",
@@ -271086,7 +271132,13 @@
                                   "type": "frame",
                                   "id": "y5eyFv",
                                   "name": "C toggle",
-                                  "width": 90,
+                                  "width": 114,
+                                  "padding": [
+                                    0,
+                                    0,
+                                    0,
+                                    24
+                                  ],
                                   "children": [
                                     {
                                       "type": "frame",
@@ -271218,7 +271270,13 @@
                                   "type": "frame",
                                   "id": "zmqqC",
                                   "name": "C toggle",
-                                  "width": 90,
+                                  "width": 114,
+                                  "padding": [
+                                    0,
+                                    0,
+                                    0,
+                                    24
+                                  ],
                                   "children": [
                                     {
                                       "type": "frame",
@@ -275007,6 +275065,23 @@
                   "descendants": {
                     "Bjhoq": {
                       "content": "Thành viên"
+                    },
+                    "Qvzgo": {
+                      "id": "uucaM",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "icon": "plus",
+                          "width": 16,
+                          "height": 16
+                        }
+                      }
                     }
                   }
                 },
