@@ -260,7 +260,7 @@ export default function EventReportsPage() {
         >
           {data && summary && (
             <>
-              <div className="grid items-start gap-4 xl:grid-cols-[420px_minmax(0,1fr)]" hidden={tab !== 'revenue'}>
+              <div className={`${tab === 'revenue' ? 'grid' : 'hidden'} items-start gap-4 xl:grid-cols-[420px_minmax(0,1fr)]`}>
                 <section aria-labelledby="report-money-title" className="oc-panel px-5 pb-4 pt-5">
                   <h2 id="report-money-title" className="text-base font-medium text-[var(--tbx-ink)]">Doanh thu</h2>
                   <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Theo đơn đã thanh toán trong khoảng ngày</p>
