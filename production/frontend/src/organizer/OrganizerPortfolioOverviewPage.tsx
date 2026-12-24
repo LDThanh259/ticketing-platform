@@ -1,19 +1,19 @@
 import { formatInEventZone, zoneLabel } from '../shared/eventTime';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Info, X } from 'lucide-react';
 import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import { WorkspacePagination } from './EventWorkspace';
 import { MetricTile, OcButton, PageHeader, PrefixSelect, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
 import { organizerApi } from '../shared/organizerApi';
-import type { OrganizerPortfolioAttendeePage, OrganizerPortfolioEvent, OrganizerPortfolioOverview } from '../shared/organizerApi';
+import type { OrganizerPortfolioAttendee, OrganizerPortfolioAttendeePage, OrganizerPortfolioEvent, OrganizerPortfolioOverview } from '../shared/organizerApi';
 import { formatCompactAmount, formatMinor, fromMinor } from '../shared/money';
 import { useAuth } from '../shared/auth';
 import type { BadgeTone } from '../components/arc/badge/badge';
 
 /**
- * Organizer V2 · H (Tổng quan tổ chức) and I (Vé & check-in tổ chức).
- * design/ticketing.pen → "OC V2 / Tổng quan tổ chức" and "OC V2 / Vé & check-in tổ chức".
+ * Organizer V2 · H (Tổng quan tổ chức) and V3 · B (Tra cứu vé).
+ * design/ticketing.pen → "OC V2 / Tổng quan tổ chức" and "OC V3 / Tổ chức / Tra cứu vé".
  */
 
 type PortfolioStatus = 'all' | 'upcoming' | 'past' | 'pending' | 'draft' | 'cancelled';
@@ -238,6 +238,68 @@ export default function OrganizerPortfolioOverviewPage() {
   return <OrganizerPortfolioOverview />;
 }
 
+/**
+ * Ngăn chi tiết vé ở tầng tổ chức: xem tại chỗ, không đổi ngữ cảnh. Thao tác trên vé (thu hồi,
+ * check-in) nằm trong sự kiện, nên muốn sang đó phải bấm nút ghi rõ "Mở trong sự kiện".
+ */
+function TicketDrawer({ ticket, timeZone, onClose }: { ticket: OrganizerPortfolioAttendee; timeZone?: string; onClose: () => void }) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+  const code = ticket.ticketId.slice(0, 8).toUpperCase();
+  const rows: [string, string][] = [
+    ['Người nhận', ticket.buyerEmail || 'Không có email'],
+    ['Sự kiện', ticket.eventTitle],
+    ['Suất', `${formatDateTime(ticket.showStartAt, timeZone)} ${zoneLabel(timeZone, ticket.showStartAt)}`],
+    ['Ghế', ticket.seatLabel || '—'],
+    ['Đơn hàng', ticket.orderId ? `#${ticket.orderId.slice(0, 8)}` : '—'],
+    ['Phát hành', formatDateTime(ticket.issuedAt, timeZone, false)],
+    ['Check-in', ticket.checkedIn ? 'Đã vào cổng' : 'Chưa vào cổng'],
+  ];
+  return (
+    <div className="fixed inset-0 z-50">
+      <button type="button" aria-label="Đóng chi tiết vé" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-black/60" />
+      <aside role="dialog" aria-modal="true" aria-labelledby="ticket-drawer-title" className="absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col border-l border-[var(--tbx-border)] bg-[var(--tbx-surface)]">
+        <header className="flex items-start gap-3 border-b border-[var(--tbx-border)] p-5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-[var(--tbx-muted)]">Vé</p>
+            <h2 id="ticket-drawer-title" className="oc-mono text-lg font-bold text-[var(--tbx-ink)]" title={ticket.ticketId}>{code}</h2>
+          </div>
+          <button ref={closeRef} type="button" aria-label="Đóng" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--tbx-border)] text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface-elevated)]">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </header>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+          <StatusBadge tone={ticket.status === 0 ? 'success' : 'neutral'}>{ticket.status === 0 ? 'Còn hiệu lực' : 'Đã thu hồi'}</StatusBadge>
+          <dl className="space-y-3 text-[13px]">
+            {rows.map(([label, value]) => (
+              <div key={label} className="flex gap-4">
+                <dt className="w-[110px] shrink-0 text-[var(--tbx-muted)]">{label}</dt>
+                <dd className="oc-mono min-w-0 flex-1 break-words text-[var(--tbx-ink)]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="flex gap-2.5 rounded-xl bg-[var(--tbx-info-subtle)] p-3.5 text-[13px] leading-relaxed text-[var(--tbx-text-secondary)]">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--tbx-info)]" aria-hidden="true" />
+            Thu hồi vé, check-in thủ công và gửi lại email vé nằm trong trang của sự kiện này.
+          </p>
+        </div>
+        <footer className="space-y-2.5 border-t border-[var(--tbx-border)] p-5">
+          <Link to={`/my-events/${encodeURIComponent(ticket.eventId)}/attendees?q=${encodeURIComponent(ticket.ticketId)}`} className="flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--tbx-accent)] text-sm font-semibold text-[var(--tbx-on-accent)] hover:brightness-110">
+            Mở trong sự kiện · Khách tham dự
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+          <p className="text-center text-xs text-[var(--tbx-muted)]">Bạn sẽ chuyển sang menu của sự kiện; quay lại bằng “← Tất cả sự kiện”.</p>
+        </footer>
+      </aside>
+    </div>
+  );
+}
+
 export function OrganizerTicketsManagementPage() {
   return <OrganizerPortfolioTicketsPage />;
 }
@@ -256,7 +318,7 @@ function OrganizerPortfolioTicketsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latestRequest = useRef(0);
-  const { hasPermission, logout } = useAuth();
+  const { logout } = useAuth();
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const requestId = ++latestRequest.current;
@@ -305,19 +367,20 @@ function OrganizerPortfolioTicketsPage() {
   };
   const tickets = data?.tickets;
   const totalPages = Math.max(1, Math.ceil((tickets?.totalCount ?? 0) / TICKET_PAGE_SIZE));
-  const canManageCheckIn = hasPermission('admission.assignment.manage');
+  const [selected, setSelected] = useState<OrganizerPortfolioAttendee | null>(null);
+  const closeDrawer = useCallback(() => setSelected(null), []);
   const scoped = overview ? summarize(overview.events.filter((event) => !eventId || event.eventId === eventId)) : null;
 
   return (
     <OrganizerLayout
       activeItem="tickets"
-      title={<span className="font-medium text-[var(--tbx-ink)]">Vé & check-in</span>}
+      title={<span className="font-medium text-[var(--tbx-ink)]">Tra cứu vé</span>}
       onNavigate={(item) => navigate(ORGANIZER_NAV_ROUTES[item])}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => { void logout().then(() => navigate('/')); }}
     >
       <div className="mx-auto max-w-[1280px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
-        <PageHeader title="Vé & check-in" description="Vé đã phát hành của mọi sự kiện. Soát vé tại cổng thực hiện trong trang của từng sự kiện." />
+        <PageHeader title="Tra cứu vé" description="Tìm một vé trên mọi sự kiện theo mã vé hoặc ghế khi khách hỏi. Chỉ để xem; thu hồi và check-in làm trong từng sự kiện." />
 
         {scoped && (
           <section aria-label="Chỉ số vé" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -366,14 +429,17 @@ function OrganizerPortfolioTicketsPage() {
                       <th scope="col">Phát hành</th>
                       <th scope="col">Trạng thái</th>
                       <th scope="col">Check-in</th>
-                      {canManageCheckIn && <th scope="col"><span className="sr-only">Thao tác</span></th>}
                     </tr></thead>
                     <tbody>{tickets.items.map((ticket) => (
-                      <tr key={ticket.ticketId}>
-                        <td className="oc-mono text-xs" title={ticket.ticketId}>{ticket.ticketId.slice(0, 8).toUpperCase()}</td>
+                      <tr key={ticket.ticketId} onClick={() => setSelected(ticket)} aria-selected={selected?.ticketId === ticket.ticketId} className="cursor-pointer">
+                        <td className="oc-mono text-xs" title={ticket.ticketId}>
+                          <button type="button" onClick={(clickEvent) => { clickEvent.stopPropagation(); setSelected(ticket); }} aria-label={`Xem vé ${ticket.ticketId.slice(0, 8).toUpperCase()}`} className="font-medium text-[var(--tbx-ink)] hover:underline">
+                            {ticket.ticketId.slice(0, 8).toUpperCase()}
+                          </button>
+                        </td>
                         <td className="text-[var(--tbx-text-secondary)]">{ticket.buyerEmail || 'Không có email'}</td>
                         <th scope="row" className="font-normal">
-                          <Link to={`/my-events/${ticket.eventId}/attendees`} className="font-medium text-[var(--tbx-ink)] hover:underline">{ticket.eventTitle}</Link>
+                          <span className="font-medium text-[var(--tbx-ink)]">{ticket.eventTitle}</span>
                           <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.showStartAt, eventZones.get(ticket.eventId))} {zoneLabel(eventZones.get(ticket.eventId), ticket.showStartAt)}</span>
                         </th>
                         <td className="oc-mono text-xs">{ticket.seatLabel || '—'}</td>
@@ -382,7 +448,6 @@ function OrganizerPortfolioTicketsPage() {
                         <td>{ticket.checkedIn
                           ? <span className="inline-flex items-center gap-1.5 text-[var(--tbx-ink)]"><CheckCircle2 className="h-3.5 w-3.5 text-[var(--tbx-accent)]" aria-hidden="true" />Đã vào</span>
                           : <span className="text-[var(--tbx-muted)]">Chưa</span>}</td>
-                        {canManageCheckIn && <td className="text-right"><OcButton size="sm" onClick={() => navigate(`/my-events/${ticket.eventId}/checkin`)}>Mở check-in</OcButton></td>}
                       </tr>
                     ))}</tbody>
                   </table>
@@ -395,6 +460,7 @@ function OrganizerPortfolioTicketsPage() {
           )}
         </section>
       </div>
+      {selected && <TicketDrawer ticket={selected} timeZone={eventZones.get(selected.eventId)} onClose={closeDrawer} />}
     </OrganizerLayout>
   );
 }

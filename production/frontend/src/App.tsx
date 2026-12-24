@@ -66,7 +66,6 @@ const TicketQrPage = lazy(() => import('./tickets/TicketWalletPage').then((modul
 const TicketWalletListPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketWalletListPage })));
 const TicketWalletPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketWalletPage })));
 const LegacyOrganizerEventRedirect = lazy(() => import('./organizer/LegacyOrganizerEventRedirect'));
-const OrganizerLocaleProvider = lazy(() => import('./organizer/OrganizerLocaleContext').then((module) => ({ default: module.OrganizerLocaleProvider })));
 
 function EventSettingsRedirect() {
   const { eventId = '' } = useParams();
@@ -209,7 +208,7 @@ export function App() {
             </Route>
           </Route>
 
-          <Route element={<OrganizerLocaleProvider><Outlet /></OrganizerLocaleProvider>}>
+          <Route element={<Outlet />}>
             {/* Organizer pages keep existing list/edit URLs. */}
             <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.read.own" />}>
               <Route path="/my-events" element={<MyEventsPage />} />

@@ -27,7 +27,7 @@ export function PageHeader({ title, description, actions }: { title: ReactNode; 
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-[28px] font-medium leading-tight text-[var(--tbx-ink)]">{title}</h1>
+        <h1 className="text-[28px] font-bold leading-tight text-[var(--tbx-ink)]">{title}</h1>
         {description && <p className="mt-1 text-sm text-[var(--tbx-muted)]">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -57,7 +57,7 @@ export function MetricTile({ label, value, hint, progress }: { label: string; va
   return (
     <div className="oc-panel flex h-full flex-col gap-1 p-5">
       <p className="text-[13px] text-[var(--tbx-muted)]">{label}</p>
-      <p className="oc-mono text-[28px] font-medium leading-tight text-[var(--tbx-ink)]">{value}</p>
+      <p className="oc-mono text-[28px] font-bold leading-tight text-[var(--tbx-ink)]">{value}</p>
       {hint && <p className="text-xs text-[var(--tbx-muted)]">{hint}</p>}
       {progress !== undefined && (
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]" role="presentation">

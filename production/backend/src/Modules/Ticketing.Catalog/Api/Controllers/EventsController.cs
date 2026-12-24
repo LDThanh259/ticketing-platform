@@ -147,7 +147,10 @@ public class EventsController : ControllerBase
     /// <para><b>status</b> — xem <c>OrganizerEventStatus</c>:
     /// <c>all</c> (mặc định, gồm cả cancelled) | <c>upcoming</c> (Published, chưa qua EndAt) |
     /// <c>past</c> (Completed, hoặc Published đã qua EndAt) | <c>pending</c> (PendingReview) |
-    /// <c>draft</c> (Draft) | <c>cancelled</c> (Cancelled — riêng, KHÔNG gộp vào past).</para>
+    /// <c>draft</c> (Draft) | <c>cancelled</c> (Cancelled — riêng, KHÔNG gộp vào past) |
+    /// <c>onsale</c> (Published, chưa bắt đầu) | <c>live</c> (Published, đang diễn).</para>
+    /// <para><b>from</b>/<b>to</b> (UTC, to không gồm) giữ sự kiện có thời gian diễn giao với khoảng đó;
+    /// <b>venueId</b> giữ sự kiện tại địa điểm đó. Facet tính trên cùng phạm vi.</para>
     /// <para>Mốc thời gian là UTC, ghim một lần cho cả request. Từ khóa <c>q</c> khớp tiêu đề,
     /// không phân biệt hoa thường. page ≥ 1, pageSize 1..100; lọc và đếm chạy trong DB.</para>
     /// </remarks>
@@ -162,8 +165,12 @@ public class EventsController : ControllerBase
         string? sort = null,
         int page = 1,
         int pageSize = 20,
-        string? include = null)
+        string? include = null,
+        DateTime? from = null,
+        DateTime? to = null,
+        Guid? venueId = null)
     {
+        if (from is { } start && to is { } end && end <= start) return BadRequest();
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
         var organizationId = OrganizationContext.TryRead(HttpContext);
@@ -178,7 +185,10 @@ public class EventsController : ControllerBase
             Status = status,
             Sort = sort,
             Page = page,
-            PageSize = pageSize
+            PageSize = pageSize,
+            From = from?.ToUniversalTime(),
+            To = to?.ToUniversalTime(),
+            VenueId = venueId
         }, userId.Value, organizationId.Value, includeFacets, ct);
         return Ok(ApiResponse<OrganizerEventPage>.Ok(result));
     }

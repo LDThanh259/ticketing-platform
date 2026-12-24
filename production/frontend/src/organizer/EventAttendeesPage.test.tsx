@@ -42,9 +42,9 @@ function page(shows: OrganizerShowRef[]): OrganizerAttendeePage {
   };
 }
 
-function renderPage() {
+function renderPage(path = '/my-events/e-1/attendees') {
   return render(
-    <MemoryRouter initialEntries={['/my-events/e-1/attendees']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/my-events/:eventId/attendees" element={<EventAttendeesPage />} />
       </Routes>
@@ -74,7 +74,7 @@ describe('EventAttendeesPage phụ thuộc quyền', () => {
   it('tên sự kiện và bộ lọc suất diễn vẫn hiện với chỉ quyền người tham dự', async () => {
     renderPage();
 
-    expect(await screen.findByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Đêm nhạc' })).toBeInTheDocument();
     expect(await screen.findByLabelText('Lọc theo suất diễn')).toBeInTheDocument();
   });
 });
@@ -134,5 +134,36 @@ describe('EventAttendeesPage trang vượt quá trang cuối', () => {
     renderPage();
 
     expect(await screen.findByText(/Chưa có vé nào được phát hành/)).toBeInTheDocument();
+  });
+});
+
+describe('EventAttendeesPage lọc theo vé', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiFetch.mockResolvedValue([]);
+    getEventAttendees.mockResolvedValue(page([]));
+  });
+
+  it('mở từ Tra cứu vé thì lọc sẵn đúng vé và bỏ lọc được', async () => {
+    renderPage('/my-events/e-1/attendees?q=77c0e4aa-1111-2222-3333-444455556666');
+
+    expect(await screen.findByText('77C0E4AA')).toBeInTheDocument();
+    await waitFor(() => expect(getEventAttendees).toHaveBeenLastCalledWith('e-1', expect.objectContaining({
+      q: '77c0e4aa-1111-2222-3333-444455556666', page: 1,
+    })));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ lọc theo vé' }));
+    await waitFor(() => expect(getEventAttendees).toHaveBeenLastCalledWith('e-1', expect.objectContaining({ q: undefined })));
+    expect(screen.queryByText('77C0E4AA')).toBeNull();
+  });
+
+  it('tìm theo ghế từ ô tìm kiếm', async () => {
+    renderPage();
+    await screen.findByLabelText('Tìm mã vé đầy đủ hoặc ghế');
+
+    fireEvent.change(screen.getByLabelText('Tìm mã vé đầy đủ hoặc ghế'), { target: { value: 'A1' } });
+    fireEvent.submit(screen.getByRole('search'));
+
+    await waitFor(() => expect(getEventAttendees).toHaveBeenLastCalledWith('e-1', expect.objectContaining({ q: 'A1' })));
   });
 });

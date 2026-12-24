@@ -1,21 +1,20 @@
-import { useEffect, useState } from 'react';
-import { formatEventStart } from '../shared/eventTime';
+import { useEffect, useMemo, useState } from 'react';
+import { formatEventStart, zoneLabel } from '../shared/eventTime';
 import {
   Armchair,
   Ban,
-  ClipboardList,
   Copy,
+  ExternalLink,
   Pencil,
-  PieChart,
   Plus,
   Send,
-  Ticket,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { rememberEventsListSearch } from './eventsListReturn';
 import { useOrganizerEvents } from './useOrganizerEvents';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import { useAuth } from '../shared/auth';
-import type { OrganizerEventStatusFilter } from '../shared/catalogApi';
+import type { OrganizerEventFacets, OrganizerEventSort, OrganizerEventStatusFilter, VenueDto } from '../shared/catalogApi';
 import OrganizerLayout from './OrganizerLayout';
 import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
@@ -29,7 +28,7 @@ import { Checkbox } from '../components/arc/checkbox/checkbox';
 import { ApiError } from '../shared/apiTypes';
 import type { BadgeTone } from '../components/arc/badge/badge';
 import { WorkspacePagination } from './EventWorkspace';
-import { OcButton, PageHeader, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
+import { OcButton, PageHeader, PrefixSelect, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
 import { organizerApi } from '../shared/organizerApi';
 import type { OrganizerCancelPreview, OrganizerPortfolioEvent } from '../shared/organizerApi';
 import { formatCompactAmount, formatMinor, fromMinor } from '../shared/money';
@@ -44,6 +43,50 @@ export interface MyEventsFilters {
   tab: EventTab;
   keyword: string;
   page: number;
+  /** Khoảng thời gian diễn: một trong TIME_RANGES. */
+  time: TimeRange;
+  /** Id địa điểm; rỗng = mọi địa điểm. */
+  venue: string;
+  sort: SortKey;
+}
+
+type TimeRange = 'all' | 'next7' | 'next30' | 'month' | 'past30';
+type SortKey = OrganizerEventSort;
+
+const TIME_RANGES: { key: TimeRange; label: string }[] = [
+  { key: 'all', label: 'Mọi thời điểm' },
+  { key: 'next7', label: '7 ngày tới' },
+  { key: 'next30', label: '30 ngày tới' },
+  { key: 'month', label: 'Tháng này' },
+  { key: 'past30', label: '30 ngày qua' },
+];
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'created_desc', label: 'Mới tạo gần đây' },
+  { key: 'start_asc', label: 'Ngày diễn sớm nhất' },
+  { key: 'start_desc', label: 'Ngày diễn muộn nhất' },
+  { key: 'title_asc', label: 'Tên A–Z' },
+];
+
+/** Khoảng [from, to) theo giờ máy người xem, gửi lên server dạng ISO UTC. */
+function timeRangeBounds(range: TimeRange, now = new Date()): { from?: string; to?: string } {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const addDays = (date: Date, days: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  switch (range) {
+    case 'next7': return { from: now.toISOString(), to: addDays(day, 8).toISOString() };
+    case 'next30': return { from: now.toISOString(), to: addDays(day, 31).toISOString() };
+    case 'month': return { from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(), to: new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString() };
+    case 'past30': return { from: addDays(day, -30).toISOString(), to: now.toISOString() };
+    default: return {};
+  }
+}
+
+/** Khóa tab → khóa facet của server (onsale → onSale). */
+function facetCount(facets: OrganizerEventFacets | null | undefined, key: EventTab): number | undefined {
+  if (!facets) return undefined;
+  if (key === 'onsale') return facets.onSale;
+  if (key === 'live') return facets.live;
+  return facets[key as keyof OrganizerEventFacets];
 }
 
 export interface MyEventsPageProps {
@@ -66,8 +109,9 @@ export interface MyEventsPageProps {
  */
 
 const TABS: { key: EventTab; label: string }[] = [
-  { key: 'upcoming', label: 'Sắp tới' },
   { key: 'all', label: 'Tất cả' },
+  { key: 'onsale', label: 'Đang mở bán' },
+  { key: 'live', label: 'Đang diễn' },
   { key: 'past', label: 'Đã qua' },
   { key: 'pending', label: 'Chờ duyệt' },
   { key: 'draft', label: 'Nháp' },
@@ -78,28 +122,13 @@ const TABS: { key: EventTab; label: string }[] = [
 const PAGE_SIZE = 5;
 
 const STATUS_LABELS: Record<EventStatusLabel, string> = {
-  upcoming: 'Sắp tới',
+  upcoming: 'Đang mở bán',
+  live: 'Đang diễn',
   past: 'Đã qua',
   pending: 'Chờ duyệt',
   draft: 'Nháp',
   cancelled: 'Đã hủy',
 };
-
-/** Quick action mở đúng mục quản lý và truyền filter sự kiện đang chọn. */
-const QUICK_ACTION_ROUTES: Record<string, (eventId: string) => string> = {
-  overview: (eventId) => `/my-events/overview?eventId=${encodeURIComponent(eventId)}`,
-  tickets: (eventId) => `/my-events/tickets?eventId=${encodeURIComponent(eventId)}`,
-  orders: (eventId) => `/my-events/orders?eventId=${encodeURIComponent(eventId)}`,
-  reports: (eventId) => `/my-events/overview?eventId=${encodeURIComponent(eventId)}`,
-};
-
-const QUICK_ACTIONS: { key: string; label: string; icon: typeof PieChart }[] = [
-  { key: 'overview', label: 'Tổng quan', icon: PieChart },
-  { key: 'tickets', label: 'Vé & check-in', icon: Ticket },
-  { key: 'orders', label: 'Đơn hàng', icon: ClipboardList },
-  { key: 'seats', label: 'Sơ đồ ghế', icon: Armchair },
-  { key: 'edit', label: 'Chỉnh sửa', icon: Pencil },
-];
 
 // ============================================================
 // Helpers
@@ -107,6 +136,7 @@ const QUICK_ACTIONS: { key: string; label: string; icon: typeof PieChart }[] = [
 
 const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
   upcoming: 'success',
+  live: 'info',
   past: 'neutral',
   pending: 'warning',
   draft: 'info',
@@ -120,23 +150,31 @@ const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
 
 /** Vé đã phát hành / sức chứa, kèm doanh thu thuần. Số lấy từ `/mine/metrics`, không ước lượng. */
 function SalesCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
-  if (!metrics) return <p className="col-start-2 text-xs text-[var(--tbx-muted)] md:col-start-auto" aria-label="Chưa có số liệu bán">—</p>;
+  if (!metrics) return <p className="col-start-2 text-[13px] text-[var(--tbx-muted)] md:col-start-auto md:text-right" aria-label="Chưa có số liệu bán">—</p>;
   const capacity = metrics.capacity ?? 0;
   const ratio = capacity > 0 ? Math.min(1, metrics.ticketsIssued / capacity) : 0;
-  const locale = metrics.currency === 'VND' ? 'vi-VN' : 'en-US';
   return (
-    <div className="col-start-2 min-w-0 md:col-start-auto">
-      <p className="oc-mono text-xs text-[var(--tbx-ink)]">
+    <div className="col-start-2 min-w-0 md:col-start-auto md:text-right">
+      <p className="oc-mono text-[13px] text-[var(--tbx-ink)]">
         {metrics.ticketsIssued.toLocaleString('vi-VN')}
         <span className="text-[var(--tbx-muted)]"> / {capacity > 0 ? capacity.toLocaleString('vi-VN') : '—'}</span>
       </p>
-      {capacity > 0 && (
-        <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]" aria-hidden="true">
-          <div className="h-full rounded-full bg-[var(--tbx-accent)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
-        </div>
-      )}
-      <p className="oc-mono mt-1 text-[11px] text-[var(--tbx-muted)]">{formatCompactAmount(fromMinor(metrics.netRevenueMinor, metrics.currency), metrics.currency, locale)}</p>
+      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--tbx-surface-muted)] md:ml-auto md:w-36" aria-hidden="true">
+        <div className="h-full rounded-full bg-[var(--tbx-accent)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
+      </div>
     </div>
+  );
+}
+
+/** Doanh thu ròng (sau hoàn) của sự kiện, cột riêng như design A. */
+function RevenueCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
+  if (!metrics) return <p className="hidden text-right text-[13px] text-[var(--tbx-muted)] md:block" aria-label="Chưa có doanh thu">—</p>;
+  const locale = metrics.currency === 'VND' ? 'vi-VN' : 'en-US';
+  return (
+    <p className="oc-mono col-start-2 text-[13px] text-[var(--tbx-ink)] md:col-start-auto md:text-right">
+      <span className="text-[var(--tbx-muted)] md:hidden">Doanh thu ròng: </span>
+      {formatCompactAmount(fromMinor(metrics.netRevenueMinor, metrics.currency), metrics.currency, locale)}
+    </p>
   );
 }
 
@@ -148,9 +186,7 @@ function EventRow({
   onCancelEvent,
   onDuplicateEvent,
   duplicating,
-  onQuickAction,
-  canReadAttendees,
-  canReadReports,
+  eventHref,
   canEdit,
   metrics,
 }: {
@@ -163,45 +199,37 @@ function EventRow({
   onCancelEvent?: (event: OrganizerEventDisplay) => void;
   onDuplicateEvent?: (event: OrganizerEventDisplay) => void;
   duplicating: boolean;
-  /** Điều hướng tới đúng mục quản lý, đã lọc theo sự kiện đang chọn. */
-  onQuickAction: (event: OrganizerEventDisplay, key: string) => void;
-  canReadAttendees: boolean;
-  canReadReports: boolean;
+  /** Mục đầu tiên của sự kiện mà người dùng được mở; không có quyền mục nào thì tên không là liên kết. */
+  eventHref?: string;
   canEdit: boolean;
 }) {
-  // Quyền quyết định nút nào có việc để làm. Nút không có quyền thì không render — thay vì
-  // render rồi bấm không phản hồi.
   // "Chỉnh sửa" chỉ có nghĩa khi event còn sửa được: Draft (sửa toàn bộ) hoặc PendingReview
   // (chỉ sửa capacity/liên kết sơ đồ). Event đã phát hành / đã qua / đã hủy mở ra chỉ là
   // form khoá toàn bộ, nên ẩn hẳn thay vì dẫn người dùng vào ngõ cụt.
-  const allowed = (key: string) => {
-    if (key === 'edit') return canEdit && (event.status === 'draft' || event.status === 'pending');
-    if (key === 'tickets') return canReadAttendees;
-    if (key === 'overview' || key === 'orders') return canReadReports;
-    return true;
-  };
-
-  const handleAction = (key: string) => {
-    if (key === 'edit') onEditEvent?.(event);
-    else if (key === 'seats') onSetupSeats?.(event);
-    else onQuickAction(event, key);
-  };
-
+  const editable = canEdit && (event.status === 'draft' || event.status === 'pending');
+  const isPublic = event.status === 'upcoming' || event.status === 'live' || event.status === 'past';
   const cancellable = event.status !== 'cancelled' && event.status !== 'past';
+  // Design A: các thao tác gom vào menu "⋮". Vào quản lý một sự kiện thì bấm tên sự kiện —
+  // không còn nút tắt nhảy sang trang cấp tổ chức đã lọc sẵn.
   const menuItems = [
+    ...(editable && onEditEvent ? [{ key: 'edit', label: 'Chỉnh sửa sự kiện', icon: <Pencil className="h-4 w-4" />, onSelect: () => onEditEvent(event) }] : []),
+    ...(onSetupSeats && event.mode !== 1 ? [{ key: 'seats', label: 'Sơ đồ chỗ ngồi', icon: <Armchair className="h-4 w-4" />, onSelect: () => onSetupSeats(event) }] : []),
+    ...(isPublic ? [{ key: 'public', label: 'Xem trang công khai', icon: <ExternalLink className="h-4 w-4" />, onSelect: () => { window.open(`/event/${encodeURIComponent(event.id)}`, '_blank', 'noopener'); } }] : []),
     ...(onDuplicateEvent ? [{ key: 'duplicate', label: duplicating ? 'Đang tạo bản sao…' : 'Nhân bản', icon: <Copy className="h-4 w-4" />, disabled: duplicating, onSelect: () => onDuplicateEvent(event) }] : []),
     ...(event.status === 'draft' && onSubmitEvent ? [{ key: 'submit', label: 'Gửi duyệt', icon: <Send className="h-4 w-4" />, onSelect: () => onSubmitEvent(event) }] : []),
     ...(cancellable && onCancelEvent ? [{ key: 'cancel', label: 'Hủy sự kiện', icon: <Ban className="h-4 w-4" />, danger: true, onSelect: () => onCancelEvent(event) }] : []),
   ];
 
   return (
-    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_170px_150px_120px_200px]">
+    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_180px_130px_160px_120px_40px]">
       <div className="h-10 w-16 overflow-hidden rounded-md bg-[var(--tbx-surface-muted)]">
         {event.bannerMediaId && <ScopedMediaImage mediaId={event.bannerMediaId} alt="" className="h-full w-full object-cover" />}
       </div>
 
       <div className="min-w-0">
-        <h3 className="truncate text-sm font-medium text-[var(--tbx-ink)]" title={event.title}>{event.title}</h3>
+        <h3 className="truncate text-sm font-semibold text-[var(--tbx-ink)]" title={event.title}>
+          {eventHref ? <Link to={eventHref} className="hover:underline focus-visible:underline">{event.title}</Link> : event.title}
+        </h3>
         <p className="mt-0.5 truncate text-xs text-[var(--tbx-muted)]">
           {event.venueName
             ? [event.venueName, event.venueAddress].filter(Boolean).join(' · ')
@@ -209,27 +237,19 @@ function EventRow({
         </p>
       </div>
 
-      <p className="oc-mono col-start-2 text-xs text-[var(--tbx-text-secondary)] md:col-start-auto">{formatEventStart(event.startAt, event.timeZone)}</p>
-
-      <SalesCell metrics={metrics} />
+      <div className="col-start-2 md:col-start-auto">
+        <p className="oc-mono text-[13px] text-[var(--tbx-ink)]">{formatEventStart(event.startAt, event.timeZone)}</p>
+        <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">{Math.max(event.shows?.length ?? 0, 1)} suất{event.timeZone ? ` · ${zoneLabel(event.timeZone, event.startAt)}` : ''}</p>
+      </div>
 
       <div className="col-start-2 md:col-start-auto">
         <StatusBadge tone={STATUS_TONES[event.status]}>{STATUS_LABELS[event.status]}</StatusBadge>
       </div>
 
-      <div className="col-span-2 flex items-center justify-end gap-0.5 md:col-span-1">
-        {QUICK_ACTIONS.filter(({ key }) => allowed(key)).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => handleAction(key)}
-            aria-label={label}
-            title={label}
-            className="grid h-8 w-8 place-items-center rounded-lg text-[var(--tbx-muted)] transition-colors hover:bg-[var(--tbx-surface-muted)] hover:text-[var(--tbx-ink)]"
-          >
-            <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        ))}
+      <SalesCell metrics={metrics} />
+      <RevenueCell metrics={metrics} />
+
+      <div className="col-span-2 flex items-center justify-end md:col-span-1">
         <RowMenu label={`Thao tác khác cho ${event.title}`} items={menuItems} />
       </div>
     </li>
@@ -362,13 +382,49 @@ export default function MyEventsPage({
   const canUpdate = hasPermission('catalog.events.update');
   const canReadReports = hasPermission('catalog.events.reports.read');
   const canReadAttendees = hasPermission('catalog.events.attendees.read');
-  const [filters, setFilters] = useState<MyEventsFilters>({
-    tab: 'all',
-    keyword: '',
-    page: 1,
+  // Bộ lọc nằm trên URL để quay lại từ một sự kiện vẫn đúng danh sách đang xem.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState<MyEventsFilters>(() => {
+    const tab = searchParams.get('tab');
+    const page = Number(searchParams.get('page'));
+    const time = searchParams.get('time');
+    const sort = searchParams.get('sort');
+    return {
+      tab: TABS.some((item) => item.key === tab) ? tab as EventTab : 'all',
+      keyword: searchParams.get('q') ?? '',
+      page: Number.isInteger(page) && page > 1 ? page : 1,
+      time: TIME_RANGES.some((item) => item.key === time) ? time as TimeRange : 'all',
+      venue: searchParams.get('venue') ?? '',
+      sort: SORTS.some((item) => item.key === sort) ? sort as SortKey : 'created_desc',
+    };
   });
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (filters.tab !== 'all') next.set('tab', filters.tab);
+    if (filters.keyword) next.set('q', filters.keyword);
+    if (filters.time !== 'all') next.set('time', filters.time);
+    if (filters.venue) next.set('venue', filters.venue);
+    if (filters.sort !== 'created_desc') next.set('sort', filters.sort);
+    if (filters.page > 1) next.set('page', String(filters.page));
+    const search = next.toString();
+    rememberEventsListSearch(search ? `?${search}` : '');
+    setSearchParams(next, { replace: true });
+  }, [filters, setSearchParams]);
   const [duplicatingEventId, setDuplicatingEventId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OrganizerEventDisplay | null>(null);
+  // Địa điểm cho bộ lọc: chỉ các địa điểm của tổ chức; lỗi tải chỉ ẩn bộ lọc này.
+  const [venues, setVenues] = useState<VenueDto[]>([]);
+  useEffect(() => {
+    if (!canRead) return;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => catalogApi.getMyVenues?.(controller.signal))
+      .then((items) => { if (!controller.signal.aborted && Array.isArray(items)) setVenues(items); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [canRead]);
+  // Ghim mốc "bây giờ" theo lựa chọn để không tạo request mới ở mỗi lần render.
+  const bounds = useMemo(() => timeRangeBounds(filters.time), [filters.time]);
 
   // Lọc/phân trang gửi lên server; `page` luôn được ép về 1 khi đổi tab hoặc từ khóa.
   const {
@@ -387,6 +443,10 @@ export default function MyEventsPage({
     page: filters.page,
     pageSize: PAGE_SIZE,
     includeFacets: true,
+    from: bounds.from,
+    to: bounds.to,
+    venueId: filters.venue || undefined,
+    sort: filters.sort === 'created_desc' ? undefined : filters.sort,
   });
 
   // Chỉ số bán của đúng các dòng đang hiện; thiếu quyền báo cáo thì không gọi và cột hiện "—".
@@ -414,10 +474,10 @@ export default function MyEventsPage({
   const defaultSetupSeats = (event: OrganizerEventDisplay) =>
     navigate(`/my-events/${event.id}/map`);
 
-  // Mỗi quick action mở mục quản lý toàn cục với filter eventId đang chọn.
-  const handleQuickAction = (event: OrganizerEventDisplay, key: string) => {
-    navigate(QUICK_ACTION_ROUTES[key]?.(event.id) ?? '/my-events');
-  };
+  // Bấm tên sự kiện mở mục đầu tiên người dùng được xem trong sự kiện đó (Tầng 2).
+  const eventHref = (event: OrganizerEventDisplay) => canReadReports
+    ? `/my-events/${encodeURIComponent(event.id)}`
+    : canReadAttendees ? `/my-events/${encodeURIComponent(event.id)}/attendees` : undefined;
 
   const handleCreateEvent = onCreateEvent ?? defaultCreate;
   const handleNavigateAccount = onNavigateAccount ?? defaultNavigateAccount;
@@ -470,6 +530,7 @@ export default function MyEventsPage({
   const setTab = (tab: EventTab) => setFilters((f) => ({ ...f, tab, page: 1 }));
   const setKeyword = (keyword: string) => setFilters((f) => ({ ...f, keyword, page: 1 }));
   const setPage = (page: number) => setFilters((f) => ({ ...f, page }));
+  const setFilter = (patch: Partial<MyEventsFilters>) => setFilters((f) => ({ ...f, ...patch, page: 1 }));
 
   const handleSidebarNav = (item: OrganizerNavItem) => {
     if (item === 'events') {
@@ -497,25 +558,44 @@ export default function MyEventsPage({
       <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
         <PageHeader
           title="Sự kiện"
-          description={<span aria-live="polite">{loading ? 'Đang tải…' : `${totalCount.toLocaleString('vi-VN')} sự kiện`}</span>}
+          description={<span aria-live="polite">{loading ? 'Đang tải…' : [
+            `${(facets?.all ?? totalCount).toLocaleString('vi-VN')} sự kiện`,
+            facets?.onSale ? `${facets.onSale.toLocaleString('vi-VN')} đang mở bán` : null,
+            facets?.live ? `${facets.live.toLocaleString('vi-VN')} đang diễn` : null,
+            facets?.pending ? `${facets.pending.toLocaleString('vi-VN')} chờ duyệt` : null,
+          ].filter(Boolean).join(' · ')}</span>}
         />
 
         <UnderlineTabs
           label="Lọc theo trạng thái"
           active={filters.tab}
-          items={TABS.map(({ key, label }) => ({ key, label, count: facets?.[key], onSelect: () => setTab(key) }))}
+          items={TABS.map(({ key, label }) => ({ key, label, count: facetCount(facets, key), onSelect: () => setTab(key) }))}
         />
 
         {/* Lọc chạy ngay khi gõ (debounce 350ms). Không có nút "Tìm kiếm": một nút submit
             chỉ preventDefault là nút bấm không phản hồi. */}
-        <SearchField
-          label="Tìm kiếm sự kiện"
-          id="organizer-event-search"
-          value={filters.keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-          placeholder="Tên sự kiện, lọc ngay khi bạn nhập"
-          className="max-w-md"
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SearchField
+            label="Tìm kiếm sự kiện"
+            id="organizer-event-search"
+            value={filters.keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="Tên sự kiện, lọc ngay khi bạn nhập"
+            className="w-full sm:w-80"
+          />
+          <PrefixSelect prefix="Thời gian" aria-label="Lọc theo thời gian diễn" value={filters.time} onChange={(e) => setFilter({ time: e.target.value as TimeRange })}>
+            {TIME_RANGES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </PrefixSelect>
+          {venues.length > 0 && (
+            <PrefixSelect prefix="Địa điểm" aria-label="Lọc theo địa điểm" value={filters.venue} onChange={(e) => setFilter({ venue: e.target.value })}>
+              <option value="">Tất cả</option>
+              {venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
+            </PrefixSelect>
+          )}
+          <PrefixSelect prefix="Sắp xếp" aria-label="Sắp xếp sự kiện" value={filters.sort} onChange={(e) => setFilter({ sort: e.target.value as SortKey })} className="sm:ml-auto">
+            {SORTS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </PrefixSelect>
+        </div>
 
         {/* Cảnh báo duyệt — CHỈ hiện khi trang hiện tại thực sự có sự kiện chờ duyệt.
             Đếm trên chính các dòng server đã trả về, không suy đoán. */}
@@ -540,13 +620,14 @@ export default function MyEventsPage({
           />
         ) : (
           <div className="oc-panel overflow-hidden">
-            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_170px_150px_120px_200px]" aria-hidden="true">
+            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_180px_130px_160px_120px_40px]" aria-hidden="true">
               <span />
               <span>Sự kiện</span>
-              <span>Thời gian</span>
-              <span>Đã bán</span>
+              <span>Thời gian (giờ sự kiện)</span>
               <span>Trạng thái</span>
-              <span className="w-8" />
+              <span className="text-right">Vé đã bán</span>
+              <span className="text-right">Doanh thu ròng</span>
+              <span />
             </div>
             <ul aria-label="Danh sách sự kiện">
               {events.map((event) => (
@@ -559,9 +640,7 @@ export default function MyEventsPage({
                   onCancelEvent={canCancel ? setCancelTarget : undefined}
                   onDuplicateEvent={canCreate ? duplicateEvent : undefined}
                   duplicating={duplicatingEventId === event.id}
-                  onQuickAction={handleQuickAction}
-                  canReadAttendees={canReadAttendees}
-                  canReadReports={canReadReports}
+                  eventHref={eventHref(event)}
                   canEdit={canUpdate}
                   metrics={metrics.get(event.id)}
                 />

@@ -2,12 +2,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MyEventsPage from './MyEventsPage';
+import { eventsListPath } from './eventsListReturn';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { ToastProvider } from '../components/ui/Toast';
 import { ApiError } from '../shared/apiTypes';
 
-const { getMyEventsPaged, getVenue, cancelEvent, apiFetch } = vi.hoisted(() => ({
+const { getMyEventsPaged, getVenue, getMyVenues, cancelEvent, apiFetch } = vi.hoisted(() => ({
   getMyEventsPaged: vi.fn(),
+  getMyVenues: vi.fn(),
   getVenue: vi.fn(),
   cancelEvent: vi.fn(),
   apiFetch: vi.fn(),
@@ -25,7 +27,7 @@ vi.mock('../shared/auth', () => ({
     session: { authenticated: true, subject: 'internal-user-id', userName: 'an@example.com' },
   }),
 }));
-vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue, cancelEvent } }));
+vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue, getMyVenues, cancelEvent } }));
 vi.mock('./useAccountDisplayName', () => ({
   useAccountDisplayName: () => 'An Nguyễn',
   ACCOUNT_FALLBACK_LABEL: 'Tài khoản',
@@ -47,10 +49,10 @@ function LocationProbe() {
   return null;
 }
 
-function renderPage() {
+function renderPage(path = '/my-events') {
   return render(
     <ToastProvider>
-      <MemoryRouter initialEntries={['/my-events']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/my-events" element={<><MyEventsPage /><LocationProbe /></>} />
           <Route path="/my-events/:eventId" element={<LocationProbe />} />
@@ -177,34 +179,77 @@ describe('MyEventsPage quick actions', () => {
       ));
   });
 
+  it('giữ bộ lọc trên URL và nhớ để quay lại từ một sự kiện', async () => {
+    renderPage('/my-events?tab=draft&q=nh%E1%BA%A1c');
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'draft', q: 'nhạc', page: 1 }),
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đã hủy' }));
+
+    await waitFor(() => expect(currentPath).toBe('/my-events?tab=cancelled&q=nh%E1%BA%A1c'));
+    expect(eventsListPath()).toBe('/my-events?tab=cancelled&q=nh%E1%BA%A1c');
+  });
+
+  it('có tab Đang mở bán và Đang diễn, đếm theo facet của server', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [event], totalCount: 1, pageNumber: 1, pageSize: 5, totalPages: 1, hasNext: false, hasPrevious: false,
+      facets: { all: 9, upcoming: 4, onSale: 3, live: 1, past: 2, pending: 1, draft: 1, cancelled: 1 },
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: /Đang mở bán\s*3/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Đang diễn\s*1/ }));
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'live', page: 1 }),
+    ));
+  });
+
+  it('lọc theo thời gian, địa điểm và sắp xếp gửi lên server và giữ trên URL', async () => {
+    getMyVenues.mockResolvedValue([{ id: 'v-1', name: 'Nhà hát Hòa Bình' }]);
+    renderPage();
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('Lọc theo thời gian diễn'), { target: { value: 'next7' } });
+    fireEvent.change(await screen.findByLabelText('Lọc theo địa điểm'), { target: { value: 'v-1' } });
+    fireEvent.change(screen.getByLabelText('Sắp xếp sự kiện'), { target: { value: 'start_asc' } });
+
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ venueId: 'v-1', sort: 'start_asc', from: expect.any(String), to: expect.any(String), page: 1 }),
+    ));
+    expect(currentPath).toBe('/my-events?time=next7&venue=v-1&sort=start_asc');
+  });
+
   it('exposes a cancelled tab — a cancelled event is not "past"', async () => {
     renderPage();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Đã hủy' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Đã qua$/ })).not.toBeNull();
   });
 
-  it.each([
-    ['Tổng quan', '/my-events/overview?eventId=event-1'],
-    ['Vé & check-in', '/my-events/tickets?eventId=event-1'],
-    ['Đơn hàng', '/my-events/orders?eventId=event-1'],
-    ['Sơ đồ ghế', '/my-events/event-1/map'],
-  ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
+  it('bấm tên sự kiện mở sự kiện; không còn nút tắt sang trang cấp tổ chức', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('link', { name: 'Đêm nhạc' }));
+    await waitFor(() => expect(currentPath).toBe('/my-events/event-1'));
+    for (const label of ['Tổng quan', 'Tra cứu vé', 'Đơn hàng']) {
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
+    }
+  });
 
-    const actions = screen.getAllByRole('button', { name: label });
-    const eventAction = actions[actions.length - 1];
-    if (!eventAction) throw new Error(`quick action not found: ${label}`);
-    fireEvent.click(eventAction);
-
-    await waitFor(() => expect(currentPath).toBe(expected));
+  it('menu ⋮ có Sơ đồ chỗ ngồi cho sự kiện tại địa điểm', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [{ ...event, mode: 0 }], totalCount: 1, pageNumber: 1, pageSize: 5,
+      totalPages: 1, hasNext: false, hasPrevious: false,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sơ đồ chỗ ngồi' }));
+    await waitFor(() => expect(currentPath).toBe('/my-events/event-1/map'));
   });
 
   // Sự kiện đã phát hành mở wizard ra chỉ là form khoá toàn bộ, nên không hiện nút.
   it('hides "Chỉnh sửa" for a published (upcoming) event', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Đêm nhạc')).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    expect(screen.queryByRole('menuitem', { name: 'Chỉnh sửa sự kiện' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -216,10 +261,8 @@ describe('MyEventsPage quick actions', () => {
       totalPages: 1, hasNext: false, hasPrevious: false,
     });
     renderPage();
-    const actions = await screen.findAllByRole('button', { name: 'Chỉnh sửa' });
-    const editAction = actions[actions.length - 1];
-    if (!editAction) throw new Error('quick action not found: Chỉnh sửa');
-    fireEvent.click(editAction);
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Chỉnh sửa sự kiện' }));
 
     await waitFor(() => expect(currentPath).toBe('/edit/event-1'));
   });
@@ -261,10 +304,10 @@ describe('MyEventsPage quick actions', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Vé & check-in/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Tra cứu vé/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Tổng quan/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Đơn hàng/ })).toBeNull();
-    // "Sơ đồ ghế" không phụ thuộc quyền bán hàng nên vẫn còn.
-    expect(screen.getByRole('button', { name: /Sơ đồ ghế/ })).toBeInTheDocument();
+    // Không được xem mục nào của sự kiện thì tên không là liên kết vào ngõ cụt.
+    expect(screen.queryByRole('link', { name: 'Đêm nhạc' })).toBeNull();
   });
 });

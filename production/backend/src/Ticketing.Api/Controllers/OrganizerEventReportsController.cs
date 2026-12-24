@@ -233,19 +233,20 @@ public sealed class OrganizerEventReportsController(
     /// Danh sách người tham dự = vé đã phát hành của sự kiện. Một dòng là MỘT vé, không phải
     /// một người: người mua 4 vé xuất hiện 4 lần, khớp với khái niệm vé mà cổng soát dùng.
     ///
-    /// <para><b>Không có tham số <c>q</c>:</b> dòng dữ liệu do Ticketing sở hữu (vé), còn email
-    /// người mua nằm ở Booking. Lọc theo email sẽ bắt buộc phân trang qua hai nguồn, tức là
-    /// <c>totalCount</c> không còn khớp với tập hàng trả về. Thiếu một bộ lọc còn hơn một
-    /// <c>totalCount</c> nói dối.</para>
+    /// <para><b><c>q</c> chỉ tìm theo mã vé đầy đủ hoặc ghế</b> — hai trường Ticketing sở hữu, nên
+    /// phân trang và <c>totalCount</c> vẫn đúng. Không lọc theo email: email người mua nằm ở
+    /// Booking, lọc theo nó sẽ bắt buộc phân trang qua hai nguồn và <c>totalCount</c> không còn
+    /// khớp với tập hàng trả về.</para>
     /// </summary>
     [HttpGet("attendees")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.attendees.read")]
     public async Task<ActionResult<ApiResponse<OrganizerAttendeePageDto>>> GetAttendees(
         Guid eventId, int page = 1, int pageSize = 20, Guid? showId = null, string? status = null,
-        bool includeEmail = false,
+        bool includeEmail = false, string? q = null,
         CancellationToken ct = default)
     {
+        if (q?.Length > 100) return BadRequest();
         var scope = await ResolveAsync(eventId, ct);
         if (showId is { } requestedShowId && !scope.ShowIds.Contains(requestedShowId))
             throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
@@ -263,7 +264,7 @@ public sealed class OrganizerEventReportsController(
             Request.Headers["User-Agent"].ToString(), DateTime.UtcNow), ct);
 
         var ticketPage = await tickets.ListAsync(
-            scope.ShowIds, showId, ParseTicketStatus(status), page, pageSize, ct);
+            scope.ShowIds, showId, ParseTicketStatus(status), page, pageSize, ct, q);
 
         // Metadata để dựng tiêu đề + bộ lọc suất diễn đi kèm. Không để client phải gọi
         // /overview (cần quyền báo cáo) chỉ để biết tên sự kiện và có những suất nào.

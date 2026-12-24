@@ -238,6 +238,10 @@ export interface OrganizerEventFacets {
   pending: number;
   draft: number;
   cancelled: number;
+  /** Published, chưa bắt đầu. `upcoming` = `onSale` + `live`. */
+  onSale?: number;
+  /** Published, đang diễn. */
+  live?: number;
 }
 
 export interface PagedResult<T> {
@@ -261,10 +265,10 @@ export interface PagedResult<T> {
  * - `cancelled` : Cancelled — trạng thái riêng, vì hủy không phải đã diễn ra.
  */
 export type OrganizerEventStatusFilter =
-  'all' | 'upcoming' | 'past' | 'pending' | 'draft' | 'cancelled';
+  'all' | 'upcoming' | 'onsale' | 'live' | 'past' | 'pending' | 'draft' | 'cancelled';
 
 /** Sort ổn định (server luôn tie-break bằng Id). */
-export type OrganizerEventSort = 'start_asc' | 'start_desc' | 'title_asc';
+export type OrganizerEventSort = 'start_asc' | 'start_desc' | 'title_asc' | 'created_desc';
 
 // Public contracts exclude organizer/bank/audit fields while retaining section linkage for the seat picker.
 export type PublicTicketTypeDto = Omit<TicketTypeDto, 'showId'>;
@@ -485,6 +489,9 @@ export const catalogApi = {
       page,
       pageSize,
       includeFacets,
+      from,
+      to,
+      venueId,
     }: {
       q?: string;
       status?: OrganizerEventStatusFilter;
@@ -493,6 +500,10 @@ export const catalogApi = {
       pageSize?: number;
       /** Kèm số đếm mỗi tab (một truy vấn GROUP BY thêm ở server). */
       includeFacets?: boolean;
+      /** ISO UTC: giữ sự kiện có thời gian diễn giao với [from, to). */
+      from?: string;
+      to?: string;
+      venueId?: string;
     } = {},
     signal?: AbortSignal
   ): Promise<PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null }> {
@@ -503,6 +514,9 @@ export const catalogApi = {
     if (page) params.set('page', String(page));
     if (pageSize) params.set('pageSize', String(pageSize));
     if (includeFacets) params.set('include', 'facets');
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    if (venueId) params.set('venueId', venueId);
     const query = params.toString();
     return apiFetch<PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null }>(
       `${BASE}/events/mine${query ? `?${query}` : ''}`,

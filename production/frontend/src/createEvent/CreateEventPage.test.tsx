@@ -584,10 +584,9 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const capacityInput = screen.getByDisplayValue('100');
     expect(capacityInput).not.toBeDisabled();
 
-    // Section dropdown is ENABLED
-    const sectionCombos = screen.getAllByRole('combobox');
-    const sectionSelect = sectionCombos[1] ?? sectionCombos[0];
-    expect(sectionSelect).not.toBeDisabled();
+    // Sự kiện mẫu không có sơ đồ ghế nên không có ô chọn khu vực. Bản cũ lấy "combobox đầu
+    // tiên" và vô tình kiểm tra ô chọn ngôn ngữ ở sidebar, ô này đã bị gỡ.
+    expect(document.getElementById('ticket-map-section')).toBeNull();
   });
 
   it('với vé mới thêm trong phiên: cho phép chỉnh sửa toàn bộ các trường', async () => {

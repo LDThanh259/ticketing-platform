@@ -15,6 +15,12 @@ public static class OrganizerEventStatus
 {
     public const string All = "all";
     public const string Upcoming = "upcoming";
+
+    /// <summary>Published và chưa tới giờ bắt đầu — tab "Đang mở bán". Cùng với <see cref="Live"/> tạo thành <see cref="Upcoming"/>.</summary>
+    public const string OnSale = "onsale";
+
+    /// <summary>Published, đã bắt đầu và chưa kết thúc — tab "Đang diễn".</summary>
+    public const string Live = "live";
     public const string Past = "past";
     public const string Pending = "pending";
     public const string Draft = "draft";
@@ -27,7 +33,7 @@ public static class OrganizerEventStatus
     public const string Cancelled = "cancelled";
 
     public static bool IsKnown(string? value) => value is null or ""
-        || value is All or Upcoming or Past or Pending or Draft or Cancelled;
+        || value is All or Upcoming or OnSale or Live or Past or Pending or Draft or Cancelled;
 }
 
 /// <summary>Bộ lọc + phân trang server-side cho GET /api/catalog/events/mine.</summary>
@@ -42,6 +48,15 @@ public sealed record OrganizerEventFilter
     /// <summary>start_asc | start_desc | created_desc (mặc định) | title_asc.</summary>
     public string? Sort { get; init; }
 
+    /// <summary>Chỉ lấy sự kiện có thời gian diễn giao với [From, To). Null = không giới hạn đầu đó.</summary>
+    public DateTime? From { get; init; }
+
+    /// <summary>Mốc cuối (không gồm) của khoảng thời gian; xem <see cref="From"/>.</summary>
+    public DateTime? To { get; init; }
+
+    /// <summary>Chỉ lấy sự kiện tổ chức tại địa điểm này.</summary>
+    public Guid? VenueId { get; init; }
+
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 20;
 
@@ -55,9 +70,9 @@ public sealed record OrganizerEventFilter
 /// <summary>
 /// Số sự kiện mỗi tab của <see cref="OrganizerEventStatus"/>. Tính cùng phạm vi và cùng từ khóa
 /// với danh sách nhưng không áp tab, nên các số luôn khớp với <c>totalCount</c> khi chuyển tab.
-/// <c>All</c> = tổng các tab còn lại (mỗi sự kiện thuộc đúng một tab).
+/// <c>All</c> = tổng các tab còn lại (mỗi sự kiện thuộc đúng một tab). <c>Upcoming</c> = <c>OnSale</c> + <c>Live</c>.
 /// </summary>
-public sealed record OrganizerEventFacets(int All, int Upcoming, int Past, int Pending, int Draft, int Cancelled);
+public sealed record OrganizerEventFacets(int All, int Upcoming, int Past, int Pending, int Draft, int Cancelled, int OnSale, int Live);
 
 /// <summary>Trang danh sách kèm facet (null khi client không yêu cầu <c>include=facets</c>).</summary>
 public sealed record OrganizerEventPage : PagedResult<EventDto>

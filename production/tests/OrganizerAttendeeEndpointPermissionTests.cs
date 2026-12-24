@@ -102,4 +102,13 @@ public sealed class OrganizerAttendeeEndpointPermissionTests
         Assert.NotNull(httpGet);
         Assert.Equal("attendees", httpGet!.Template);
     }
+
+    [Fact]
+    public void GetAttendees_TimTheoMaVeHoacGhe_KhongBatBuoc()
+    {
+        var parameter = GetAttendees().GetParameters().Single(p => p.Name == "q");
+        Assert.Equal(typeof(string), parameter.ParameterType);
+        Assert.True(parameter.HasDefaultValue);
+        Assert.Null(parameter.DefaultValue);
+    }
 }

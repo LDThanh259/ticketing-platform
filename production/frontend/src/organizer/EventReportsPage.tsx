@@ -1,14 +1,15 @@
 import { calendarDateInZone, formatInEventZone, zoneLabel } from '../shared/eventTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ScanLine } from 'lucide-react';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
 import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
-import type { OrganizerCheckInOperations, OrganizerRevenueReport } from '../shared/organizerApi';
+import type { OrganizerRevenueReport } from '../shared/organizerApi';
 import { formatMinor } from '../shared/money';
-import { OcButton, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
+import { OcButton, SearchField, StateBlock, StatusBadge } from './ui';
 import type { BadgeTone } from '../components/arc/badge/badge';
 
 // ============================================================
@@ -16,14 +17,13 @@ import type { BadgeTone } from '../components/arc/badge/badge';
 //
 // Không có "báo cáo vi phạm": repo không có domain Violation/Incident/Moderation
 // (đã rà toàn bộ backend). Nút này vì vậy báo cáo bán hàng — thứ đã có nguồn số liệu thật.
-// Một tab "Đơn hàng" dùng chung endpoint để quick action "Đơn hàng" không bị bấm-chết.
+// Design H: một trang duy nhất (doanh thu, theo suất, bảng đơn). Không còn tab; số liệu
+// check-in nằm ở mục "Check-in & cổng", trang này chỉ ghi chú trỏ sang đó.
 // ============================================================
 
 const PAGE_SIZE = 20;
 /** Debounce ô tìm kiếm đơn — đủ để gõ xong một từ khóa. */
 const SEARCH_DEBOUNCE_MS = 350;
-
-type ReportTab = 'revenue' | 'orders' | 'checkin';
 
 /** Giờ hiển thị và khoảng ngày lọc đều theo múi giờ sự kiện (server dùng cùng múi giờ). */
 function formatDateTime(iso?: string | null, timeZone?: string): string {
@@ -69,8 +69,6 @@ function isoYearAgo(): string {
 
 export default function EventReportsPage() {
   const { eventId = '' } = useParams();
-  const location = useLocation();
-  const ordersRoute = location.pathname.endsWith('/orders');
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   /**
@@ -80,12 +78,6 @@ export default function EventReportsPage() {
    * Vì vậy: không có quyền thì không hiện ô, và không bao giờ gửi `q`.
    */
   const canSearchByEmail = hasPermission('catalog.events.attendees.read');
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<ReportTab>(() =>
-    location.pathname.endsWith('/orders') || searchParams.get('tab') === 'orders'
-      ? 'orders'
-      : searchParams.get('tab') === 'checkin' ? 'checkin' : 'revenue'
-  );
   const [from, setFrom] = useState(isoYearAgo());
   const [to, setTo] = useState(todayLocalIso());
   const [query, setQuery] = useState('');
@@ -97,10 +89,6 @@ export default function EventReportsPage() {
   const [error, setError] = useState<string | null>(null);
   /** Lỗi riêng của bộ lọc — không thay thế trạng thái lỗi của cả trang. */
   const [filterError, setFilterError] = useState<string | null>(null);
-  const [checkInData, setCheckInData] = useState<OrganizerCheckInOperations | null>(null);
-  const [checkInLoading, setCheckInLoading] = useState(false);
-  const [checkInError, setCheckInError] = useState<string | null>(null);
-  const [checkInReload, setCheckInReload] = useState(0);
   /** Đã từng tải thành công ít nhất một lần — để biết 403 là lọc hay là mất quyền hẳn. */
   const loadedOnce = useRef(false);
   const latestRequest = useRef(0);
@@ -111,7 +99,7 @@ export default function EventReportsPage() {
   }, [query]);
 
   const load = useCallback(async () => {
-    if (!eventId || tab === 'checkin') return;
+    if (!eventId) return;
     const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
@@ -144,31 +132,9 @@ export default function EventReportsPage() {
     } finally {
       if (requestId === latestRequest.current) setLoading(false);
     }
-  }, [eventId, from, to, debouncedQuery, page, canSearchByEmail, tab]);
+  }, [eventId, from, to, debouncedQuery, page, canSearchByEmail]);
 
-  useEffect(() => { if (tab !== 'checkin') void load(); }, [load, tab]);
-
-  useEffect(() => {
-    if (tab !== 'checkin' || !eventId) return;
-    const controller = new AbortController();
-    setCheckInData(null);
-    setCheckInLoading(true);
-    setCheckInError(null);
-    organizerApi.getEventCheckInOperations(eventId, controller.signal)
-      .then((summary) => { if (!controller.signal.aborted) setCheckInData(summary); })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setCheckInError(reason instanceof Error ? reason.message : 'Không thể tải thống kê check-in.');
-      })
-      .finally(() => { if (!controller.signal.aborted) setCheckInLoading(false); });
-    return () => controller.abort();
-  }, [eventId, tab, checkInReload]);
-
-  const switchTab = (next: ReportTab) => {
-    setTab(next);
-    setPage(1);
-    // Tab nằm trên URL để quick action "Đơn hàng" mở thẳng đúng bảng.
-    setSearchParams(next === 'revenue' ? {} : { tab: next }, { replace: true });
-  };
+  useEffect(() => { void load(); }, [load]);
 
   // Đổi khoảng ngày/từ khóa thì trang cũ không còn ý nghĩa.
   const changeFilter = (apply: () => void) => { apply(); setPage(1); };
@@ -179,15 +145,13 @@ export default function EventReportsPage() {
   return (
     <EventWorkspace
       eventId={eventId}
-      activeTab={ordersRoute || tab === 'orders' ? 'orders' : 'reports'}
-      title={data?.event.title ?? (tab === 'checkin' ? 'Báo cáo sự kiện' : 'Đang tải sự kiện…')}
-      subtitle={tab === 'checkin' ? 'Check-in theo cổng, nhân viên, giờ và kết quả quét.' : `Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo giờ sự kiện${eventZone ? ` (${eventZone})` : ''}.`}
+      activeTab="reports"
+      title={data?.event.title ?? 'Đang tải sự kiện…'}
+      subtitle={`Doanh thu, phí và phần ban tổ chức nhận của sự kiện này, theo suất và theo đơn — khoảng ngày theo giờ sự kiện${eventZone ? ` (${eventZone})` : ''}.`}
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
       <div className="flex flex-wrap items-end gap-3">
-        {tab !== 'checkin' && (
-          <>
             <div>
               <label htmlFor="report-from" className="mb-1 block text-xs text-[var(--tbx-muted)]">Từ ngày</label>
               <input id="report-from" type="date" value={from} onChange={(event) => changeFilter(() => setFrom(event.target.value))} className={dateInputClass} />
@@ -196,56 +160,11 @@ export default function EventReportsPage() {
               <label htmlFor="report-to" className="mb-1 block text-xs text-[var(--tbx-muted)]">Đến ngày</label>
               <input id="report-to" type="date" value={to} onChange={(event) => changeFilter(() => setTo(event.target.value))} className={dateInputClass} />
             </div>
-          </>
-        )}
         <p className="ml-auto text-xs text-[var(--tbx-muted)]">Số tiền tính theo {currency}</p>
       </div>
 
-      {!ordersRoute && (
-        <div className="mt-4">
-          <UnderlineTabs
-            label="Loại báo cáo"
-            active={tab}
-            items={(['revenue', 'orders', 'checkin'] as const).map((key) => ({ key, label: key === 'revenue' ? 'Doanh thu' : key === 'orders' ? 'Đơn hàng' : 'Check-in', onSelect: () => switchTab(key) }))}
-          />
-        </div>
-      )}
-
       <div className="mt-5">
-        {tab === 'checkin' && (
-          <WorkspaceState
-            loading={checkInLoading && !checkInData}
-            error={checkInData ? null : checkInError}
-            isEmpty={!checkInData}
-            emptyTitle="Chưa có dữ liệu check-in."
-            onRetry={() => setCheckInReload((value) => value + 1)}
-          >
-            {checkInData && (
-              <section aria-label="Thống kê check-in" className="space-y-5">
-                {checkInError && <p role="alert" className="text-xs text-[var(--tbx-warning)]">{checkInError}</p>}
-                {checkInLoading && <p role="status" className="text-xs text-[var(--tbx-muted)]">Đang cập nhật thống kê…</p>}
-                <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                  {([
-                    ['Cổng đang hoạt động', `${checkInData.activeGateCount} / ${checkInData.configuredGateCount}`],
-                    ['Nhân viên được phân công', checkInData.assignedStaffCount.toLocaleString('vi-VN')],
-                    ['Quét lỗi · 7 ngày', checkInData.failedScansLast7Days.toLocaleString('vi-VN')],
-                    ['Quét trùng · 7 ngày', checkInData.duplicateScansLast7Days.toLocaleString('vi-VN')],
-                  ] as const).map(([label, value]) => (
-                    <div key={label} className="oc-panel p-5"><dt className="text-[13px] text-[var(--tbx-muted)]">{label}</dt><dd className="oc-mono mt-1 text-2xl font-medium text-[var(--tbx-ink)]">{value}</dd></div>
-                  ))}
-                </dl>
-                <div className="grid gap-4 xl:grid-cols-2">
-                  <CheckInBreakdown title="Check-in theo cổng · toàn thời gian" empty="Chưa có cổng hoặc lượt check-in." rows={checkInData.byGate.map((gate) => ({ key: gate.gateId, label: `${gate.name || gate.code}${gate.active ? '' : ' · ngừng hoạt động'}`, count: gate.checkedInCount }))} />
-                  <CheckInBreakdown title="Check-in theo nhân viên · toàn thời gian" empty="Chưa có lượt check-in theo nhân viên." rows={(checkInData.byStaff ?? []).map((staff) => ({ key: staff.staffLabel, label: staff.staffLabel, count: staff.checkedInCount }))} />
-                  <CheckInBreakdown title={`Kết quả quét · ${checkInData.scanAttemptRetentionDays} ngày gần nhất`} empty="Không có lần quét trong thời gian lưu audit." rows={(checkInData.byOutcomeLast7Days ?? []).map((outcome) => ({ key: outcome.outcome, label: checkInOutcomeLabel(outcome.outcome), count: outcome.scanCount }))} />
-                  <CheckInBreakdown title="Check-in theo giờ · 24 giờ gần nhất" empty="Chưa có lượt check-in trong 24 giờ qua." rows={checkInData.byHourLast24Hours.map((hour) => ({ key: hour.hourUtc, label: formatDateTime(hour.hourUtc, data?.event.timeZone), count: hour.checkedInCount }))} />
-                </div>
-                <p className="text-xs leading-relaxed text-[var(--tbx-muted)]">Check-in theo cổng và nhân viên là tổng lượt được chấp nhận. Kết quả quét chỉ lưu trong {checkInData.scanAttemptRetentionDays} ngày theo chính sách audit của hệ thống.</p>
-              </section>
-            )}
-          </WorkspaceState>
-        )}
-        <div hidden={tab === 'checkin'}>
+        <div>
         <WorkspaceState
           loading={loading && !data}
           error={data ? null : error}
@@ -255,7 +174,7 @@ export default function EventReportsPage() {
         >
           {data && summary && (
             <>
-              <div className={`${tab === 'revenue' ? 'grid' : 'hidden'} items-start gap-4 xl:grid-cols-[420px_minmax(0,1fr)]`}>
+              <div className="grid items-start gap-4 xl:grid-cols-[420px_minmax(0,1fr)]">
                 <section aria-labelledby="report-money-title" className="oc-panel px-5 pb-4 pt-5">
                   <h2 id="report-money-title" className="text-base font-medium text-[var(--tbx-ink)]">Doanh thu</h2>
                   <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Theo đơn đã thanh toán trong khoảng ngày</p>
@@ -271,7 +190,7 @@ export default function EventReportsPage() {
                     />
                     <div className="flex items-end justify-between gap-4 border-t border-[var(--tbx-border)] pt-3">
                       <dt className="min-w-0 text-[var(--tbx-text-secondary)]">{payoutLabel(summary.payoutStatus)}</dt>
-                      <dd className="oc-mono shrink-0 text-xl font-medium text-[var(--tbx-ink)]">{summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}</dd>
+                      <dd className="oc-mono shrink-0 text-xl font-bold text-[var(--tbx-ink)]">{summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}</dd>
                     </div>
                   </dl>
                 </section>
@@ -310,11 +229,11 @@ export default function EventReportsPage() {
                   )}
                 </section>
               </div>
-              <section className="oc-panel overflow-hidden" hidden={tab !== 'orders'} aria-labelledby="report-orders-title">
+              <section className="oc-panel mt-4 overflow-hidden" aria-labelledby="report-orders-title">
                   <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-5">
                     <div>
                       <h2 id="report-orders-title" className="text-base font-medium text-[var(--tbx-ink)]">Đơn hàng</h2>
-                      <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Mỗi dòng tách tiền vé, phí và phần ban tổ chức nhận</p>
+                      <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">{data.orders.totalCount.toLocaleString('vi-VN')} đơn · mỗi dòng tách tiền vé, phí và phần ban tổ chức nhận</p>
                     </div>
                     {/* Ô tìm email là quyền riêng: không có `catalog.events.attendees.read` thì không hiện. */}
                     {canSearchByEmail && (
@@ -400,7 +319,12 @@ export default function EventReportsPage() {
                   )}
               </section>
 
-              <p className="mt-5 text-xs leading-relaxed text-[var(--tbx-muted)]">
+              <Link to="../checkin" relative="path" className="mt-4 flex items-center gap-2.5 rounded-[10px] border border-[var(--tbx-border)] px-4 py-3 text-[13px] text-[var(--tbx-text-secondary)] transition-colors hover:text-[var(--tbx-ink)]">
+                <ScanLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Lượt check-in theo cổng, giờ và nhân viên nằm ở mục Check-in &amp; cổng
+              </Link>
+
+              <p className="mt-4 text-xs leading-relaxed text-[var(--tbx-muted)]">
                 Khoảng ngày tính trên thời điểm thanh toán, theo giờ của sự kiện. Doanh thu sau hoàn = tổng đơn đã
                 thanh toán trừ phần đã hoàn mà hệ thống đã xác nhận; chỉ số này chưa trừ phí. Giữ chỗ và đơn chờ trả tiền
                 không được tính vào doanh thu.
@@ -419,29 +343,4 @@ export default function EventReportsPage() {
       </div>
     </EventWorkspace>
   );
-}
-
-function CheckInBreakdown({ title, empty, rows }: { title: string; empty: string; rows: { key: string; label: string; count: number }[] }) {
-  return (
-    <section className="oc-panel min-w-0 p-5">
-      <h2 className="text-sm font-medium text-[var(--tbx-ink)]">{title}</h2>
-      {rows.length === 0 ? <p className="mt-3 text-xs text-[var(--tbx-muted)]">{empty}</p> : (
-        <ul className="mt-3 divide-y divide-[var(--tbx-border)]">
-          {rows.map((row) => <li key={row.key} className="flex min-h-10 items-center justify-between gap-4 py-2 text-[13px]"><span className="min-w-0 break-words text-[var(--tbx-text-secondary)]">{row.label}</span><span className="oc-mono shrink-0 text-[var(--tbx-ink)]">{row.count.toLocaleString('vi-VN')}</span></li>)}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function checkInOutcomeLabel(outcome: string): string {
-  const labels: Record<string, string> = {
-    Accepted: 'Được chấp nhận', Replayed: 'Lặp lại cùng yêu cầu', AlreadyUsed: 'Vé đã check-in',
-    InvalidToken: 'Mã QR không hợp lệ', ExpiredToken: 'Mã QR hết hạn', WrongShow: 'Sai suất diễn',
-    Revoked: 'Vé đã thu hồi', ShowCancelled: 'Suất diễn đã hủy', Forbidden: 'Không có quyền quét',
-    RateLimited: 'Vượt giới hạn quét', ValidationError: 'Dữ liệu quét không hợp lệ',
-    QrKeysUnavailable: 'Không xác minh được khóa QR', IdempotencyKeyReused: 'Khóa yêu cầu đã dùng với dữ liệu khác',
-    IdempotencyInProgress: 'Lượt quét đang được xử lý', Unauthenticated: 'Phiên nhân viên không hợp lệ',
-  };
-  return labels[outcome] ?? outcome;
 }

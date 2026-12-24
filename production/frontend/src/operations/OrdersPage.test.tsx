@@ -35,7 +35,7 @@ const order = (patch: Record<string, unknown> = {}) => ({
   hasPaymentAttempt: true,
   ...patch,
 });
-function open(items = [order()], props: { eventId?: string; organizerManagement?: boolean } = {}) {
+function open(items = [order()], props: { eventId?: string; organizerManagement?: boolean; eventTimeZone?: string } = {}) {
   apiFetch.mockResolvedValue({ items, total: items.length });
   return render(
     <MemoryRouter>
@@ -224,5 +224,17 @@ describe('Organizer portfolio orders', () => {
     expect(tickets).toHaveTextContent('VIP · A-1');
     expect(screen.getByRole('region', { name: 'Người mua' })).toHaveTextContent('(đã che)');
     expect(screen.getByRole('region', { name: 'Lịch sử đơn' })).toHaveTextContent('Đã thanh toán · PayPal');
+  });
+});
+
+describe('Orders inside one event', () => {
+  it('shows the show time instead of repeating the event name', async () => {
+    permissions.add('catalog.events.reports.read');
+    open([order({ showStartAt: '2026-12-31T15:00:00Z' })], { eventId: 'event-1', eventTimeZone: 'Asia/Ho_Chi_Minh' });
+    const table = await screen.findByRole('table', { name: 'Danh sách đơn hàng' });
+    expect(within(table).getByRole('columnheader', { name: 'Suất' })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Sự kiện' })).toBeNull();
+    expect(within(table).getByText('22:00 · T5, 31/12/2026')).toBeInTheDocument();
+    expect(within(table).queryByText('Concert')).toBeNull();
   });
 });

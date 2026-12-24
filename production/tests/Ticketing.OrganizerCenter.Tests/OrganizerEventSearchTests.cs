@@ -308,12 +308,68 @@ public sealed class OrganizerEventSearchTests
             Organizer, Organization, includeFacets: true);
 
         Assert.Equal(1, page.TotalCount);
-        Assert.Equal(new OrganizerEventFacets(All: 6, Upcoming: 1, Past: 2, Pending: 1, Draft: 1, Cancelled: 1), page.Facets);
+        Assert.Equal(new OrganizerEventFacets(All: 6, Upcoming: 1, Past: 2, Pending: 1, Draft: 1, Cancelled: 1, OnSale: 1, Live: 0), page.Facets);
 
         var withoutFacets = await Queries(db).SearchMyEventsWithFacetsAsync(
             new OrganizerEventFilter(), Organizer, Organization, includeFacets: false);
         Assert.Null(withoutFacets.Facets);
         Assert.Equal(7, withoutFacets.TotalCount);
+    }
+
+    [Fact]
+    public async Task OnSaleVaLive_TachUpcomingTheoGioBatDau()
+    {
+        using var holder = NewDb();
+        var db = holder.Context;
+        Seed(db, "Mở bán", EventStatus.Published, Now.AddDays(3));
+        Seed(db, "Đang diễn", EventStatus.Published, Now.AddHours(-1));
+        Seed(db, "Đã qua", EventStatus.Published, Now.AddDays(-2));
+        Seed(db, "Nháp", EventStatus.Draft, Now.AddHours(-1));
+
+        async Task<IReadOnlyList<string>> Titles(string status) => (await Queries(db).SearchMyEventsAsync(
+            new OrganizerEventFilter { Status = status, NowUtc = Now }, Organizer, Organization)).Items.Select(e => e.Title).ToList();
+
+        Assert.Equal(["Mở bán"], await Titles(OrganizerEventStatus.OnSale));
+        Assert.Equal(["Đang diễn"], await Titles(OrganizerEventStatus.Live));
+        Assert.Equal(2, (await Titles(OrganizerEventStatus.Upcoming)).Count);
+
+        var page = await Queries(db).SearchMyEventsWithFacetsAsync(
+            new OrganizerEventFilter { NowUtc = Now }, Organizer, Organization, includeFacets: true);
+        Assert.Equal(1, page.Facets!.OnSale);
+        Assert.Equal(1, page.Facets.Live);
+        Assert.Equal(2, page.Facets.Upcoming);
+    }
+
+    [Fact]
+    public async Task KhoangThoiGian_GiuSuKienCoThoiGianDienGiaoVoiKhoang_VaFacetCungPhamVi()
+    {
+        using var holder = NewDb();
+        var db = holder.Context;
+        Seed(db, "Tuần này", EventStatus.Published, Now.AddDays(2));
+        Seed(db, "Tháng sau", EventStatus.Published, Now.AddDays(40));
+        Seed(db, "Đang diễn", EventStatus.Published, Now.AddHours(-1));
+
+        var page = await Queries(db).SearchMyEventsWithFacetsAsync(
+            new OrganizerEventFilter { From = Now, To = Now.AddDays(7), NowUtc = Now },
+            Organizer, Organization, includeFacets: true);
+
+        Assert.Equal(["Đang diễn", "Tuần này"], page.Items.Select(e => e.Title).Order().ToList());
+        Assert.Equal(2, page.Facets!.All);
+    }
+
+    [Fact]
+    public async Task DiaDiem_ChiGiuSuKienTaiDiaDiemDo()
+    {
+        using var holder = NewDb();
+        var db = holder.Context;
+        var venue = Guid.NewGuid();
+        Seed(db, "Ở nhà hát", EventStatus.Published, Now.AddDays(2), venueId: venue);
+        Seed(db, "Trực tuyến", EventStatus.Published, Now.AddDays(2));
+
+        var page = await Queries(db).SearchMyEventsAsync(
+            new OrganizerEventFilter { VenueId = venue, NowUtc = Now }, Organizer, Organization);
+
+        Assert.Equal("Ở nhà hát", Assert.Single(page.Items).Title);
     }
 
     [Fact]
@@ -340,10 +396,10 @@ public sealed class OrganizerEventSearchTests
 
     private static Guid Seed(
         CatalogDbContext db, string title, EventStatus status, DateTime startAt,
-        Guid? organizerId = null, Guid? organizationId = null)
+        Guid? organizerId = null, Guid? organizationId = null, Guid? venueId = null)
     {
         var aggregate = Event.Create(
-            title, null, null, EventMode.Online, venueId: null, bannerMediaId: Guid.NewGuid(),
+            title, null, null, venueId is null ? EventMode.Online : EventMode.Offline, venueId: venueId, bannerMediaId: Guid.NewGuid(),
             bannerMobileMediaId: null, deliveryMode: null, refundPolicy: null,
             supportContactName: null, supportContactPhone: null, seoKeywords: null,
             bankName: null, bankAccountNumber: null, bankAccountHolder: null, bankBranch: null,

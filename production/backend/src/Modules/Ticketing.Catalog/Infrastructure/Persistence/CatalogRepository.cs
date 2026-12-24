@@ -187,16 +187,7 @@ public sealed class CatalogRepository : ICatalogRepository
         var page = Math.Max(1, filter.Page);
         var pageSize = Math.Clamp(filter.PageSize, 1, Application.Queries.OrganizerEventQueries.MaxPageSize);
 
-        var query = _db.Events
-            .AsNoTracking()
-            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
-
-        if (!string.IsNullOrWhiteSpace(filter.Q))
-        {
-            var q = filter.Q.Trim().ToLowerInvariant();
-            query = query.Where(e => e.Title.ToLower().Contains(q));
-        }
-
+        var query = ApplyOrganizerScope(_db.Events.AsNoTracking(), filter, organizerId, organizationId);
         query = ApplyOrganizerStatus(query, filter.Status, filter.NowUtc);
 
         // Id là tiebreaker bắt buộc: CreatedAt/StartAt/Title đều có thể trùng giữa hai
@@ -227,30 +218,44 @@ public sealed class CatalogRepository : ICatalogRepository
     {
         if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        var query = _db.Events
-            .AsNoTracking()
-            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
+        // Cùng phạm vi với danh sách (từ khóa, địa điểm, thời gian) nhưng không áp tab.
+        var query = ApplyOrganizerScope(_db.Events.AsNoTracking(), filter, organizerId, organizationId);
+
+        var nowUtc = filter.NowUtc;
+        var groups = await query
+            .GroupBy(e => new { e.Status, Ended = e.EndAt < nowUtc, Started = e.StartAt <= nowUtc })
+            .Select(g => new { g.Key.Status, g.Key.Ended, g.Key.Started, Count = g.Count() })
+            .ToListAsync(ct);
+
+        int Count(Func<EventStatus, bool, bool, bool> match) => groups.Where(g => match(g.Status, g.Ended, g.Started)).Sum(g => g.Count);
+        // Cùng định nghĩa với ApplyOrganizerStatus bên dưới.
+        var onSale = Count((s, ended, started) => s == EventStatus.Published && !ended && !started);
+        var live = Count((s, ended, started) => s == EventStatus.Published && !ended && started);
+        var past = Count((s, ended, _) => s == EventStatus.Completed || (s == EventStatus.Published && ended));
+        var pending = Count((s, _, _) => s == EventStatus.PendingReview);
+        var draft = Count((s, _, _) => s == EventStatus.Draft);
+        var cancelled = Count((s, _, _) => s == EventStatus.Cancelled);
+        return new Application.Queries.OrganizerEventFacets(
+            groups.Sum(g => g.Count), onSale + live, past, pending, draft, cancelled, onSale, live);
+    }
+
+    /// <summary>
+    /// Phạm vi chung của danh sách và facet: sự kiện của chính organizer trong tổ chức, từ khóa
+    /// tiêu đề, địa điểm, và khoảng thời gian diễn giao với [From, To).
+    /// </summary>
+    private static IQueryable<Event> ApplyOrganizerScope(
+        IQueryable<Event> query, Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId)
+    {
+        query = query.Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var q = filter.Q.Trim().ToLowerInvariant();
             query = query.Where(e => e.Title.ToLower().Contains(q));
         }
-
-        var nowUtc = filter.NowUtc;
-        var groups = await query
-            .GroupBy(e => new { e.Status, Ended = e.EndAt < nowUtc })
-            .Select(g => new { g.Key.Status, g.Key.Ended, Count = g.Count() })
-            .ToListAsync(ct);
-
-        int Count(Func<EventStatus, bool, bool> match) => groups.Where(g => match(g.Status, g.Ended)).Sum(g => g.Count);
-        // Cùng định nghĩa với ApplyOrganizerStatus bên dưới.
-        var upcoming = Count((s, ended) => s == EventStatus.Published && !ended);
-        var past = Count((s, ended) => s == EventStatus.Completed || (s == EventStatus.Published && ended));
-        var pending = Count((s, _) => s == EventStatus.PendingReview);
-        var draft = Count((s, _) => s == EventStatus.Draft);
-        var cancelled = Count((s, _) => s == EventStatus.Cancelled);
-        return new Application.Queries.OrganizerEventFacets(
-            groups.Sum(g => g.Count), upcoming, past, pending, draft, cancelled);
+        if (filter.VenueId is { } venueId) query = query.Where(e => e.VenueId == venueId);
+        if (filter.From is { } from) query = query.Where(e => e.EndAt >= from);
+        if (filter.To is { } to) query = query.Where(e => e.StartAt < to);
+        return query;
     }
 
     /// <summary>
@@ -273,6 +278,10 @@ public sealed class CatalogRepository : ICatalogRepository
             query.Where(e => e.Status == EventStatus.Cancelled),
         Application.Queries.OrganizerEventStatus.Upcoming =>
             query.Where(e => e.Status == EventStatus.Published && e.EndAt >= nowUtc),
+        Application.Queries.OrganizerEventStatus.OnSale =>
+            query.Where(e => e.Status == EventStatus.Published && e.StartAt > nowUtc),
+        Application.Queries.OrganizerEventStatus.Live =>
+            query.Where(e => e.Status == EventStatus.Published && e.StartAt <= nowUtc && e.EndAt >= nowUtc),
         Application.Queries.OrganizerEventStatus.Past =>
             query.Where(e => e.Status == EventStatus.Completed
                 || (e.Status == EventStatus.Published && e.EndAt < nowUtc)),
