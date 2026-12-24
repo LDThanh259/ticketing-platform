@@ -263610,7 +263610,7 @@
                           "width": 280,
                           "descendants": {
                             "b6js1x": {
-                              "content": "Tìm sự kiện, mã đơn, mã vé…"
+                              "content": "Tìm kiếm"
                             }
                           }
                         },
@@ -264685,7 +264685,7 @@
                           "width": 340,
                           "descendants": {
                             "b6js1x": {
-                              "content": "Tìm theo tên sự kiện hoặc địa điểm"
+                              "content": "Tên sự kiện hoặc địa điểm"
                             }
                           }
                         },
@@ -264828,6 +264828,7 @@
                               "id": "EqFLN",
                               "name": "H · Vé đã bán",
                               "width": 170,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -264846,6 +264847,7 @@
                               "id": "h2WdGY",
                               "name": "H · Doanh thu ròng",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265025,6 +265027,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265066,6 +265069,7 @@
                               "id": "igCXL",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265261,6 +265265,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265302,6 +265307,7 @@
                               "id": "zhfZE",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265494,6 +265500,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265535,6 +265542,7 @@
                               "id": "qlUkN",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265727,6 +265735,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265768,6 +265777,7 @@
                               "id": "Sv7LQ",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -265960,6 +265970,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -266001,6 +266012,7 @@
                               "id": "z2ZiB",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -266193,6 +266205,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -266234,6 +266247,7 @@
                               "id": "o9we57",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -266423,6 +266437,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -266464,6 +266479,7 @@
                               "id": "V6v5G",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -267824,6 +267840,7 @@
                                       "id": "HxP0I",
                                       "name": "H · Giá",
                                       "width": 100,
+                                      "justifyContent": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -267842,6 +267859,7 @@
                                       "id": "JDS5d",
                                       "name": "H · Đã bán",
                                       "width": 150,
+                                      "justifyContent": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -267860,6 +267878,7 @@
                                       "id": "MUt22",
                                       "name": "H · Giữ chỗ",
                                       "width": 80,
+                                      "justifyContent": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -267878,6 +267897,7 @@
                                       "id": "DviLY",
                                       "name": "H · Còn lại",
                                       "width": 80,
+                                      "justifyContent": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -267895,7 +267915,13 @@
                                       "type": "frame",
                                       "id": "V7hiEO",
                                       "name": "H · Mở bán",
-                                      "width": 170,
+                                      "width": 194,
+                                      "padding": [
+                                        0,
+                                        0,
+                                        0,
+                                        24
+                                      ],
                                       "children": [
                                         {
                                           "type": "text",
@@ -267964,6 +267990,7 @@
                                       "width": 100,
                                       "layout": "vertical",
                                       "gap": 4,
+                                      "alignItems": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -267984,6 +268011,7 @@
                                       "width": 150,
                                       "layout": "vertical",
                                       "gap": 4,
+                                      "alignItems": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -268004,6 +268032,7 @@
                                       "width": 80,
                                       "layout": "vertical",
                                       "gap": 4,
+                                      "alignItems": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -268024,6 +268053,7 @@
                                       "width": 80,
                                       "layout": "vertical",
                                       "gap": 4,
+                                      "alignItems": "end",
                                       "children": [
                                         {
                                           "type": "text",
@@ -268041,9 +268071,15 @@
                                       "type": "frame",
                                       "id": "Qqeot",
                                       "name": "C · Mở bán",
-                                      "width": 170,
+                                      "width": 194,
                                       "layout": "vertical",
                                       "gap": 4,
+                                      "padding": [
+                                        0,
+                                        0,
+                                        0,
+                                        24
+                                      ],
                                       "children": [
                                         {
                                           "type": "text",
@@ -268738,7 +268774,7 @@
                               "width": 260,
                               "descendants": {
                                 "b6js1x": {
-                                  "content": "Mã đơn hoặc email người mua"
+                                  "content": "Mã đơn hoặc email"
                                 }
                               }
                             },
@@ -268856,6 +268892,7 @@
                                   "id": "WfzWA",
                                   "name": "H · Vé",
                                   "width": 56,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -268874,6 +268911,7 @@
                                   "id": "ooXcv",
                                   "name": "H · Số tiền",
                                   "width": 90,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -268996,6 +269034,7 @@
                                   "id": "axvrC",
                                   "name": "C tickets",
                                   "width": 56,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -269135,6 +269174,7 @@
                                   "id": "ixRwx",
                                   "name": "C tickets",
                                   "width": 56,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -269274,6 +269314,7 @@
                                   "id": "zJsRx",
                                   "name": "C tickets",
                                   "width": 56,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -270906,6 +270947,7 @@
                                   "id": "yNqCQ",
                                   "name": "H · Lượt quét",
                                   "width": 90,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -271026,6 +271068,7 @@
                                   "id": "fHbHl",
                                   "name": "C scans",
                                   "width": 90,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -271157,6 +271200,7 @@
                                   "id": "FwrSl",
                                   "name": "C scans",
                                   "width": 90,
+                                  "justifyContent": "end",
                                   "children": [
                                     {
                                       "type": "text",
@@ -272995,7 +273039,7 @@
                           "width": 340,
                           "descendants": {
                             "b6js1x": {
-                              "content": "Tìm theo tên sự kiện hoặc địa điểm"
+                              "content": "Tên sự kiện hoặc địa điểm"
                             }
                           }
                         },
@@ -273138,6 +273182,7 @@
                               "id": "UlPYr",
                               "name": "H · Vé đã bán",
                               "width": 170,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273156,6 +273201,7 @@
                               "id": "qMfhw",
                               "name": "H · Doanh thu ròng",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273335,6 +273381,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273376,6 +273423,7 @@
                               "id": "B9MG3",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273571,6 +273619,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273612,6 +273661,7 @@
                               "id": "juXAG",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273804,6 +273854,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -273845,6 +273896,7 @@
                               "id": "Twdui",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274037,6 +274089,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274078,6 +274131,7 @@
                               "id": "P17MU",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274270,6 +274324,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274311,6 +274366,7 @@
                               "id": "I2vjL",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274503,6 +274559,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274544,6 +274601,7 @@
                               "id": "egUHB",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274733,6 +274791,7 @@
                                 0,
                                 0
                               ],
+                              "alignItems": "end",
                               "children": [
                                 {
                                   "type": "text",
@@ -274774,6 +274833,7 @@
                               "id": "U8rOz2",
                               "name": "Cell revenue",
                               "width": 130,
+                              "justifyContent": "end",
                               "children": [
                                 {
                                   "type": "text",
