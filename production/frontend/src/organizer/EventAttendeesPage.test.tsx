@@ -74,7 +74,7 @@ describe('EventAttendeesPage phụ thuộc quyền', () => {
   it('tên sự kiện và bộ lọc suất diễn vẫn hiện với chỉ quyền người tham dự', async () => {
     renderPage();
 
-    expect(await screen.findByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Đêm nhạc' })).toBeInTheDocument();
     expect(await screen.findByLabelText('Lọc theo suất diễn')).toBeInTheDocument();
   });
 });

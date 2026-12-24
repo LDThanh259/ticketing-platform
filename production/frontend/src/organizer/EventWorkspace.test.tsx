@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EventWorkspace from './EventWorkspace';
@@ -48,50 +48,43 @@ describe('EventWorkspace sidebar', () => {
     currentPath = '';
   });
 
-  it('"Sự kiện của tôi" điều hướng thật thay vì bấm không phản hồi', async () => {
+  it('"Tất cả sự kiện" đưa về danh sách sự kiện', async () => {
     renderWorkspace();
-    const button = await screen.findByRole('button', { name: 'Sự kiện' });
-
-    // Đây là điều kiện tiên quyết: nút KHÔNG được disabled.
-    expect(button).toBeEnabled();
-    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('link', { name: 'Tất cả sự kiện' }));
     await waitFor(() => expect(currentPath).toBe('/my-events'));
   });
 
-  it('sidebar tô sáng "Sự kiện của tôi", không phải "Quản lý báo cáo"', async () => {
+  it('sidebar là menu của sự kiện, không chạy song song menu tổ chức', async () => {
     renderWorkspace();
 
-    // Workspace là nội dung CỦA một sự kiện trong danh sách. Báo cáo chỉ là tab cấp hai.
-    // Nếu sidebar tô sáng "Quản lý báo cáo" ở cả ba tab thì sidebar và tab trong trang
-    // sẽ chỉ về hai hướng khác nhau.
-    const mine = await screen.findByRole('button', { name: 'Sự kiện' });
-    expect(mine).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('button', { name: /Quản lý báo cáo/ })).toBeNull();
+    const nav = await screen.findByRole('navigation', { name: 'Mục sự kiện' });
+    expect(within(nav).getByRole('link', { name: 'Báo cáo' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('button', { name: 'Sự kiện' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Đơn hàng' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Báo cáo' })).toBeInTheDocument();
   });
 
-  it('báo cáo vẫn mở được qua tab cấp hai trong workspace', async () => {
+  it('mở báo cáo bằng mục trong sidebar sự kiện', async () => {
     renderWorkspace();
 
-    const tab = await screen.findByRole('link', { name: 'Báo cáo' });
-    expect(tab).toHaveAttribute('href', '/my-events/e-1/reports');
+    const link = await screen.findByRole('link', { name: 'Báo cáo' });
+    expect(link).toHaveAttribute('href', '/my-events/e-1/reports');
   });
 });
 
-describe('EventWorkspace phân quyền tab', () => {
+describe('EventWorkspace phân quyền mục', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     apiFetch.mockResolvedValue([]);
     currentPath = '';
   });
 
-  it('ẩn tab Thành viên khi thiếu quyền người tham dự', async () => {
-    // Route /attendees bị guard bằng catalog.events.attendees.read — hiện tab thì bấm là
-    // bị chặn, tệ hơn là không thấy.
+  it('ẩn Khách tham dự khi thiếu quyền người tham dự', async () => {
     granted.clear();
     granted.add('catalog.events.reports.read');
     renderWorkspace();
 
-    await screen.findByRole('link', { name: 'Tổng quan' });
+    await screen.findByRole('link', { name: 'Tổng quan sự kiện' });
     expect(screen.queryByRole('link', { name: 'Khách tham dự' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Báo cáo' })).toBeInTheDocument();
   });
@@ -102,7 +95,7 @@ describe('EventWorkspace phân quyền tab', () => {
     renderWorkspace();
 
     await screen.findByRole('link', { name: 'Khách tham dự' });
-    expect(screen.queryByRole('link', { name: 'Tổng quan' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Tổng quan sự kiện' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Báo cáo' })).toBeNull();
   });
 
@@ -111,14 +104,14 @@ describe('EventWorkspace phân quyền tab', () => {
     'identity.roles.manage.org',
     'identity.organizations.read.global',
     'identity.organizations.manage.global',
-  ])('shows the Team tab for %s and keeps the event org in its link', async (permission) => {
+  ])('shows event staff for %s and keeps the event org in its link', async (permission) => {
     granted.clear();
     granted.add(permission);
     render(<MemoryRouter initialEntries={['/org/org-2/events/e-4']}><Routes>
       <Route path="/org/:orgId/events/:eventId" element={<EventWorkspace eventId="e-4" title="Event" activeTab="overview"><span>content</span></EventWorkspace>} />
     </Routes></MemoryRouter>);
 
-    const team = await screen.findByRole('link', { name: 'Thành viên' });
+    const team = await screen.findByRole('link', { name: 'Nhân sự sự kiện' });
     expect(team).toHaveAttribute('href', '/org/org-2/events/e-4/team');
   });
 

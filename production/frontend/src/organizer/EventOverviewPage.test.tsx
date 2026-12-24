@@ -182,7 +182,7 @@ describe('EventOverviewPage', () => {
   it('hides the one-show breakdown and avoids a pre-event zero check-in rate', async () => {
     renderPage();
 
-    expect(await screen.findByRole('heading', { name: 'Tổng quan sự kiện' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Summer Music' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Theo suất diễn' })).toBeNull();
     expect(screen.getByText('Chưa mở check-in')).toBeInTheDocument();
     expect(screen.queryByText(/0%/)).toBeNull();

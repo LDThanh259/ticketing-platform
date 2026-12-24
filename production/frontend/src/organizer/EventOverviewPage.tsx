@@ -701,7 +701,7 @@ export default function EventOverviewPage() {
             <header className="flex flex-col gap-4 border-b border-[var(--tbx-border)] pb-5 xl:flex-row xl:items-end xl:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-xl font-bold text-[var(--tbx-ink)] sm:text-2xl">{t.overview}</h2>
+                  <h2 className="text-xl font-bold text-[var(--tbx-ink)] sm:text-2xl">{title}</h2>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${statusTone}`}
                   >

@@ -105,7 +105,7 @@ describe('EventReportsPage ô tìm email theo quyền', () => {
       .mockRejectedValue(new ApiError(403, 'Forbidden'));
     renderPage();
 
-    await screen.findByRole('heading', { name: 'Đêm nhạc' });
+    await screen.findByRole('link', { name: 'Đêm nhạc' });
     expect(getEventRevenueReport).toHaveBeenCalledTimes(1);
   });
 });

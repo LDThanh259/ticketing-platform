@@ -53,9 +53,9 @@ vi.mock('./catalog/EventDetailPage', () => ({
 }));
 vi.mock('./createEvent/CreateEventPage', () => ({ default: () => <h1>Event editor</h1> }));
 vi.mock('./organizer/MyEventsPage', () => ({ default: () => <h1>My events</h1> }));
-vi.mock('./organizer/EventOverviewPage', () => ({ default: () => <h1>Event overview</h1> }));
-vi.mock('./organizer/EventAttendeesPage', () => ({ default: () => <h1>Event attendees</h1> }));
-vi.mock('./organizer/EventReportsPage', () => ({ default: () => <h1>Event reports</h1> }));
+vi.mock('./organizer/EventOverviewPage', () => ({ default: () => <h1>Event overview page</h1> }));
+vi.mock('./organizer/EventAttendeesPage', () => ({ default: () => <h1>Event attendees page</h1> }));
+vi.mock('./organizer/EventReportsPage', () => ({ default: () => <h1>Event reports page</h1> }));
 vi.mock('./map/SeatingMapPage', () => ({ default: () => <h1>Seat map</h1> }));
 vi.mock('./map/MapEditorPage', () => ({ default: () => <h1>Map editor</h1> }));
 vi.mock('./auth/AuthPage', () => ({
@@ -249,9 +249,9 @@ describe('real application route matching', () => {
 
   // Ba màn hình Organizer Center phải mở được bằng deep link và cần đúng quyền của màn hình.
   it.each([
-    ['/my-events/e-1', 'catalog.events.reports.read', 'Event overview'],
-    ['/my-events/e-1/reports', 'catalog.events.reports.read', 'Event reports'],
-    ['/my-events/e-1/attendees', 'catalog.events.attendees.read', 'Event attendees'],
+    ['/my-events/e-1', 'catalog.events.reports.read', 'Event overview page'],
+    ['/my-events/e-1/reports', 'catalog.events.reports.read', 'Event reports page'],
+    ['/my-events/e-1/attendees', 'catalog.events.attendees.read', 'Event attendees page'],
   ])('opens %s for a user holding %s', async (path, permission, heading) => {
     signIn([permission]);
     await open(path);
@@ -265,7 +265,7 @@ describe('real application route matching', () => {
     signIn([wrongPermission]);
     await open(path);
     expect(
-      screen.queryByRole('heading', { name: /Event overview|Event reports|Event attendees/ })
+      screen.queryByRole('heading', { name: /Event overview page|Event reports page|Event attendees page/ })
     ).toBeNull();
   });
 
