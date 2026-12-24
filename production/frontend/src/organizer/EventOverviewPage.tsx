@@ -325,22 +325,20 @@ function KpiCard({
   help?: string;
 }) {
   return (
-    <article className="min-w-0 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4 sm:p-5">
-      <div className="flex items-center justify-between gap-3 text-[#cbd5e1]">
-        <h3 className="truncate text-xs font-semibold sm:text-sm">{label}</h3>
-        <Icon className="h-4 w-4 shrink-0 text-[#86efac]" aria-hidden="true" />
-      </div>
-      <p className="mt-3 truncate text-2xl font-black text-white tabular-nums sm:text-[28px]">
+    // Số là nội dung chính: không icon, không màu nhấn; icon giữ trong props để không đổi API.
+    <article data-icon={Icon.displayName} className="flex min-w-0 flex-col rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4 sm:p-5">
+      <h3 className="truncate text-[13px] font-normal text-[var(--tbx-muted)]">{label}</h3>
+      <p className="oc-mono mt-2 truncate text-2xl font-medium text-[var(--tbx-ink)] sm:text-[28px]">
         {value}
       </p>
-      <div className="mt-1 flex min-h-8 items-start gap-1.5 text-xs leading-relaxed text-[#cbd5e1]">
+      <div className="mt-1 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--tbx-muted)]">
         <span className="min-w-0">{hint}</span>
         {help && (
           <span className="group relative inline-flex shrink-0" tabIndex={0}>
-            <CircleHelp className="h-3.5 w-3.5 text-[#cbd5e1]" aria-label={help} />
+            <CircleHelp className="h-3.5 w-3.5 text-[var(--tbx-text-secondary)]" aria-label={help} />
             <span
               role="tooltip"
-              className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 hidden w-56 rounded-md border border-[#374151] bg-[#111419] p-2 text-xs font-normal text-white shadow-xl group-hover:block group-focus:block"
+              className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 hidden w-56 rounded-md border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-2 text-xs font-normal text-[var(--tbx-ink)] shadow-xl group-hover:block group-focus:block"
             >
               {help}
             </span>
@@ -349,7 +347,7 @@ function KpiCard({
       </div>
       {progress !== undefined && (
         <div
-          className="mt-3 h-2 overflow-hidden rounded-full bg-[#111419]"
+          className="mt-auto h-1 translate-y-2 overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]"
           role="progressbar"
           aria-label={label}
           aria-valuemin={0}
@@ -357,7 +355,7 @@ function KpiCard({
           aria-valuenow={Math.round(progress)}
         >
           <div
-            className="h-full rounded-full bg-[#22c55e]"
+            className="h-full rounded-full bg-[var(--tbx-accent)]"
             style={{ width: `${Math.min(Math.max(progress, 0), 100)}%` }}
           />
         </div>
@@ -578,8 +576,8 @@ export default function EventOverviewPage() {
       : lifecycle === 'draft' || lifecycle === 'pending'
         ? 'border-amber-300/40 bg-amber-300/10 text-amber-100'
         : lifecycle === 'onSale'
-          ? 'border-[#22c55e]/40 bg-[#22c55e]/10 text-[#bbf7d0]'
-          : 'border-[#374151] bg-[#111419] text-[#e5e7eb]';
+          ? 'border-[var(--tbx-border-strong)] bg-[var(--tbx-accent-subtle)] text-[var(--tbx-ink)]'
+          : 'border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] text-[var(--tbx-text-secondary)]';
 
   const shareEvent = async () => {
     const url = new URL(`/event/${encodeURIComponent(eventId)}`, window.location.origin);
@@ -620,12 +618,12 @@ export default function EventOverviewPage() {
       >
         {data && (
           <div className="space-y-5">
-            <header className="flex flex-col gap-4 border-b border-[#1f2937] pb-5 xl:flex-row xl:items-end xl:justify-between">
+            <header className="flex flex-col gap-4 border-b border-[var(--tbx-border)] pb-5 xl:flex-row xl:items-end xl:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-xl font-black text-white sm:text-2xl">{t.overview}</h2>
+                  <h2 className="text-xl font-medium text-[var(--tbx-ink)] sm:text-2xl">{t.overview}</h2>
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${statusTone}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${statusTone}`}
                   >
                     <span aria-hidden="true">
                       {lifecycle === 'onSale' ? '●' : lifecycle === 'cancelled' ? '×' : '•'}
@@ -633,23 +631,23 @@ export default function EventOverviewPage() {
                     {statusLabel}
                   </span>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#d1d5db]">
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--tbx-text-secondary)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <CalendarDays className="h-4 w-4 text-[#86efac]" aria-hidden="true" />
+                    <CalendarDays className="h-4 w-4 text-[var(--tbx-accent)]" aria-hidden="true" />
                     {t.eventDate}: {startLabel} – {endLabel}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 shrink-0 text-[#86efac]" aria-hidden="true" />
+                    <MapPin className="h-4 w-4 shrink-0 text-[var(--tbx-accent)]" aria-hidden="true" />
                     {catalogEvent?.mode === 1 ? t.online : venueLabel}
                   </span>
                   <span>{showCount === 1 ? t.oneShow : t.shows(showCount)}</span>
                   {countdownDays !== undefined && (
-                    <span className="rounded-full bg-[#1c212b] px-2.5 py-1 text-xs font-semibold text-[#e5e7eb]">
+                    <span className="rounded-full bg-[var(--tbx-surface)] px-2.5 py-1 text-xs font-medium text-[var(--tbx-text-secondary)]">
                       {t.startsIn(countdownDays)}
                     </span>
                   )}
                   {lifecycle === 'completed' && (
-                    <span className="rounded-full bg-[#1c212b] px-2.5 py-1 text-xs font-semibold text-[#e5e7eb]">
+                    <span className="rounded-full bg-[var(--tbx-surface)] px-2.5 py-1 text-xs font-medium text-[var(--tbx-text-secondary)]">
                       {t.started}
                     </span>
                   )}
@@ -660,13 +658,13 @@ export default function EventOverviewPage() {
                 <div
                   role="group"
                   aria-label={t.timeZoneLabel}
-                  className="inline-flex rounded-lg border border-[#374151] bg-[#111419] p-1"
+                  className="inline-flex rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-1"
                 >
                   <button
                     type="button"
                     aria-pressed={clockMode === 'local'}
                     onClick={() => setClockMode('local')}
-                    className={`min-h-9 rounded-md px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] ${clockMode === 'local' ? 'bg-[#303846] text-white' : 'text-[#cbd5e1] hover:text-white'}`}
+                    className={`min-h-9 rounded-md px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)] ${clockMode === 'local' ? 'bg-[var(--tbx-surface-muted)] text-[var(--tbx-ink)]' : 'text-[var(--tbx-text-secondary)] hover:text-[var(--tbx-ink)]'}`}
                   >
                     {t.localTime}
                   </button>
@@ -674,7 +672,7 @@ export default function EventOverviewPage() {
                     type="button"
                     aria-pressed={clockMode === 'utc'}
                     onClick={() => setClockMode('utc')}
-                    className={`min-h-9 rounded-md px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] ${clockMode === 'utc' ? 'bg-[#303846] text-white' : 'text-[#cbd5e1] hover:text-white'}`}
+                    className={`min-h-9 rounded-md px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)] ${clockMode === 'utc' ? 'bg-[var(--tbx-surface-muted)] text-[var(--tbx-ink)]' : 'text-[var(--tbx-text-secondary)] hover:text-[var(--tbx-ink)]'}`}
                   >
                     {t.utc}
                   </button>
@@ -683,7 +681,7 @@ export default function EventOverviewPage() {
                   <>
                     <a
                       href={`/event/${encodeURIComponent(eventId)}`}
-                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#374151] px-3 text-xs font-bold text-white transition hover:border-[#22c55e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)] transition hover:border-[var(--tbx-border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]"
                     >
                       {t.publicPage}
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -691,7 +689,7 @@ export default function EventOverviewPage() {
                     <button
                       type="button"
                       onClick={() => void shareEvent()}
-                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#374151] px-3 text-xs font-bold text-white transition hover:border-[#22c55e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)] transition hover:border-[var(--tbx-border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]"
                     >
                       <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                       {t.share}
@@ -701,7 +699,7 @@ export default function EventOverviewPage() {
                 <button
                   type="button"
                   onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)}
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#22c55e] px-3.5 text-xs font-bold text-black transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86efac]"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--tbx-accent)] px-3.5 text-xs font-medium text-[var(--tbx-on-accent)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                   {t.edit}
@@ -710,7 +708,7 @@ export default function EventOverviewPage() {
             </header>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-h-6 items-center gap-2 text-xs text-[#cbd5e1]">
+              <div className="flex min-h-6 items-center gap-2 text-xs text-[var(--tbx-text-secondary)]">
                 <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
                 {updatedAt && (
                   <span>
@@ -722,7 +720,7 @@ export default function EventOverviewPage() {
                   </span>
                 )}
                 {notice && (
-                  <span role="status" className="text-[#86efac]">
+                  <span role="status" className="text-[var(--tbx-accent)]">
                     {notice}
                   </span>
                 )}
@@ -731,7 +729,7 @@ export default function EventOverviewPage() {
                 type="button"
                 onClick={() => void load()}
                 disabled={loading}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#374151] px-3 text-xs font-bold text-white transition hover:border-[#22c55e] disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)] transition hover:border-[var(--tbx-border-strong)] disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -744,26 +742,26 @@ export default function EventOverviewPage() {
             {(lifecycle === 'draft' || lowStockTypes.length > 0 || checkInSetupNeeded) && (
               <section
                 aria-label={t.needsAttention}
-                className="rounded-xl border border-amber-300/30 bg-amber-300/[0.06] p-4"
+                className="rounded-[14px] border border-amber-300/30 bg-amber-300/[0.06] p-4"
               >
-                <h3 className="text-sm font-bold text-amber-100">{t.needsAttention}</h3>
-                <ul className="mt-2 space-y-2 text-sm text-[#e5e7eb]">
+                <h3 className="text-sm font-medium text-amber-100">{t.needsAttention}</h3>
+                <ul className="mt-2 space-y-2 text-sm text-[var(--tbx-text-secondary)]">
                   {lifecycle === 'draft' && (
                     <li className="flex flex-wrap items-center justify-between gap-3">
                       <span>{t.draftAttention}</span>
-                      <button type="button" onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.finishSetup}</button>
+                      <button type="button" onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-medium text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.finishSetup}</button>
                     </li>
                   )}
                   {lowStockTypes.length > 0 && (
                     <li className="flex flex-wrap items-center justify-between gap-3">
                       <span>{t.lowStockAttention(lowStockTypes.map((item) => item.ticketTypeName).join(', '))}</span>
-                      <button type="button" onClick={() => navigate(`${eventRouteBase}/tickets`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.openTickets}</button>
+                      <button type="button" onClick={() => navigate(`${eventRouteBase}/tickets`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-medium text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.openTickets}</button>
                     </li>
                   )}
                   {checkInSetupNeeded && (
                     <li className="flex flex-wrap items-center justify-between gap-3">
                       <span>{t.checkInSetupAttention}</span>
-                      <button type="button" onClick={() => navigate(`${eventRouteBase}/checkin`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-bold text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.openCheckIn}</button>
+                      <button type="button" onClick={() => navigate(`${eventRouteBase}/checkin`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-medium text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.openCheckIn}</button>
                     </li>
                   )}
                 </ul>
@@ -838,17 +836,17 @@ export default function EventOverviewPage() {
 
             {salesReport && (
               <section
-                className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]"
+                className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)]"
                 aria-labelledby="overview-sales-trend-title"
               >
-                <div className="flex flex-col gap-3 border-b border-[#1f2937] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="flex flex-col gap-3 border-b border-[var(--tbx-border)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div>
-                    <h3 id="overview-sales-trend-title" className="text-base font-bold text-white">
+                    <h3 id="overview-sales-trend-title" className="text-base font-medium text-[var(--tbx-ink)]">
                       {t.trend}
                     </h3>
-                    <p className="mt-1 text-xs text-[#cbd5e1]">{t.trendHint}</p>
+                    <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">{t.trendHint}</p>
                     {salesPace && (
-                      <p className="mt-1 text-xs text-[#cbd5e1]">
+                      <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">
                         {t.averageSalesPace.replace(
                           '{count}',
                           salesPace.averageTicketsPerDay.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', {
@@ -861,14 +859,14 @@ export default function EventOverviewPage() {
                       </p>
                     )}
                   </div>
-                  <div role="group" aria-label={t.trendRange} className="flex flex-wrap gap-1 rounded-lg border border-[#374151] bg-[#111419] p-1">
+                  <div role="group" aria-label={t.trendRange} className="flex flex-wrap gap-1 rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-1">
                     {(['7d', '30d', 'all'] as const).map((range) => (
                       <button
                         key={range}
                         type="button"
                         aria-pressed={salesRange === range}
                         onClick={() => setSalesRange(range)}
-                        className={`min-h-9 rounded-md px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e] ${salesRange === range ? 'bg-[#303846] text-white' : 'text-[#cbd5e1] hover:text-white'}`}
+                        className={`min-h-9 rounded-md px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)] ${salesRange === range ? 'bg-[var(--tbx-surface-muted)] text-[var(--tbx-ink)]' : 'text-[var(--tbx-text-secondary)] hover:text-[var(--tbx-ink)]'}`}
                       >
                         {range === '7d' ? t.sevenDays : range === '30d' ? t.thirtyDays : t.allTime}
                       </button>
@@ -876,7 +874,7 @@ export default function EventOverviewPage() {
                   </div>
                 </div>
                 {salesPoints.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-[#d1d5db]">{t.noTrend}</p>
+                  <p className="px-5 py-8 text-center text-sm text-[var(--tbx-text-secondary)]">{t.noTrend}</p>
                 ) : (
                   <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-2">
                     {([
@@ -884,18 +882,18 @@ export default function EventOverviewPage() {
                       { key: 'tickets' as const, title: t.ticketsByDay, max: Math.max(1, ...salesPoints.map((point) => point.ticketsSold)), value: (point: typeof salesPoints[number]) => point.ticketsSold },
                     ]).map((series) => (
                       <div key={series.key} className="min-w-0">
-                        <h4 className="mb-3 text-sm font-semibold text-white">{series.title}</h4>
-                        <div className="overflow-x-auto rounded-lg border border-[#374151] bg-[#151922] p-3" role="img" aria-label={series.title}>
-                          <div className="flex h-36 min-w-max items-end gap-2 border-b border-[#374151] px-1">
+                        <h4 className="mb-3 text-sm font-medium text-[var(--tbx-ink)]">{series.title}</h4>
+                        <div className="overflow-x-auto rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-3" role="img" aria-label={series.title}>
+                          <div className="flex h-36 min-w-max items-end gap-2 border-b border-[var(--tbx-border-strong)] px-1">
                             {salesPoints.map((point) => {
                               const value = series.value(point);
                               const height = value === 0 ? 1 : Math.max(4, (value / series.max) * 100);
                               return (
                                 <div key={point.dateUtc} className="flex h-full w-8 flex-col items-center justify-end gap-1" title={`${formatUtcDay(point.dateUtc, locale)}: ${series.key === 'revenue' ? formatOverviewMoney(value, currency, locale) : formatCount(value, locale)}`}>
                                   <div className="flex h-full w-full items-end justify-center">
-                                    <span className="w-4 rounded-t bg-[#22c55e]" style={{ height: `${height}%` }} />
+                                    <span className="w-4 rounded-t bg-[var(--tbx-accent)]" style={{ height: `${height}%` }} />
                                   </div>
-                                  <span className="pb-1 text-[10px] text-[#cbd5e1]">{formatUtcDay(point.dateUtc, locale)}</span>
+                                  <span className="pb-1 text-[10px] text-[var(--tbx-text-secondary)]">{formatUtcDay(point.dateUtc, locale)}</span>
                                 </div>
                               );
                             })}
@@ -916,61 +914,61 @@ export default function EventOverviewPage() {
             {(recentOrders || checkInOps) && (
               <section className="grid min-w-0 gap-4 xl:grid-cols-2" aria-label={`${t.recentOrders} · ${t.checkInOps}`}>
                 {recentOrders && (
-                  <div className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
-                    <div className="border-b border-[#1f2937] px-4 py-4 sm:px-5">
-                      <h3 className="text-base font-bold text-white">{t.recentOrders}</h3>
-                      <p className="mt-1 text-xs text-[#cbd5e1]">{t.recentOrdersHint}</p>
+                  <div className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)]">
+                    <div className="border-b border-[var(--tbx-border)] px-4 py-4 sm:px-5">
+                      <h3 className="text-base font-medium text-[var(--tbx-ink)]">{t.recentOrders}</h3>
+                      <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">{t.recentOrdersHint}</p>
                     </div>
                     {recentOrders.orders.length === 0 ? (
-                      <p className="px-5 py-8 text-center text-sm text-[#d1d5db]">{t.noRecentOrders}</p>
+                      <p className="px-5 py-8 text-center text-sm text-[var(--tbx-text-secondary)]">{t.noRecentOrders}</p>
                     ) : (
-                      <ul className="divide-y divide-[#303846]">
+                      <ul className="divide-y divide-[var(--tbx-border)]">
                         {recentOrders.orders.map((order, index) => (
                           <li key={`${order.createdAt}-${index}`} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-white">{order.buyerEmail ?? t.unknownBuyer}</p>
-                              <p className="mt-1 text-xs text-[#cbd5e1]">
+                              <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{order.buyerEmail ?? t.unknownBuyer}</p>
+                              <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">
                                 {order.showStartAt ? formatDateTime(order.showStartAt, locale, clockMode) : '—'} · {t.ticketCount(order.ticketQuantity)} · {order.paymentProvider ?? '—'}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1">
-                              <span className="text-sm font-bold tabular-nums text-white">{formatOverviewMoney(order.amountMinor, order.currency, locale)}</span>
-                              <span className="text-xs text-[#cbd5e1]">{t.orderStatus[order.status as keyof typeof t.orderStatus] ?? order.status}</span>
+                              <span className="text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatOverviewMoney(order.amountMinor, order.currency, locale)}</span>
+                              <span className="text-xs text-[var(--tbx-text-secondary)]">{t.orderStatus[order.status as keyof typeof t.orderStatus] ?? order.status}</span>
                             </div>
                           </li>
                         ))}
                       </ul>
                     )}
-                    <div className="border-t border-[#1f2937] px-4 py-3 text-right sm:px-5">
-                      <button type="button" onClick={() => navigate(`/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/orders`)} className="text-xs font-bold text-[#86efac] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">{locale === 'en' ? 'View all orders' : 'Xem tất cả đơn hàng'}</button>
+                    <div className="border-t border-[var(--tbx-border)] px-4 py-3 text-right sm:px-5">
+                      <button type="button" onClick={() => navigate(`/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/orders`)} className="text-xs font-medium text-[var(--tbx-accent)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]">{locale === 'en' ? 'View all orders' : 'Xem tất cả đơn hàng'}</button>
                     </div>
                   </div>
                 )}
                 {checkInOps && (
-                  <div className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]">
-                    <div className="border-b border-[#1f2937] px-4 py-4 sm:px-5">
-                      <h3 className="text-base font-bold text-white">{t.checkInOps}</h3>
-                      <p className="mt-1 text-xs text-[#cbd5e1]">{t.scanRetention}</p>
+                  <div className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)]">
+                    <div className="border-b border-[var(--tbx-border)] px-4 py-4 sm:px-5">
+                      <h3 className="text-base font-medium text-[var(--tbx-ink)]">{t.checkInOps}</h3>
+                      <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">{t.scanRetention}</p>
                     </div>
                     <dl className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-5">
-                      <div><dt className="text-xs text-[#cbd5e1]">{t.gates}</dt><dd className="mt-1 text-sm font-semibold text-white">{t.activeGates(checkInOps.activeGateCount, checkInOps.configuredGateCount)}</dd></div>
-                      <div><dt className="text-xs text-[#cbd5e1]">{t.assignedStaff}</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-white">{formatCount(checkInOps.assignedStaffCount, locale)}</dd></div>
-                      <div><dt className="text-xs text-[#cbd5e1]">{t.failedScans}</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-white">{formatCount(checkInOps.failedScansLast7Days, locale)}</dd></div>
-                      <div><dt className="text-xs text-[#cbd5e1]">{t.duplicateScans}</dt><dd className="mt-1 text-sm font-semibold tabular-nums text-white">{formatCount(checkInOps.duplicateScansLast7Days, locale)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.gates}</dt><dd className="mt-1 text-sm font-medium text-[var(--tbx-ink)]">{t.activeGates(checkInOps.activeGateCount, checkInOps.configuredGateCount)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.assignedStaff}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.assignedStaffCount, locale)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.failedScans}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.failedScansLast7Days, locale)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.duplicateScans}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.duplicateScansLast7Days, locale)}</dd></div>
                     </dl>
                     {checkInOps.configuredGateCount === 0 ? (
-                      <p className="px-5 pb-4 text-sm text-[#d1d5db]">{t.noGates}</p>
+                      <p className="px-5 pb-4 text-sm text-[var(--tbx-text-secondary)]">{t.noGates}</p>
                     ) : (
-                      <div className="grid gap-4 border-t border-[#1f2937] p-4 sm:p-5 md:grid-cols-2">
+                      <div className="grid gap-4 border-t border-[var(--tbx-border)] p-4 sm:p-5 md:grid-cols-2">
                         <div>
-                          <h4 className="mb-2 text-xs font-semibold text-[#e5e7eb]">{t.checkInsByGate}</h4>
+                          <h4 className="mb-2 text-xs font-medium text-[var(--tbx-text-secondary)]">{t.checkInsByGate}</h4>
                           <ul className="space-y-2 text-xs">
-                            {checkInOps.byGate.map((gate) => <li key={gate.gateId} className="flex justify-between gap-3"><span className="truncate text-[#cbd5e1]">{gate.name || gate.code}{gate.active ? '' : ` · ${locale === 'en' ? 'inactive' : 'ngừng hoạt động'}`}</span><span className="font-semibold tabular-nums text-white">{formatCount(gate.checkedInCount, locale)}</span></li>)}
+                            {checkInOps.byGate.map((gate) => <li key={gate.gateId} className="flex justify-between gap-3"><span className="truncate text-[var(--tbx-text-secondary)]">{gate.name || gate.code}{gate.active ? '' : ` · ${locale === 'en' ? 'inactive' : 'ngừng hoạt động'}`}</span><span className="font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(gate.checkedInCount, locale)}</span></li>)}
                           </ul>
                         </div>
                         <div>
-                          <h4 className="mb-2 text-xs font-semibold text-[#e5e7eb]">{t.hourlyCheckIns}</h4>
-                          {checkInOps.byHourLast24Hours.length === 0 ? <p className="text-xs text-[#cbd5e1]">—</p> : <ul className="space-y-2 text-xs">{checkInOps.byHourLast24Hours.slice(-6).map((hour) => <li key={hour.hourUtc} className="flex justify-between gap-3"><span className="text-[#cbd5e1]">{formatDateTime(hour.hourUtc, locale, clockMode)}</span><span className="font-semibold tabular-nums text-white">{formatCount(hour.checkedInCount, locale)}</span></li>)}</ul>}
+                          <h4 className="mb-2 text-xs font-medium text-[var(--tbx-text-secondary)]">{t.hourlyCheckIns}</h4>
+                          {checkInOps.byHourLast24Hours.length === 0 ? <p className="text-xs text-[var(--tbx-text-secondary)]">—</p> : <ul className="space-y-2 text-xs">{checkInOps.byHourLast24Hours.slice(-6).map((hour) => <li key={hour.hourUtc} className="flex justify-between gap-3"><span className="text-[var(--tbx-text-secondary)]">{formatDateTime(hour.hourUtc, locale, clockMode)}</span><span className="font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(hour.checkedInCount, locale)}</span></li>)}</ul>}
                         </div>
                       </div>
                     )}
@@ -981,17 +979,17 @@ export default function EventOverviewPage() {
 
             {data.byShow.length >= 2 && (
               <section
-                className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]"
+                className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)]"
                 aria-labelledby="overview-shows-title"
               >
-                <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[#1f2937] px-4 py-3 sm:px-5">
+                <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[var(--tbx-border)] px-4 py-3 sm:px-5">
                   <div>
-                    <h3 id="overview-shows-title" className="text-base font-bold text-white">
+                    <h3 id="overview-shows-title" className="text-base font-medium text-[var(--tbx-ink)]">
                       {t.byShow}
                     </h3>
-                    <p className="mt-1 text-xs text-[#cbd5e1]">{t.byShowHint}</p>
+                    <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">{t.byShowHint}</p>
                   </div>
-                  <span className="text-xs text-[#d1d5db]">{t.shows(data.byShow.length)}</span>
+                  <span className="text-xs text-[var(--tbx-text-secondary)]">{t.shows(data.byShow.length)}</span>
                 </div>
                 <div
                   className="hidden overflow-x-auto sm:block"
@@ -1002,49 +1000,49 @@ export default function EventOverviewPage() {
                   <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                     <caption className="sr-only">{t.byShowHint}</caption>
                     <thead>
-                      <tr className="bg-[#111419] text-[#cbd5e1]">
-                        <th scope="col" className="px-4 py-3 font-semibold">
+                      <tr className="bg-[var(--tbx-bg)] text-[var(--tbx-text-secondary)]">
+                        <th scope="col" className="px-4 py-3 font-medium">
                           {t.showDate} · {timeZoneLabel}
                         </th>
-                        <th scope="col" className="px-3 py-3 text-right font-semibold">
+                        <th scope="col" className="px-3 py-3 text-right font-medium">
                           {t.issued}
                         </th>
-                        <th scope="col" className="px-3 py-3 text-right font-semibold">
+                        <th scope="col" className="px-3 py-3 text-right font-medium">
                           {t.revoked}
                         </th>
-                        <th scope="col" className="px-3 py-3 text-right font-semibold">
+                        <th scope="col" className="px-3 py-3 text-right font-medium">
                           {t.checkIn}
                         </th>
-                        <th scope="col" className="px-3 py-3 text-right font-semibold">
+                        <th scope="col" className="px-3 py-3 text-right font-medium">
                           {t.orders}
                         </th>
-                        <th scope="col" className="px-4 py-3 text-right font-semibold">
+                        <th scope="col" className="px-4 py-3 text-right font-medium">
                           {t.showRevenue}
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.byShow.map((show) => (
-                        <tr key={show.showId} className="border-t border-[#1f2937]">
+                        <tr key={show.showId} className="border-t border-[var(--tbx-border)]">
                           <th
                             scope="row"
-                            className="whitespace-nowrap px-4 py-3 font-medium text-white"
+                            className="whitespace-nowrap px-4 py-3 font-medium text-[var(--tbx-ink)]"
                           >
                             {formatDateTime(show.startAt, locale, clockMode)}
                           </th>
-                          <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                          <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                             {formatCount(show.ticketsIssued, locale)}
                           </td>
-                          <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                          <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                             {formatCount(show.ticketsRevoked, locale)}
                           </td>
-                          <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                          <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                             {formatCount(show.checkedIn, locale)}
                           </td>
-                          <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                          <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                             {formatCount(show.paidOrders, locale)}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-white">
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-[var(--tbx-ink)]">
                             {formatOverviewMoney(show.netRevenueMinor, currency, locale)}
                           </td>
                         </tr>
@@ -1056,39 +1054,39 @@ export default function EventOverviewPage() {
                   {data.byShow.map((show) => (
                     <li
                       key={show.showId}
-                      className="rounded-lg border border-[#374151] bg-[#151922] p-3"
+                      className="rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-3"
                     >
-                      <h4 className="text-sm font-bold text-white">
+                      <h4 className="text-sm font-medium text-[var(--tbx-ink)]">
                         {formatDateTime(show.startAt, locale, clockMode)}
                       </h4>
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                         <div>
-                          <dt className="text-[#cbd5e1]">{t.issued}</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                          <dt className="text-[var(--tbx-text-secondary)]">{t.issued}</dt>
+                          <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                             {formatCount(show.ticketsIssued, locale)}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#cbd5e1]">{t.revoked}</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                          <dt className="text-[var(--tbx-text-secondary)]">{t.revoked}</dt>
+                          <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                             {formatCount(show.ticketsRevoked, locale)}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#cbd5e1]">{t.checkIn}</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                          <dt className="text-[var(--tbx-text-secondary)]">{t.checkIn}</dt>
+                          <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                             {formatCount(show.checkedIn, locale)}
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-[#cbd5e1]">{t.orders}</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                          <dt className="text-[var(--tbx-text-secondary)]">{t.orders}</dt>
+                          <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                             {formatCount(show.paidOrders, locale)}
                           </dd>
                         </div>
                         <div className="col-span-2">
-                          <dt className="text-[#cbd5e1]">{t.showRevenue}</dt>
-                          <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                          <dt className="text-[var(--tbx-text-secondary)]">{t.showRevenue}</dt>
+                          <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                             {formatOverviewMoney(show.netRevenueMinor, currency, locale)}
                           </dd>
                         </div>
@@ -1101,20 +1099,20 @@ export default function EventOverviewPage() {
 
             {catalogEvent && (
               <section
-                className="min-w-0 overflow-hidden rounded-xl border border-[#1f2937] bg-[#1c212b]"
+                className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)]"
                 aria-labelledby="overview-ticket-types-title"
               >
-                <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[#1f2937] px-4 py-3 sm:px-5">
+                <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[var(--tbx-border)] px-4 py-3 sm:px-5">
                   <div>
-                    <h3 id="overview-ticket-types-title" className="text-base font-bold text-white">
+                    <h3 id="overview-ticket-types-title" className="text-base font-medium text-[var(--tbx-ink)]">
                       {t.ticketTypes}
                     </h3>
-                    <p className="mt-1 text-xs text-[#cbd5e1]">{t.ticketTypesHint}</p>
+                    <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">{t.ticketTypesHint}</p>
                   </div>
-                  <span className="text-xs text-[#d1d5db]">{ticketTypes.length}</span>
+                  <span className="text-xs text-[var(--tbx-text-secondary)]">{ticketTypes.length}</span>
                 </div>
                 {ticketTypes.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-[#d1d5db]">{t.noTicketTypes}</p>
+                  <p className="px-5 py-8 text-center text-sm text-[var(--tbx-text-secondary)]">{t.noTicketTypes}</p>
                 ) : (
                   <>
                     <div
@@ -1126,26 +1124,26 @@ export default function EventOverviewPage() {
                       <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                         <caption className="sr-only">{t.ticketTypesHint}</caption>
                         <thead>
-                          <tr className="bg-[#111419] text-[#cbd5e1]">
-                            <th scope="col" className="px-4 py-3 font-semibold">
+                          <tr className="bg-[var(--tbx-bg)] text-[var(--tbx-text-secondary)]">
+                            <th scope="col" className="px-4 py-3 font-medium">
                               {t.ticketType}
                             </th>
-                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                            <th scope="col" className="px-3 py-3 text-right font-medium">
                               {t.price}
                             </th>
-                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                            <th scope="col" className="px-3 py-3 text-right font-medium">
                               {t.capacityLabel}
                             </th>
-                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                            <th scope="col" className="px-3 py-3 text-right font-medium">
                               {t.inventorySold}
                             </th>
-                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                            <th scope="col" className="px-3 py-3 text-right font-medium">
                               {t.held}
                             </th>
-                            <th scope="col" className="px-3 py-3 text-right font-semibold">
+                            <th scope="col" className="px-3 py-3 text-right font-medium">
                               {t.available}
                             </th>
-                            <th scope="col" className="px-4 py-3 text-right font-semibold">
+                            <th scope="col" className="px-4 py-3 text-right font-medium">
                               {t.ticketGross}
                             </th>
                           </tr>
@@ -1161,11 +1159,11 @@ export default function EventOverviewPage() {
                             return (
                               <tr
                                 key={`${ticketType.showId}-${ticketType.id}`}
-                                className="border-t border-[#1f2937]"
+                                className="border-t border-[var(--tbx-border)]"
                               >
-                                <th scope="row" className="px-4 py-3 font-medium text-white">
+                                <th scope="row" className="px-4 py-3 font-medium text-[var(--tbx-ink)]">
                                   <span className="block">{ticketType.name}</span>
-                                  <span className="mt-1 block text-[11px] font-normal text-[#cbd5e1]">
+                                  <span className="mt-1 block text-[11px] font-normal text-[var(--tbx-text-secondary)]">
                                     {showDates.has(ticketType.showId)
                                       ? formatDateTime(
                                           showDates.get(ticketType.showId)!,
@@ -1175,22 +1173,22 @@ export default function EventOverviewPage() {
                                       : ''}
                                   </span>
                                 </th>
-                                <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                                   {formatTicketPrice(ticketType.price, currency, locale)}
                                 </td>
-                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                                   {formatCount(ticketType.capacity, locale)}
                                 </td>
-                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                                   {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0, locale) : '—'}
                                 </td>
-                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                                   {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0, locale) : '—'}
                                 </td>
-                                <td className="px-3 py-3 text-right tabular-nums text-[#e5e7eb]">
+                                <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
                                   {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0, locale) : '—'}
                                 </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-white">
+                                <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {total
                                     ? formatOverviewMoney(total.revenueMinor, currency, locale)
                                     : '—'}
@@ -1211,10 +1209,10 @@ export default function EventOverviewPage() {
                         return (
                           <li
                             key={`${ticketType.showId}-${ticketType.id}`}
-                            className="rounded-lg border border-[#374151] bg-[#151922] p-3"
+                            className="rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-3"
                           >
-                            <h4 className="text-sm font-bold text-white">{ticketType.name}</h4>
-                            <p className="mt-1 text-xs text-[#cbd5e1]">
+                            <h4 className="text-sm font-medium text-[var(--tbx-ink)]">{ticketType.name}</h4>
+                            <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">
                               {showDates.has(ticketType.showId)
                                 ? formatDateTime(
                                     showDates.get(ticketType.showId)!,
@@ -1228,38 +1226,38 @@ export default function EventOverviewPage() {
                             )}
                             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                               <div>
-                                <dt className="text-[#cbd5e1]">{t.price}</dt>
-                                <dd className="mt-0.5 font-semibold text-white">
+                                <dt className="text-[var(--tbx-text-secondary)]">{t.price}</dt>
+                                <dd className="mt-0.5 font-medium text-[var(--tbx-ink)]">
                                   {formatTicketPrice(ticketType.price, currency, locale)}
                                 </dd>
                               </div>
                               <div>
-                                <dt className="text-[#cbd5e1]">{t.inventorySold}</dt>
-                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                <dt className="text-[var(--tbx-text-secondary)]">{t.inventorySold}</dt>
+                                <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0, locale) : '—'}
                                 </dd>
                               </div>
                               <div>
-                                <dt className="text-[#cbd5e1]">{t.held}</dt>
-                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                <dt className="text-[var(--tbx-text-secondary)]">{t.held}</dt>
+                                <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0, locale) : '—'}
                                 </dd>
                               </div>
                               <div>
-                                <dt className="text-[#cbd5e1]">{t.available}</dt>
-                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                <dt className="text-[var(--tbx-text-secondary)]">{t.available}</dt>
+                                <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0, locale) : '—'}
                                 </dd>
                               </div>
                               <div>
-                                <dt className="text-[#cbd5e1]">{t.capacityLabel}</dt>
-                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                <dt className="text-[var(--tbx-text-secondary)]">{t.capacityLabel}</dt>
+                                <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {formatCount(ticketType.capacity, locale)}
                                 </dd>
                               </div>
                               <div className="col-span-2">
-                                <dt className="text-[#cbd5e1]">{t.ticketGross}</dt>
-                                <dd className="mt-0.5 font-semibold tabular-nums text-white">
+                                <dt className="text-[var(--tbx-text-secondary)]">{t.ticketGross}</dt>
+                                <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {total
                                     ? formatOverviewMoney(total.revenueMinor, currency, locale)
                                     : '—'}
@@ -1275,19 +1273,19 @@ export default function EventOverviewPage() {
               </section>
             )}
 
-            <p className="text-xs leading-relaxed text-[#cbd5e1]">{t.definitions}</p>
+            <p className="text-xs leading-relaxed text-[var(--tbx-text-secondary)]">{t.definitions}</p>
           </div>
         )}
       </WorkspaceState>
       {data && loading && (
-        <p className="mt-3 text-xs text-[#cbd5e1]" role="status">
+        <p className="mt-3 text-xs text-[var(--tbx-text-secondary)]" role="status">
           {t.refreshing}
         </p>
       )}
       {data && error && (
         <p className="mt-3 text-xs text-amber-200" role="alert">
           {error}{' '}
-          <button type="button" onClick={() => void load()} className="font-bold underline">
+          <button type="button" onClick={() => void load()} className="font-medium underline">
             {t.retry}
           </button>
         </p>
