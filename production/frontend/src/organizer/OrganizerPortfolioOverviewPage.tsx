@@ -289,7 +289,7 @@ function TicketDrawer({ ticket, timeZone, onClose }: { ticket: OrganizerPortfoli
           </p>
         </div>
         <footer className="space-y-2.5 border-t border-[var(--tbx-border)] p-5">
-          <Link to={`/my-events/${encodeURIComponent(ticket.eventId)}/attendees`} className="flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--tbx-accent)] text-sm font-semibold text-[var(--tbx-on-accent)] hover:brightness-110">
+          <Link to={`/my-events/${encodeURIComponent(ticket.eventId)}/attendees?q=${encodeURIComponent(ticket.ticketId)}`} className="flex h-10 w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--tbx-accent)] text-sm font-semibold text-[var(--tbx-on-accent)] hover:brightness-110">
             Mở trong sự kiện · Khách tham dự
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>

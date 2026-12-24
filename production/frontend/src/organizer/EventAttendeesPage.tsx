@@ -1,11 +1,11 @@
 import { DEFAULT_EVENT_TIME_ZONE, formatInEventZone, zoneLabel } from '../shared/eventTime';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
 import type { OrganizerAttendee, OrganizerAttendeePage } from '../shared/organizerApi';
-import { CheckCircle2 } from 'lucide-react';
-import { OcButton, PrefixSelect, StateBlock, StatusBadge } from './ui';
+import { CheckCircle2, X } from 'lucide-react';
+import { OcButton, PrefixSelect, SearchField, StateBlock, StatusBadge } from './ui';
 
 // ============================================================
 // Thành viên = NGƯỜI THAM DỰ của sự kiện (vé đã phát hành), KHÔNG phải thành viên
@@ -40,6 +40,11 @@ export default function EventAttendeesPage() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<string>('');
   const [showId, setShowId] = useState<string>('');
+  // `?q=` giữ trong URL để Tra cứu vé ở tầng tổ chức mở thẳng tới đúng vé.
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q')?.trim() ?? '';
+  const [search, setSearch] = useState(q);
+  useEffect(() => { setSearch(q); setPage(1); }, [q]);
   const [data, setData] = useState<OrganizerAttendeePage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +65,7 @@ export default function EventAttendeesPage() {
         pageSize: PAGE_SIZE,
         showId: showId || undefined,
         status: (status || undefined) as 'issued' | 'revoked' | undefined,
+        q: q || undefined,
       });
       if (requestId === latestRequest.current) setData(next);
     } catch (err) {
@@ -69,12 +75,20 @@ export default function EventAttendeesPage() {
     } finally {
       if (requestId === latestRequest.current) setLoading(false);
     }
-  }, [eventId, page, showId, status]);
+  }, [eventId, page, q, showId, status]);
 
   useEffect(() => { void load(); }, [load]);
 
   // Đổi bộ lọc luôn quay về trang 1 — trang 5 của bộ lọc cũ không có ý nghĩa với bộ lọc mới.
   const changeFilter = (apply: () => void) => { apply(); setPage(1); };
+  const setQuery = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    setParams(next, { replace: true });
+  };
+  const queryLabel = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(q) ? q.slice(0, 8).toUpperCase() : q;
+  const filtered = Boolean(status || showId || q);
   const showStarts = new Map((data?.shows ?? []).map((show) => [show.showId, show.startAt]));
   // Giờ hiển thị theo múi giờ của sự kiện, không theo máy người xem.
   const zone = data?.event.timeZone ?? DEFAULT_EVENT_TIME_ZONE;
@@ -120,7 +134,22 @@ export default function EventAttendeesPage() {
             </button>
           ))}
         </div>
+        <form
+          role="search"
+          className="w-full sm:ml-auto sm:w-72"
+          onSubmit={(formEvent: FormEvent) => { formEvent.preventDefault(); setQuery(search.trim()); }}
+        >
+          <SearchField label="Tìm mã vé đầy đủ hoặc ghế" placeholder="Mã vé đầy đủ hoặc ghế" value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} />
+        </form>
       </div>
+      {q && (
+        <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface)] py-1 pl-3 pr-1 text-[13px] text-[var(--tbx-text-secondary)]">
+          Đang lọc theo <span className="oc-mono font-medium text-[var(--tbx-ink)]">{queryLabel}</span>
+          <button type="button" onClick={() => setQuery('')} aria-label="Bỏ lọc theo vé" className="grid h-6 w-6 place-items-center rounded-md hover:bg-[var(--tbx-surface-elevated)]">
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </p>
+      )}
 
       <div className="mt-5">
         {/* "Trang rỗng" và "không có vé" là hai chuyện khác nhau: người dùng có thể đang ở
@@ -130,8 +159,8 @@ export default function EventAttendeesPage() {
           loading={loading && !data}
           error={data ? null : error}
           isEmpty={!data || data.attendees.totalCount === 0}
-          emptyTitle={status || showId ? 'Không có vé khớp với bộ lọc này.' : 'Chưa có vé nào được phát hành cho sự kiện này.'}
-          emptyHint={status || showId ? 'Thử chọn trạng thái hoặc suất diễn khác.' : 'Vé chỉ xuất hiện sau khi hệ thống xác nhận thanh toán — giữ chỗ và đơn chờ trả tiền không tính là vé.'}
+          emptyTitle={filtered ? 'Không có vé khớp với bộ lọc này.' : 'Chưa có vé nào được phát hành cho sự kiện này.'}
+          emptyHint={filtered ? 'Thử mã vé, trạng thái hoặc suất diễn khác.' : 'Vé chỉ xuất hiện sau khi hệ thống xác nhận thanh toán — giữ chỗ và đơn chờ trả tiền không tính là vé.'}
           onRetry={load}
         >
           {data && data.attendees.items.length > 0 ? (

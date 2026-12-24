@@ -64,6 +64,21 @@ public sealed class OrganizerEventReportsScopeTests
     }
 
     [Fact]
+    public async Task GetAttendees_SearchLongerThan100Characters_ReturnsBadRequest()
+    {
+        var controller = new OrganizerEventReportsController(
+            eventQueries: null!, tickets: null!, orders: null!, refunds: null!, checkIns: null!,
+            new ScopeTestCurrentUser(Guid.NewGuid()), new ScopeTestPermissionEvaluator(), new InMemoryAuditLogService())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+
+        var result = await controller.GetAttendees(Guid.NewGuid(), q: new string('a', 101), ct: CancellationToken.None);
+
+        Assert.IsType<BadRequestResult>(result.Result);
+    }
+
+    [Fact]
     public async Task Analytics_EnforcesEventScopeAndRecentOrderContractOmitsTechnicalId()
     {
         var organizationA = Guid.NewGuid();

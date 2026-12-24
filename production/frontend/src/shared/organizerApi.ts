@@ -255,6 +255,8 @@ export interface OrganizerAttendeesQuery {
   showId?: string;
   /** `issued` | `revoked`; bỏ trống = tất cả. */
   status?: 'issued' | 'revoked';
+  /** Mã vé đầy đủ hoặc ghế (không tìm theo email). */
+  q?: string;
   signal?: AbortSignal;
 }
 
@@ -449,10 +451,10 @@ export const organizerApi = {
    */
   getEventAttendees(
     eventId: string,
-    { page, pageSize, showId, status, signal }: OrganizerAttendeesQuery = {},
+    { page, pageSize, showId, status, q, signal }: OrganizerAttendeesQuery = {},
   ): Promise<OrganizerAttendeePage> {
     return scoped<OrganizerAttendeePage>(
-      `${BASE}/${encodeURIComponent(eventId)}/attendees${queryString({ page, pageSize, showId, status })}`,
+      `${BASE}/${encodeURIComponent(eventId)}/attendees${queryString({ page, pageSize, showId, status, q })}`,
       signal,
     );
   },
