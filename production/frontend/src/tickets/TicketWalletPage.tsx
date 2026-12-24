@@ -203,7 +203,6 @@ export function TicketWalletPage() {
   return (
     <main className="ticket-wallet">
       <header className="ticket-wallet-heading">
-        <p className="ticket-wallet-eyebrow">{messages.tickets.eyebrow}</p>
         <h1>{messages.tickets.title}</h1>
         <p>{messages.tickets.description}</p>
       </header>

@@ -364,7 +364,6 @@ export function AccountSecurityPage() {
   return (
     <main className="account-settings-page" aria-labelledby="account-security-title">
       <header className="account-page-heading">
-        <span className="account-eyebrow">{copy.eyebrow}</span>
         <h1 id="account-security-title">{copy.title}</h1>
         <p>{copy.description}</p>
       </header>

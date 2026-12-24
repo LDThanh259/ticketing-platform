@@ -123,7 +123,6 @@ export function AccountProfilePage({ embedded = false }: { embedded?: boolean } 
       aria-labelledby="account-profile-title"
     >
       <header className="account-page-heading">
-        <span className="account-eyebrow">{copy.eyebrow}</span>
         <h1 id="account-profile-title">{embedded ? 'Hồ sơ quản trị' : copy.title}</h1>
         <p>{embedded ? 'Thông tin của tài khoản đang đăng nhập.' : copy.description}</p>
       </header>

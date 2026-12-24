@@ -154,7 +154,7 @@ export function App() {
             <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
             {/* Buyer account pages require a session, not an organizer/admin role. */}
             <Route element={<ProtectedRoute />}>
-              <Route path="/account" element={<AccountLanguageProvider><Outlet /></AccountLanguageProvider>}>
+              <Route path="/account" element={<AccountLanguageProvider fixedLocale="vi"><Outlet /></AccountLanguageProvider>}>
                 <Route element={<AccountSettingsLayout />}>
                   <Route index element={<Navigate to="profile" replace />} />
                   <Route path="profile" element={<AccountProfilePage />} />

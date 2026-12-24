@@ -9,23 +9,20 @@
   margin-bottom: 24px;
 }
 
-.ticket-wallet-eyebrow,
 .ticket-wallet-detail-heading > p,
 .ticket-wallet-qr-heading > div > p {
   margin: 0;
-  color: var(--tbx-accent);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .12em;
+  color: var(--tbx-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .ticket-wallet-heading h1 {
-  margin: 7px 0 5px;
+  margin: 0 0 8px;
   color: var(--tbx-ink);
-  font-size: clamp(28px, 3vw, 34px);
-  font-weight: 750;
-  letter-spacing: -.035em;
-  line-height: 1.15;
+  font-size: clamp(28px, 3vw, 32px);
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .ticket-wallet-heading > p:last-child {
@@ -143,7 +140,7 @@
   margin: 0;
   color: var(--tbx-ink);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -282,7 +279,7 @@
 .ticket-wallet-row-title strong {
   color: var(--tbx-ink);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .ticket-wallet-row-seat {
@@ -433,7 +430,7 @@
   color: var(--tbx-on-accent);
   font: inherit;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
 }
@@ -612,7 +609,7 @@
   margin: 16px 0;
   color: var(--tbx-ink);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.5;
 }
 

@@ -5,7 +5,7 @@ const accountMessages = {
   vi: {
     common: {
       account: 'Cài đặt tài khoản', profile: 'Hồ sơ', security: 'Bảo mật', devices: 'Thiết bị đăng nhập',
-      tickets: 'Vé của tôi', comingSoon: 'Sắp ra mắt', cancel: 'Hủy', close: 'Đóng', back: 'Quay lại',
+      tickets: 'Vé của tôi', comingSoon: 'Sắp có', purchases: 'Mua vé', pending: 'Đơn đang chờ', accountGroup: 'Tài khoản', cancel: 'Hủy', close: 'Đóng', back: 'Quay lại',
       save: 'Lưu thay đổi', saving: 'Đang lưu…', loading: 'Đang tải…', retry: 'Thử lại',
       copy: 'Sao chép', copied: 'Đã sao chép', download: 'Tải .txt', confirm: 'Xác nhận',
       unsaved: 'Bạn có thay đổi chưa lưu. Rời khỏi trang này?',
@@ -109,7 +109,7 @@ const accountMessages = {
   en: {
     common: {
       account: 'Account settings', profile: 'Profile', security: 'Security', devices: 'Login devices',
-      tickets: 'My tickets', comingSoon: 'Coming soon', cancel: 'Cancel', close: 'Close', back: 'Back',
+      tickets: 'My tickets', comingSoon: 'Coming soon', purchases: 'Purchases', pending: 'Pending orders', accountGroup: 'Account', cancel: 'Cancel', close: 'Close', back: 'Back',
       save: 'Save changes', saving: 'Saving…', loading: 'Loading…', retry: 'Try again',
       copy: 'Copy', copied: 'Copied', download: 'Download .txt', confirm: 'Confirm',
       unsaved: 'You have unsaved changes. Leave this page?',

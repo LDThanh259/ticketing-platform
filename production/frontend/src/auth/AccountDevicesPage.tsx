@@ -7,7 +7,6 @@ export function AccountDevicesPage() {
   return (
     <main className="account-settings-page" aria-labelledby="account-devices-title">
       <header className="account-page-heading">
-        <span className="account-eyebrow">{messages.common.account}</span>
         <h1 id="account-devices-title">{copy.title}</h1>
         <p>{copy.description}</p>
       </header>
