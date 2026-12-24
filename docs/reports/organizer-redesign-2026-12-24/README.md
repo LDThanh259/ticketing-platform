@@ -100,6 +100,19 @@ Bản thiết kế được rà lại bằng skill **unslop**. Skill do Damir So
 - Tên sự kiện viết hoa (ví dụ "ĐUA XE GO-KART CITY PARK") là dữ liệu thật của ban tổ chức, nên giữ nguyên.
 - Pencil chưa hiển thị gạch chân link; khi code, link cần có gạch chân hoặc focus ring rõ, đủ tương phản 3:1.
 
+### 3b. Rà bố cục sau unslop (24/12/2026)
+
+| Phần | Vấn đề | Đã sửa |
+|---|---|---|
+| Điều hướng | Màn Đơn hàng và Thành viên sáng hai mục menu cùng lúc | Chỉ một mục đang chọn, cùng kiểu bậc bề mặt + hairline |
+| Thẻ số liệu | Thẻ "Vé đã bán" cao hơn các thẻ khác, ghi chú tràn mép | Ghi chú xuống dòng trong thẻ, rút gọn nội dung, các thẻ cùng hàng cao bằng nhau (bội số 4) |
+| Bảng | Cột số canh trái, tiêu đề lệch với giá trị | Cột vé, tiền, giữ chỗ, còn lại, lượt quét canh phải cả tiêu đề lẫn giá trị; cột chữ đứng sau có thêm 24px đệm |
+| Tìm kiếm | Gợi ý dài làm ô tìm ở màn Đơn hàng xuống dòng | Gợi ý ngắn: "Tìm kiếm", "Mã đơn hoặc email", "Tên sự kiện hoặc địa điểm" |
+| Nút chính | Hai đến ba nút xanh trên một màn | "Tạo sự kiện" chỉ là nút chính ở danh sách Sự kiện; trong workspace, "Chỉnh sửa" là nút chính ở tab Tổng quan, "Thêm cổng" ở tab Check-in |
+| Ghi chú thiết kế | "Dữ liệu cổng là minh họa" nằm trong giao diện | Chuyển sang nhãn ngoài khung |
+| Tổng quan | Biểu đồ trống có chữ đè lên lưới; nút "Sao chép liên kết" xuất hiện hai lần; hai trạng thái trống; checklist bị bóp chữ | Biểu đồ trống chỉ còn đường 0 và trục; bỏ nút trùng; khối "Đơn gần đây" chỉ hiện khi đã có đơn; mỗi dòng checklist bấm được cả dòng, có chevron ở cuối |
+| Nội dung mẫu | Khoảng trống chết dưới bảng Sự kiện; phân trang hiện khi chỉ có một trang; tiêu đề ngăn chi tiết bị ngắt giữa chừng | Khung cao vừa nội dung; ẩn nút trang khi chỉ có một trang; tên sự kiện và suất (mono, kèm GMT+7) tách thành hai dòng |
+
 ## 4. Chi tiết thay đổi theo màn
 
 ### A · Sự kiện (danh sách): `/my-events`
