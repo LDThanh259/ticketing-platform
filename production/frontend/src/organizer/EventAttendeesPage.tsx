@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
 import type { OrganizerAttendee, OrganizerAttendeePage } from '../shared/organizerApi';
+import { CheckCircle2 } from 'lucide-react';
+import { OcButton, PrefixSelect, StateBlock, StatusBadge } from './ui';
 
 // ============================================================
 // Thành viên = NGƯỜI THAM DỰ của sự kiện (vé đã phát hành), KHÔNG phải thành viên
@@ -14,7 +16,7 @@ import type { OrganizerAttendee, OrganizerAttendeePage } from '../shared/organiz
 const PAGE_SIZE = 20;
 
 const STATUS_FILTERS = [
-  { key: '', label: 'Tất cả vé' },
+  { key: '', label: 'Tất cả' },
   { key: 'issued', label: 'Còn hiệu lực' },
   { key: 'revoked', label: 'Đã thu hồi' },
 ] as const;
@@ -85,6 +87,7 @@ export default function EventAttendeesPage() {
 
   // Đổi bộ lọc luôn quay về trang 1 — trang 5 của bộ lọc cũ không có ý nghĩa với bộ lọc mới.
   const changeFilter = (apply: () => void) => { apply(); setPage(1); };
+  const showStarts = new Map((data?.shows ?? []).map((show) => [show.showId, show.startAt]));
 
   return (
     <EventWorkspace
@@ -95,43 +98,37 @@ export default function EventAttendeesPage() {
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Lọc theo trạng thái vé" className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        {data && data.shows.length > 1 && (
+          <PrefixSelect
+            prefix="Suất diễn"
+            aria-label="Lọc theo suất diễn"
+            value={showId}
+            onChange={(event) => changeFilter(() => setShowId(event.target.value))}
+          >
+            <option value="">Tất cả suất</option>
+            {data.shows.map((show) => (
+              <option key={show.showId} value={show.showId}>{formatDateTime(show.startAt)} UTC</option>
+            ))}
+          </PrefixSelect>
+        )}
+        <div role="group" aria-label="Lọc theo trạng thái vé" className="inline-flex gap-0.5 rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface-muted)] p-[3px]">
           {STATUS_FILTERS.map((filter) => (
             <button
               key={filter.key || 'all'}
               type="button"
               aria-pressed={status === filter.key}
               onClick={() => changeFilter(() => setStatus(filter.key))}
-              className={`rounded-lg px-3 py-2 text-xs font-bold transition ${
+              className={`h-[30px] rounded-[7px] px-3 text-[13px] transition-colors ${
                 status === filter.key
-                  ? 'border border-[#22c55e]/40 bg-[#22c55e]/10 text-[#4ade80]'
-                  : 'border border-[#1f2937] bg-[#1c212b] text-[#cbd5e1] hover:bg-[#2d323f] hover:text-white'
+                  ? 'bg-[var(--tbx-surface-elevated)] text-[var(--tbx-ink)]'
+                  : 'text-[var(--tbx-text-secondary)] hover:text-[var(--tbx-ink)]'
               }`}
             >
               {filter.label}
             </button>
           ))}
         </div>
-
-        {data && data.shows.length > 1 && (
-          <div>
-            <label htmlFor="attendee-show" className="sr-only">Lọc theo suất diễn</label>
-            <select
-              id="attendee-show"
-              value={showId}
-              onChange={(event) => changeFilter(() => setShowId(event.target.value))}
-              className="h-9 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2 text-xs font-semibold text-white"
-            >
-              <option value="">Tất cả suất diễn</option>
-              {data.shows.map((show) => (
-                <option key={show.showId} value={show.showId}>
-                  {formatDateTime(show.startAt)} UTC
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
       </div>
 
       <div className="mt-5">
@@ -147,50 +144,37 @@ export default function EventAttendeesPage() {
           onRetry={load}
         >
           {data && data.attendees.items.length > 0 ? (
-            <div className="overflow-x-auto rounded-xl border border-[#1f2937]" role="region" aria-label="Bảng vé người tham dự; cuộn ngang để xem toàn bộ cột" tabIndex={0}>
-              <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+            <div className="oc-panel overflow-x-auto" role="region" aria-label="Bảng vé người tham dự; cuộn ngang để xem toàn bộ cột" tabIndex={0}>
+              <table className="oc-table min-w-[860px]" aria-busy={loading}>
                 <caption className="sr-only">Danh sách vé đã phát hành của sự kiện</caption>
                 <thead>
-                  <tr className="bg-[#1c212b] text-[#cbd5e1]">
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Người tham dự</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Mã vé</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Ghế</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Phát hành (UTC)</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái</th>
-                    <th scope="col" className="px-3 py-2.5 font-semibold">Check-in</th>
+                  <tr>
+                    <th scope="col">Mã vé</th>
+                    <th scope="col">Người tham dự</th>
+                    <th scope="col">Suất</th>
+                    <th scope="col">Ghế</th>
+                    <th scope="col">Phát hành (UTC)</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Check-in</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.attendees.items.map((attendee) => (
-                    <tr key={attendee.ticketId} className="border-t border-[#1f2937]">
-                      <th scope="row" className="px-3 py-2.5 font-medium text-white">
-                        {attendeeLabel(attendee)}
-                      </th>
-                      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[#cbd5e1]">
-                        <span title={attendee.ticketId}>{attendee.ticketId.slice(0, 8).toUpperCase()}</span>
-                      </td>
-                      <td className={`px-3 py-2.5 ${attendee.seatLabel?.trim() ? 'text-[#d1d5db]' : 'text-[#9ca3af]'}`}>
-                        {attendee.seatLabel?.trim() || <span title="Vé không chọn ghế">—</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-[#cbd5e1]">{formatDateTime(attendee.issuedAt)}</td>
-                      <td className="px-3 py-2.5">
-                        {attendee.status === 0 ? (
-                          <span className="rounded-full bg-[#22c55e]/10 px-2 py-0.5 font-bold text-[#22c55e]">
-                            Còn hiệu lực
-                          </span>
-                        ) : (
-                          <span
-                            title={attendee.revokeReason ?? undefined}
-                            className="rounded-full bg-red-500/10 px-2 py-0.5 font-bold text-red-400"
-                          >
-                            Đã thu hồi
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span className={`rounded-full px-2 py-0.5 font-semibold ${attendee.checkedIn ? 'bg-[#22c55e]/10 text-[#4ade80]' : 'bg-[#2d323f] text-[#cbd5e1]'}`}>
-                          {attendee.checkedIn ? 'Đã vào cổng' : 'Chưa'}
+                    <tr key={attendee.ticketId}>
+                      <td className="oc-mono whitespace-nowrap text-xs"><span title={attendee.ticketId}>{attendee.ticketId.slice(0, 8).toUpperCase()}</span></td>
+                      <th scope="row" className="font-normal text-[var(--tbx-ink)]">{attendeeLabel(attendee)}</th>
+                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-text-secondary)]">{formatDateTime(showStarts.get(attendee.showId))}</td>
+                      <td className="oc-mono text-xs">{attendee.seatLabel?.trim() || <span title="Vé không chọn ghế" className="text-[var(--tbx-muted)]">—</span>}</td>
+                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDateTime(attendee.issuedAt)}</td>
+                      <td>
+                        <span title={attendee.status === 0 ? undefined : attendee.revokeReason ?? undefined}>
+                          <StatusBadge tone={attendee.status === 0 ? 'success' : 'neutral'}>{attendee.status === 0 ? 'Còn hiệu lực' : 'Đã thu hồi'}</StatusBadge>
                         </span>
+                      </td>
+                      <td>
+                        {attendee.checkedIn
+                          ? <span className="inline-flex items-center gap-1.5 text-[var(--tbx-ink)]"><CheckCircle2 className="h-3.5 w-3.5 text-[var(--tbx-accent)]" aria-hidden="true" />Đã vào cổng</span>
+                          : <span className="text-[var(--tbx-muted)]">Chưa</span>}
                       </td>
                     </tr>
                   ))}
@@ -199,30 +183,19 @@ export default function EventAttendeesPage() {
             </div>
           ) : (
             // Còn vé nhưng trang này trống — nghĩa là đang ở trang vượt quá trang cuối.
-            // Nói đúng nguyên nhân và đưa người dùng về trang hợp lệ, thay vì báo
-            // "chưa có vé nào" (đã bịa) hoặc để trắng trơn.
-            <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-4 py-8 text-center">
-              <p className="text-xs text-[#9ca3af]">
-                Trang {data?.attendees.pageNumber} không có dòng nào, nhưng sự kiện còn{' '}
-                <strong className="text-white">{data?.attendees.totalCount.toLocaleString('vi-VN')}</strong>{' '}
-                vé.
-              </p>
-              <button
-                type="button"
-                onClick={() => setPage(1)}
-                className="mt-3 rounded-lg bg-[#22c55e] px-3.5 py-2 text-xs font-bold text-black transition hover:bg-[#16a34a]"
-              >
-                Về trang đầu
-              </button>
-            </div>
+            <StateBlock
+              kind="empty"
+              title={`Trang ${data?.attendees.pageNumber ?? ''} không có dòng nào, nhưng sự kiện còn ${data?.attendees.totalCount.toLocaleString('vi-VN') ?? 0} vé.`}
+              action={<OcButton size="sm" onClick={() => setPage(1)}>Về trang đầu</OcButton>}
+            />
           )}
         </WorkspaceState>
 
-        {data && loading && <p className="mt-3 text-xs text-[#9ca3af]" role="status">Đang cập nhật dữ liệu…</p>}
+        {data && loading && <p className="mt-3 text-xs text-[var(--tbx-muted)]" role="status">Đang cập nhật dữ liệu…</p>}
         {data && error && (
-          <p className="mt-3 text-xs text-amber-400" role="alert">
+          <p className="mt-3 text-xs text-[var(--tbx-warning)]" role="alert">
             {error}{' '}
-            <button type="button" onClick={() => void load()} className="font-bold underline">Thử lại</button>
+            <button type="button" onClick={() => void load()} className="underline">Thử lại</button>
           </p>
         )}
 
@@ -232,6 +205,7 @@ export default function EventAttendeesPage() {
             totalPages={data.attendees.totalPages}
             totalCount={data.attendees.totalCount}
             unit="vé đã phát hành"
+            pageSize={PAGE_SIZE}
             onChange={setPage}
           />
         )}
