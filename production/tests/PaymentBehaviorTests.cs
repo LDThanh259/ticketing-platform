@@ -292,6 +292,31 @@ public sealed class PaymentEndpointBehaviorTests : IDisposable
         Assert.Single(_outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName));
     }
 
+    [Theory]
+    [InlineData(248, HttpStatusCode.Accepted)]
+    [InlineData(249, HttpStatusCode.BadRequest)]
+    [InlineData(255, HttpStatusCode.BadRequest)]
+    public async Task PayPalWebhook_EventIdLimitIncludesNamespacePrefix(int length, HttpStatusCode expected)
+    {
+        var eventId = new string('W', length);
+        _provider.WebhookResult = VerifiedCapture(eventId, "PP-UNKNOWN");
+        var response = await PostWebhookAsync(WebhookEnvelope(eventId));
+        Assert.Equal(expected, response.StatusCode);
+        var events = _outbox.EventsOfType(PayPalWebhookOutboxConsumer.EventTypeName);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        if (expected == HttpStatusCode.Accepted)
+        {
+            Assert.Single(events);
+            Assert.Equal(255, (await db.ProviderEvents.SingleAsync()).ProviderEventKey.Length);
+        }
+        else
+        {
+            Assert.Empty(events);
+            Assert.Empty(await db.ProviderEvents.ToListAsync());
+        }
+    }
+
     [Fact]
     public async Task PayPalWebhook_UnmatchedDispute_IsPersistedSanitizedAndReturns500()
     {
@@ -2054,6 +2079,8 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
 
     public Exception? CheckoutFailure { get; set; }
     public Exception? CaptureFailure { get; set; } = new TimeoutException("simulated capture timeout");
+    public Action? BeforeCapture { get; set; }
+    public Action? BeforePaymentQuery { get; set; }
     /// <summary>Approval URL trả về cho lần tạo checkout kế tiếp (kịch bản được test đặt).</summary>
     public string CheckoutRedirectUrl { get; set; } = "https://example.invalid/approve";
     /// <summary>Currency provider double nhận được. Test VND đặt false để chặn trước.</summary>
@@ -2079,6 +2106,7 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
         string providerReference, CancellationToken ct)
     {
         CaptureCalls++;
+        BeforeCapture?.Invoke();
         return CaptureFailure is not null
             ? Task.FromException<PaymentProviderCaptureResult>(CaptureFailure)
             : Task.FromResult(CaptureResult);
@@ -2104,6 +2132,7 @@ internal sealed class ScriptedPaymentProvider : IPaymentProvider
     public Task<PaymentProviderQueryResult> QueryPaymentAsync(string providerReference, CancellationToken ct)
     {
         PaymentQueryCalls++;
+        BeforePaymentQuery?.Invoke();
         return PaymentQueryFailure is null
             ? Task.FromResult(PaymentQueryResult)
             : Task.FromException<PaymentProviderQueryResult>(PaymentQueryFailure);

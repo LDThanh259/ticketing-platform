@@ -66,7 +66,8 @@ public sealed record PaymentSettlementResult(
 /// <summary>
 /// Kết quả provider ĐÃ ĐƯỢC XÁC MINH server-server (verified webhook signature, hoặc provider query).
 /// <paramref name="ProviderEventKey"/> là khóa dedup cuối cùng (đã namespace theo provider) cho
-/// webhook; null khi transition được dẫn xuất từ provider query (không có provider event row).
+/// webhook; null khi provider query không cần reserve event. Webhook đã được ingress lưu
+/// truyền khóa qua RecordedProviderEventKey để giữ liên kết audit mà không reserve lần hai.
 /// </summary>
 public sealed record VerifiedPaymentSuccess(
     Guid AttemptId,
@@ -76,7 +77,9 @@ public sealed record VerifiedPaymentSuccess(
     long? AmountMinor,
     string? Currency,
     string Source,
-    string? ProviderEventType = null);
+    string? ProviderEventType = null,
+    // Audit correlation for an event already persisted by ingress; do not reserve it again.
+    string? RecordedProviderEventKey = null);
 
 public interface IPaymentSettlementService
 {
@@ -638,7 +641,8 @@ public sealed partial class PaymentSettlementService(
             exception.ActualAmountMinor = success.AmountMinor;
             exception.ActualCurrency = success.Currency;
             exception.Provider = attempt.Provider;
-            exception.ProviderEventKey = success.ProviderEventKey;
+            exception.ProviderEventKey = success.ProviderEventKey ?? success.RecordedProviderEventKey
+                ?? exception.ProviderEventKey;
             exception.CreatedBy = success.Source;
             exception.Reason = detail.Length <= 1000 ? detail : detail[..1000];
             if (exception.Status != PaymentExceptionStatus.Pending)
@@ -733,7 +737,8 @@ public sealed partial class PaymentSettlementService(
         exception.ActualAmountMinor = success.AmountMinor;
         exception.ActualCurrency = success.Currency;
         exception.Provider = attempt.Provider;
-        exception.ProviderEventKey = success.ProviderEventKey;
+        exception.ProviderEventKey = success.ProviderEventKey ?? success.RecordedProviderEventKey
+            ?? exception.ProviderEventKey;
         exception.CreatedBy = success.Source;
         exception.RefundReason ??= PaymentRefundReason.SystemError;
         attempt.RefundReason ??= PaymentRefundReason.SystemError;

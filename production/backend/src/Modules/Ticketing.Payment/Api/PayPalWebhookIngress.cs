@@ -19,7 +19,7 @@ internal static class PayPalWebhookIngress
         PaymentDbContext db, IOutboxRepository outbox, ICrossModuleUnitOfWork uow,
         PayPalWebhookWorkItem work, CancellationToken ct)
     {
-        var eventKey = $"paypal:{work.ProviderEventKey}";
+        var eventKey = PayPalWebhookWorkItem.ProviderEventKeyPrefix + work.ProviderEventKey;
         var useUnitOfWork = db.Database.IsRelational();
 
         if (useUnitOfWork)

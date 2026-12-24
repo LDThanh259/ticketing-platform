@@ -34,11 +34,15 @@ public sealed class PayPalWebhookOutboxConsumerTests
         Assert.Equal(h.AttemptId, calls[0].AttemptId);
         Assert.Equal($"PP-ORDER-{h.AttemptId:N}", calls[0].ProviderReference);
         Assert.Null(calls[0].ProviderEventKey);   // ingress đã ghi payment_provider_events
+        Assert.Equal("paypal:WH-1", calls[0].RecordedProviderEventKey);
         Assert.Equal("CAP-1", calls[0].ProviderTransactionReference);
         Assert.Equal(AmountMinor, calls[0].AmountMinor);
         Assert.Equal(Currency, calls[0].Currency);
         Assert.Equal("paypal_webhook", calls[0].Source);
         Assert.Equal("PAYMENT.CAPTURE.COMPLETED", calls[0].ProviderEventType);
+        await using var scope = h.Services.CreateAsyncScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<PaymentDbContext>().ProviderEvents.SingleAsync();
+        Assert.Equal(h.AttemptId, saved.PaymentAttemptId);
     }
 
     [Fact]
@@ -50,6 +54,7 @@ public sealed class PayPalWebhookOutboxConsumerTests
             "WH-2", "PAYMENT.CAPTURE.COMPLETED", $"PP-ORDER-{h.AttemptId:N}", "CAP-2",
             PaymentProviderStatus.Succeeded, 999, Currency);
         await Assert.ThrowsAsync<OutboxPermanentException>(() => HandleAsync(h, work));
+        Assert.Equal("paypal:WH-2", Assert.Single(h.Settlement.PaymentCalls).RecordedProviderEventKey);
     }
 
     [Fact]
@@ -120,6 +125,10 @@ public sealed class PayPalWebhookOutboxConsumerTests
         Assert.Single(calls);
         Assert.Equal(h.AttemptId, calls[0].AttemptId);
         Assert.Equal("paypal_approved_webhook_capture", calls[0].Source);
+        Assert.Equal("paypal:WH-6", calls[0].RecordedProviderEventKey);
+        await using var scope = h.Services.CreateAsyncScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<PaymentDbContext>().ProviderEvents.SingleAsync();
+        Assert.Equal(h.AttemptId, saved.PaymentAttemptId);
     }
 
     [Fact]
@@ -152,13 +161,133 @@ public sealed class PayPalWebhookOutboxConsumerTests
         await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(message, CancellationToken.None));
     }
 
-    private static async Task HandleAsync(WorkHarness h, PayPalWebhookWorkItem work)
+    [Theory]
+    [InlineData(200)]
+    [InlineData(201)]
+    [InlineData(248)]
+    public async Task CaptureCompleted_AcceptsEventIdsUpToStorageLimit(int length)
     {
-        var message = CreateMessage(work);
-        using var scope = h.Services.CreateAsyncScope();
+        var h = await BuildHarnessAsync();
+        var work = new PayPalWebhookWorkItem(new string('W', length), "PAYMENT.CAPTURE.COMPLETED",
+            $"PP-ORDER-{h.AttemptId:N}", "CAP-1", PaymentProviderStatus.Succeeded, AmountMinor, Currency);
+        await HandleAsync(h, work);
+        Assert.Single(h.Settlement.PaymentCalls);
+    }
+
+    [Theory]
+    [InlineData(249)]
+    [InlineData(255)]
+    public async Task OversizedEventId_IsRejected(int length)
+    {
+        var h = await BuildHarnessAsync();
+        var work = new PayPalWebhookWorkItem(new string('W', length), "PAYMENT.CAPTURE.COMPLETED",
+            $"PP-ORDER-{h.AttemptId:N}", "CAP-1", PaymentProviderStatus.Succeeded, AmountMinor, Currency);
         var consumer = new PayPalWebhookOutboxConsumer(
-            new StaticScopeFactory(scope), NullLogger<PayPalWebhookOutboxConsumer>.Instance);
-        await consumer.HandleAsync(message, CancellationToken.None);
+            h.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<PayPalWebhookOutboxConsumer>.Instance);
+        await Assert.ThrowsAsync<OutboxPermanentException>(() => consumer.HandleAsync(CreateMessage(work), default));
+        Assert.Empty(h.Settlement.PaymentCalls);
+    }
+
+    [Theory]
+    [InlineData("PAYMENT.CAPTURE.COMPLETED")]
+    [InlineData("PAYMENT.CAPTURE.REVERSED")]
+    public async Task KnownCaptureWithoutOrderReference_IsCorrelated(string eventType)
+    {
+        var h = await BuildHarnessAsync();
+        await using (var scope = h.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            (await db.PaymentAttempts.SingleAsync()).ProviderTransactionReference = "CAP-1";
+            await db.SaveChangesAsync();
+        }
+        var work = new PayPalWebhookWorkItem("WH-CAPTURE-ONLY", eventType, "", "CAP-1",
+            PaymentProviderStatus.Succeeded, AmountMinor, Currency);
+        await HandleAsync(h, work);
+        await using var read = h.Services.CreateAsyncScope();
+        var saved = read.ServiceProvider.GetRequiredService<PaymentDbContext>();
+        Assert.Equal(h.AttemptId, (await saved.ProviderEvents.SingleAsync()).PaymentAttemptId);
+        if (eventType == "PAYMENT.CAPTURE.COMPLETED")
+            Assert.Equal($"PP-ORDER-{h.AttemptId:N}", Assert.Single(h.Settlement.PaymentCalls).ProviderReference);
+        else
+            Assert.Equal(PaymentExceptionTypes.ProviderReversedOrRefundedExternally,
+                (await saved.PaymentExceptions.SingleAsync()).Type);
+    }
+
+    [Fact]
+    public async Task ApprovedOrder_AlreadyPaid_StillAttachesProviderEvent()
+    {
+        var h = await BuildHarnessAsync();
+        await using (var scope = h.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            (await db.PaymentAttempts.SingleAsync()).Status = PaymentStatus.Paid;
+            await db.SaveChangesAsync();
+        }
+        await HandleAsync(h, new PayPalWebhookWorkItem("WH-PAID", "CHECKOUT.ORDER.APPROVED",
+            $"PP-ORDER-{h.AttemptId:N}", null, PaymentProviderStatus.Pending, null, null));
+        Assert.Equal(0, ((ScriptedPaymentProvider)h.Provider).CaptureCalls);
+        await using var read = h.Services.CreateAsyncScope();
+        Assert.Equal(h.AttemptId, (await read.ServiceProvider.GetRequiredService<PaymentDbContext>()
+            .ProviderEvents.SingleAsync()).PaymentAttemptId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApprovedOrder_CancelledDuringProviderCall_DurablyHandsOffWithoutRecapture(bool duringQuery)
+    {
+        var h = await BuildHarnessAsync();
+        var provider = (ScriptedPaymentProvider)h.Provider;
+        using var cancellation = new CancellationTokenSource();
+        if (duringQuery)
+        {
+            provider.CaptureFailure = null;
+            provider.BeforePaymentQuery = cancellation.Cancel;
+            provider.PaymentQueryFailure = new OperationCanceledException(cancellation.Token);
+        }
+        else
+        {
+            provider.BeforeCapture = cancellation.Cancel;
+            provider.CaptureFailure = new OperationCanceledException(cancellation.Token);
+        }
+        var work = new PayPalWebhookWorkItem("WH-CANCELLED", "CHECKOUT.ORDER.APPROVED",
+            $"PP-ORDER-{h.AttemptId:N}", null, PaymentProviderStatus.Pending, null, null);
+        await HandleAsync(h, work, cancellation.Token);
+        Assert.True(cancellation.IsCancellationRequested);
+        await using (var read = h.Services.CreateAsyncScope())
+        {
+            var db = read.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            var attempt = await db.PaymentAttempts.SingleAsync();
+            Assert.Equal(PaymentStatus.UnknownPendingReconciliation, attempt.Status);
+            Assert.NotNull(attempt.NextReconciliationAt);
+            Assert.Equal(h.AttemptId, (await db.ProviderEvents.SingleAsync()).PaymentAttemptId);
+        }
+        await HandleAsync(h, work);
+        Assert.Equal(1, provider.CaptureCalls);
+        Assert.Empty(h.Settlement.PaymentCalls);
+    }
+
+    private static async Task HandleAsync(WorkHarness h, PayPalWebhookWorkItem work, CancellationToken ct = default)
+    {
+        // Reproduce ingress: the provider event exists before its outbox delivery.
+        await using (var scope = h.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PaymentDbContext>();
+            var key = PayPalWebhookWorkItem.ProviderEventKeyPrefix + work.ProviderEventKey;
+            if (!await db.ProviderEvents.AnyAsync(x => x.ProviderEventKey == key))
+            {
+                db.ProviderEvents.Add(new PaymentProviderEvent
+                {
+                    Id = Guid.NewGuid(), ProviderEventKey = key, ProviderReference = work.ProviderReference,
+                    EventType = work.EventType, CreatedAt = DateTime.UtcNow
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+        var message = CreateMessage(work);
+        var consumer = new PayPalWebhookOutboxConsumer(
+            h.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<PayPalWebhookOutboxConsumer>.Instance);
+        await consumer.HandleAsync(message, ct);
     }
 
     private sealed class StaticScopeFactory(IServiceScope scope) : IServiceScopeFactory
