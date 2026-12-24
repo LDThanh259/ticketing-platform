@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CatalogPage from '../catalog/CatalogPage';
@@ -24,7 +24,9 @@ it('reuses loading, safe error/retry, and empty catalog states', async () => {
   let reject!: (error: Error) => void;
   mocks.getPublicEventsPaged.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
   render(<MemoryRouter><CatalogPage /></MemoryRouter>);
-  expect(screen.getByRole('status')).toHaveTextContent('Đang tải sự kiện');
+  const status = screen.getByRole('status');
+  expect(status).toBeEmptyDOMElement();
+  await waitFor(() => expect(status).toHaveTextContent('Đang tải sự kiện'));
   reject(new Error('secret connection string'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu');
   expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
