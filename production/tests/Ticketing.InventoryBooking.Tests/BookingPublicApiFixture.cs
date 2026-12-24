@@ -491,6 +491,7 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                     services.AddScoped<CreateOrderHandler>();
                     services.AddScoped<FeePolicyService>();
                     services.AddScoped<BookingQueries>();
+                    services.AddScoped<PendingCheckoutQueries>();
                 })
                 .Configure(app =>
                 {
