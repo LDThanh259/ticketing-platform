@@ -9,7 +9,8 @@ import { useAuth } from '../shared/auth';
 import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
 import { formatDateTime } from '../admin/catalogLabels';
-import { DataState, Modal, PageHeader, Pagination, StatusBadge, type Tone } from '../admin/ui';
+import { DataState, Modal, PageHeader, Pagination, StatusBadge as AdminStatusBadge, type Tone } from '../admin/ui';
+import { OcButton, PageHeader as OcPageHeader, StatusBadge as OcStatusBadge } from '../organizer/ui';
 import './orders.css';
 import EventWorkspace from '../organizer/EventWorkspace';
 import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from '../organizer/OrganizerLayout';
@@ -103,6 +104,8 @@ export function OrdersPage({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const isAdmin = !eventId && !organizerManagement;
+  // Organizer dùng badge V2 (chấm + nền trung tính); admin giữ badge của không gian quản trị.
+  const StatusBadge = isAdmin ? AdminStatusBadge : OcStatusBadge;
   const [detail, setDetail] = useState<OrderRow | null>(null);
   const [selection, setSelection] = useState<{ row: OrderRow; action: Action } | null>(null);
   const [method, setMethod] = useState('BankTransfer');
@@ -417,24 +420,46 @@ export function OrdersPage({
       className={`operator-orders space-y-5 text-ink${isAdmin ? ' operator-orders--admin' : ''}`}
       aria-label="Đơn hàng & phát hành vé"
     >
-      <PageHeader
-        eyebrow={isAdmin ? 'Tài chính / Đơn hàng và vé' : 'Vận hành'}
-        title="Đơn hàng & phát hành vé"
-        description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
-        actions={
-          <button
-            className="btn btn-secondary"
-            disabled={loading || busy}
-            onClick={() => {
-              setSelection(null);
-              void load();
-            }}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
+      {isAdmin ? (
+        <PageHeader
+          eyebrow={isAdmin ? 'Tài chính / Đơn hàng và vé' : 'Vận hành'}
+          title="Đơn hàng & phát hành vé"
+          description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
+          actions={
+            <button
+              className="btn btn-secondary"
+              disabled={loading || busy}
+              onClick={() => {
+                setSelection(null);
+                void load();
+              }}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              Tải lại
+            </button>
+          }
+        />
+      ) : eventId ? (
+        // Trong workspace của sự kiện đã có tiêu đề trang; chỉ giữ mô tả và nút tải lại.
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-[var(--tbx-muted)]">Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn thiếu vé.</p>
+          <OcButton size="sm" disabled={loading || busy} onClick={() => { setSelection(null); void load(); }}>
+            <RefreshCw size={14} aria-hidden="true" />
             Tải lại
-          </button>
-        }
-      />
+          </OcButton>
+        </div>
+      ) : (
+        <OcPageHeader
+          title="Đơn hàng"
+          description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
+          actions={(
+            <OcButton size="sm" disabled={loading || busy} onClick={() => { setSelection(null); void load(); }}>
+              <RefreshCw size={14} aria-hidden="true" />
+              Tải lại
+            </OcButton>
+          )}
+        />
+      )}
       {!eventId && !organizerManagement && (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline"
@@ -637,9 +662,16 @@ export function OrdersPage({
                       </p>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-2 border-t border-[var(--tbx-border)] p-5" onClickCapture={() => setDetail(null)}>
-                    {renderActions(detail)}
-                  </div>
+                  {eventId ? (
+                    <div className="flex flex-wrap gap-2 border-t border-[var(--tbx-border)] p-5" onClickCapture={() => setDetail(null)}>
+                      {renderActions(detail)}
+                    </div>
+                  ) : (
+                    // Danh sách gộp mọi sự kiện chỉ để xem; thao tác nằm trong workspace của từng sự kiện.
+                    <p className="border-t border-[var(--tbx-border)] px-5 py-4 text-xs text-[var(--tbx-muted)]">
+                      Mở đơn trong trang của sự kiện để xác nhận thanh toán hoặc phát hành vé.
+                    </p>
+                  )}
                 </>
               )}
             </DialogPrimitive.Content>
@@ -734,7 +766,7 @@ export function OrdersPage({
               {!isAdmin && (
                 <div className="oc-panel hidden overflow-x-auto md:block" role="region" aria-label="Danh sách đơn hàng" tabIndex={0}>
                   <table className="oc-table">
-                    <caption className="t-sr">Danh sách đơn hàng</caption>
+                    <caption className="sr-only">Danh sách đơn hàng</caption>
                     <thead>
                       <tr>
                         <th scope="col">Mã đơn</th>

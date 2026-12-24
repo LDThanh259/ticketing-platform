@@ -61,3 +61,29 @@
 @media (prefers-reduced-motion: reduce) {
   .oc * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* Shared operation screens (orders) reuse admin's .btn/.t-sr markup; admin.css is not loaded
+   inside the organizer shell, so give those classes V2 styling here. */
+.oc .btn {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--tbx-border);
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--tbx-ink);
+  background: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.oc .btn:hover:not(:disabled) { background: var(--tbx-surface-elevated); border-color: var(--tbx-border-strong); }
+.oc .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.oc .btn-primary { background: var(--tbx-accent); border-color: transparent; color: var(--tbx-on-accent); }
+.oc .btn-primary:hover:not(:disabled) { background: var(--tbx-accent); filter: brightness(1.08); }
+.oc .t-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
