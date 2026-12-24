@@ -99,7 +99,7 @@ export default function EventAttendeesPage() {
       eventId={eventId}
       activeTab="attendees"
       title={data?.event.title ?? 'Đang tải sự kiện…'}
-      subtitle="Người đã mua vé của sự kiện — mỗi dòng là một vé đã phát hành."
+      subtitle="Người có vé của sự kiện này, theo suất và trạng thái vé — mỗi dòng là một vé."
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
