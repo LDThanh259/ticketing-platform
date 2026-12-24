@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Armchair, MapPin, Pencil, Plus, Search } from 'lucide-react';
+import { Armchair, Pencil, Plus } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
 import CreateVenueModal from './CreateVenueModal';
 import { catalogApi, type VenueDto } from '../shared/catalogApi';
 import { useAuth } from '../shared/auth';
 import { useToast } from '../components/ui/Toast';
-import { LoadingState } from '../components/ui/LoadingState';
+import { OcButton, PageHeader, SearchField, StateBlock } from './ui';
 
 export default function VenuesPage() {
   const navigate = useNavigate();
@@ -82,116 +82,80 @@ export default function VenuesPage() {
   return (
     <OrganizerLayout
       activeItem="venues"
-      title={<span className="text-sm font-bold text-white">Quản lý địa điểm</span>}
-      headerActions={
-        canCreateVenue ? (
-          <button
-            type="button"
-            onClick={() => setCreateModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
-          >
-            <Plus className="h-4 w-4" /> Tạo địa điểm
-          </button>
-        ) : undefined
-      }
+      title={<span className="font-medium text-[var(--tbx-ink)]">Địa điểm</span>}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-white">Danh sách địa điểm</h1>
-            <p className="mt-1 text-xs text-[#9ca3af]">
-              Quản lý các địa điểm tổ chức sự kiện và sơ đồ mẫu dùng chung của tổ chức.
-            </p>
-          </div>
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6b7280]" />
-            <input
-              type="text"
+      <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
+        <PageHeader
+          title="Địa điểm"
+          description="Địa điểm dùng lại khi tạo sự kiện, kèm sơ đồ ghế mẫu"
+          actions={canCreateVenue && (
+            <OcButton variant="primary" onClick={() => setCreateModalOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />Tạo địa điểm
+            </OcButton>
+          )}
+        />
+
+        <section className="oc-panel overflow-hidden" aria-label="Danh sách địa điểm">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <SearchField
+              label="Tìm địa điểm"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm theo tên hoặc địa chỉ..."
-              className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] py-2 pl-9 pr-3 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e]"
+              className="w-full sm:w-96"
             />
+            {!loading && !loadError && <span className="oc-mono text-xs text-[var(--tbx-muted)]">{filteredVenues.length.toLocaleString('vi-VN')} địa điểm</span>}
           </div>
-        </div>
 
-        {loading ? (
-          <div className="py-20">
-            <LoadingState label="Đang tải danh sách địa điểm..." />
-          </div>
-        ) : loadError ? (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center">
-            <p className="text-sm font-semibold text-red-200">{loadError}</p>
-            <button
-              type="button"
-              onClick={fetchVenues}
-              className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-red-500"
-            >
-              Thử lại
-            </button>
-          </div>
-        ) : filteredVenues.length === 0 ? (
-          <div className="rounded-xl border border-[#1f2937] bg-[#111419] px-6 py-16 text-center">
-            <MapPin className="mx-auto h-12 w-12 text-[#4b5563]" />
-            <p className="mt-3 text-base font-bold text-white">
-              {searchQuery ? 'Không tìm thấy địa điểm phù hợp' : 'Chưa có địa điểm nào'}
-            </p>
-            <p className="mt-1 text-xs text-[#9ca3af]">
-              {searchQuery
-                ? 'Thử tìm kiếm với từ khóa khác.'
-                : 'Tạo địa điểm để tái sử dụng và quản lý sơ đồ chỗ ngồi cho các sự kiện.'}
-            </p>
-            {!searchQuery && canCreateVenue && (
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(true)}
-                className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
-              >
-                <Plus className="h-4 w-4" /> Tạo địa điểm đầu tiên
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredVenues.map((venue) => (
-              <div
-                key={venue.id}
-                className="flex flex-col justify-between rounded-xl border border-[#1f2937] bg-[#111419] p-5 transition hover:border-[#374151]"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-sm font-bold text-white leading-snug">{venue.name}</h2>
-                    <MapPin className="h-4 w-4 shrink-0 text-[#22c55e]" />
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[#9ca3af]">
-                    {formatAddress(venue)}
-                  </p>
-                </div>
-
-                <div className="mt-5 flex items-center justify-end gap-2 border-t border-[#1f2937] pt-4">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/my-events/venues/${venue.id}/map`)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#1f2937] bg-[#14181f] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#22c55e] hover:text-[#22c55e]"
-                    title="Mở sơ đồ mẫu của địa điểm"
-                  >
-                    <Armchair className="h-3.5 w-3.5" /> Sơ đồ mẫu
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/my-events/venues/${venue.id}`)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#1f2937] bg-[#14181f] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#22c55e] hover:text-[#22c55e]"
-                    title="Xem và chỉnh sửa thông tin địa điểm"
-                  >
-                    <Pencil className="h-3.5 w-3.5" /> Chi tiết
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+          {loading ? (
+            <StateBlock kind="loading" title="Đang tải danh sách địa điểm..." />
+          ) : loadError ? (
+            <StateBlock kind="error" title={loadError} action={<OcButton size="sm" onClick={() => void fetchVenues()}>Thử lại</OcButton>} />
+          ) : filteredVenues.length === 0 ? (
+            <StateBlock
+              kind="empty"
+              title={searchQuery ? 'Không tìm thấy địa điểm phù hợp' : 'Chưa có địa điểm nào'}
+              hint={searchQuery ? 'Thử tìm kiếm với từ khóa khác.' : 'Tạo địa điểm để dùng lại và quản lý sơ đồ chỗ ngồi cho các sự kiện.'}
+              action={!searchQuery && canCreateVenue
+                ? <OcButton size="sm" onClick={() => setCreateModalOpen(true)}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Tạo địa điểm đầu tiên</OcButton>
+                : undefined}
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="oc-table min-w-[720px]">
+                <caption className="sr-only">Địa điểm của tổ chức</caption>
+                <thead><tr>
+                  <th scope="col">Địa điểm</th>
+                  <th scope="col">Tỉnh / thành</th>
+                  <th scope="col"><span className="sr-only">Thao tác</span></th>
+                </tr></thead>
+                <tbody>
+                  {filteredVenues.map((venue) => (
+                    <tr key={venue.id}>
+                      <th scope="row" className="font-normal">
+                        <span className="block font-medium text-[var(--tbx-ink)]">{venue.name}</span>
+                        <span className="mt-0.5 block text-[13px] text-[var(--tbx-muted)]">{formatAddress(venue)}</span>
+                      </th>
+                      <td className="text-[var(--tbx-text-secondary)]">{venue.province || '—'}</td>
+                      <td>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <OcButton size="sm" onClick={() => navigate(`/my-events/venues/${venue.id}/map`)} title="Mở sơ đồ mẫu của địa điểm">
+                            <Armchair className="h-3.5 w-3.5" aria-hidden="true" />Sơ đồ mẫu
+                          </OcButton>
+                          <OcButton size="sm" aria-label={`Chi tiết ${venue.name}`} title="Xem và chỉnh sửa thông tin địa điểm" onClick={() => navigate(`/my-events/venues/${venue.id}`)}>
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          </OcButton>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
 
       {createModalOpen && (
