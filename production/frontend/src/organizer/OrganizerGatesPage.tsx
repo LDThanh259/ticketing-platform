@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspaceState } from './EventWorkspace';
 import { StatusBadge } from './ui';
 import { admissionApi } from '../shared/admissionApi';
+import { useAuth } from '../shared/auth';
+import EventCheckInStats from './EventCheckInStats';
 import type { AdmissionGate, AdmissionShow, AdmissionStaffMember, GateAssignment } from '../shared/admissionApi';
 
 function formatDate(iso: string): string {
@@ -26,6 +28,8 @@ const actionClass = 'inline-flex min-h-11 items-center justify-center rounded-lg
 export default function OrganizerGatesPage() {
   const { eventId = '' } = useParams();
   const navigate = useNavigate();
+  // Thống kê check-in dùng API báo cáo: chỉ hiện khi có quyền đó, tránh 403 cho người chỉ quản lý cổng.
+  const canReadStats = useAuth().hasPermission('catalog.events.reports.read');
   const [eventTitle, setEventTitle] = useState('Đang tải sự kiện…');
   const [shows, setShows] = useState<AdmissionShow[]>([]);
   const [staff, setStaff] = useState<AdmissionStaffMember[]>([]);
@@ -144,6 +148,8 @@ export default function OrganizerGatesPage() {
             <p>{error}</p>
             <button type="button" className="mt-3 min-h-11 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)]" onClick={() => selectedShowId ? setReloadKey((key) => key + 1) : setBaseReloadKey((key) => key + 1)}>Thử tải lại</button>
           </div>}
+
+          {canReadStats && <EventCheckInStats eventId={eventId} />}
 
           <section className="rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4 sm:p-5">
             <label htmlFor="gate-show" className="block text-sm font-medium text-[var(--tbx-ink)]">Suất diễn</label>

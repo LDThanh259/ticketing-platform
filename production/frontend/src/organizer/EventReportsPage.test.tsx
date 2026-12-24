@@ -30,9 +30,9 @@ const report = {
   orders: { items: [], totalCount: 0, pageNumber: 1, pageSize: 20, totalPages: 0, hasNext: false, hasPrevious: false },
 };
 
-function renderPage() {
+function renderPage(path = '/my-events/e-1/reports?tab=orders') {
   return render(
-    <MemoryRouter initialEntries={['/my-events/e-1/reports?tab=orders']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/my-events/:eventId/reports" element={<EventReportsPage />} />
       </Routes>
@@ -107,5 +107,25 @@ describe('EventReportsPage ô tìm email theo quyền', () => {
 
     await screen.findByRole('link', { name: 'Đêm nhạc' });
     expect(getEventRevenueReport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EventReportsPage theo design H', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiFetch.mockResolvedValue([]);
+    granted.clear();
+    granted.add('catalog.events.reports.read');
+    getEventRevenueReport.mockResolvedValue(report);
+  });
+
+  it('một trang: doanh thu, theo suất và đơn hàng cùng hiện, không có tab; check-in trỏ sang mục riêng', async () => {
+    renderPage('/my-events/e-1/reports');
+
+    expect(await screen.findByRole('heading', { name: 'Doanh thu' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Theo suất diễn' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Đơn hàng' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.getByRole('link', { name: /nằm ở mục Check-in & cổng/ })).toHaveAttribute('href', '/my-events/e-1/checkin');
   });
 });
