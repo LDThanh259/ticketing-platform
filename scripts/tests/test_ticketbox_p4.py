@@ -162,6 +162,27 @@ class TestRunner(unittest.TestCase):
         self.api.upload.assert_called_once()
         self.assertNotIn("submit", self.writes)
 
+    def test_resume_accepts_registry_with_untruncated_description(self):
+        original = "A & B " + "x" * 3988 + " cuối"
+        self.event["description"] = original
+        self.sources["12"]["descriptionText"] = original
+        self.lose_config = True
+        with self.assertRaises(ImportFailure):
+            self.run_import(False)
+        self.lose_config = False
+        # Registered by an older pipeline that kept the full description.
+        self.source["resolvedPayload"] = dict(self.source["resolvedPayload"], description=original)
+        self.assertEqual("draft", self.run_import(False)["status"])
+
+    def test_resume_rejects_registry_with_other_description(self):
+        self.lose_config = True
+        with self.assertRaises(ImportFailure):
+            self.run_import(False)
+        self.lose_config = False
+        self.source["resolvedPayload"] = dict(self.source["resolvedPayload"], description="khác")
+        with self.assertRaisesRegex(ImportFailure, "Source registry mismatch"):
+            self.run_import(False)
+
     def test_expired_sale_blocks_before_upload(self):
         self.ticket["saleStartAt"] = "2010-01-01T00:00:00Z"
         self.ticket["saleEndAt"] = "2011-01-01T00:00:00Z"

@@ -28,6 +28,14 @@ def write_file(path, content):
         temp.unlink(missing_ok=True)
 
 
+def same_resolved(stored, expected, event):
+    """Older registrations kept the untruncated description; accept only that difference."""
+    if stored == expected:
+        return True
+    return (isinstance(stored, dict) and stored.get("description") == event["description"]
+            and dict(stored, description=None) == dict(expected, description=None))
+
+
 def load_sources(path, bundle):
     require(hashlib.sha256(path.read_bytes()).hexdigest() == bundle["inputSha256"],
             "Snapshot hash differs from P1 input")
@@ -189,7 +197,9 @@ class Runner:
             require(stored["eventId"] == eid and stored["organizationId"] == org
                     and stored["status"] in ("partial", "complete")
                     and all(stored[k] == external[k] for k in ("provider", "sourceId", "datasetId",
-                            "payloadSha256", "resolvedPayload", "entityManifest")), "Source registry mismatch")
+                            "payloadSha256", "entityManifest"))
+                    and same_resolved(stored["resolvedPayload"], external["resolvedPayload"], event),
+                    "Source registry mismatch")
             partial = stored["status"] == "partial"
             if verify_only and partial:
                 return "partial"
