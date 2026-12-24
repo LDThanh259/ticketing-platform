@@ -54,7 +54,7 @@ Quy tắc: mỗi việc chỉ nằm ở đúng một tầng.
 | | Sơ đồ chỗ ngồi | `/my-events/:eventId/map`, nên chuyển vào `/org/:orgId/events/:eventId/map` |
 | Kết quả | Báo cáo | `reports` |
 | | Tài chính & đối soát | `finance` |
-| Thiết lập | Thông tin sự kiện | `settings`, `/edit/:id` |
+| Thiết lập | Thông tin sự kiện | `settings` (tóm tắt); nút "Chỉnh sửa" mở `/edit/:id` hiện có |
 | | Nhân sự sự kiện | `team` |
 
 Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục và một dòng mô tả. Tên sự kiện đã có ở sidebar và breadcrumb (Tổ chức / Sự kiện / Mục) nên không nhắc lại.
@@ -71,7 +71,7 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 | F | `Luồng chuyển tầng`: vào sự kiện, đi từ tra cứu vé sang sự kiện, đổi sự kiện, quay lại tổ chức | ![](img/08-luong-chuyen-tang.png) |
 | G | `OC V3 / Sự kiện / Đơn hàng`: chỉ hiện đơn của sự kiện này. Cột "Sự kiện" đổi thành "Suất", ngăn chi tiết đơn giữ nguyên. | ![](img/09-su-kien-don-hang.png) |
 | H | `OC V3 / Sự kiện / Báo cáo`: bỏ poster và các nút ở đầu trang; ghi chú check-in trỏ sang mục "Check-in & cổng". | ![](img/10-su-kien-bao-cao.png) |
-| I | `OC V3 / Sự kiện / Thông tin sự kiện`: màn mới gồm form nội dung, thời gian & địa điểm, suất diễn; cột phải có trạng thái, ảnh bìa và vùng nguy hiểm "Hủy sự kiện…" (mở hộp xem trước hoàn tiền); thanh lưu cố định ở đáy. | ![](img/11-su-kien-thong-tin.png) |
+| I | `OC V3 / Sự kiện / Thông tin sự kiện`: chỉ là trang tóm tắt nội dung, thời gian & địa điểm. Nút "Chỉnh sửa" mở trình tạo/sửa sự kiện hiện có. Cột phải có trạng thái, ảnh bìa và vùng nguy hiểm "Hủy sự kiện…" (mở hộp xem trước hoàn tiền). | ![](img/11-su-kien-thong-tin.png) |
 
 ### Mobile (390×844)
 
@@ -84,7 +84,20 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 
 Ở tầng sự kiện trên mobile, header có nút "←" (về danh sách sự kiện), tên và trạng thái sự kiện, cùng nút đổi sự kiện. Ngay dưới header là ô "Chọn mục". Mobile không dùng hamburger cho tầng sự kiện, để người dùng không nhầm hai menu.
 
-## 4. Quy tắc hành vi
+## 4. Phạm vi giữ nguyên
+
+- **Tạo sự kiện** (`/create`) và **chỉnh sửa sự kiện** (`/edit/:id`) vẫn dùng `CreateEventPage` như hiện tại. Thiết kế V3 không đổi giao diện, các bước hay hành vi của trình tạo.
+- Nút "Tạo sự kiện" trên top bar và trong danh sách sự kiện vẫn đi tới `/create`.
+- Việc thiết kế lại trình tạo sự kiện để quyết định sau.
+
+## 5. Kiểu chữ
+
+Màn khách hiển thị bằng Inter, không dùng font mono. Để đồng bộ, các màn V3 đổi như sau:
+
+- Bỏ JetBrains Mono cho số, ngày và mã; tất cả dùng `$font-ui` (Inter). Khi code, dùng `font-variant-numeric: tabular-nums` cho cột số thay cho `.oc-mono`.
+- Cỡ chữ từ 20 trở lên dùng đậm 700. Cỡ 15–18 đổi từ 500 sang 600, theo thang chữ của màn khách (28/22/20 · 700, 13–16 · 600).
+
+## 6. Quy tắc hành vi
 
 1. Khi vào một sự kiện, sidebar đổi hẳn sang menu sự kiện. Không dùng tab ngang cho điều hướng chính.
 2. Mọi liên kết từ Tầng 1 vào một sự kiện đều ghi rõ "Mở trong sự kiện →". Ở Tầng 1 không có nút nào đưa người dùng sang sự kiện mà không báo trước.
@@ -92,7 +105,7 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 4. Mục chưa có tính năng thì không đưa vào menu.
 5. Khung và nội dung dùng cùng một ngôn ngữ.
 
-## 5. Ảnh hưởng tới frontend và API
+## 7. Ảnh hưởng tới frontend và API
 
 - **`OrganizerLayout.tsx`**
   - Thêm prop `variant: 'org' | 'event'`. Với `event`, layout nhận `event` để vẽ thẻ sự kiện.
@@ -108,6 +121,7 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 - **Bộ chọn sự kiện**
   - Dùng lại `getMyEventsPaged` (có sẵn).
   - Khi đổi sự kiện, giữ đoạn route con.
+- **`organizer.css`**: `.oc-mono` chuyển sang Inter + `tabular-nums`; tiêu đề lớn dùng `font-weight: 700`.
 - **Routes**: chuyển sơ đồ `/my-events/:eventId/map` vào trong workspace sự kiện. Route cũ giữ redirect.
 - **API**: không cần endpoint mới.
   - Ngăn chi tiết vé dùng dữ liệu đã có trong danh sách.

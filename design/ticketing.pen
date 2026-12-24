@@ -288741,7 +288741,8 @@
                               "content": "Tổng quan"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -288759,7 +288760,8 @@
                               "content": "Sự kiện"
                             },
                             "DIejT": {
-                              "content": "5"
+                              "content": "5",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -288818,7 +288820,8 @@
                               "content": "Đơn hàng"
                             },
                             "hdQM6": {
-                              "content": "2"
+                              "content": "2",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -288836,7 +288839,8 @@
                               "content": "Tra cứu vé"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -288895,7 +288899,8 @@
                               "content": "Địa điểm & sơ đồ"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -288913,7 +288918,8 @@
                               "content": "Thành viên & quyền"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -289183,7 +289189,7 @@
                               "textGrowth": "fixed-width",
                               "width": "fill_container",
                               "content": "31/12/2026 · 20:00 GMT+7",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 11,
                               "fontWeight": "normal"
                             },
@@ -289270,7 +289276,8 @@
                               "content": "Tổng quan sự kiện"
                             },
                             "DIejT": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -289329,7 +289336,8 @@
                               "content": "Hạng vé & giá"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -289347,7 +289355,8 @@
                               "content": "Khuyến mãi"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -289365,7 +289374,8 @@
                               "content": "Đơn hàng"
                             },
                             "hdQM6": {
-                              "content": "2"
+                              "content": "2",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -289424,7 +289434,8 @@
                               "content": "Khách tham dự"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -289442,7 +289453,8 @@
                               "content": "Check-in & cổng"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -289460,7 +289472,8 @@
                               "content": "Sơ đồ chỗ ngồi"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -289519,7 +289532,8 @@
                               "content": "Báo cáo"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -289537,7 +289551,8 @@
                               "content": "Tài chính & đối soát"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -289596,7 +289611,8 @@
                               "content": "Thông tin sự kiện"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         },
@@ -289614,7 +289630,8 @@
                               "content": "Nhân sự sự kiện"
                             },
                             "hdQM6": {
-                              "content": ""
+                              "content": "",
+                              "fontFamily": "$font-ui"
                             }
                           }
                         }
@@ -289737,7 +289754,7 @@
                   "content": "Hiện tại (V2) · vì sao khó hiểu",
                   "fontFamily": "$font-ui",
                   "fontSize": 22,
-                  "fontWeight": "600"
+                  "fontWeight": "700"
                 },
                 {
                   "type": "frame",
@@ -290087,7 +290104,7 @@
                   "content": "Mới (V3) · mỗi việc ở đúng một tầng",
                   "fontFamily": "$font-ui",
                   "fontSize": 22,
-                  "fontWeight": "600"
+                  "fontWeight": "700"
                 },
                 {
                   "type": "frame",
@@ -290884,7 +290901,27 @@
               "name": "Sidebar",
               "x": 0,
               "y": 0,
-              "height": 912
+              "height": 912,
+              "descendants": {
+                "I6PS63/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "CLhW3/DIejT": {
+                  "fontFamily": "$font-ui"
+                },
+                "xjXBi/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "Dpqiy/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "z06p9B/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "jq0oj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                }
+              }
             },
             {
               "type": "frame",
@@ -290937,7 +290974,7 @@
                               "content": "Sự kiện",
                               "fontFamily": "$font-ui",
                               "fontSize": 26,
-                              "fontWeight": "500"
+                              "fontWeight": "700"
                             },
                             {
                               "type": "text",
@@ -291495,7 +291532,7 @@
                                   "name": "Sold",
                                   "fill": "$tbx-ink",
                                   "content": "0 / 317",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 },
@@ -291537,7 +291574,7 @@
                                   "name": "Revenue",
                                   "fill": "$tbx-ink",
                                   "content": "0 US$",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 }
@@ -291733,7 +291770,7 @@
                                   "name": "Sold",
                                   "fill": "$tbx-ink",
                                   "content": "0 / 240",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 },
@@ -291775,7 +291812,7 @@
                                   "name": "Revenue",
                                   "fill": "$tbx-ink",
                                   "content": "0 US$",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 }
@@ -291968,7 +292005,7 @@
                                   "name": "Sold",
                                   "fill": "$tbx-ink",
                                   "content": "0 / 500",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 },
@@ -292010,7 +292047,7 @@
                                   "name": "Revenue",
                                   "fill": "$tbx-ink",
                                   "content": "0 US$",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 }
@@ -292203,7 +292240,7 @@
                                   "name": "Sold",
                                   "fill": "$tbx-ink",
                                   "content": "5 / 120",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 },
@@ -292245,7 +292282,7 @@
                                   "name": "Revenue",
                                   "fill": "$tbx-ink",
                                   "content": "16,52 US$",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 }
@@ -292438,7 +292475,7 @@
                                   "name": "Sold",
                                   "fill": "$tbx-ink",
                                   "content": "0 / 1200",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 },
@@ -292480,7 +292517,7 @@
                                   "name": "Revenue",
                                   "fill": "$tbx-ink",
                                   "content": "0 US$",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 }
@@ -292673,7 +292710,7 @@
                                   "name": "Sold",
                                   "fill": "$tbx-ink",
                                   "content": "0 / 150",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 },
@@ -293047,6 +293084,9 @@
               "y": 0,
               "height": 900,
               "descendants": {
+                "I6PS63/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
                 "CLhW3": {
                   "id": "rJfTW",
                   "type": "ref",
@@ -293061,9 +293101,13 @@
                       "content": "Sự kiện"
                     },
                     "hdQM6": {
-                      "content": "5"
+                      "content": "5",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "xjXBi/hdQM6": {
+                  "fontFamily": "$font-ui"
                 },
                 "Dpqiy": {
                   "id": "kIMvZ",
@@ -293079,9 +293123,16 @@
                       "content": "Tra cứu vé"
                     },
                     "DIejT": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "z06p9B/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "jq0oj/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -293160,7 +293211,7 @@
                               "content": "Tra cứu vé",
                               "fontFamily": "$font-ui",
                               "fontSize": 26,
-                              "fontWeight": "500"
+                              "fontWeight": "700"
                             },
                             {
                               "type": "text",
@@ -293196,7 +293247,8 @@
                             },
                             "nddiL": {
                               "content": "3.482",
-                              "fontFamily": "$font-mono"
+                              "fontFamily": "$font-ui",
+                              "fontWeight": "700"
                             },
                             "GWj1f": {
                               "content": "trên 12 sự kiện"
@@ -293216,7 +293268,8 @@
                             },
                             "nddiL": {
                               "content": "1.906",
-                              "fontFamily": "$font-mono"
+                              "fontFamily": "$font-ui",
+                              "fontWeight": "700"
                             },
                             "GWj1f": {
                               "content": "55% vé hiệu lực"
@@ -293242,7 +293295,8 @@
                             },
                             "nddiL": {
                               "content": "41",
-                              "fontFamily": "$font-mono"
+                              "fontFamily": "$font-ui",
+                              "fontWeight": "700"
                             },
                             "GWj1f": {
                               "content": "do hoàn tiền hoặc hủy đơn"
@@ -293456,7 +293510,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "TBX-8F2A1C",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293506,7 +293560,7 @@
                                           "name": "Secondary",
                                           "fill": "$tbx-muted",
                                           "content": "09:00 · 20/12/2026",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 12,
                                           "fontWeight": "normal"
                                         }
@@ -293522,7 +293576,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "—",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293534,7 +293588,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "18/12 10:42",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293620,7 +293674,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "TBX-8F2A1D",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293670,7 +293724,7 @@
                                           "name": "Secondary",
                                           "fill": "$tbx-muted",
                                           "content": "09:00 · 20/12/2026",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 12,
                                           "fontWeight": "normal"
                                         }
@@ -293686,7 +293740,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "—",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293698,7 +293752,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "18/12 10:42",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293784,7 +293838,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "TBX-77C0E4",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293834,7 +293888,7 @@
                                           "name": "Secondary",
                                           "fill": "$tbx-muted",
                                           "content": "20:00 · 27/12/2026",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 12,
                                           "fontWeight": "normal"
                                         }
@@ -293850,7 +293904,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "A-12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293862,7 +293916,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "20/12 08:14",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293938,7 +293992,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "TBX-77C0E5",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -293988,7 +294042,7 @@
                                           "name": "Secondary",
                                           "fill": "$tbx-muted",
                                           "content": "20:00 · 27/12/2026",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 12,
                                           "fontWeight": "normal"
                                         }
@@ -294004,7 +294058,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "A-13",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294016,7 +294070,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "20/12 08:14",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294092,7 +294146,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "TBX-51B9A0",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294142,7 +294196,7 @@
                                           "name": "Secondary",
                                           "fill": "$tbx-muted",
                                           "content": "20:00 · 12/12/2026",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 12,
                                           "fontWeight": "normal"
                                         }
@@ -294158,7 +294212,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "—",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294170,7 +294224,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "05/12 19:02",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294246,7 +294300,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "TBX-3D0F77",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294296,7 +294350,7 @@
                                           "name": "Secondary",
                                           "fill": "$tbx-muted",
                                           "content": "21:00 · 31/12/2026",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 12,
                                           "fontWeight": "normal"
                                         }
@@ -294312,7 +294366,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "B-04",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294324,7 +294378,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "21/12 22:30",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -294473,7 +294527,7 @@
                           "name": "Mã vé",
                           "fill": "$tbx-ink",
                           "content": "TBX-77C0E4",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 18,
                           "fontWeight": "600"
                         }
@@ -294910,6 +294964,39 @@
                 },
                 "miCGT": {
                   "content": "31/12/2026 · 22:00 GMT+7"
+                },
+                "iZWC6/DIejT": {
+                  "fontFamily": "$font-ui"
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "iGZ4l/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -295002,7 +295089,7 @@
                                   "content": "Tổng quan sự kiện",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 22,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 }
                               ]
                             },
@@ -295125,7 +295212,9 @@
                                   "icon": "ticket"
                                 },
                                 "nddiL": {
-                                  "content": "0 / 317"
+                                  "content": "0 / 317",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "Mở bán đến 30/12"
@@ -295153,7 +295242,9 @@
                                   "icon": "trending-up"
                                 },
                                 "nddiL": {
-                                  "content": "0 US$"
+                                  "content": "0 US$",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "Đơn đã thanh toán"
@@ -295181,7 +295272,9 @@
                                   "icon": "wallet"
                                 },
                                 "nddiL": {
-                                  "content": "0 US$"
+                                  "content": "0 US$",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "Chưa trừ phí cổng"
@@ -295209,7 +295302,9 @@
                                   "icon": "receipt-text"
                                 },
                                 "nddiL": {
-                                  "content": "0"
+                                  "content": "0",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "0 đơn chờ thanh toán"
@@ -295262,7 +295357,7 @@
                                       "content": "Doanh số theo ngày",
                                       "fontFamily": "$font-ui",
                                       "fontSize": 15,
-                                      "fontWeight": "500"
+                                      "fontWeight": "600"
                                     },
                                     {
                                       "type": "text",
@@ -295712,7 +295807,7 @@
                                   "name": "Y 0",
                                   "fill": "$tbx-muted",
                                   "content": "0",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 11,
                                   "fontWeight": "normal"
                                 },
@@ -295724,7 +295819,7 @@
                                   "name": "X 25/11",
                                   "fill": "$tbx-muted",
                                   "content": "25/11",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 11,
                                   "fontWeight": "normal"
                                 },
@@ -295736,7 +295831,7 @@
                                   "name": "X 02/12",
                                   "fill": "$tbx-muted",
                                   "content": "02/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 11,
                                   "fontWeight": "normal"
                                 },
@@ -295748,7 +295843,7 @@
                                   "name": "X 09/12",
                                   "fill": "$tbx-muted",
                                   "content": "09/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 11,
                                   "fontWeight": "normal"
                                 },
@@ -295760,7 +295855,7 @@
                                   "name": "X 16/12",
                                   "fill": "$tbx-muted",
                                   "content": "16/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 11,
                                   "fontWeight": "normal"
                                 },
@@ -295772,7 +295867,7 @@
                                   "name": "X 24/12",
                                   "fill": "$tbx-muted",
                                   "content": "24/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 11,
                                   "fontWeight": "normal"
                                 },
@@ -295872,7 +295967,7 @@
                                       "content": "Loại vé",
                                       "fontFamily": "$font-ui",
                                       "fontSize": 15,
-                                      "fontWeight": "500"
+                                      "fontWeight": "600"
                                     },
                                     {
                                       "type": "text",
@@ -296113,7 +296208,7 @@
                                           "name": "V",
                                           "fill": "$tbx-ink",
                                           "content": "59,51 US$",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 13,
                                           "fontWeight": "500"
                                         }
@@ -296134,7 +296229,7 @@
                                           "name": "V",
                                           "fill": "$tbx-ink",
                                           "content": "0 / 317",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 13,
                                           "fontWeight": "500"
                                         }
@@ -296273,7 +296368,7 @@
                                   "content": "Còn 7 ngày 6 giờ",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 22,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 },
                                 {
                                   "type": "text",
@@ -296451,9 +296546,19 @@
                       "content": "Tổng quan sự kiện"
                     },
                     "hdQM6": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
                 },
                 "JKojj": {
                   "id": "s6tGqk",
@@ -296469,9 +296574,28 @@
                       "content": "Khách tham dự"
                     },
                     "DIejT": {
-                      "content": "1.240"
+                      "content": "1.240",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "iGZ4l/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -296564,7 +296688,7 @@
                                   "content": "Khách tham dự",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 22,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 }
                               ]
                             },
@@ -296864,7 +296988,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 130,
                                   "content": "TBX-3D0F77",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -296888,7 +297012,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 160,
                                   "content": "21:00 · 31/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -296900,7 +297024,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "B-04",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -296912,7 +297036,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "21/12 22:30",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -296988,7 +297112,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 130,
                                   "content": "TBX-3D0F78",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297012,7 +297136,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 160,
                                   "content": "21:00 · 31/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297024,7 +297148,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "B-05",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297036,7 +297160,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "21/12 22:30",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297112,7 +297236,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 130,
                                   "content": "TBX-41AA02",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297136,7 +297260,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 160,
                                   "content": "21:00 · 31/12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297148,7 +297272,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "—",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297160,7 +297284,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "22/12 09:12",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297236,7 +297360,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 130,
                                   "content": "TBX-41AA09",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297260,7 +297384,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 160,
                                   "content": "21:00 · 01/01",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297272,7 +297396,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "—",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297284,7 +297408,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "22/12 11:40",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297360,7 +297484,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 130,
                                   "content": "TBX-52C1E0",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297384,7 +297508,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 160,
                                   "content": "21:00 · 01/01",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297396,7 +297520,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 72,
                                   "content": "—",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297408,7 +297532,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "15/12 20:05",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -297548,9 +297672,22 @@
                       "content": "Tổng quan sự kiện"
                     },
                     "hdQM6": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
                 },
                 "iGZ4l": {
                   "id": "gkTCp",
@@ -297566,9 +297703,25 @@
                       "content": "Check-in & cổng"
                     },
                     "DIejT": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -297661,7 +297814,7 @@
                                   "content": "Check-in & cổng",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 22,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 }
                               ]
                             },
@@ -297768,7 +297921,9 @@
                                   "icon": "scan-line"
                                 },
                                 "nddiL": {
-                                  "content": "0 / 0"
+                                  "content": "0 / 0",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "Vé hợp lệ của suất này"
@@ -297793,7 +297948,9 @@
                                   "icon": "door-open"
                                 },
                                 "nddiL": {
-                                  "content": "2 / 2"
+                                  "content": "2 / 2",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "1 cổng thiếu nhân viên"
@@ -297818,7 +297975,9 @@
                                   "icon": "circle-x"
                                 },
                                 "nddiL": {
-                                  "content": "0"
+                                  "content": "0",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "Lưu 7 ngày"
@@ -297843,7 +298002,9 @@
                                   "icon": "copy"
                                 },
                                 "nddiL": {
-                                  "content": "0"
+                                  "content": "0",
+                                  "fontFamily": "$font-ui",
+                                  "fontWeight": "700"
                                 },
                                 "GWj1f": {
                                   "content": "Cảnh báo khi > 5/giờ"
@@ -297895,7 +298056,7 @@
                                       "content": "Cổng check-in",
                                       "fontFamily": "$font-ui",
                                       "fontSize": 15,
-                                      "fontWeight": "500"
+                                      "fontWeight": "600"
                                     },
                                     {
                                       "type": "text",
@@ -298069,7 +298230,7 @@
                                       "name": "Code",
                                       "fill": "$tbx-ink",
                                       "content": "A1",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -298207,7 +298368,7 @@
                                       "name": "Code",
                                       "fill": "$tbx-ink",
                                       "content": "V1",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -298433,7 +298594,7 @@
                               "content": "Phân công nhân viên",
                               "fontFamily": "$font-ui",
                               "fontSize": 15,
-                              "fontWeight": "500"
+                              "fontWeight": "600"
                             },
                             {
                               "type": "text",
@@ -298795,7 +298956,7 @@
                               "content": "Ứng dụng quét vé",
                               "fontFamily": "$font-ui",
                               "fontSize": 15,
-                              "fontWeight": "500"
+                              "fontWeight": "600"
                             },
                             {
                               "type": "text",
@@ -298862,7 +299023,7 @@
               "content": "F · Chuyển giữa hai tầng: luôn chủ động, luôn có đường về",
               "fontFamily": "$font-ui",
               "fontSize": 22,
-              "fontWeight": "600"
+              "fontWeight": "700"
             },
             {
               "type": "frame",
@@ -299635,9 +299796,16 @@
                       "content": "Tổng quan sự kiện"
                     },
                     "hdQM6": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
                 },
                 "aFUTm": {
                   "id": "p452g",
@@ -299653,9 +299821,31 @@
                       "content": "Đơn hàng"
                     },
                     "DIejT": {
-                      "content": "2"
+                      "content": "2",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "iGZ4l/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -299741,7 +299931,7 @@
                                   "content": "Đơn hàng",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 26,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 },
                                 {
                                   "type": "text",
@@ -300212,7 +300402,7 @@
                                       "name": "Id",
                                       "fill": "$tbx-ink",
                                       "content": "#784C8257",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -300295,7 +300485,7 @@
                                       "name": "Tk",
                                       "fill": "$tbx-ink",
                                       "content": "2 / 2",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -300314,7 +300504,7 @@
                                       "name": "Amt",
                                       "fill": "$tbx-ink",
                                       "content": "2,80 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -300352,7 +300542,7 @@
                                       "name": "Id",
                                       "fill": "$tbx-ink",
                                       "content": "#BC0F52D1",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -300435,7 +300625,7 @@
                                       "name": "Tk",
                                       "fill": "$tbx-ink",
                                       "content": "1 / 1",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -300454,7 +300644,7 @@
                                       "name": "Amt",
                                       "fill": "$tbx-ink",
                                       "content": "9,20 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -300492,7 +300682,7 @@
                                       "name": "Id",
                                       "fill": "$tbx-ink",
                                       "content": "#2F3004DD",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -300575,7 +300765,7 @@
                                       "name": "Tk",
                                       "fill": "$tbx-ink",
                                       "content": "2 / 2",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -300594,7 +300784,7 @@
                                       "name": "Amt",
                                       "fill": "$tbx-ink",
                                       "content": "4,52 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -300674,7 +300864,7 @@
                                   "content": "Đơn #784C8257",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 18,
-                                  "fontWeight": "500"
+                                  "fontWeight": "600"
                                 },
                                 {
                                   "id": "CgbXJ",
@@ -300741,7 +300931,7 @@
                               "name": "Drawer show time",
                               "fill": "$tbx-muted",
                               "content": "Suất 31/12/2026 · 22:00 (GMT+7)",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 12,
                               "fontWeight": "normal"
                             }
@@ -300909,7 +301099,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "2,60 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -300939,7 +301129,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "0,20 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -300969,7 +301159,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "0,02 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -301029,7 +301219,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "2,80 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -301069,7 +301259,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "2,60 US$",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -301127,7 +301317,7 @@
                                       "name": "Code",
                                       "fill": "$tbx-ink",
                                       "content": "BEB78DAD",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -301191,7 +301381,7 @@
                                       "name": "Code",
                                       "fill": "$tbx-ink",
                                       "content": "2FF0B4E5",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -301509,9 +301699,28 @@
                       "content": "Tổng quan sự kiện"
                     },
                     "hdQM6": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "iGZ4l/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
                 },
                 "TKNSx": {
                   "id": "GLUP8",
@@ -301527,9 +301736,19 @@
                       "content": "Báo cáo"
                     },
                     "DIejT": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -301622,7 +301841,7 @@
                                   "content": "Báo cáo",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 22,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 }
                               ]
                             },
@@ -301744,7 +301963,7 @@
                                       "content": "Doanh thu",
                                       "fontFamily": "$font-ui",
                                       "fontSize": 15,
-                                      "fontWeight": "500"
+                                      "fontWeight": "600"
                                     },
                                     {
                                       "type": "text",
@@ -301802,7 +302021,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "472.680.000 ₫",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -301837,7 +302056,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "441.000.000 ₫",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -301872,7 +302091,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "22.050.000 ₫",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -301928,7 +302147,7 @@
                                           "name": "N",
                                           "fill": "$tbx-ink",
                                           "content": "9.453.600 ₫",
-                                          "fontFamily": "$font-mono",
+                                          "fontFamily": "$font-ui",
                                           "fontSize": 13,
                                           "fontWeight": "normal"
                                         }
@@ -301965,7 +302184,7 @@
                                       "name": "V",
                                       "fill": "$tbx-muted",
                                       "content": "− 12.600.000 ₫",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -302003,7 +302222,7 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "428.400.000 ₫",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     }
@@ -302038,9 +302257,9 @@
                                       "name": "V",
                                       "fill": "$tbx-ink",
                                       "content": "397.920.000 ₫",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 20,
-                                      "fontWeight": "500"
+                                      "fontWeight": "700"
                                     }
                                   ]
                                 },
@@ -302128,7 +302347,7 @@
                                       "content": "Theo suất diễn",
                                       "fontFamily": "$font-ui",
                                       "fontSize": 15,
-                                      "fontWeight": "500"
+                                      "fontWeight": "600"
                                     }
                                   ]
                                 }
@@ -302233,7 +302452,7 @@
                                       "textGrowth": "fixed-width",
                                       "width": "fill_container",
                                       "content": "21:00 · T5, 31/12/2026",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 12,
                                       "fontWeight": "normal"
                                     },
@@ -302259,7 +302478,7 @@
                                               "name": "N",
                                               "fill": "$tbx-text-secondary",
                                               "content": "620 / 0",
-                                              "fontFamily": "$font-mono",
+                                              "fontFamily": "$font-ui",
                                               "fontSize": 12,
                                               "fontWeight": "normal"
                                             }
@@ -302276,7 +302495,7 @@
                                       "width": 64,
                                       "content": "198",
                                       "textAlign": "right",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     },
@@ -302289,7 +302508,7 @@
                                       "width": 140,
                                       "content": "278.000.000 ₫",
                                       "textAlign": "right",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -302321,7 +302540,7 @@
                                       "textGrowth": "fixed-width",
                                       "width": "fill_container",
                                       "content": "21:00 · T6, 01/01/2027",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 12,
                                       "fontWeight": "normal"
                                     },
@@ -302347,7 +302566,7 @@
                                               "name": "N",
                                               "fill": "$tbx-text-secondary",
                                               "content": "360 / 0",
-                                              "fontFamily": "$font-mono",
+                                              "fontFamily": "$font-ui",
                                               "fontSize": 12,
                                               "fontWeight": "normal"
                                             }
@@ -302364,7 +302583,7 @@
                                       "width": 64,
                                       "content": "103",
                                       "textAlign": "right",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     },
@@ -302377,7 +302596,7 @@
                                       "width": 140,
                                       "content": "150.400.000 ₫",
                                       "textAlign": "right",
-                                      "fontFamily": "$font-mono",
+                                      "fontFamily": "$font-ui",
                                       "fontSize": 13,
                                       "fontWeight": "normal"
                                     }
@@ -302430,7 +302649,7 @@
                                   "content": "Đơn hàng",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 15,
-                                  "fontWeight": "500"
+                                  "fontWeight": "600"
                                 },
                                 {
                                   "type": "text",
@@ -302621,7 +302840,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 100,
                                   "content": "#a3f9c2d1",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -302633,7 +302852,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "20/12 08:14",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -302646,7 +302865,7 @@
                                   "width": 40,
                                   "content": "2",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302659,7 +302878,7 @@
                                   "width": 120,
                                   "content": "900.000",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302672,7 +302891,7 @@
                                   "width": 110,
                                   "content": "45.000",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302685,7 +302904,7 @@
                                   "width": 130,
                                   "content": "964.800",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302698,7 +302917,7 @@
                                   "width": 110,
                                   "content": "0",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302711,7 +302930,7 @@
                                   "width": 120,
                                   "content": "853.200",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302767,7 +302986,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 100,
                                   "content": "#b7e1aa40",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -302779,7 +302998,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "20/12 08:31",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -302792,7 +303011,7 @@
                                   "width": 40,
                                   "content": "1",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302805,7 +303024,7 @@
                                   "width": 120,
                                   "content": "450.000",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302818,7 +303037,7 @@
                                   "width": 110,
                                   "content": "22.500",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302831,7 +303050,7 @@
                                   "width": 130,
                                   "content": "482.400",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302844,7 +303063,7 @@
                                   "width": 110,
                                   "content": "0",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302857,7 +303076,7 @@
                                   "width": 120,
                                   "content": "426.600",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302913,7 +303132,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 100,
                                   "content": "#c0d4e5f6",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -302925,7 +303144,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "21/12 19:02",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -302938,7 +303157,7 @@
                                   "width": 40,
                                   "content": "3",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302951,7 +303170,7 @@
                                   "width": 120,
                                   "content": "1.350.000",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302964,7 +303183,7 @@
                                   "width": 110,
                                   "content": "67.500",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302977,7 +303196,7 @@
                                   "width": 130,
                                   "content": "1.447.200",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -302990,7 +303209,7 @@
                                   "width": 110,
                                   "content": "1.350.000",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303003,7 +303222,7 @@
                                   "width": 120,
                                   "content": "0",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303059,7 +303278,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 100,
                                   "content": "#d9e8f7a6",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -303071,7 +303290,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": 120,
                                   "content": "22/12 10:47",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 },
@@ -303084,7 +303303,7 @@
                                   "width": 40,
                                   "content": "1",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303097,7 +303316,7 @@
                                   "width": 120,
                                   "content": "450.000",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303110,7 +303329,7 @@
                                   "width": 110,
                                   "content": "22.500",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303123,7 +303342,7 @@
                                   "width": 130,
                                   "content": "482.400",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303136,7 +303355,7 @@
                                   "width": 110,
                                   "content": "0",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303149,7 +303368,7 @@
                                   "width": 120,
                                   "content": "—",
                                   "textAlign": "right",
-                                  "fontFamily": "$font-mono",
+                                  "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
                                 },
@@ -303261,7 +303480,7 @@
           "y": 3824,
           "name": "Nhãn · OC V3 / Sự kiện / Thông tin sự kiện",
           "fill": "$tbx-muted",
-          "content": "I · Tầng sự kiện · Thông tin sự kiện (cài đặt)",
+          "content": "I · Tầng sự kiện · Thông tin sự kiện (tóm tắt; tạo/sửa giữ trình tạo hiện tại)",
           "fontFamily": "$font-ui",
           "fontSize": 16,
           "fontWeight": "600"
@@ -303306,9 +303525,34 @@
                       "content": "Tổng quan sự kiện"
                     },
                     "hdQM6": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "iGZ4l/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
                 },
                 "eDXNt": {
                   "id": "o8WCaW",
@@ -303324,9 +303568,13 @@
                       "content": "Thông tin sự kiện"
                     },
                     "DIejT": {
-                      "content": ""
+                      "content": "",
+                      "fontFamily": "$font-ui"
                     }
                   }
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
                 }
               }
             },
@@ -303419,7 +303667,7 @@
                                   "content": "Thông tin sự kiện",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 22,
-                                  "fontWeight": "500"
+                                  "fontWeight": "700"
                                 }
                               ]
                             },
@@ -303428,7 +303676,7 @@
                               "id": "fP9VS",
                               "name": "Mô tả mục",
                               "fill": "$tbx-text-secondary",
-                              "content": "Nội dung hiển thị cho người mua, thời gian, địa điểm và trạng thái của sự kiện.",
+                              "content": "Tóm tắt thông tin sự kiện. Tạo và chỉnh sửa vẫn dùng trình tạo sự kiện hiện tại.",
                               "fontFamily": "$font-ui",
                               "fontSize": 14,
                               "fontWeight": "normal"
@@ -303453,290 +303701,63 @@
                   "children": [
                     {
                       "type": "frame",
-                      "id": "m3Gun",
-                      "name": "Form",
+                      "id": "lHFFo",
+                      "name": "Tóm tắt",
                       "width": "fill_container",
                       "layout": "vertical",
                       "gap": 20,
                       "children": [
                         {
                           "type": "frame",
-                          "id": "nvIGM",
-                          "name": "Thẻ · Nội dung",
+                          "id": "dcv1G",
+                          "name": "Ghi chú giữ nguyên",
                           "width": "fill_container",
-                          "fill": "$tbx-surface",
+                          "fill": "$tbx-info-subtle",
                           "cornerRadius": 12,
-                          "stroke": "$tbx-border",
-                          "strokeWidth": 1,
-                          "layout": "vertical",
-                          "gap": 16,
-                          "padding": 20,
+                          "gap": 12,
+                          "padding": 16,
+                          "alignItems": "center",
                           "children": [
                             {
+                              "type": "icon",
+                              "id": "Gq2LC",
+                              "name": "i",
+                              "width": 18,
+                              "height": 18,
+                              "icon": "info",
+                              "library": "lucide",
+                              "fill": "$tbx-info"
+                            },
+                            {
                               "type": "frame",
-                              "id": "NIMGG",
-                              "name": "Đầu thẻ",
+                              "id": "Xwb2J",
+                              "name": "Chữ",
                               "width": "fill_container",
                               "layout": "vertical",
-                              "gap": 4,
+                              "gap": 2,
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "fGZr2",
+                                  "id": "rCj49",
                                   "name": "Tiêu đề",
                                   "fill": "$tbx-ink",
-                                  "content": "Nội dung",
+                                  "content": "Trình tạo sự kiện giữ nguyên",
                                   "fontFamily": "$font-ui",
-                                  "fontSize": 16,
+                                  "fontSize": 14,
                                   "fontWeight": "600"
                                 },
                                 {
                                   "type": "text",
-                                  "id": "fmJNE",
+                                  "id": "z93za",
                                   "name": "Mô tả",
-                                  "fill": "$tbx-muted",
+                                  "fill": "$tbx-text-secondary",
                                   "textGrowth": "fixed-width",
                                   "width": "fill_container",
-                                  "content": "Người mua thấy phần này trên trang sự kiện.",
+                                  "content": "Nút “Chỉnh sửa” mở đúng trang /edit/:id hiện có (cùng giao diện với “Tạo sự kiện” ở /create). Thiết kế lại trình tạo sẽ quyết định sau.",
+                                  "lineHeight": 1.45,
                                   "fontFamily": "$font-ui",
                                   "fontSize": 13,
                                   "fontWeight": "normal"
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "dwmC1",
-                              "name": "Trường · Tên sự kiện",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": 6,
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "vLiTt",
-                                  "name": "Nhãn",
-                                  "fill": "$tbx-text-secondary",
-                                  "content": "Tên sự kiện",
-                                  "fontFamily": "$font-ui",
-                                  "fontSize": 13,
-                                  "fontWeight": "500"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "uIzjz",
-                                  "name": "Ô",
-                                  "width": "fill_container",
-                                  "height": 40,
-                                  "fill": "$tbx-bg",
-                                  "cornerRadius": 8,
-                                  "stroke": "$tbx-border",
-                                  "strokeWidth": 1,
-                                  "gap": 8,
-                                  "padding": [
-                                    10,
-                                    12
-                                  ],
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "jSL3L",
-                                      "name": "Giá trị",
-                                      "fill": "$tbx-ink",
-                                      "textGrowth": "fixed-width",
-                                      "width": "fill_container",
-                                      "content": "Countdown Party | SPIN INTO 2027",
-                                      "lineHeight": 1.45,
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 14,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "HBcjJ",
-                              "name": "Hàng",
-                              "width": "fill_container",
-                              "gap": 16,
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "C3sPQx",
-                                  "name": "Trường · Thể loại",
-                                  "width": "fill_container",
-                                  "layout": "vertical",
-                                  "gap": 6,
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "qw3mN",
-                                      "name": "Nhãn",
-                                      "fill": "$tbx-text-secondary",
-                                      "content": "Thể loại",
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 13,
-                                      "fontWeight": "500"
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "VaYBf",
-                                      "name": "Ô",
-                                      "width": "fill_container",
-                                      "height": 40,
-                                      "fill": "$tbx-bg",
-                                      "cornerRadius": 8,
-                                      "stroke": "$tbx-border",
-                                      "strokeWidth": 1,
-                                      "gap": 8,
-                                      "padding": [
-                                        10,
-                                        12
-                                      ],
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "R98hm",
-                                          "name": "Giá trị",
-                                          "fill": "$tbx-ink",
-                                          "textGrowth": "fixed-width",
-                                          "width": "fill_container",
-                                          "content": "Âm nhạc · Tiệc",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 14,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "icon",
-                                          "id": "Jziii",
-                                          "name": "Biểu tượng",
-                                          "width": 16,
-                                          "height": 16,
-                                          "icon": "chevron-down",
-                                          "library": "lucide",
-                                          "fill": "$tbx-muted"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "cS83W",
-                                  "name": "Trường · Độ tuổi",
-                                  "width": "fill_container",
-                                  "layout": "vertical",
-                                  "gap": 6,
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "VhvPD",
-                                      "name": "Nhãn",
-                                      "fill": "$tbx-text-secondary",
-                                      "content": "Độ tuổi",
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 13,
-                                      "fontWeight": "500"
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "kPpIB",
-                                      "name": "Ô",
-                                      "width": "fill_container",
-                                      "height": 40,
-                                      "fill": "$tbx-bg",
-                                      "cornerRadius": 8,
-                                      "stroke": "$tbx-border",
-                                      "strokeWidth": 1,
-                                      "gap": 8,
-                                      "padding": [
-                                        10,
-                                        12
-                                      ],
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "WhJsT",
-                                          "name": "Giá trị",
-                                          "fill": "$tbx-ink",
-                                          "textGrowth": "fixed-width",
-                                          "width": "fill_container",
-                                          "content": "18+",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 14,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "icon",
-                                          "id": "R1qgJY",
-                                          "name": "Biểu tượng",
-                                          "width": 16,
-                                          "height": 16,
-                                          "icon": "chevron-down",
-                                          "library": "lucide",
-                                          "fill": "$tbx-muted"
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "dVOsv",
-                              "name": "Trường · Mô tả",
-                              "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": 6,
-                              "children": [
-                                {
-                                  "type": "text",
-                                  "id": "YbL2u",
-                                  "name": "Nhãn",
-                                  "fill": "$tbx-text-secondary",
-                                  "content": "Mô tả",
-                                  "fontFamily": "$font-ui",
-                                  "fontSize": 13,
-                                  "fontWeight": "500"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "qMJP7",
-                                  "name": "Ô",
-                                  "width": "fill_container",
-                                  "height": 92,
-                                  "fill": "$tbx-bg",
-                                  "cornerRadius": 8,
-                                  "stroke": "$tbx-border",
-                                  "strokeWidth": 1,
-                                  "gap": 8,
-                                  "padding": [
-                                    10,
-                                    12
-                                  ],
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "bUT4M",
-                                      "name": "Giá trị",
-                                      "fill": "$tbx-ink",
-                                      "textGrowth": "fixed-width",
-                                      "width": "fill_container",
-                                      "content": "Đêm tiệc đếm ngược đón năm mới 2027 với DJ quốc tế, sân khấu ánh sáng 360° và pháo hoa trên sân thượng LOTTE.",
-                                      "lineHeight": 1.45,
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 14,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
                                 }
                               ]
                             }
@@ -303744,7 +303765,217 @@
                         },
                         {
                           "type": "frame",
-                          "id": "lO4Gp",
+                          "id": "xED0P",
+                          "name": "Thẻ · Nội dung",
+                          "width": "fill_container",
+                          "fill": "$tbx-surface",
+                          "cornerRadius": 12,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": 1,
+                          "layout": "vertical",
+                          "gap": 14,
+                          "padding": 20,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "p59BgM",
+                              "name": "Đầu thẻ",
+                              "width": "fill_container",
+                              "gap": 12,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "aInMf",
+                                  "name": "Tiêu đề",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Nội dung",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 16,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "nryFj",
+                                  "name": "Nút chỉnh sửa",
+                                  "height": 32,
+                                  "cornerRadius": 8,
+                                  "stroke": "$tbx-border",
+                                  "strokeWidth": 1,
+                                  "gap": 6,
+                                  "padding": [
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "uo73S",
+                                      "name": "Icon",
+                                      "width": 14,
+                                      "height": 14,
+                                      "icon": "pencil",
+                                      "library": "lucide",
+                                      "fill": "$tbx-text-secondary"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "KwjdR",
+                                      "name": "Chữ",
+                                      "fill": "$tbx-ink",
+                                      "content": "Chỉnh sửa",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "wLTzt",
+                              "name": "Dòng · Tên sự kiện",
+                              "width": "fill_container",
+                              "gap": 16,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Z9ydOT",
+                                  "name": "Khóa",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 140,
+                                  "content": "Tên sự kiện",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "wZrxv",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Countdown Party | SPIN INTO 2027",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "lHK9Y",
+                              "name": "Dòng · Thể loại",
+                              "width": "fill_container",
+                              "gap": 16,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "lUBLH",
+                                  "name": "Khóa",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 140,
+                                  "content": "Thể loại",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "fED2F",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Âm nhạc · Tiệc",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "lywrG",
+                              "name": "Dòng · Độ tuổi",
+                              "width": "fill_container",
+                              "gap": 16,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "EL3VU",
+                                  "name": "Khóa",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 140,
+                                  "content": "Độ tuổi",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "HJglN",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "18+",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "tFjJi",
+                              "name": "Dòng · Mô tả",
+                              "width": "fill_container",
+                              "gap": 16,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "JJQYl",
+                                  "name": "Khóa",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 140,
+                                  "content": "Mô tả",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "nj30d",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Đêm tiệc đếm ngược đón năm mới 2027 với DJ quốc tế, sân khấu ánh sáng 360° và pháo hoa trên sân thượng LOTTE.",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ojVR8",
                           "name": "Thẻ · Thời gian & địa điểm",
                           "width": "fill_container",
                           "fill": "$tbx-surface",
@@ -303752,317 +303983,167 @@
                           "stroke": "$tbx-border",
                           "strokeWidth": 1,
                           "layout": "vertical",
-                          "gap": 16,
+                          "gap": 14,
                           "padding": 20,
                           "children": [
                             {
                               "type": "frame",
-                              "id": "bKqxg",
+                              "id": "XvAQL",
                               "name": "Đầu thẻ",
                               "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": 4,
+                              "gap": 12,
+                              "alignItems": "center",
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "w6x446",
+                                  "id": "YdqD0",
                                   "name": "Tiêu đề",
                                   "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
                                   "content": "Thời gian & địa điểm",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 16,
                                   "fontWeight": "600"
                                 },
                                 {
+                                  "type": "frame",
+                                  "id": "ZgQ8B",
+                                  "name": "Nút chỉnh sửa",
+                                  "height": 32,
+                                  "cornerRadius": 8,
+                                  "stroke": "$tbx-border",
+                                  "strokeWidth": 1,
+                                  "gap": 6,
+                                  "padding": [
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "Gi6ap",
+                                      "name": "Icon",
+                                      "width": 14,
+                                      "height": 14,
+                                      "icon": "pencil",
+                                      "library": "lucide",
+                                      "fill": "$tbx-text-secondary"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "mOKQO",
+                                      "name": "Chữ",
+                                      "fill": "$tbx-ink",
+                                      "content": "Chỉnh sửa",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 13,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Rfc95",
+                              "name": "Dòng · Múi giờ",
+                              "width": "fill_container",
+                              "gap": 16,
+                              "children": [
+                                {
                                   "type": "text",
-                                  "id": "I5ALqw",
-                                  "name": "Mô tả",
+                                  "id": "DfHTs",
+                                  "name": "Khóa",
                                   "fill": "$tbx-muted",
                                   "textGrowth": "fixed-width",
-                                  "width": "fill_container",
-                                  "content": "Giờ hiển thị và giờ mở bán đều tính theo múi giờ của sự kiện.",
+                                  "width": 140,
+                                  "content": "Múi giờ",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Q0jEKE",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Asia/Ho_Chi_Minh (GMT+7)",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
                                   "fontWeight": "normal"
                                 }
                               ]
                             },
                             {
                               "type": "frame",
-                              "id": "h2HrY",
-                              "name": "Hàng",
+                              "id": "uRn7v",
+                              "name": "Dòng · Địa điểm",
                               "width": "fill_container",
                               "gap": 16,
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "WglBi",
-                                  "name": "Trường · Múi giờ",
-                                  "width": "fill_container",
-                                  "layout": "vertical",
-                                  "gap": 6,
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "A7shaH",
-                                      "name": "Nhãn",
-                                      "fill": "$tbx-text-secondary",
-                                      "content": "Múi giờ",
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 13,
-                                      "fontWeight": "500"
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "hKAOV",
-                                      "name": "Ô",
-                                      "width": "fill_container",
-                                      "height": 40,
-                                      "fill": "$tbx-bg",
-                                      "cornerRadius": 8,
-                                      "stroke": "$tbx-border",
-                                      "strokeWidth": 1,
-                                      "gap": 8,
-                                      "padding": [
-                                        10,
-                                        12
-                                      ],
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "i1WS1A",
-                                          "name": "Giá trị",
-                                          "fill": "$tbx-ink",
-                                          "textGrowth": "fixed-width",
-                                          "width": "fill_container",
-                                          "content": "Asia/Ho_Chi_Minh (GMT+7)",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 14,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "icon",
-                                          "id": "MP7EV",
-                                          "name": "Biểu tượng",
-                                          "width": 16,
-                                          "height": 16,
-                                          "icon": "globe",
-                                          "library": "lucide",
-                                          "fill": "$tbx-muted"
-                                        }
-                                      ]
-                                    }
-                                  ]
+                                  "type": "text",
+                                  "id": "evZ1c",
+                                  "name": "Khóa",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 140,
+                                  "content": "Địa điểm",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
                                 },
                                 {
-                                  "type": "frame",
-                                  "id": "aLQP6",
-                                  "name": "Trường · Địa điểm",
+                                  "type": "text",
+                                  "id": "cETCU",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
                                   "width": "fill_container",
-                                  "layout": "vertical",
-                                  "gap": 6,
-                                  "children": [
-                                    {
-                                      "type": "text",
-                                      "id": "WjyF5",
-                                      "name": "Nhãn",
-                                      "fill": "$tbx-text-secondary",
-                                      "content": "Địa điểm",
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 13,
-                                      "fontWeight": "500"
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "XPrr0",
-                                      "name": "Ô",
-                                      "width": "fill_container",
-                                      "height": 40,
-                                      "fill": "$tbx-bg",
-                                      "cornerRadius": 8,
-                                      "stroke": "$tbx-border",
-                                      "strokeWidth": 1,
-                                      "gap": 8,
-                                      "padding": [
-                                        10,
-                                        12
-                                      ],
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "f91KK",
-                                          "name": "Giá trị",
-                                          "fill": "$tbx-ink",
-                                          "textGrowth": "fixed-width",
-                                          "width": "fill_container",
-                                          "content": "Khách sạn LOTTE Sài Gòn",
-                                          "lineHeight": 1.45,
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": 14,
-                                          "fontWeight": "normal"
-                                        },
-                                        {
-                                          "type": "icon",
-                                          "id": "OioIX",
-                                          "name": "Biểu tượng",
-                                          "width": 16,
-                                          "height": 16,
-                                          "icon": "map-pin",
-                                          "library": "lucide",
-                                          "fill": "$tbx-muted"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "P7qzc",
-                                      "name": "Gợi ý",
-                                      "fill": "$tbx-muted",
-                                      "content": "Đổi địa điểm dùng chung ở tầng tổ chức · Địa điểm & sơ đồ",
-                                      "fontFamily": "$font-ui",
-                                      "fontSize": 12,
-                                      "fontWeight": "normal"
-                                    }
-                                  ]
+                                  "content": "Khách sạn LOTTE Sài Gòn · TP.HCM",
+                                  "lineHeight": 1.45,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
                             {
                               "type": "frame",
-                              "id": "T5sM2p",
-                              "name": "Suất diễn",
+                              "id": "Uce89",
+                              "name": "Dòng · Suất diễn",
                               "width": "fill_container",
-                              "layout": "vertical",
-                              "gap": 8,
+                              "gap": 16,
                               "children": [
                                 {
                                   "type": "text",
-                                  "id": "q9Q1p",
-                                  "name": "Nhãn",
-                                  "fill": "$tbx-text-secondary",
+                                  "id": "Eg1SF",
+                                  "name": "Khóa",
+                                  "fill": "$tbx-muted",
+                                  "textGrowth": "fixed-width",
+                                  "width": 140,
                                   "content": "Suất diễn",
                                   "fontFamily": "$font-ui",
                                   "fontSize": 13,
-                                  "fontWeight": "500"
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "V3FMM",
-                                  "name": "Suất · T5, 31/12/2026 · 22:00 – 00:15",
-                                  "width": "fill_container",
-                                  "cornerRadius": 8,
-                                  "stroke": "$tbx-border",
-                                  "strokeWidth": 1,
-                                  "gap": 12,
-                                  "padding": [
-                                    10,
-                                    12
-                                  ],
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "fiNIW",
-                                      "name": "Lịch",
-                                      "width": 16,
-                                      "height": 16,
-                                      "icon": "calendar",
-                                      "library": "lucide",
-                                      "fill": "$tbx-muted"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "wuSDb",
-                                      "name": "Thời gian",
-                                      "fill": "$tbx-ink",
-                                      "textGrowth": "fixed-width",
-                                      "width": "fill_container",
-                                      "content": "T5, 31/12/2026 · 22:00 – 00:15",
-                                      "fontFamily": "$font-mono",
-                                      "fontSize": 13,
-                                      "fontWeight": "normal"
-                                    },
-                                    {
-                                      "id": "lg3tS",
-                                      "type": "ref",
-                                      "ref": "V8Ex1r",
-                                      "name": "Trạng thái",
-                                      "variant": {
-                                        "tone": "success"
-                                      },
-                                      "descendants": {
-                                        "fhJwS": {
-                                          "content": "Đang bán"
-                                        }
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "type": "frame",
-                                  "id": "pxZAK",
-                                  "name": "Suất · T6, 01/01/2027 · 21:00 – 23:30",
-                                  "width": "fill_container",
-                                  "cornerRadius": 8,
-                                  "stroke": "$tbx-border",
-                                  "strokeWidth": 1,
-                                  "gap": 12,
-                                  "padding": [
-                                    10,
-                                    12
-                                  ],
-                                  "alignItems": "center",
-                                  "children": [
-                                    {
-                                      "type": "icon",
-                                      "id": "k7BSo",
-                                      "name": "Lịch",
-                                      "width": 16,
-                                      "height": 16,
-                                      "icon": "calendar",
-                                      "library": "lucide",
-                                      "fill": "$tbx-muted"
-                                    },
-                                    {
-                                      "type": "text",
-                                      "id": "X4fdei",
-                                      "name": "Thời gian",
-                                      "fill": "$tbx-ink",
-                                      "textGrowth": "fixed-width",
-                                      "width": "fill_container",
-                                      "content": "T6, 01/01/2027 · 21:00 – 23:30",
-                                      "fontFamily": "$font-mono",
-                                      "fontSize": 13,
-                                      "fontWeight": "normal"
-                                    },
-                                    {
-                                      "id": "aZVGW",
-                                      "type": "ref",
-                                      "ref": "V8Ex1r",
-                                      "name": "Trạng thái",
-                                      "variant": {
-                                        "tone": "success"
-                                      },
-                                      "descendants": {
-                                        "fhJwS": {
-                                          "content": "Đang bán"
-                                        }
-                                      }
-                                    }
-                                  ]
+                                  "fontWeight": "normal"
                                 },
                                 {
                                   "type": "text",
-                                  "id": "e5gh9W",
-                                  "name": "Thêm suất",
-                                  "fill": "$tbx-accent",
-                                  "content": "+ Thêm suất diễn",
+                                  "id": "q69dWd",
+                                  "name": "Giá trị",
+                                  "fill": "$tbx-ink",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "T5, 31/12/2026 · 22:00 – 00:15\nT6, 01/01/2027 · 21:00 – 23:30",
+                                  "lineHeight": 1.45,
                                   "fontFamily": "$font-ui",
-                                  "fontSize": 13,
-                                  "fontWeight": "500"
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             }
@@ -304342,96 +304423,6 @@
                       ]
                     }
                   ]
-                },
-                {
-                  "type": "frame",
-                  "id": "himPv",
-                  "name": "Thanh lưu",
-                  "width": "fill_container",
-                  "fill": "$tbx-surface",
-                  "stroke": "$tbx-border",
-                  "strokeWidth": {
-                    "top": 1
-                  },
-                  "gap": 12,
-                  "padding": [
-                    14,
-                    32
-                  ],
-                  "alignItems": "center",
-                  "children": [
-                    {
-                      "type": "ellipse",
-                      "id": "tLHtm",
-                      "name": "Chấm",
-                      "fill": "$tbx-warning",
-                      "width": 8,
-                      "height": 8
-                    },
-                    {
-                      "type": "text",
-                      "id": "nhsy5",
-                      "name": "Chữ",
-                      "fill": "$tbx-text-secondary",
-                      "textGrowth": "fixed-width",
-                      "width": "fill_container",
-                      "content": "2 thay đổi chưa lưu",
-                      "fontFamily": "$font-ui",
-                      "fontSize": 13,
-                      "fontWeight": "normal"
-                    },
-                    {
-                      "type": "frame",
-                      "id": "uzE2m",
-                      "name": "Hoàn tác",
-                      "height": 36,
-                      "cornerRadius": 8,
-                      "stroke": "$tbx-border",
-                      "strokeWidth": 1,
-                      "padding": [
-                        0,
-                        14
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "c7Ozcg",
-                          "name": "Chữ",
-                          "fill": "$tbx-ink",
-                          "content": "Hoàn tác",
-                          "fontFamily": "$font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "500"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "a9R3CY",
-                      "name": "Lưu",
-                      "height": 36,
-                      "fill": "$tbx-accent",
-                      "cornerRadius": 8,
-                      "padding": [
-                        0,
-                        16
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "ihMRj",
-                          "name": "Chữ",
-                          "fill": "$tbx-on-accent",
-                          "content": "Lưu thay đổi",
-                          "fontFamily": "$font-ui",
-                          "fontSize": 13,
-                          "fontWeight": "600"
-                        }
-                      ]
-                    }
-                  ]
                 }
               ]
             }
@@ -304515,7 +304506,7 @@
                       "content": "Sự kiện",
                       "fontFamily": "$font-ui",
                       "fontSize": 17,
-                      "fontWeight": "500"
+                      "fontWeight": "600"
                     },
                     {
                       "type": "text",
@@ -304813,7 +304804,7 @@
                               "name": "Sold text",
                               "fill": "$tbx-text-secondary",
                               "content": "0 / 317",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 12,
                               "fontWeight": "500"
                             }
@@ -304956,7 +304947,7 @@
                               "name": "Sold text",
                               "fill": "$tbx-text-secondary",
                               "content": "0 / 240",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 12,
                               "fontWeight": "500"
                             }
@@ -305099,7 +305090,7 @@
                               "name": "Sold text",
                               "fill": "$tbx-text-secondary",
                               "content": "0 / 500",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 12,
                               "fontWeight": "500"
                             }
@@ -305242,7 +305233,7 @@
                               "name": "Sold text",
                               "fill": "$tbx-text-secondary",
                               "content": "5 / 120",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 12,
                               "fontWeight": "500"
                             }
@@ -305385,7 +305376,7 @@
                               "name": "Sold text",
                               "fill": "$tbx-text-secondary",
                               "content": "0 / 1.200",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 12,
                               "fontWeight": "500"
                             }
@@ -305438,7 +305429,27 @@
               "x": 0,
               "y": 0,
               "width": 300,
-              "height": 844
+              "height": 844,
+              "descendants": {
+                "I6PS63/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "CLhW3/DIejT": {
+                  "fontFamily": "$font-ui"
+                },
+                "xjXBi/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "Dpqiy/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "z06p9B/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "jq0oj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                }
+              }
             }
           ]
         },
@@ -305692,9 +305703,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0 / 317",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         },
@@ -305727,9 +305738,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0 US$",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         }
@@ -305771,9 +305782,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "2",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         },
@@ -305806,9 +305817,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         }
@@ -305854,7 +305865,7 @@
                           "name": "Đếm",
                           "fill": "$tbx-muted",
                           "content": "2 / 4",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 12,
                           "fontWeight": "normal"
                         }
@@ -306049,7 +306060,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "#784C8257",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         },
@@ -306073,7 +306084,7 @@
                           "name": "Tiền",
                           "fill": "$tbx-ink",
                           "content": "2,80 US$",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         }
@@ -306095,7 +306106,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "#BC0F52D1",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         },
@@ -306119,7 +306130,7 @@
                           "name": "Tiền",
                           "fill": "$tbx-ink",
                           "content": "9,20 US$",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         }
@@ -306381,9 +306392,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0 / 317",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         },
@@ -306416,9 +306427,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0 US$",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         }
@@ -306460,9 +306471,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "2",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         },
@@ -306495,9 +306506,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         }
@@ -306543,7 +306554,7 @@
                           "name": "Đếm",
                           "fill": "$tbx-muted",
                           "content": "2 / 4",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 12,
                           "fontWeight": "normal"
                         }
@@ -306738,7 +306749,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "#784C8257",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         },
@@ -306762,7 +306773,7 @@
                           "name": "Tiền",
                           "fill": "$tbx-ink",
                           "content": "2,80 US$",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         }
@@ -306784,7 +306795,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "#BC0F52D1",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         },
@@ -306808,7 +306819,7 @@
                           "name": "Tiền",
                           "fill": "$tbx-ink",
                           "content": "9,20 US$",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         }
@@ -306943,7 +306954,7 @@
                           "content": "Tổng quan sự kiện",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         },
                         {
                           "type": "icon",
@@ -307018,7 +307029,7 @@
                           "content": "Hạng vé & giá",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307056,7 +307067,7 @@
                           "content": "Đơn hàng",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         },
                         {
                           "type": "text",
@@ -307064,7 +307075,7 @@
                           "name": "Phụ",
                           "fill": "$tbx-warning",
                           "content": "2",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 12,
                           "fontWeight": "normal"
                         }
@@ -307131,7 +307142,7 @@
                           "content": "Khách tham dự",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307169,7 +307180,7 @@
                           "content": "Check-in & cổng",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307207,7 +307218,7 @@
                           "content": "Sơ đồ chỗ ngồi",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307272,7 +307283,7 @@
                           "content": "Báo cáo",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307310,7 +307321,7 @@
                           "content": "Tài chính & đối soát",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307375,7 +307386,7 @@
                           "content": "Thông tin sự kiện",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     },
@@ -307413,7 +307424,7 @@
                           "content": "Nhân sự sự kiện",
                           "fontFamily": "$font-ui",
                           "fontSize": 15,
-                          "fontWeight": "500"
+                          "fontWeight": "600"
                         }
                       ]
                     }
@@ -307673,9 +307684,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0 / 317",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         },
@@ -307708,9 +307719,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0 US$",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         }
@@ -307752,9 +307763,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "2",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         },
@@ -307787,9 +307798,9 @@
                               "name": "Giá trị",
                               "fill": "$tbx-ink",
                               "content": "0",
-                              "fontFamily": "$font-mono",
+                              "fontFamily": "$font-ui",
                               "fontSize": 22,
-                              "fontWeight": "600"
+                              "fontWeight": "700"
                             }
                           ]
                         }
@@ -307835,7 +307846,7 @@
                           "name": "Đếm",
                           "fill": "$tbx-muted",
                           "content": "2 / 4",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 12,
                           "fontWeight": "normal"
                         }
@@ -308030,7 +308041,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "#784C8257",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         },
@@ -308054,7 +308065,7 @@
                           "name": "Tiền",
                           "fill": "$tbx-ink",
                           "content": "2,80 US$",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         }
@@ -308076,7 +308087,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "#BC0F52D1",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         },
@@ -308100,7 +308111,7 @@
                           "name": "Tiền",
                           "fill": "$tbx-ink",
                           "content": "9,20 US$",
-                          "fontFamily": "$font-mono",
+                          "fontFamily": "$font-ui",
                           "fontSize": 13,
                           "fontWeight": "normal"
                         }
