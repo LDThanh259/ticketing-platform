@@ -1,8 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { RefreshCw, Ticket, Wallet, X } from 'lucide-react';
+import { Download, RefreshCw, Ticket, Wallet, X } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { apiFetch } from '../shared/apiClient.v2';
+import { apiDownload, apiFetch } from '../shared/apiClient.v2';
 import { operationError } from '../shared/operationErrors';
 import type { components } from '../shared/api.generated';
 import { useAuth } from '../shared/auth';
@@ -31,7 +31,52 @@ const statuses: Record<string, string> = {
   Refunded: 'Đã hoàn tiền',
 };
 type OrderRow = components['schemas']['OperatorOrder'];
-type OrderPage = components['schemas']['OperatorOrderPage'];
+/** `facets` chỉ có khi gửi `include=facets`: số đơn theo trạng thái hiệu lực, khóa camelCase + `all`. */
+type OrderPage = components['schemas']['OperatorOrderPage'] & { facets?: Record<string, number> | null };
+
+/** GET /api/catalog/events/mine/orders/{orderId}: chi tiết đơn cho ban tổ chức. */
+interface OrganizerOrderDetail {
+  orderId: string;
+  eventName: string | null;
+  showStartAt: string | null;
+  status: string;
+  currency: string;
+  ticketSubtotalMinor: number;
+  platformFeeMinor: number;
+  amountMinor: number;
+  organizerPayableMinor: number | null;
+  buyer: { fullName: string | null; email: string | null; emailMasked: boolean };
+  items: {
+    ticketTypeId: string;
+    ticketTypeName: string | null;
+    unitPriceMinor: number;
+    quantity: number;
+    tickets: { ticketId: string; ordinal: number; seatLabel: string | null; status: string; issuedAt: string; revokedAt: string | null }[];
+  }[];
+  timeline: { type: string; at: string; provider?: string | null; count?: number | null; ordinal?: number | null }[];
+}
+
+const timelineLabels: Record<string, string> = {
+  created: 'Tạo đơn',
+  paymentStarted: 'Mở phiên thanh toán',
+  paid: 'Đã thanh toán',
+  ticketsIssued: 'Phát hành vé',
+  ticketRevoked: 'Thu hồi vé',
+  refunded: 'Đã hoàn tiền',
+  expired: 'Hết hạn giữ chỗ',
+};
+
+function facetKey(status: string) {
+  return status.charAt(0).toLowerCase() + status.slice(1);
+}
+
+/** yyyy-mm-dd (lịch của máy người dùng) → mốc UTC của nửa đêm hôm đó; `nextDay` cho cận trên nửa mở. */
+function localDateToUtc(value: string, nextDay = false): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return undefined;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + (nextDay ? 1 : 0));
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
 type Action = 'manual-payment' | 'issue-tickets' | 'reconcile-payment';
 const paymentStatuses: Record<string, string> = {
   Pending: 'Đang chờ',
@@ -95,6 +140,8 @@ export function OrdersPage({
   const [search, setSearch] = useState(params.get('q') ?? '');
   const q = params.get('q') ?? '';
   const status = params.get('status') ?? '';
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [data, setData] = useState<OrderPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,6 +151,8 @@ export function OrdersPage({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const isAdmin = !eventId && !organizerManagement;
+  // Danh sách gộp của ban tổ chức (`/mine/orders`) hỗ trợ lọc ngày và xuất CSV.
+  const isPortfolio = organizerManagement && !eventId;
   // Organizer dùng badge V2 (chấm + nền trung tính); admin giữ badge của không gian quản trị.
   const StatusBadge = isAdmin ? AdminStatusBadge : OcStatusBadge;
   const [detail, setDetail] = useState<OrderRow | null>(null);
@@ -149,6 +198,13 @@ export function OrdersPage({
           page: String(page),
           pageSize: String(PAGE_SIZE),
         });
+        if (!isAdmin) query.set('include', 'facets');
+        if (isPortfolio) {
+          const fromUtc = localDateToUtc(from);
+          const toUtc = localDateToUtc(to, true);
+          if (fromUtc) query.set('from', fromUtc);
+          if (toUtc) query.set('to', toUtc);
+        }
         const next = await apiFetch<OrderPage>(`${base}?${query}`, { signal, headers: headers() });
         if (!signal?.aborted && version === requestVersion.current) setData(next);
       } catch (e) {
@@ -157,8 +213,33 @@ export function OrdersPage({
         if (!signal?.aborted && version === requestVersion.current) setLoading(false);
       }
     },
-    [base, headers, page, q, status]
+    [base, headers, page, q, status, from, to, isAdmin, isPortfolio]
   );
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    setError('');
+    try {
+      const query = new URLSearchParams();
+      if (q) query.set('q', q);
+      if (status) query.set('status', status);
+      const fromUtc = localDateToUtc(from);
+      const toUtc = localDateToUtc(to, true);
+      if (fromUtc) query.set('from', fromUtc);
+      if (toUtc) query.set('to', toUtc);
+      const { blob, fileName } = await apiDownload(`/api/catalog/events/mine/orders/export?${query}`, { headers: headers() });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName ?? 'orders.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(operationError(e, session));
+    } finally {
+      setExporting(false);
+    }
+  };
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
@@ -453,10 +534,18 @@ export function OrdersPage({
           title="Đơn hàng"
           description="Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn đã thanh toán nhưng thiếu vé."
           actions={(
-            <OcButton size="sm" disabled={loading || busy} onClick={() => { setSelection(null); void load(); }}>
-              <RefreshCw size={14} aria-hidden="true" />
-              Tải lại
-            </OcButton>
+            <>
+              {isPortfolio && (
+                <OcButton size="sm" variant="secondary" loading={exporting} disabled={loading || busy || exporting || !data?.total} onClick={() => void exportCsv()}>
+                  <Download size={14} aria-hidden="true" />
+                  Xuất CSV
+                </OcButton>
+              )}
+              <OcButton size="sm" disabled={loading || busy} onClick={() => { setSelection(null); void load(); }}>
+                <RefreshCw size={14} aria-hidden="true" />
+                Tải lại
+              </OcButton>
+            </>
           )}
         />
       )}
@@ -479,7 +568,7 @@ export function OrdersPage({
         </p>
       )}
       <form
-        className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-[1fr_15rem_auto]"
+        className={`grid gap-3 rounded-xl border border-border bg-surface p-4 ${isPortfolio ? 'sm:grid-cols-[1fr_15rem_10rem_10rem_auto]' : 'sm:grid-cols-[1fr_15rem_auto]'}`}
         onSubmit={(e) => {
           e.preventDefault();
           filter({ q: search.trim() });
@@ -503,14 +592,26 @@ export function OrdersPage({
             disabled={busy}
             onChange={(e) => filter({ status: e.target.value })}
           >
-            <option value="">Tất cả</option>
+            <option value="">{data?.facets ? `Tất cả (${data.facets.all ?? 0})` : 'Tất cả'}</option>
             {Object.entries(statuses).map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {data?.facets ? `${label} (${data.facets[facetKey(value)] ?? 0})` : label}
               </option>
             ))}
           </select>
         </label>
+        {isPortfolio && (
+          <>
+            <label className="grid gap-1 text-sm">
+              Tạo từ ngày
+              <input className={field} type="date" value={from} max={to || undefined} disabled={busy} onChange={(e) => filter({ from: e.target.value })} />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Đến ngày
+              <input className={field} type="date" value={to} min={from || undefined} disabled={busy} onChange={(e) => filter({ to: e.target.value })} />
+            </label>
+          </>
+        )}
         <button className={button + ' self-end'} disabled={busy}>
           Tìm kiếm
         </button>
@@ -656,6 +757,7 @@ export function OrdersPage({
                       <dt className="text-[var(--tbx-muted)]">Thanh toán lúc</dt>
                       <dd className="oc-mono text-xs">{detail.paidAt ? formatDateTime(detail.paidAt) : 'Chưa có dữ liệu'}</dd>
                     </dl>
+                    <OrganizerOrderExtra orderId={detail.orderId} headers={headers} />
                     {detail.status === 'Expired' && (
                       <p className="rounded-[10px] border border-[var(--tbx-border)] p-3 text-xs text-[var(--tbx-text-secondary)]">
                         Đơn đã hết hạn. Nếu khách báo đã chuyển tiền, liên hệ quản trị viên để rà soát giao dịch đến muộn.
@@ -876,6 +978,65 @@ export function OrdersPage({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Phần chi tiết chỉ server có: người mua (email bị che nếu thiếu quyền), từng vé đã phát hành và
+ * lịch sử đơn. Tải riêng khi mở ngăn để danh sách không phải trả dữ liệu này cho mọi dòng.
+ */
+function OrganizerOrderExtra({ orderId, headers }: { orderId: string; headers: () => HeadersInit }) {
+  const [detail, setDetail] = useState<OrganizerOrderDetail | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setDetail(null);
+    setError('');
+    apiFetch<OrganizerOrderDetail>(`/api/catalog/events/mine/orders/${encodeURIComponent(orderId)}`, { signal: controller.signal, headers: headers() })
+      .then(setDetail)
+      .catch((e: unknown) => { if (!controller.signal.aborted) setError(operationError(e)); });
+    return () => controller.abort();
+  }, [orderId, headers]);
+
+  if (error) return <p role="alert" className="text-xs text-[var(--tbx-danger)]">{error}</p>;
+  if (!detail) return <p className="text-xs text-[var(--tbx-muted)]">Đang tải vé và lịch sử đơn…</p>;
+  const tickets = detail.items.flatMap((item) => item.tickets.map((ticket) => ({ ...ticket, typeName: item.ticketTypeName })));
+  return (
+    <>
+      <section aria-label="Người mua" className="space-y-1 text-sm">
+        <h3 className="text-xs text-[var(--tbx-muted)]">Người mua</h3>
+        <p>{detail.buyer.fullName ?? 'Chưa có tên'}</p>
+        <p className="oc-mono text-xs text-[var(--tbx-text-secondary)]">
+          {detail.buyer.email ?? '—'}{detail.buyer.emailMasked && <span className="ml-2 text-[var(--tbx-muted)]">(đã che)</span>}
+        </p>
+      </section>
+      <section aria-label="Vé của đơn" className="space-y-2">
+        <h3 className="text-xs text-[var(--tbx-muted)]">Vé ({tickets.length})</h3>
+        {tickets.length === 0 ? (
+          <p className="text-xs text-[var(--tbx-text-secondary)]">Chưa phát hành vé nào.</p>
+        ) : (
+          <ul className="divide-y divide-[var(--tbx-border)] rounded-[10px] border border-[var(--tbx-border)] text-sm">
+            {tickets.map((ticket) => (
+              <li key={ticket.ticketId} className="flex items-center justify-between gap-3 px-3 py-2">
+                <span className="min-w-0 truncate">{ticket.typeName ?? 'Vé'}{ticket.seatLabel ? ` · ${ticket.seatLabel}` : ''}</span>
+                <OcStatusBadge tone={ticket.status === 'Issued' ? 'success' : 'neutral'}>{ticket.status === 'Issued' ? 'Còn hiệu lực' : 'Đã thu hồi'}</OcStatusBadge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="Lịch sử đơn" className="space-y-2">
+        <h3 className="text-xs text-[var(--tbx-muted)]">Lịch sử</h3>
+        <ol className="space-y-2 border-l border-[var(--tbx-border)] pl-4 text-sm">
+          {detail.timeline.map((entry, index) => (
+            <li key={`${entry.type}-${index}`}>
+              <p>{timelineLabels[entry.type] ?? entry.type}{entry.provider ? ` · ${paymentProviderLabel(entry.provider)}` : ''}{entry.count ? ` · ${entry.count} vé` : ''}</p>
+              <p className="oc-mono text-xs text-[var(--tbx-muted)]">{formatDateTime(entry.at)}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </>
   );
 }
 
