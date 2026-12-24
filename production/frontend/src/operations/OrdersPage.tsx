@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { RefreshCw, Ticket, Wallet } from 'lucide-react';
+import { RefreshCw, Ticket, Wallet, X } from 'lucide-react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { apiFetch } from '../shared/apiClient.v2';
 import { operationError } from '../shared/operationErrors';
 import type { components } from '../shared/api.generated';
@@ -12,7 +13,6 @@ import { DataState, Modal, PageHeader, Pagination, StatusBadge, type Tone } from
 import './orders.css';
 import EventWorkspace from '../organizer/EventWorkspace';
 import OrganizerLayout, { ORGANIZER_NAV_ROUTES } from '../organizer/OrganizerLayout';
-import { ClipboardList } from 'lucide-react';
 
 /** Một trang danh sách đơn. Dùng chung cho request và cho `pageCount`. */
 const PAGE_SIZE = 25;
@@ -590,6 +590,62 @@ export function OrdersPage({
           <div className="orders-detail-actions">{renderActions(detail)}</div>
         </Modal>
       )}
+      {!isAdmin && (
+        // Organizer: chi tiết mở thành ngăn bên phải, danh sách vẫn nhìn thấy phía sau.
+        <DialogPrimitive.Root open={detail !== null} onOpenChange={(open) => { if (!open) setDetail(null); }}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/50" />
+            <DialogPrimitive.Content className="oc fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-[var(--tbx-border)] bg-[var(--tbx-surface)] text-[var(--tbx-ink)] shadow-[0_8px_32px_rgba(0,0,0,0.5)] focus:outline-none">
+              {detail && (
+                <>
+                  <div className="flex items-start justify-between gap-3 border-b border-[var(--tbx-border)] p-5">
+                    <div className="min-w-0">
+                      <p className="text-xs text-[var(--tbx-muted)]">Đơn hàng</p>
+                      <DialogPrimitive.Title className="oc-mono mt-1 text-lg font-medium">#{detail.orderId.slice(0, 8)}</DialogPrimitive.Title>
+                      <DialogPrimitive.Description className="mt-1 truncate text-xs text-[var(--tbx-muted)]">
+                        {detail.eventName ?? 'Đơn mua vé'}
+                      </DialogPrimitive.Description>
+                    </div>
+                    <DialogPrimitive.Close aria-label="Đóng chi tiết đơn" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--tbx-border)] text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface-elevated)]">
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </DialogPrimitive.Close>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <StatusBadge tone={orderStatusTone(detail.status)}>{orderStatusLabel(detail.status)}</StatusBadge>
+                      <span className="oc-mono text-xl font-medium">{formatMinor(detail.amountMinor, detail.currency)}</span>
+                    </div>
+                    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
+                      <dt className="text-[var(--tbx-muted)]">Mã đơn</dt>
+                      <dd className="oc-mono break-all text-xs">{detail.orderId}</dd>
+                      <dt className="text-[var(--tbx-muted)]">Thanh toán</dt>
+                      <dd>{paymentLabel(detail)}</dd>
+                      <dt className="text-[var(--tbx-muted)]">Hình thức</dt>
+                      <dd>{paymentProviderLabel(detail.paymentProvider) ?? 'Chưa có dữ liệu'}</dd>
+                      <dt className="text-[var(--tbx-muted)]">Vé đã phát hành</dt>
+                      <dd className="oc-mono">{detail.issuedTickets} / {detail.ticketQuantity}</dd>
+                      <dt className="text-[var(--tbx-muted)]">Tạo lúc</dt>
+                      <dd className="oc-mono text-xs">{formatDateTime(detail.createdAt)}</dd>
+                      <dt className="text-[var(--tbx-muted)]">Hạn thanh toán</dt>
+                      <dd className="oc-mono text-xs">{formatDateTime(detail.expiresAt)}</dd>
+                      <dt className="text-[var(--tbx-muted)]">Thanh toán lúc</dt>
+                      <dd className="oc-mono text-xs">{detail.paidAt ? formatDateTime(detail.paidAt) : 'Chưa có dữ liệu'}</dd>
+                    </dl>
+                    {detail.status === 'Expired' && (
+                      <p className="rounded-[10px] border border-[var(--tbx-border)] p-3 text-xs text-[var(--tbx-text-secondary)]">
+                        Đơn đã hết hạn. Nếu khách báo đã chuyển tiền, liên hệ quản trị viên để rà soát giao dịch đến muộn.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2 border-t border-[var(--tbx-border)] p-5" onClickCapture={() => setDetail(null)}>
+                    {renderActions(detail)}
+                  </div>
+                </>
+              )}
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
       {data && (
         <>
           {data.items.length === 0 ? (
@@ -675,7 +731,42 @@ export function OrdersPage({
                   </table>
                 </div>
               )}
-              <div className="orders-records space-y-3">
+              {!isAdmin && (
+                <div className="oc-panel hidden overflow-x-auto md:block" role="region" aria-label="Danh sách đơn hàng" tabIndex={0}>
+                  <table className="oc-table">
+                    <caption className="t-sr">Danh sách đơn hàng</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Mã đơn</th>
+                        <th scope="col">Sự kiện</th>
+                        <th scope="col">Trạng thái</th>
+                        <th scope="col">Thanh toán</th>
+                        <th scope="col" className="num">Vé</th>
+                        <th scope="col" className="num">Giá trị</th>
+                        <th scope="col">Tạo lúc</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.items.map((row) => (
+                        <tr key={row.orderId} aria-selected={detail?.orderId === row.orderId || undefined}>
+                          <td>
+                            <button type="button" className="oc-mono text-[var(--tbx-ink)] underline-offset-4 hover:underline" aria-label={`Chi tiết đơn ${row.orderId}`} onClick={() => setDetail(row)}>
+                              #{row.orderId.slice(0, 8)}
+                            </button>
+                          </td>
+                          <td className="max-w-[240px] truncate" title={row.eventName ?? undefined}>{row.eventName ?? 'Đơn mua vé'}</td>
+                          <td><StatusBadge tone={orderStatusTone(row.status)}>{orderStatusLabel(row.status)}</StatusBadge></td>
+                          <td className="text-[var(--tbx-text-secondary)]">{paymentLabel(row)}</td>
+                          <td className="num">{row.issuedTickets}/{row.ticketQuantity}</td>
+                          <td className="num">{formatMinor(row.amountMinor, row.currency)}</td>
+                          <td className="oc-mono text-xs text-[var(--tbx-muted)]">{formatDateTime(row.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className={`orders-records space-y-3${isAdmin ? '' : ' md:hidden'}`}>
                 {data.items.map((row) => (
                   <article
                     className="rounded-xl border border-border bg-surface p-4 sm:p-5"
@@ -722,7 +813,7 @@ export function OrdersPage({
                       </div>
                     </dl>
                     <div className="flex flex-wrap gap-2">
-                      {isAdmin && (
+                      {(
                         <button
                           type="button"
                           className="btn btn-secondary"
@@ -772,17 +863,12 @@ export function OrganizerOrderPortfolioPage() {
   return (
     <OrganizerLayout
       activeItem="orders"
-      title={
-        <div className="flex items-center gap-3">
-          <ClipboardList className="h-5 w-5 text-[#22c55e]" aria-hidden="true" />
-          <span className="text-lg font-black text-white">Đơn hàng</span>
-        </div>
-      }
+      title={<span className="font-medium text-[var(--tbx-ink)]">Đơn hàng</span>}
       onNavigate={(item) => navigate(ORGANIZER_NAV_ROUTES[item])}
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >
-      <div className="w-full px-5 py-6 sm:px-7">
+      <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-8 sm:py-8">
         <OrdersPage organizerManagement eventId={eventId} key={eventId ?? 'all-events'} />
       </div>
     </OrganizerLayout>

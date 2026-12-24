@@ -131,7 +131,8 @@ describe('Admin orders', () => {
     open([order({ status: 'PendingPayment', hasPaymentAttempt: false })], { eventId: 'event-1' });
     await screen.findByRole('button', { name: 'Xác nhận tiền đã nhận' });
     expect(apiFetch.mock.calls[0][0]).toMatch(/^\/api\/catalog\/events\/mine\/event-1\/orders\?/);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    // V2: organizer có bảng trên desktop (ẩn dưới md), thẻ có thao tác trên mobile.
+    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 
   it('resets the result page when a server status filter changes', async () => {
