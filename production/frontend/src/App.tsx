@@ -18,7 +18,7 @@ import CatalogPage from './catalog/CatalogPage';
 import { adminRoutes } from './routes';
 import { AuthPage } from './auth/AuthPage';
 import { AccountLanguageProvider } from './auth/AccountSettingsContext';
-import { safeLocalPath } from './auth/accountApi';
+import { POST_LOGIN_PATH, safeLocalPath } from './auth/accountApi';
 import { useAuth } from './shared/auth';
 import { ProtectedRoute } from './shared/ProtectedRoute';
 import { RouteErrorBoundary } from './shared/ErrorBoundary';
@@ -95,17 +95,30 @@ function PublicLayout() {
   return <><Header /><Suspense fallback={<main className="page"><LoadingState /></main>}><Outlet /></Suspense>{!isBookingPage && <Footer />}</>;
 }
 
+/** Admins land in their workspace when no specific page was requested. */
+function defaultLandingPath(hasRole: (role: string) => boolean): string {
+  return hasRole('admin') ? '/admin' : '/';
+}
+
 function AuthPageWithRedirect() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { isAuthenticated, isLoading } = useAuth();
-  const target = safeLocalPath(searchParams.get('redirect'));
+  const { isAuthenticated, isLoading, hasRole } = useAuth();
+  const requested = searchParams.get('redirect');
+  const target = requested ? safeLocalPath(requested) : defaultLandingPath(hasRole);
 
   if (!isLoading && isAuthenticated) {
     return <Navigate to={target} replace />;
   }
 
   return <AuthPage onContinue={() => navigate(target, { replace: true })} />;
+}
+
+/** OIDC return point for logins without ?redirect=: roles are known only after the session loads. */
+function PostLoginRedirect() {
+  const { isAuthenticated, isLoading, hasRole } = useAuth();
+  if (isLoading) return <main className="page"><LoadingState label="Đang kiểm tra phiên..." /></main>;
+  return <Navigate to={isAuthenticated ? defaultLandingPath(hasRole) : '/'} replace />;
 }
 
 function AdminIndex() {
@@ -178,6 +191,8 @@ export function App() {
             <Route path="/payment/paypal" element={<PayPalPaymentTestPage />} />
             <Route path="/map" element={<SeatingMapPage />} />
           </Route>
+
+          <Route path={POST_LOGIN_PATH} element={<PostLoginRedirect />} />
 
           {/* The shell can reopen from service-worker cache; online APIs still require staff auth. */}
           <Route path="/scanner" element={<StaffScannerPage />} />

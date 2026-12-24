@@ -441,6 +441,37 @@ describe('real application route matching', () => {
     expect(screen.getByTestId('url').textContent).toBe(target);
   });
 
+  it('sends an admin to the admin workspace after a login without a requested page', async () => {
+    signIn(['identity.users.read.global'], ['admin']);
+    await open('/post-login');
+    await waitFor(() => expect(screen.getByTestId('url').textContent).toMatch(/^\/admin(\/|$)/));
+  });
+
+  it.each([
+    ['a buyer', () => signIn([], ['customer'])],
+    ['an organizer', () => signIn(['catalog.events.read.own'], ['organizer'])],
+    ['an anonymous visitor', () => undefined],
+  ])('sends %s to the storefront after a login without a requested page', async (_, setup) => {
+    setup();
+    await open('/post-login');
+    expect(screen.getByTestId('url').textContent).toBe('/');
+  });
+
+  it('waits for the session before choosing the post-login landing page', async () => {
+    state.isLoading = true;
+    await open('/post-login');
+    expect(screen.getByTestId('url').textContent).toBe('/post-login');
+  });
+
+  it.each([
+    ['/auth', /^\/admin(\/|$)/],
+    ['/auth?redirect=%2Fcatalog', /^\/catalog$/],
+  ])('an already signed-in admin opening %s keeps an explicit redirect or lands in admin', async (path, target) => {
+    signIn(['identity.users.read.global'], ['admin']);
+    await open(path);
+    await waitFor(() => expect(screen.getByTestId('url').textContent).toMatch(target));
+  });
+
   it('supports event-to-catalog navigation and browser back', async () => {
     await open('/event/abc');
     fireEvent.click(screen.getByRole('button', { name: 'Browse catalog' }));
