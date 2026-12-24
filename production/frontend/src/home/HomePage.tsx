@@ -10,11 +10,11 @@ import TrendingEvents from '../components/home/TrendingEvents';
 import WeekendEvents from '../components/home/WeekendEvents';
 import EventSection from '../components/home/EventSection';
 import { LoadingState } from '../components/ui/LoadingState';
-import { EventGridSkeleton } from '../components/common/EventGridSkeleton';
+import { EventGridSkeleton, EventLoadingStatus, HomeSectionSkeleton } from '../components/common/EventGridSkeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
 import { fetchHomeApiEvents } from './homeApi';
-import { getHomeSections, type HomeSectionDefinition } from './homeSections';
+import { getHomeSections, HOME_PREVIEW_SIZE, HOME_TRENDING_SIZE, type HomeSectionDefinition } from './homeSections';
 
 const HOME_PAGE_SIZE = 20;
 
@@ -99,6 +99,7 @@ export function HomePage() {
     if (lastQueryRef.current !== qTrimmed) {
       lastQueryRef.current = qTrimmed;
       setEvents([]);
+      setInitialFeed(null);
       setSectionEvents({});
       setSettledSections({});
       autoLoads.current = 0;
@@ -138,7 +139,7 @@ export function HomePage() {
         setSectionEvents((current) => Object.fromEntries(HOME_SECTIONS.map((section) => {
           const items = new Map((page === 1 ? [] : current[section.key] ?? []).map((event) => [event.id, event]));
           const matching = result.items.filter((event) => matchesSection(event, section));
-          (page === 1 ? matching.slice(0, 8) : matching).forEach((event) => items.set(event.id, event));
+          (page === 1 ? matching.slice(0, HOME_PREVIEW_SIZE) : matching).forEach((event) => items.set(event.id, event));
           return [section.key, Array.from(items.values())];
         })));
         if (page === 1) setInitialFeed({ query: qTrimmed, items: result.items });
@@ -165,7 +166,7 @@ export function HomePage() {
     for (const section of HOME_SECTIONS) {
       void fetchHomeApiEvents({
         q: qTrimmed || undefined, ...section.query,
-        pageSize: section.kind === 'trending' ? 4 : 8,
+        pageSize: section.kind === 'trending' ? HOME_TRENDING_SIZE : HOME_PREVIEW_SIZE,
         signal: controller.signal,
       }).then((preview) => {
         if (controller.signal.aborted) return;
@@ -180,6 +181,7 @@ export function HomePage() {
         });
         setSettledSections((current) => ({ ...current, [section.key]: true }));
       }).catch(() => {
+        if (controller.signal.aborted) return;
         // Keep initial category previews if a section is unavailable; still mark
         // settled so hero fallback does not block on a failed featured fetch.
         setSettledSections((current) => ({ ...current, [section.key]: true }));
@@ -256,6 +258,7 @@ export function HomePage() {
   return (
     <main className="min-h-full bg-base">
       <h1 className="sr-only">Khám phá sự kiện</h1>
+      <EventLoadingStatus loading={loading} />
       {!loading && !error && q !== '' && (
         <div className="mx-auto w-full max-w-page px-4 pt-6">
           {visibleEvents.length > 0 ? (
@@ -292,37 +295,48 @@ export function HomePage() {
 
       {!loading && !error && visibleEvents.length > 0 && (
         <>
-          <HeroBanner banners={heroEvents.slice(0, 4).map(toHeroBanner)} />
-          <SpecialEvents events={specialEvents} moreHref="/catalog?featured=true" />
-          {visibleEvents.length > 0 && trendingEvents.length > 0 && (
-            <TrendingEvents events={trendingEvents} moreHref="/catalog?sort=trending" />
-          )}
-          {visibleEvents.length > 0 && weekendEvents.length > 0 && (
-            <WeekendEvents
-              weekend={weekendEvents}
-              month={[]}
-              moreHref={`/catalog?from=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.from ?? '')}&to=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.to ?? '')}`}
-            />
-          )}
+          {heroSource === 'pending'
+            ? <HomeSectionSkeleton kind="hero" title="Sự kiện nổi bật" />
+            : <HeroBanner banners={heroEvents.slice(0, 4).map(toHeroBanner)} />}
+          {settledSections.special
+            ? <SpecialEvents events={specialEvents} moreHref="/catalog?featured=true" />
+            : <HomeSectionSkeleton kind="special" title="Sự kiện đặc biệt" />}
+          {visibleEvents.length > 0 && (settledSections.trending
+            ? trendingEvents.length > 0 && <TrendingEvents events={trendingEvents} moreHref="/catalog?sort=trending" />
+            : <HomeSectionSkeleton kind="trending" title="Sự kiện xu hướng" />)}
+          {visibleEvents.length > 0 && (settledSections.weekend
+            ? weekendEvents.length > 0 && <WeekendEvents
+                weekend={weekendEvents}
+                month={[]}
+                moreHref={`/catalog?from=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.from ?? '')}&to=${encodeURIComponent(HOME_SECTIONS.find((section) => section.kind === 'date-range')?.query.to ?? '')}`}
+              />
+            : <HomeSectionSkeleton kind="weekend" title="Sự kiện cuối tuần" />)}
           {/* Tạm ẩn box Vé bán lại; giữ lại để bật lại sau.
           {visibleEvents.length > 0 && <ResaleTicket filter={match} events={homeEvents.slice(0, 2)} />}
           */}
 
-          {HOME_SECTIONS.filter((section) => section.kind === 'category' && grouped.has(section.key)).map((section) => {
+          {HOME_SECTIONS.filter((section) => section.kind === 'category').map((section) => {
             const slug = section.key;
-            const list = grouped.get(slug) ?? [];
-            const icon = sectionIcons[slug] ?? <Music className="h-6 w-6 text-brand" />;
-            return (
-              <EventSection
-                key={slug || 'other'}
-                id={slug}
-                title={<span className="flex items-center gap-2.5">{icon}{section.title}</span>}
-                showMore={section.showMore}
-                moreHref={`/catalog?category=${encodeURIComponent(section.query.categorySlugs?.[0] ?? '')}`}
-                events={list}
-              />
-            );
-          }).concat(grouped.has('uncategorized') ? [(
+            const list = grouped.get(slug);
+            if (list) {
+              const icon = sectionIcons[slug] ?? <Music className="h-6 w-6 text-brand" />;
+              return (
+                <EventSection
+                  key={slug || 'other'}
+                  id={slug}
+                  title={<span className="flex items-center gap-2.5">{icon}{section.title}</span>}
+                  showMore={section.showMore}
+                  moreHref={`/catalog?category=${encodeURIComponent(section.query.categorySlugs?.[0] ?? '')}`}
+                  events={list}
+                />
+              );
+            }
+            if (!settledSections[section.key]) {
+              return <HomeSectionSkeleton key={`skeleton-${section.key}`} kind="grid" title={section.title} />;
+            }
+            return null;
+          })}
+          {grouped.has('uncategorized') ? (
             <EventSection
               key="uncategorized"
               title={<span className="flex items-center gap-2.5"><Music className="h-6 w-6 text-brand" />Chưa phân loại</span>}
@@ -330,7 +344,9 @@ export function HomePage() {
               moreHref="/catalog?uncategorized=true"
               events={grouped.get('uncategorized') ?? []}
             />
-          )] : [])}
+          ) : !settledSections.uncategorized ? (
+            <HomeSectionSkeleton kind="grid" title="Chưa phân loại" />
+          ) : null}
 
           <div className="mx-auto w-full max-w-page px-4 py-10 text-center">
             <Link className="inline-flex rounded-full bg-brand px-5 py-2.5 text-sm font-bold text-black transition hover:bg-brand/90" to={catalogUrl}>

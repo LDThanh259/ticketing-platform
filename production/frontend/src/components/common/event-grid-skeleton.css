@@ -1,0 +1,318 @@
+.event-skeleton[aria-busy='true'] {
+  --event-skeleton-tone: color-mix(in oklab, var(--tbx-surface) 84%, var(--tbx-ink));
+  --event-skeleton-highlight: color-mix(in oklab, var(--tbx-surface) 64%, var(--tbx-ink));
+}
+
+.event-skeleton__line,
+.event-skeleton__image {
+  display: block;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 0.35rem;
+  background-color: var(--event-skeleton-tone);
+}
+
+.event-skeleton__line {
+  width: 100%;
+  height: 0.8rem;
+}
+
+.event-skeleton__line--short {
+  width: 68%;
+}
+.event-skeleton__line--medium {
+  width: 54%;
+}
+.event-skeleton__line--small {
+  width: 38%;
+}
+.event-skeleton__line--heading {
+  width: 10rem;
+  height: 1.25rem;
+}
+.event-skeleton__line--catalog-heading {
+  width: 9rem;
+  height: 1rem;
+}
+
+.event-skeleton__image {
+  inline-size: 100%;
+  block-size: auto;
+  object-fit: cover;
+  object-position: -9999px 0;
+  border-radius: 0;
+}
+
+.event-skeleton__catalog-heading {
+  display: flex;
+  min-height: 1.5rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  font-size: 0;
+  line-height: 0;
+}
+
+.event-skeleton__catalog-grid,
+.event-skeleton__home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0.75rem;
+  row-gap: 1.75rem;
+}
+
+.event-skeleton__catalog-grid {
+  row-gap: 1.75rem;
+}
+.event-skeleton__home-grid {
+  gap: 1rem;
+}
+
+.event-skeleton__event-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--tbx-surface);
+}
+
+.event-skeleton__image--catalog {
+  aspect-ratio: 16 / 9;
+}
+.event-skeleton__image--home {
+  aspect-ratio: 4 / 3;
+}
+
+.event-skeleton__event-copy {
+  display: flex;
+  min-height: 8.25rem;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem;
+}
+
+.event-skeleton__title {
+  display: grid;
+  min-height: 2.6em;
+  align-content: start;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.event-skeleton__meta {
+  display: flex;
+  margin: 0;
+}
+
+.event-skeleton__meta:last-child {
+  margin-top: auto;
+}
+
+.event-skeleton__home-page {
+  display: grid;
+  gap: 2.5rem;
+}
+.event-skeleton__home-section {
+  min-width: 0;
+}
+
+/* Match the visible slides and the pagination space reserved by .swiper. */
+.event-skeleton__hero-grid,
+.event-skeleton__poster-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding-bottom: 2.5rem;
+}
+
+.event-skeleton__hero-card {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: 1rem;
+  background: var(--tbx-surface);
+}
+
+.event-skeleton__image--hero,
+.event-skeleton__image--poster,
+.event-skeleton__image--trending {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+.event-skeleton__hero-copy {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.5rem;
+  background: linear-gradient(to top, rgb(0 0 0 / 70%), transparent);
+}
+
+.event-skeleton__hero-copy h2,
+.event-skeleton__hero-copy p,
+.event-skeleton__poster-copy h3,
+.event-skeleton__poster-copy p {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.event-skeleton__hero-copy h2 {
+  width: min(26rem, 78%);
+}
+.event-skeleton__hero-copy h2 .event-skeleton__line {
+  height: 1.1rem;
+}
+.event-skeleton__hero-copy p {
+  width: min(20rem, 64%);
+}
+.event-skeleton__hero-copy p .event-skeleton__line {
+  height: 0.7rem;
+}
+.event-skeleton__section-title {
+  display: flex;
+  min-height: 1.75rem;
+  align-items: center;
+  margin: 0 0 1.25rem;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+}
+
+.event-skeleton__poster {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: 1rem;
+  background: var(--tbx-surface);
+}
+
+.event-skeleton__poster-copy {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  background: linear-gradient(to top, rgb(0 0 0 / 74%), transparent);
+}
+
+.event-skeleton__poster-copy p .event-skeleton__line {
+  height: 0.65rem;
+}
+.event-skeleton__poster-copy h3 .event-skeleton__line {
+  height: 0.8rem;
+}
+
+.event-skeleton__trending-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+.event-skeleton__trending-card {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--tbx-surface);
+}
+
+.event-skeleton__home-copy :is(h3, p) {
+  display: flex;
+  min-block-size: 1lh;
+  align-items: center;
+  margin: 0;
+}
+.event-skeleton__home-copy p .event-skeleton__line {
+  height: 0.65rem;
+}
+
+@media (width < 640px) {
+  .event-skeleton__poster:nth-child(3) {
+    display: none;
+  }
+}
+
+@media (width < 1024px) {
+  .event-skeleton__hero-card:nth-child(2),
+  .event-skeleton__poster:nth-child(4) {
+    display: none;
+  }
+}
+
+@media (min-width: 640px) {
+  .event-skeleton__home-page {
+    gap: 3rem;
+  }
+  .event-skeleton__hero-card {
+    aspect-ratio: 16 / 9;
+  }
+  .event-skeleton__section-title {
+    min-height: 2rem;
+  }
+  .event-skeleton__catalog-grid,
+  .event-skeleton__home-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .event-skeleton__trending-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .event-skeleton__catalog-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .event-skeleton__home-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .event-skeleton__catalog-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .event-skeleton[aria-busy='true']
+    .event-skeleton__shimmer-near
+    :is(.event-skeleton__line, .event-skeleton__image) {
+    background-image: linear-gradient(
+      110deg,
+      transparent 32%,
+      var(--event-skeleton-highlight) 50%,
+      transparent 68%
+    );
+    background-attachment: fixed;
+    background-size: 220% 100%;
+    animation: event-skeleton-shimmer 1.8s linear infinite;
+  }
+
+  @keyframes event-skeleton-shimmer {
+    from {
+      background-position: 110% 0;
+    }
+    to {
+      background-position: -110% 0;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .event-skeleton[aria-busy='true'] {
+    --event-skeleton-tone: GrayText;
+    --event-skeleton-highlight: GrayText;
+  }
+
+  .event-skeleton[aria-busy='true'] :is(.event-skeleton__line, .event-skeleton__image) {
+    forced-color-adjust: none;
+    background-color: GrayText;
+    background-image: none;
+  }
+}

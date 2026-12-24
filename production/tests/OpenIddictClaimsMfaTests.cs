@@ -267,6 +267,7 @@ public sealed class OpenIddictClaimsMfaTests : IClassFixture<WebApplicationFacto
         Assert.Equal("/auth", response.Headers.Location?.AbsolutePath);
         Assert.DoesNotContain("code=", response.Headers.Location?.Query ?? string.Empty);
     }
+
     [Fact]
     public async Task LogoutAndReloginWithMfa_RestoresAdminAccess()
     {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi, type PublicEventsQueryOptions } from '../shared/catalogApi';
 import { toDisplayEvent } from './catalogUtils';
 import {
@@ -20,7 +20,12 @@ interface FeedState {
 
 /** Pagination is local to the feed; router state only identifies a browsing session. */
 export function useCatalogFeed(key: string, query: PublicEventsQueryOptions, enabled: boolean, invalidDates: boolean) {
-  const [state, setState] = useState<FeedState>(() => ({ session: emptySession(key), loading: true, error: false }));
+  // Render restored cards on the first frame, before the scroll restoration effect runs.
+  const initialState = useMemo<FeedState>(() => {
+    const cached = enabled && !invalidDates ? readCatalogSession(key) : undefined;
+    return { session: cached ?? emptySession(key), loading: !cached && !invalidDates, error: false };
+  }, [key, enabled, invalidDates]);
+  const [state, setState] = useState(initialState);
   const sessionRef = useRef(state.session);
   const activeRef = useRef(false);
   const requestRef = useRef<AbortController | null>(null);
@@ -66,10 +71,9 @@ export function useCatalogFeed(key: string, query: PublicEventsQueryOptions, ena
   useEffect(() => {
     if (!enabled) return;
     activeRef.current = true;
-    const cached = invalidDates ? undefined : readCatalogSession(key);
-    const session = cached ?? emptySession(key);
+    const session = initialState.session;
     sessionRef.current = session;
-    setState({ session, loading: !cached && !invalidDates, error: false });
+    setState(initialState);
     // Catalog owns scroll restoration. Wait until cached cards have been committed.
     restoringRef.current = true;
     const frame = requestAnimationFrame(() => {
@@ -91,7 +95,7 @@ export function useCatalogFeed(key: string, query: PublicEventsQueryOptions, ena
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('pagehide', persist);
-    if (!cached && !invalidDates) void fetchNext();
+    if (initialState.loading) void fetchNext();
     return () => {
       activeRef.current = false;
       requestRef.current?.abort();
@@ -104,14 +108,14 @@ export function useCatalogFeed(key: string, query: PublicEventsQueryOptions, ena
       saveCatalogSession(sessionRef.current);
       restoringRef.current = false;
     };
-  }, [key, query, enabled, invalidDates, fetchNext]);
+  }, [key, enabled, initialState, fetchNext]);
 
   const rememberPosition = useCallback(() => {
     sessionRef.current = { ...sessionRef.current, position: captureCatalogPosition() };
     saveCatalogSession(sessionRef.current);
   }, []);
 
-  const current = state.session.key === key && enabled ? state : { session: emptySession(key), loading: true, error: false };
+  const current = state.session.key === key && enabled ? state : initialState;
   return {
     events: current.session.events,
     totalCount: current.session.totalCount,

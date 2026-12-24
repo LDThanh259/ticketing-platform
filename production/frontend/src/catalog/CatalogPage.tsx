@@ -6,7 +6,7 @@ import CatalogEventCard from './CatalogEventCard';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../shared/ErrorState';
-import { EventGridSkeleton } from '../components/common/EventGridSkeleton';
+import { EventGridSkeleton, EventLoadingStatus } from '../components/common/EventGridSkeleton';
 import { getEventPresentation, type EventLifecycle } from './eventPresentation';
 import type { CatalogDisplayEvent } from './catalogUtils';
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
@@ -170,9 +170,15 @@ export default function CatalogPage() {
           </form>
         </div>
         <div className="flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-center md:justify-between">
-          <p aria-live="polite" className="text-sm font-semibold text-accent">
+          <p className="text-sm font-semibold text-accent">
             Kết quả tìm kiếm:{' '}
-            <span className="font-medium text-ink">{loading ? 'Đang tải…' : q ? `“${q}” · ${totalCount} sự kiện` : `${totalCount} sự kiện`}</span>
+            <span className="font-medium text-ink">
+              {loading && <span aria-hidden="true">Đang tải…</span>}
+              <EventLoadingStatus
+                loading={loading}
+                result={q ? `“${q}” · ${totalCount} sự kiện` : `${totalCount} sự kiện`}
+              />
+            </span>
           </p>
           <div className="relative flex flex-wrap items-center gap-2">
             <details className="group md:relative">
@@ -225,7 +231,7 @@ export default function CatalogPage() {
         </div>
         {invalidDates && <p role="alert" className="-mt-5 text-sm font-medium text-red-400">Ngày không hợp lệ. Chọn ngày bắt đầu không sau ngày kết thúc.</p>}
 
-        {loading && events.length === 0 && <EventGridSkeleton />}
+        {loading && events.length === 0 && <EventGridSkeleton pageSize={pageSize} />}
         {!loading && error && events.length === 0 && <ErrorState onRetry={() => void loadNextPage()} />}
         {!loading && !error && events.length === 0 && (
           <EmptyState title="Chưa tìm thấy sự kiện phù hợp" hint="Thử đổi danh mục, ngày hoặc từ khóa tìm kiếm nhé." />

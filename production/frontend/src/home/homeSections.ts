@@ -1,5 +1,8 @@
 import { EVENT_CATEGORIES } from '../shared/eventCategories';
 
+export const HOME_PREVIEW_SIZE = 8;
+export const HOME_TRENDING_SIZE = 4;
+
 export type HomeSectionQuery = {
   categorySlugs?: string[];
   uncategorized?: boolean;

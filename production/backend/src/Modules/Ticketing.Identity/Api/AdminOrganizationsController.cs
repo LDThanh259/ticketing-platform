@@ -33,14 +33,17 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
     }
 
     [HttpGet("owner-candidates")]
-    [RequirePermission("identity.organizations.manage.global")]
-    public async Task<IActionResult> OwnerCandidates() => OkResponse(ApiResponse<IReadOnlyList<OrganizationUserCandidateDto>>.Ok(await lifecycle.ListOwnerCandidatesAsync(HttpContext.RequestAborted)));
+    public async Task<IActionResult> OwnerCandidates()
+    {
+        await EnsureGlobalManageAsync();
+        return OkResponse(ApiResponse<IReadOnlyList<OrganizationUserCandidateDto>>.Ok(await lifecycle.ListOwnerCandidatesAsync(HttpContext.RequestAborted)));
+    }
 
     [HttpPost]
-    [RequirePermission("identity.organizations.manage.global")]
     [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request)
     {
+        await EnsureGlobalManageAsync();
         var organization = await lifecycle.CreateAsync(request, Actor(), HttpContext.RequestAborted);
         return StatusCode(StatusCodes.Status201Created, ApiResponse<OrganizationDto>.Ok(organization));
     }
@@ -51,28 +54,33 @@ public sealed class AdminOrganizationsController(IOrganizationMembershipService 
     {
         EnsureRequestOrganizationMatches(id);
         var actor = Actor();
-        if (!await decisions.HasPermissionAsync(actor, "identity.organizations.manage.global", null, HttpContext.RequestAborted))
-            throw new ForbiddenException();
+        await EnsureGlobalManageAsync();
         return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.RestoreOwnerAsync(id, request.OwnerUserId, actor, HttpContext.RequestAborted)));
     }
 
     [HttpPatch("{id:guid}")]
-    [RequirePermission("identity.organizations.manage.global")]
     [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateOrganizationRequest request)
     {
         EnsureRequestOrganizationMatches(id);
+        await EnsureGlobalManageAsync();
         return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.UpdateAsync(id, request, Actor(), HttpContext.RequestAborted)));
     }
 
     [HttpPost("{id:guid}/disable")]
-    [RequirePermission("identity.organizations.manage.global")]
     [Authorize(Policy = "PrivilegedMfa")]
     public async Task<IActionResult> Disable(Guid id, [FromBody] OrganizationDisableRequest? request)
     {
         EnsureRequestOrganizationMatches(id);
+        await EnsureGlobalManageAsync();
         var version = request?.EffectiveVersion ?? throw new ValidationException(Ticketing.Core.Resources.BusinessErrorCodes.ValidationError, "ExpectedVersion or row_version is required.");
         return OkResponse(ApiResponse<OrganizationDto>.Ok(await lifecycle.DisableAsync(id, version, Actor(), HttpContext.RequestAborted)));
+    }
+
+    private async Task EnsureGlobalManageAsync()
+    {
+        if (!await decisions.HasPermissionAsync(Actor(), "identity.organizations.manage.global", null, HttpContext.RequestAborted))
+            throw new ForbiddenException();
     }
 
     private void EnsureRequestOrganizationMatches(Guid routeOrgId)
