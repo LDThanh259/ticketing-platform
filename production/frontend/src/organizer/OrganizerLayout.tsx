@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  ArrowLeft,
   CalendarDays,
   ChevronsUpDown,
   LayoutDashboard,
@@ -10,14 +11,15 @@ import {
   Menu,
   Plus,
   ReceiptText,
-  ScanLine,
+  Ticket,
   User,
   Users,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import './organizer.css';
 import { OcButton } from './ui';
 import { apiFetch } from '../shared/apiClient.v2';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { getCurrentOrganizationId, setCurrentOrganizationId } from '../shared/organizationContext';
 import { useAccountDisplayName } from './useAccountDisplayName';
 import { useAuth } from '../shared/auth';
@@ -34,6 +36,27 @@ export const ORGANIZER_NAV_ROUTES: Record<OrganizerNavItem, string> = {
   reports: '/my-events/overview',
   terms: '/my-events',
 };
+
+/** Một mục trong menu của tầng sự kiện (Tầng 2). */
+export interface OrganizerContextNavItem {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  to: string;
+  active: boolean;
+}
+
+/**
+ * Khi có `eventContext`, sidebar đổi hẳn sang menu của MỘT sự kiện: liên kết quay về danh sách,
+ * thẻ sự kiện (kèm bộ đổi sự kiện) và các nhóm mục. Không còn menu tổ chức chạy song song.
+ */
+export interface OrganizerEventContext {
+  backLabel: string;
+  backTo: string;
+  card: ReactNode;
+  navLabel: string;
+  groups: { key: string; label?: string; items: OrganizerContextNavItem[] }[];
+}
 
 export interface OrganizerLayoutProps {
   /** Mục đang active trong sidebar */
@@ -52,6 +75,8 @@ export interface OrganizerLayoutProps {
   children: ReactNode;
   /** Ẩn sidebar tổng bên trái (dành riêng cho chế độ Studio / Map Editor) */
   hideSidebar?: boolean;
+  /** Đang ở trong một sự kiện: sidebar hiện menu của sự kiện thay cho menu tổ chức. */
+  eventContext?: OrganizerEventContext;
 }
 
 // ============================================================
@@ -67,10 +92,26 @@ const NAV_ITEMS: { key: OrganizerNavItem; icon: typeof LayoutDashboard; to?: str
   { key: 'overview', icon: LayoutDashboard, to: ORGANIZER_NAV_ROUTES.overview },
   { key: 'events', icon: CalendarDays, to: ORGANIZER_NAV_ROUTES.events },
   { key: 'orders', icon: ReceiptText, to: ORGANIZER_NAV_ROUTES.orders },
-  { key: 'tickets', icon: ScanLine, to: ORGANIZER_NAV_ROUTES.tickets },
+  { key: 'tickets', icon: Ticket, to: ORGANIZER_NAV_ROUTES.tickets },
   { key: 'venues', icon: MapPin, to: ORGANIZER_NAV_ROUTES.venues },
   { key: 'members', icon: Users, to: ORGANIZER_NAV_ROUTES.members },
 ];
+
+/** Tầng tổ chức: việc của nhiều sự kiện, chia nhóm để không trùng tên với menu trong sự kiện. */
+const NAV_GROUPS: { key: string; label?: { vi: string; en: string }; items: OrganizerNavItem[] }[] = [
+  { key: 'main', items: ['overview', 'events'] },
+  { key: 'sales', label: { vi: 'Bán hàng · mọi sự kiện', en: 'Sales · all events' }, items: ['orders', 'tickets'] },
+  { key: 'shared', label: { vi: 'Tài nguyên dùng chung', en: 'Shared resources' }, items: ['venues', 'members'] },
+];
+
+const navItemClass = (active: boolean) => `flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors ${active
+  ? 'oc-selected font-medium text-[var(--tbx-ink)]'
+  : 'text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface)] hover:text-[var(--tbx-ink)]'
+} disabled:cursor-not-allowed disabled:opacity-40`;
+
+function NavGroupLabel({ children }: { children: ReactNode }) {
+  return <p className="px-2.5 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--tbx-muted)]">{children}</p>;
+}
 
 function OrganizerSidebar({
   activeItem,
@@ -80,7 +121,9 @@ function OrganizerSidebar({
   mobile = false,
   onMobileNavigate,
   footer,
+  eventContext,
 }: {
+  eventContext?: OrganizerEventContext;
   activeItem: OrganizerNavItem;
   onNavigate?: (item: OrganizerNavItem) => void;
   locale: 'vi' | 'en';
@@ -125,8 +168,8 @@ function OrganizerSidebar({
     )),
   );
   const labels: Record<OrganizerNavItem, string> = locale === 'en'
-    ? { overview: 'Overview', events: 'Events', venues: 'Venues', orders: 'Orders', tickets: 'Tickets & check-in', members: 'Members', reports: 'Reports', terms: 'Organizer terms' }
-    : { overview: 'Tổng quan', events: 'Sự kiện', venues: 'Địa điểm', orders: 'Đơn hàng', tickets: 'Vé & check-in', members: 'Thành viên', reports: 'Báo cáo', terms: 'Điều khoản' };
+    ? { overview: 'Overview', events: 'Events', venues: 'Venues & maps', orders: 'Orders', tickets: 'Ticket lookup', members: 'Members & roles', reports: 'Reports', terms: 'Organizer terms' }
+    : { overview: 'Tổng quan', events: 'Sự kiện', venues: 'Địa điểm & sơ đồ', orders: 'Đơn hàng', tickets: 'Tra cứu vé', members: 'Thành viên & quyền', reports: 'Báo cáo', terms: 'Điều khoản' };
   const notes: Partial<Record<OrganizerNavItem, string>> = {};
   const displayOrganizationName = (displayName: string) => {
     const value = displayName.trim();
@@ -145,6 +188,37 @@ function OrganizerSidebar({
         <span className="text-[15px] font-medium text-[var(--tbx-ink)]">{locale === 'en' ? 'Organizer Center' : 'Trung tâm ban tổ chức'}</span>
       </div>
 
+      {eventContext ? (
+        <>
+          <div className="px-4 pb-2">
+            <Link to={eventContext.backTo} onClick={() => onMobileNavigate?.()} className="inline-flex max-w-full items-center gap-2 text-[13px] text-[var(--tbx-text-secondary)] transition-colors hover:text-[var(--tbx-ink)]">
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{eventContext.backLabel}</span>
+            </Link>
+          </div>
+          <div className="px-3 pb-2">{eventContext.card}</div>
+          <nav aria-label={eventContext.navLabel} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+            {eventContext.groups.map((group) => (
+              <div key={group.key} className="space-y-1">
+                {group.label && <NavGroupLabel>{group.label}</NavGroupLabel>}
+                {group.items.map((item) => (
+                  <Link
+                    key={item.key}
+                    to={item.to}
+                    onClick={() => onMobileNavigate?.()}
+                    aria-current={item.active ? 'page' : undefined}
+                    className={navItemClass(item.active)}
+                  >
+                    <item.icon className={`h-4 w-4 shrink-0 ${item.active ? 'text-[var(--tbx-ink)]' : 'text-[var(--tbx-muted)]'}`} strokeWidth={1.75} aria-hidden="true" />
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </nav>
+        </>
+      ) : (
+        <>
       {/* Tổ chức đang thao tác: thẻ hiển thị, native select phủ lên để giữ bàn phím và trình đọc màn hình. */}
       <div className="px-3 pb-2">
         <div className="relative flex items-center gap-3 rounded-xl border border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-3 py-2.5">
@@ -167,37 +241,45 @@ function OrganizerSidebar({
         </div>
       </div>
 
-      <nav aria-label={locale === 'en' ? 'Organizer' : 'Ban tổ chức'} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
-        {available.map((item) => {
-          // Không có onNavigate VÀ không có đường đi mặc định ⇒ không đi đâu được. Hiện
-          // disabled + lý do, tuyệt đối không render một nút bấm không phản hồi.
-          const go = onNavigate || item.to
-            ? () => {
-              if (onNavigate) onNavigate(item.key);
-              else if (item.key === 'members' && item.to?.startsWith('/admin')) navigate(`${item.to}?orgId=${encodeURIComponent(organizationId)}`);
-              else navigate(item.to!);
-            }
-            : undefined;
-          const active = activeItem === item.key;
+      <nav aria-label={locale === 'en' ? 'Organizer' : 'Ban tổ chức'} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+        {NAV_GROUPS.map((group) => {
+          const items = available.filter((item) => group.items.includes(item.key));
+          if (items.length === 0) return null;
           return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => { go?.(); onMobileNavigate?.(); }}
-              disabled={!go}
-              title={go ? notes[item.key] : (notes[item.key] ?? (locale === 'en' ? 'No page available yet' : 'Chưa có màn hình cho mục này'))}
-              aria-current={active ? 'page' : undefined}
-              className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors ${active
-                  ? 'oc-selected font-medium text-[var(--tbx-ink)]'
-                  : 'text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface)] hover:text-[var(--tbx-ink)]'
-                } disabled:cursor-not-allowed disabled:opacity-40`}
-            >
-              <item.icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--tbx-ink)]' : 'text-[var(--tbx-muted)]'}`} strokeWidth={1.75} aria-hidden="true" />
-              {labels[item.key]}
-            </button>
+            <div key={group.key} className="space-y-1">
+              {group.label && <NavGroupLabel>{group.label[locale]}</NavGroupLabel>}
+              {items.map((item) => {
+                // Không có onNavigate VÀ không có đường đi mặc định ⇒ không đi đâu được. Hiện
+                // disabled + lý do, tuyệt đối không render một nút bấm không phản hồi.
+                const go = onNavigate || item.to
+                  ? () => {
+                    if (onNavigate) onNavigate(item.key);
+                    else if (item.key === 'members' && item.to?.startsWith('/admin')) navigate(`${item.to}?orgId=${encodeURIComponent(organizationId)}`);
+                    else navigate(item.to!);
+                  }
+                  : undefined;
+                const active = activeItem === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => { go?.(); onMobileNavigate?.(); }}
+                    disabled={!go}
+                    title={go ? notes[item.key] : (notes[item.key] ?? (locale === 'en' ? 'No page available yet' : 'Chưa có màn hình cho mục này'))}
+                    aria-current={active ? 'page' : undefined}
+                    className={navItemClass(active)}
+                  >
+                    <item.icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--tbx-ink)]' : 'text-[var(--tbx-muted)]'}`} strokeWidth={1.75} aria-hidden="true" />
+                    {labels[item.key]}
+                  </button>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
+        </>
+      )}
 
       <div className="border-t border-[var(--tbx-border)] px-3 py-3">
         <label className="relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface)]">
@@ -284,6 +366,7 @@ export default function OrganizerLayout({
   onLogout,
   children,
   hideSidebar = false,
+  eventContext,
 }: OrganizerLayoutProps) {
   // displayName từ /api/v1/account/profile, fallback userName → email → "Tài khoản".
   // Không dùng session.subject (user id) làm tên hiển thị.
@@ -344,13 +427,13 @@ export default function OrganizerLayout({
   return (
     <div className="oc flex h-screen overflow-hidden">
       {!hideSidebar && (
-        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} footer={account} />
+        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} footer={account} eventContext={eventContext} />
       )}
       {!hideSidebar && mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" aria-label={locale === 'en' ? 'Close menu' : 'Đóng menu'} onClick={closeMobileMenu} className="absolute inset-0 bg-black/70" />
           <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Organizer navigation' : 'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0">
-            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} footer={account} />
+            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} footer={account} eventContext={eventContext} />
           </div>
         </div>
       )}

@@ -76,8 +76,8 @@ describe('VenueDetailPage', () => {
   it.each([
     ['Tổng quan', '/my-events/overview'],
     ['Đơn hàng', '/my-events/orders'],
-    ['Vé & check-in', '/my-events/tickets'],
-    ['Thành viên', '/my-events/members'],
+    ['Tra cứu vé', '/my-events/tickets'],
+    ['Thành viên & quyền', '/my-events/members'],
   ])('navigates to %s from the venue menu', async (label, path) => {
     renderVenueDetailPage();
     await waitFor(() => expect(catalogApi.getMyVenues).toHaveBeenCalled());

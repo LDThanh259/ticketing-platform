@@ -64,7 +64,7 @@ describe('OrganizerLayout sidebar', () => {
 
   it('opens the organizer members page', async () => {
     renderLayout('events');
-    const button = await screen.findByRole('button', { name: 'Thành viên' });
+    const button = await screen.findByRole('button', { name: 'Thành viên & quyền' });
 
     fireEvent.click(button);
     await waitFor(() => expect(currentPath).toBe('/my-events/members'));
@@ -79,7 +79,7 @@ describe('OrganizerLayout sidebar', () => {
     hasPermission.mockImplementation((key: string) => key === permission);
     renderLayout('events');
 
-    expect(await screen.findByRole('button', { name: 'Thành viên' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Thành viên & quyền' })).toBeInTheDocument();
   });
 
   it('không hiện mục điều khoản đã bị loại khỏi menu', async () => {
