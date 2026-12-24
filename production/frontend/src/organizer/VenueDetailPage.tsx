@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, Armchair, ArrowLeft, Loader2, MapPin, Save } from 'lucide-react';
+import { Armchair, ArrowLeft, Lock, TriangleAlert } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
 import { catalogApi, type CreateVenueRequest, type VenueDto } from '../shared/catalogApi';
 import { useAuth } from '../shared/auth';
 import { useToast } from '../components/ui/Toast';
-import { LoadingState } from '../components/ui/LoadingState';
+import { OcButton, PageHeader, StateBlock } from './ui';
 import { ApiError } from '../shared/apiTypes';
 
 export default function VenueDetailPage() {
@@ -143,178 +143,160 @@ export default function VenueDetailPage() {
     <OrganizerLayout
       activeItem="venues"
       title={
-        <span className="text-sm font-bold text-white">
-          {venue ? `Địa điểm: ${venue.name}` : 'Chi tiết địa điểm'}
+        <span className="flex min-w-0 items-center gap-2 text-sm">
+          <button type="button" onClick={() => navigate('/my-events/venues')} className="text-[var(--tbx-muted)] hover:text-[var(--tbx-ink)]">Địa điểm</button>
+          <span aria-hidden="true" className="text-[var(--tbx-muted)]">/</span>
+          <span className="truncate font-medium text-[var(--tbx-ink)]">{venue?.name ?? 'Chi tiết địa điểm'}</span>
         </span>
       }
       onNavigateAccount={() => navigate('/admin')}
       onLogout={() => navigate('/')}
     >
-      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => navigate('/my-events/venues')}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9ca3af] transition hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" /> Quay lại danh sách địa điểm
-          </button>
-
-          {venueId && !isForbidden && !loadError && (
-            <button
-              type="button"
-              onClick={() => navigate(`/my-events/venues/${venueId}/map`)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#14181f] px-3.5 py-2 text-xs font-bold text-white transition hover:border-[#22c55e] hover:text-[#22c55e]"
-            >
-              <Armchair className="h-4 w-4 text-[#22c55e]" /> Mở sơ đồ mẫu
-            </button>
+      <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
+        <button
+          type="button"
+          onClick={() => navigate('/my-events/venues')}
+          className="inline-flex items-center gap-1.5 text-[13px] text-[var(--tbx-muted)] transition hover:text-[var(--tbx-ink)]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Quay lại danh sách địa điểm
+        </button>
+        <PageHeader
+          title={venue?.name ?? 'Chi tiết địa điểm'}
+          description={venue ? [venue.addressDetail, venue.ward, venue.district, venue.province].filter(Boolean).join(', ') || 'Chưa có địa chỉ' : undefined}
+          actions={venueId && !isForbidden && !loadError && (
+            <OcButton onClick={() => navigate(`/my-events/venues/${venueId}/map`)}>
+              <Armchair className="h-4 w-4" aria-hidden="true" /> Mở sơ đồ mẫu
+            </OcButton>
           )}
-        </div>
+        />
 
         {loading ? (
-          <div className="py-20">
-            <LoadingState label="Đang tải thông tin địa điểm..." />
-          </div>
+          <StateBlock kind="loading" title="Đang tải thông tin địa điểm..." />
         ) : loadError ? (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-8 text-center">
-            <p className="text-base font-bold text-red-200">{loadError}</p>
-            {isForbidden ? (
-              <p className="mt-2 text-xs text-red-300">
-                Địa điểm này không thuộc phạm vi quản lý của tổ chức hiện tại.
-              </p>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => navigate('/my-events/venues')}
-              className="mt-6 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
-            >
-              Quay lại danh sách
-            </button>
-          </div>
+          <StateBlock
+            kind="error"
+            title={loadError}
+            hint={isForbidden ? 'Địa điểm này không thuộc phạm vi quản lý của tổ chức hiện tại.' : undefined}
+            action={<OcButton size="sm" onClick={() => navigate('/my-events/venues')}>Quay lại danh sách</OcButton>}
+          />
         ) : (
-          <div className="space-y-6">
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <div>
-                  <p className="font-bold">Lưu ý khi cập nhật địa điểm dùng chung</p>
-                  <p className="mt-1 leading-relaxed text-amber-200/90">
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <aside className="order-last space-y-4">
+              <div className="oc-panel flex gap-2.5 p-4">
+                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--tbx-warning)]" aria-hidden="true" />
+                <div className="text-[13px]">
+                  <p className="font-medium text-[var(--tbx-ink)]">Lưu ý khi cập nhật địa điểm dùng chung</p>
+                  <p className="mt-1 leading-relaxed text-[var(--tbx-text-secondary)]">
                     Thông tin mới sẽ được lưu khi sự kiện mới chọn địa điểm này. Các sự kiện đã gắn địa điểm giữ nguyên tên và địa chỉ đã lưu.
                   </p>
                 </div>
               </div>
-            </div>
+              {isLocked && (
+                <div role="status" className="oc-panel flex gap-2.5 p-4">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--tbx-danger)]" aria-hidden="true" />
+                  <div className="text-[13px]">
+                    <p className="font-medium text-[var(--tbx-ink)]">Địa điểm bị khóa chỉnh sửa thông tin</p>
+                    <p className="mt-1 leading-relaxed text-[var(--tbx-text-secondary)]">{lockReason || 'Không thể cập nhật thông tin địa điểm do quy định quản lý sự kiện.'}</p>
+                  </div>
+                </div>
+              )}
+            </aside>
 
-            {isLocked && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-200">
-                <p className="font-bold">Địa điểm bị khóa chỉnh sửa thông tin</p>
-                <p className="mt-1">{lockReason || 'Không thể cập nhật thông tin địa điểm do quy định quản lý sự kiện.'}</p>
-              </div>
-            )}
-
-            <form onSubmit={handleSave} className="rounded-xl border border-[#1f2937] bg-[#111419] p-6 shadow-sm">
-              <h2 className="text-base font-bold text-white mb-5 flex items-center gap-2">
-                <MapPin className="h-5 w-5 text-[#22c55e]" /> Thông tin địa điểm
-              </h2>
+            <form onSubmit={handleSave} className="oc-panel overflow-hidden">
+              <h2 className="px-5 pb-1 pt-5 text-base font-medium text-[var(--tbx-ink)]">Thông tin địa điểm</h2>
 
               {saveError && !isLocked && (
-                <div className="mb-5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+                <div role="alert" className="mx-5 mt-3 rounded-lg border border-[var(--tbx-border)] p-3 text-[13px] text-[var(--tbx-danger)]">
                   {saveError}
                 </div>
               )}
 
-              <div className="space-y-4">
+              <div className="space-y-3.5 px-5 pb-5 pt-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#9ca3af]">
-                    Tên địa điểm <span className="text-red-400">*</span>
+                  <label htmlFor="venue-name" className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
+                    Tên địa điểm <span aria-hidden="true">*</span>
                   </label>
                   <input
                     type="text"
+                    id="venue-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     disabled={saving || isLocked || !canUpdate}
                     placeholder="Nhập tên địa điểm"
-                    className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e] disabled:opacity-60"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
                     required
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-[#9ca3af]">
+                    <label htmlFor="venue-province" className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
                       Tỉnh / Thành phố
                     </label>
                     <input
                       type="text"
-                      value={province}
+                      id="venue-province"
+                    value={province}
                       onChange={(e) => setProvince(e.target.value)}
                       disabled={saving || isLocked || !canUpdate}
                       placeholder="Tỉnh hoặc thành phố"
-                      className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e] disabled:opacity-60"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#9ca3af]">
+                    <label htmlFor="venue-district" className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
                       Quận / Huyện
                     </label>
                     <input
                       type="text"
-                      value={district}
+                      id="venue-district"
+                    value={district}
                       onChange={(e) => setDistrict(e.target.value)}
                       disabled={saving || isLocked || !canUpdate}
                       placeholder="Quận hoặc huyện"
-                      className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e] disabled:opacity-60"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-[#9ca3af]">
+                    <label htmlFor="venue-ward" className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
                       Phường / Xã
                     </label>
                     <input
                       type="text"
-                      value={ward}
+                      id="venue-ward"
+                    value={ward}
                       onChange={(e) => setWard(e.target.value)}
                       disabled={saving || isLocked || !canUpdate}
                       placeholder="Phường hoặc xã"
-                      className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e] disabled:opacity-60"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#9ca3af]">
+                    <label htmlFor="venue-address" className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
                       Địa chỉ chi tiết
                     </label>
                     <input
                       type="text"
-                      value={addressDetail}
+                      id="venue-address"
+                    value={addressDetail}
                       onChange={(e) => setAddressDetail(e.target.value)}
                       disabled={saving || isLocked || !canUpdate}
                       placeholder="Số nhà, tên đường..."
-                      className="mt-1.5 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white placeholder-[#6b7280] outline-none transition focus:border-[#22c55e] disabled:opacity-60"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
                     />
                   </div>
                 </div>
               </div>
 
               {canUpdate && (
-                <div className="mt-6 flex items-center justify-end gap-3 border-t border-[#1f2937] pt-5">
-                  <button
-                    type="submit"
-                    disabled={saving || isLocked || !name.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    {saving ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" /> Đang lưu...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="h-4 w-4" /> Lưu thay đổi
-                      </>
-                    )}
-                  </button>
+                <div className="flex items-center justify-between gap-3 border-t border-[var(--tbx-border)] px-5 py-3.5">
+                  <p className="text-xs text-[var(--tbx-muted)]">Chỉ tên địa điểm là bắt buộc</p>
+                  <OcButton type="submit" variant="primary" disabled={saving || isLocked || !name.trim()}>
+                    {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+                  </OcButton>
                 </div>
               )}
             </form>
