@@ -95,7 +95,7 @@ const QUICK_ACTION_ROUTES: Record<string, (eventId: string) => string> = {
 
 const QUICK_ACTIONS: { key: string; label: string; icon: typeof PieChart }[] = [
   { key: 'overview', label: 'Tổng quan', icon: PieChart },
-  { key: 'tickets', label: 'Vé & check-in', icon: Ticket },
+  { key: 'tickets', label: 'Tra cứu vé', icon: Ticket },
   { key: 'orders', label: 'Đơn hàng', icon: ClipboardList },
   { key: 'seats', label: 'Sơ đồ ghế', icon: Armchair },
   { key: 'edit', label: 'Chỉnh sửa', icon: Pencil },

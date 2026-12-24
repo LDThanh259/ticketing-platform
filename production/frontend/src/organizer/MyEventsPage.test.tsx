@@ -185,7 +185,7 @@ describe('MyEventsPage quick actions', () => {
 
   it.each([
     ['Tổng quan', '/my-events/overview?eventId=event-1'],
-    ['Vé & check-in', '/my-events/tickets?eventId=event-1'],
+    ['Tra cứu vé', '/my-events/tickets?eventId=event-1'],
     ['Đơn hàng', '/my-events/orders?eventId=event-1'],
     ['Sơ đồ ghế', '/my-events/event-1/map'],
   ])('navigates to a real screen when "%s" is clicked', async (label, expected) => {
@@ -261,7 +261,7 @@ describe('MyEventsPage quick actions', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Vé & check-in/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Tra cứu vé/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Tổng quan/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Đơn hàng/ })).toBeNull();
     // "Sơ đồ ghế" không phụ thuộc quyền bán hàng nên vẫn còn.
