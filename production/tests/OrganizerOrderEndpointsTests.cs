@@ -125,6 +125,8 @@ public sealed class OrganizerOrderEndpointsTests
         var lines = text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 
         Assert.StartsWith("order_id,created_at_utc", lines[0]);
+        // Không có LF lẻ: test này từng chỉ qua trên Windows vì tiêu đề dùng xuống dòng của hệ điều hành.
+        Assert.DoesNotContain("\n", text.Replace("\r\n", ""));
         Assert.Equal(2, lines.Length);
         Assert.Contains("\"'=HYPERLINK(\"\"x\"\")\"", lines[1]);
         Assert.DoesNotContain("buyer@example.com", text);

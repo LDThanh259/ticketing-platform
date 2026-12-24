@@ -105,7 +105,8 @@ public sealed class OrderOperationsController(
             HttpContext.Connection.RemoteIpAddress?.ToString(), Request.Headers.UserAgent.ToString(), DateTimeOffset.UtcNow), ct);
 
         var csv = new System.Text.StringBuilder();
-        csv.AppendLine("order_id,created_at_utc,paid_at_utc,event,show_start_utc,status,tickets,ticket_subtotal_minor,platform_fee_minor,buyer_total_minor,organizer_payable_minor,currency,payment_provider");
+        // RFC 4180: mọi dòng kết thúc bằng CRLF. Không dùng AppendLine vì nó theo hệ điều hành (LF trên Linux).
+        csv.Append("order_id,created_at_utc,paid_at_utc,event,show_start_utc,status,tickets,ticket_subtotal_minor,platform_fee_minor,buyer_total_minor,organizer_payable_minor,currency,payment_provider").Append("\r\n");
         foreach (var o in rows)
         {
             csv.AppendJoin(',',
