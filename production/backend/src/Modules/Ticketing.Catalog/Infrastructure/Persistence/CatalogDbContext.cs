@@ -60,6 +60,7 @@ public sealed class CatalogDbContext : DbContext
             // NOT NULL + USD default cho event mới. Event cũ vẫn giữ giá trị VND đã được
             // gán ở migration AddEventCurrency; migration đổi default không cập nhật dòng cũ.
             e.Property(x => x.Currency).IsRequired().HasMaxLength(10).HasDefaultValue("USD");
+            e.Property(x => x.TimeZone).IsRequired().HasMaxLength(64).HasDefaultValue("Asia/Ho_Chi_Minh");
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
             e.Property(x => x.IsFeatured).HasDefaultValue(false);
             e.Property(x => x.CancelReason).HasMaxLength(1000);
@@ -132,6 +133,7 @@ public sealed class CatalogDbContext : DbContext
             e.Property(x => x.District).HasMaxLength(100);
             e.Property(x => x.Ward).HasMaxLength(100);
             e.Property(x => x.AddressDetail).HasMaxLength(500);
+            e.Property(x => x.TimeZone).IsRequired().HasMaxLength(64).HasDefaultValue("Asia/Ho_Chi_Minh");
             e.HasIndex(x => x.OrganizerId);
         });
 

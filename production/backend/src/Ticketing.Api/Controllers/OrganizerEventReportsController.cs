@@ -67,56 +67,9 @@ public sealed class OrganizerEventReportsController(
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
         var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
-
-        var allShowIds = events.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
-        var ticketTotals = await tickets.GetTotalsAsync(allShowIds, ct);
-        var checkInTotals = await checkIns.GetTotalsAsync(allShowIds, ct);
-        var ticketByShow = ticketTotals.ByShow.ToDictionary(x => x.ShowId);
-        var checkInByShow = checkInTotals.ByShow.ToDictionary(x => x.ShowId);
-
-        var paidByShow = new Dictionary<Guid, OrganizerOrderQueries.ShowTotal>();
-        var currencyTotals = new Dictionary<string, OrganizerOrderQueries.Totals>(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in events.GroupBy(e => e.Currency, StringComparer.OrdinalIgnoreCase))
-        {
-            var showIds = group.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
-            var totals = await orders.GetTotalsAsync(showIds, null, null, group.Key, ct);
-            currencyTotals[group.Key] = totals;
-            foreach (var showTotal in totals.ByShow) paidByShow[showTotal.ShowId] = showTotal;
-        }
-
-        // Payment does not own show IDs. Booking supplies the scoped order→show mapping so
-        // confirmed refunds can be assigned to the correct event and currency.
-        var paidOrders = await orders.ListPaidOrdersAsync(allShowIds, null, null, ct);
-        var refundsByOrder = await refunds.GetRefundedAmountMinorByOrderAsync(
-            [.. paidOrders.Select(order => order.OrderId)], ct);
-        var refundedByShow = new Dictionary<Guid, long>();
-        var refundedByCurrency = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        foreach (var order in paidOrders)
-        {
-            var amount = refundsByOrder.GetValueOrDefault(order.OrderId);
-            if (amount == 0) continue;
-            refundedByShow[order.ShowId] = refundedByShow.GetValueOrDefault(order.ShowId) + amount;
-            refundedByCurrency[order.Currency] = refundedByCurrency.GetValueOrDefault(order.Currency) + amount;
-        }
-
-        var portfolioEvents = events.Select(e =>
-        {
-            var showIds = e.Shows.Select(s => s.Id).ToArray();
-            return new OrganizerPortfolioEventDto(
-                e.Id,
-                e.Title,
-                e.Status,
-                e.Currency,
-                e.StartAt,
-                e.EndAt,
-                showIds.Length,
-                showIds.Sum(id => ticketByShow.GetValueOrDefault(id)?.IssuedCount ?? 0),
-                showIds.Sum(id => ticketByShow.GetValueOrDefault(id)?.RevokedCount ?? 0),
-                showIds.Sum(id => checkInByShow.GetValueOrDefault(id)?.CheckedInCount ?? 0),
-                showIds.Sum(id => paidByShow.GetValueOrDefault(id)?.PaidOrderCount ?? 0),
-                showIds.Sum(id => paidByShow.GetValueOrDefault(id)?.GrossAmountMinor ?? 0),
-                showIds.Sum(id => refundedByShow.GetValueOrDefault(id)));
-        }).ToList();
+        var metrics = await ComputeEventMetricsAsync(events, ct);
+        var (ticketTotals, checkInTotals, currencyTotals, refundedByCurrency, portfolioEvents) =
+            (metrics.Tickets, metrics.CheckIns, metrics.CurrencyTotals, metrics.RefundedByCurrency, metrics.Events);
 
         var byCurrency = currencyTotals.Select(pair => new OrganizerPortfolioCurrencyDto(
             pair.Key,
@@ -133,6 +86,38 @@ public sealed class OrganizerEventReportsController(
             byCurrency.Sum(x => x.PaidOrders),
             byCurrency,
             portfolioEvents)));
+    }
+
+    /// <summary>
+    /// Chỉ số cho các dòng đang hiển thị của danh sách sự kiện: vé đã phát hành, sức chứa, check-in,
+    /// đơn đã trả và doanh thu thuần. Client gửi id của trang hiện tại (tối đa 100) thay vì đọc
+    /// <c>/mine/overview</c> cho toàn bộ portfolio. Id không thuộc tổ chức hiện tại bị bỏ qua.
+    /// </summary>
+    [HttpGet("~/api/catalog/events/mine/metrics")]
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.reports.read")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<OrganizerPortfolioEventDto>>>> GetEventMetrics(
+        [FromQuery] string? ids, CancellationToken ct)
+    {
+        var userId = currentUser.UserId
+            ?? throw new UnauthorizedException(BusinessErrorCodes.Unauthorized, "Authenticated user id is required.");
+        var organizationId = OrganizationContext.TryRead(HttpContext)
+            ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        var parts = (ids ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var eventIds = new HashSet<Guid>();
+        foreach (var part in parts)
+        {
+            if (!Guid.TryParse(part, out var id))
+                throw new ValidationException(BusinessErrorCodes.ValidationError, "ids must be a comma-separated list of event ids.");
+            eventIds.Add(id);
+        }
+        if (eventIds.Count == 0)
+            return Ok(ApiResponse<IReadOnlyList<OrganizerPortfolioEventDto>>.Ok([]));
+
+        var events = await eventQueries.GetMyEventsByIdsAsync(eventIds, userId, organizationId, ct);
+        var metrics = await ComputeEventMetricsAsync(events, ct);
+        return Ok(ApiResponse<IReadOnlyList<OrganizerPortfolioEventDto>>.Ok(metrics.Events));
     }
 
     /// <summary>One server-paged ticket list spanning all of the organizer's events.</summary>
@@ -192,7 +177,7 @@ public sealed class OrganizerEventReportsController(
         }).ToArray();
 
         return Ok(ApiResponse<OrganizerPortfolioAttendeePageDto>.Ok(new OrganizerPortfolioAttendeePageDto(
-            [.. events.Select(e => new OrganizerPortfolioAttendeeEventDto(e.Id, e.Title, e.Status, e.StartAt))],
+            [.. events.Select(e => new OrganizerPortfolioAttendeeEventDto(e.Id, e.Title, e.Status, e.StartAt, e.TimeZone))],
             new PagedResult<OrganizerPortfolioAttendeeDto>(rows, ticketPage.TotalCount, ticketPage.PageNumber, ticketPage.PageSize))));
     }
 
@@ -209,10 +194,10 @@ public sealed class OrganizerEventReportsController(
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerEventOverviewDto>>> GetOverview(
-        Guid eventId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+        Guid eventId, DateTime? from = null, DateTime? to = null, string? tz = null, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
-        var window = ResolveWindow(from, to);
+        var window = ResolveWindow(from, to, tz, scope.Event);
         var showIds = scope.ShowIds;
 
         var ticketTotals = await tickets.GetTotalsAsync(showIds, ct);
@@ -345,10 +330,10 @@ public sealed class OrganizerEventReportsController(
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerRevenueReportDto>>> GetRevenueReport(
         Guid eventId, DateTime? from = null, DateTime? to = null, string? q = null,
-        int page = 1, int pageSize = 20, CancellationToken ct = default)
+        int page = 1, int pageSize = 20, string? tz = null, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
-        var window = ResolveWindow(from, to);
+        var window = ResolveWindow(from, to, tz, scope.Event);
         var showIds = scope.ShowIds;
 
         // `q` lọc theo email người mua. Response không trả email, nhưng đứng ngoài quyền báo
@@ -425,6 +410,75 @@ public sealed class OrganizerEventReportsController(
     // ==========================================
 
     private sealed record Scope(EventDto Event, Guid[] ShowIds, Guid UserId, Guid OrganizationId);
+
+    /// <summary>Số liệu từng sự kiện và tổng theo tiền tệ, ghép từ Ticketing, Booking, Payment, Admission.</summary>
+    private sealed record EventMetrics(
+        OrganizerTicketQueries.Totals Tickets,
+        OrganizerCheckInQueries.Totals CheckIns,
+        Dictionary<string, OrganizerOrderQueries.Totals> CurrencyTotals,
+        Dictionary<string, long> RefundedByCurrency,
+        List<OrganizerPortfolioEventDto> Events);
+
+    private async Task<EventMetrics> ComputeEventMetricsAsync(IReadOnlyList<EventDto> events, CancellationToken ct)
+    {
+        var allShowIds = events.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
+        var ticketTotals = await tickets.GetTotalsAsync(allShowIds, ct);
+        var checkInTotals = await checkIns.GetTotalsAsync(allShowIds, ct);
+        var ticketByShow = ticketTotals.ByShow.ToDictionary(x => x.ShowId);
+        var checkInByShow = checkInTotals.ByShow.ToDictionary(x => x.ShowId);
+
+        var paidByShow = new Dictionary<Guid, OrganizerOrderQueries.ShowTotal>();
+        var currencyTotals = new Dictionary<string, OrganizerOrderQueries.Totals>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in events.GroupBy(e => e.Currency, StringComparer.OrdinalIgnoreCase))
+        {
+            var showIds = group.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
+            var totals = await orders.GetTotalsAsync(showIds, null, null, group.Key, ct);
+            currencyTotals[group.Key] = totals;
+            foreach (var showTotal in totals.ByShow) paidByShow[showTotal.ShowId] = showTotal;
+        }
+
+        // Payment does not own show IDs. Booking supplies the scoped order→show mapping so
+        // confirmed refunds can be assigned to the correct event and currency.
+        var paidOrders = await orders.ListPaidOrdersAsync(allShowIds, null, null, ct);
+        var refundsByOrder = await refunds.GetRefundedAmountMinorByOrderAsync(
+            [.. paidOrders.Select(order => order.OrderId)], ct);
+        var refundedByShow = new Dictionary<Guid, long>();
+        var refundedByCurrency = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var order in paidOrders)
+        {
+            var amount = refundsByOrder.GetValueOrDefault(order.OrderId);
+            if (amount == 0) continue;
+            refundedByShow[order.ShowId] = refundedByShow.GetValueOrDefault(order.ShowId) + amount;
+            refundedByCurrency[order.Currency] = refundedByCurrency.GetValueOrDefault(order.Currency) + amount;
+        }
+
+        var portfolioEvents = events.Select(e =>
+        {
+            var showIds = e.Shows.Select(s => s.Id).ToArray();
+            return new OrganizerPortfolioEventDto(
+                e.Id,
+                e.Title,
+                e.Status,
+                e.Currency,
+                e.StartAt,
+                e.EndAt,
+                showIds.Length,
+                showIds.Sum(id => ticketByShow.GetValueOrDefault(id)?.IssuedCount ?? 0),
+                showIds.Sum(id => ticketByShow.GetValueOrDefault(id)?.RevokedCount ?? 0),
+                showIds.Sum(id => checkInByShow.GetValueOrDefault(id)?.CheckedInCount ?? 0),
+                showIds.Sum(id => paidByShow.GetValueOrDefault(id)?.PaidOrderCount ?? 0),
+                showIds.Sum(id => paidByShow.GetValueOrDefault(id)?.GrossAmountMinor ?? 0),
+                showIds.Sum(id => refundedByShow.GetValueOrDefault(id)))
+            {
+                TimeZone = e.TimeZone,
+                // Sức chứa = tổng capacity hạng vé của các suất chưa hủy; suất hủy không bán được.
+                Capacity = e.Shows.Where(show => show.Status != ShowStatus.Cancelled)
+                    .Sum(show => show.TicketTypes.Sum(type => type.Capacity))
+            };
+        }).ToList();
+
+        return new EventMetrics(ticketTotals, checkInTotals, currencyTotals, refundedByCurrency, portfolioEvents);
+    }
 
     private async Task<List<EventDto>> LoadOwnedEventsAsync(Guid userId, Guid organizationId, CancellationToken ct)
     {
@@ -527,8 +581,20 @@ public sealed class OrganizerEventReportsController(
     /// </summary>
     private static OrganizerWindowDto ResolveWindow(DateTime? from, DateTime? to) => OrganizerReportWindow.Resolve(from, to);
 
+    /// <summary>
+    /// Khoảng ngày của báo cáo theo lịch của <paramref name="tz"/>; bỏ trống = múi giờ sự kiện,
+    /// "UTC" = ngày UTC như trước (client cũ). Cùng quy ước với <c>reports/timeseries</c>.
+    /// </summary>
+    private static OrganizerWindowDto ResolveWindow(DateTime? from, DateTime? to, string? tz, EventDto e)
+    {
+        var timeZoneId = string.IsNullOrWhiteSpace(tz) ? e.TimeZone : tz.Trim();
+        if (!global::Ticketing.Catalog.Domain.EventTimeZone.IsValid(timeZoneId))
+            throw new BadHttpRequestException("tz must be an IANA time zone.");
+        return timeZoneId == "UTC" ? ResolveWindow(from, to) : OrganizerReportWindow.ResolveLocalDays(from, to, timeZoneId);
+    }
+
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
-        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count);
+        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
 
     private static TicketStatus? ParseTicketStatus(string? status) => status?.Trim().ToLowerInvariant() switch
     {

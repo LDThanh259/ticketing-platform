@@ -1,12 +1,15 @@
+import { calendarDateInZone, formatInEventZone, zoneLabel } from '../shared/eventTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Search } from 'lucide-react';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
 import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import type { OrganizerCheckInOperations, OrganizerRevenueReport } from '../shared/organizerApi';
 import { formatMinor } from '../shared/money';
+import { OcButton, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
+import type { BadgeTone } from '../components/arc/badge/badge';
 
 // ============================================================
 // Quản lý báo cáo — báo cáo DOANH THU/HIỆU QUẢ của sự kiện.
@@ -22,17 +25,9 @@ const SEARCH_DEBOUNCE_MS = 350;
 
 type ReportTab = 'revenue' | 'orders' | 'checkin';
 
-function formatDateTime(iso?: string | null): string {
-  if (!iso) return '—';
-  const value = new Date(iso);
-  if (Number.isNaN(value.getTime())) return '—';
-  return value.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/** Giờ hiển thị và khoảng ngày lọc đều theo múi giờ sự kiện (server dùng cùng múi giờ). */
+function formatDateTime(iso?: string | null, timeZone?: string): string {
+  return formatInEventZone(iso, timeZone);
 }
 
 function providerFeeStatusLabel(status: OrganizerRevenueReport['summary']['providerFeeStatus']): string {
@@ -46,14 +41,30 @@ function payoutLabel(status: OrganizerRevenueReport['summary']['payoutStatus'] |
   return `Phải trả theo chính sách · ${status === 'Calculated' ? 'Đã tính' : status === 'Reconciled' ? 'Đã đối soát' : 'Đã lên lịch chi'}`;
 }
 
-function todayUtcIso(): string {
-  return new Date().toISOString().slice(0, 10);
+function providerFeeTone(status: OrganizerRevenueReport['summary']['providerFeeStatus']): BadgeTone {
+  return status === 'Reconciled' ? 'success' : status === 'Reported' ? 'info' : 'warning';
+}
+
+const dateInputClass = 'h-10 rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-3 text-sm text-[var(--tbx-ink)] outline-none focus:border-[var(--tbx-border-strong)] [color-scheme:dark]';
+
+function MoneyRow({ label, value, strong, muted, divider }: { label: string; value: ReactNode; strong?: boolean; muted?: boolean; divider?: boolean }) {
+  return (
+    <div className={`flex items-center justify-between gap-4 py-2.5 ${divider ? 'border-t border-[var(--tbx-border)]' : ''}`}>
+      <dt className={strong ? 'font-medium text-[var(--tbx-ink)]' : 'text-[var(--tbx-text-secondary)]'}>{label}</dt>
+      <dd className={`oc-mono text-right ${strong ? 'font-medium text-[var(--tbx-ink)]' : muted ? 'text-[var(--tbx-muted)]' : 'text-[var(--tbx-ink)]'}`}>{value}</dd>
+    </div>
+  );
+}
+
+/** Mặc định theo lịch Việt Nam; múi giờ khác chỉ lệch ngày mặc định quanh nửa đêm, server vẫn tính đúng theo sự kiện. */
+function todayLocalIso(): string {
+  return calendarDateInZone(new Date());
 }
 
 function isoYearAgo(): string {
   const value = new Date();
   value.setUTCFullYear(value.getUTCFullYear() - 1);
-  return value.toISOString().slice(0, 10);
+  return calendarDateInZone(value);
 }
 
 export default function EventReportsPage() {
@@ -76,11 +87,12 @@ export default function EventReportsPage() {
       : searchParams.get('tab') === 'checkin' ? 'checkin' : 'revenue'
   );
   const [from, setFrom] = useState(isoYearAgo());
-  const [to, setTo] = useState(todayUtcIso());
+  const [to, setTo] = useState(todayLocalIso());
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<OrganizerRevenueReport | null>(null);
+  const eventZone = data ? zoneLabel(data.event.timeZone, data.event.startAt) : '';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Lỗi riêng của bộ lọc — không thay thế trạng thái lỗi của cả trang. */
@@ -169,55 +181,35 @@ export default function EventReportsPage() {
       eventId={eventId}
       activeTab={ordersRoute || tab === 'orders' ? 'orders' : 'reports'}
       title={data?.event.title ?? (tab === 'checkin' ? 'Báo cáo sự kiện' : 'Đang tải sự kiện…')}
-      subtitle={tab === 'checkin' ? 'Check-in theo cổng, nhân viên, giờ và kết quả quét.' : 'Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo UTC.'}
+      subtitle={tab === 'checkin' ? 'Check-in theo cổng, nhân viên, giờ và kết quả quét.' : `Doanh thu và hiệu quả bán vé của sự kiện — khoảng ngày theo giờ sự kiện${eventZone ? ` (${eventZone})` : ''}.`}
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
-      {/* Khoảng ngày — chỉ giá trị, nguồn số liệu do server chốt */}
-      {tab !== 'checkin' && <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="report-from" className="mb-1 block text-xs font-semibold text-[#9ca3af]">
-            Từ ngày (UTC)
-          </label>
-          <input
-            id="report-from"
-            type="date"
-            value={from}
-            onChange={(event) => changeFilter(() => setFrom(event.target.value))}
-            className="h-9 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2 text-xs text-white"
-          />
-        </div>
-        <div>
-          <label htmlFor="report-to" className="mb-1 block text-xs font-semibold text-[#9ca3af]">
-            Đến ngày (UTC)
-          </label>
-          <input
-            id="report-to"
-            type="date"
-            value={to}
-            onChange={(event) => changeFilter(() => setTo(event.target.value))}
-            className="h-9 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2 text-xs text-white"
-          />
-        </div>
-      </div>}
+      <div className="flex flex-wrap items-end gap-3">
+        {tab !== 'checkin' && (
+          <>
+            <div>
+              <label htmlFor="report-from" className="mb-1 block text-xs text-[var(--tbx-muted)]">Từ ngày</label>
+              <input id="report-from" type="date" value={from} onChange={(event) => changeFilter(() => setFrom(event.target.value))} className={dateInputClass} />
+            </div>
+            <div>
+              <label htmlFor="report-to" className="mb-1 block text-xs text-[var(--tbx-muted)]">Đến ngày</label>
+              <input id="report-to" type="date" value={to} onChange={(event) => changeFilter(() => setTo(event.target.value))} className={dateInputClass} />
+            </div>
+          </>
+        )}
+        <p className="ml-auto text-xs text-[var(--tbx-muted)]">Số tiền tính theo {currency}</p>
+      </div>
 
-      {!ordersRoute && <div className="mt-5 flex flex-wrap gap-1.5 border-b border-[#1f2937] pb-3">
-        {(['revenue', 'orders', 'checkin'] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={tab === key}
-            onClick={() => switchTab(key)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-              tab === key
-                ? 'bg-[#22c55e] text-black'
-                : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
-            }`}
-          >
-            {key === 'revenue' ? 'Doanh thu' : key === 'orders' ? 'Đơn hàng' : 'Check-in'}
-          </button>
-        ))}
-      </div>}
+      {!ordersRoute && (
+        <div className="mt-4">
+          <UnderlineTabs
+            label="Loại báo cáo"
+            active={tab}
+            items={(['revenue', 'orders', 'checkin'] as const).map((key) => ({ key, label: key === 'revenue' ? 'Doanh thu' : key === 'orders' ? 'Đơn hàng' : 'Check-in', onSelect: () => switchTab(key) }))}
+          />
+        </div>
+      )}
 
       <div className="mt-5">
         {tab === 'checkin' && (
@@ -230,21 +222,25 @@ export default function EventReportsPage() {
           >
             {checkInData && (
               <section aria-label="Thống kê check-in" className="space-y-5">
-                {checkInError && <p role="alert" className="text-xs text-amber-300">{checkInError}</p>}
-                {checkInLoading && <p role="status" className="text-xs text-[#9ca3af]">Đang cập nhật thống kê…</p>}
-                <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4"><dt className="text-xs text-[#cbd5e1]">Cổng đang hoạt động</dt><dd className="mt-1 text-xl font-black text-white">{checkInData.activeGateCount} / {checkInData.configuredGateCount}</dd></div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4"><dt className="text-xs text-[#cbd5e1]">Nhân viên được phân công</dt><dd className="mt-1 text-xl font-black text-white">{checkInData.assignedStaffCount.toLocaleString('vi-VN')}</dd></div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4"><dt className="text-xs text-[#cbd5e1]">Quét lỗi · 7 ngày</dt><dd className="mt-1 text-xl font-black text-white">{checkInData.failedScansLast7Days.toLocaleString('vi-VN')}</dd></div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4"><dt className="text-xs text-[#cbd5e1]">Quét trùng · 7 ngày</dt><dd className="mt-1 text-xl font-black text-white">{checkInData.duplicateScansLast7Days.toLocaleString('vi-VN')}</dd></div>
+                {checkInError && <p role="alert" className="text-xs text-[var(--tbx-warning)]">{checkInError}</p>}
+                {checkInLoading && <p role="status" className="text-xs text-[var(--tbx-muted)]">Đang cập nhật thống kê…</p>}
+                <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  {([
+                    ['Cổng đang hoạt động', `${checkInData.activeGateCount} / ${checkInData.configuredGateCount}`],
+                    ['Nhân viên được phân công', checkInData.assignedStaffCount.toLocaleString('vi-VN')],
+                    ['Quét lỗi · 7 ngày', checkInData.failedScansLast7Days.toLocaleString('vi-VN')],
+                    ['Quét trùng · 7 ngày', checkInData.duplicateScansLast7Days.toLocaleString('vi-VN')],
+                  ] as const).map(([label, value]) => (
+                    <div key={label} className="oc-panel p-5"><dt className="text-[13px] text-[var(--tbx-muted)]">{label}</dt><dd className="oc-mono mt-1 text-2xl font-medium text-[var(--tbx-ink)]">{value}</dd></div>
+                  ))}
                 </dl>
                 <div className="grid gap-4 xl:grid-cols-2">
                   <CheckInBreakdown title="Check-in theo cổng · toàn thời gian" empty="Chưa có cổng hoặc lượt check-in." rows={checkInData.byGate.map((gate) => ({ key: gate.gateId, label: `${gate.name || gate.code}${gate.active ? '' : ' · ngừng hoạt động'}`, count: gate.checkedInCount }))} />
                   <CheckInBreakdown title="Check-in theo nhân viên · toàn thời gian" empty="Chưa có lượt check-in theo nhân viên." rows={(checkInData.byStaff ?? []).map((staff) => ({ key: staff.staffLabel, label: staff.staffLabel, count: staff.checkedInCount }))} />
                   <CheckInBreakdown title={`Kết quả quét · ${checkInData.scanAttemptRetentionDays} ngày gần nhất`} empty="Không có lần quét trong thời gian lưu audit." rows={(checkInData.byOutcomeLast7Days ?? []).map((outcome) => ({ key: outcome.outcome, label: checkInOutcomeLabel(outcome.outcome), count: outcome.scanCount }))} />
-                  <CheckInBreakdown title="Check-in theo giờ · 24 giờ gần nhất" empty="Chưa có lượt check-in trong 24 giờ qua." rows={checkInData.byHourLast24Hours.map((hour) => ({ key: hour.hourUtc, label: formatDateTime(hour.hourUtc), count: hour.checkedInCount }))} />
+                  <CheckInBreakdown title="Check-in theo giờ · 24 giờ gần nhất" empty="Chưa có lượt check-in trong 24 giờ qua." rows={checkInData.byHourLast24Hours.map((hour) => ({ key: hour.hourUtc, label: formatDateTime(hour.hourUtc, data?.event.timeZone), count: hour.checkedInCount }))} />
                 </div>
-                <p className="text-xs leading-relaxed text-[#9ca3af]">Check-in theo cổng và nhân viên là tổng lượt được chấp nhận. Kết quả quét chỉ lưu trong {checkInData.scanAttemptRetentionDays} ngày theo chính sách audit của hệ thống.</p>
+                <p className="text-xs leading-relaxed text-[var(--tbx-muted)]">Check-in theo cổng và nhân viên là tổng lượt được chấp nhận. Kết quả quét chỉ lưu trong {checkInData.scanAttemptRetentionDays} ngày theo chính sách audit của hệ thống.</p>
               </section>
             )}
           </WorkspaceState>
@@ -259,200 +255,130 @@ export default function EventReportsPage() {
         >
           {data && summary && (
             <>
-              <section aria-label="Tổng hợp doanh thu">
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Doanh thu sau hoàn · chưa trừ phí</p>
-                    <p className="mt-2 text-xl font-black text-white">
-                      {formatMinor(summary.netRevenueMinor, currency)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Tổng thu</p>
-                    <p className="mt-2 text-xl font-black text-white">
-                      {formatMinor(summary.grossRevenueMinor, currency)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Đã hoàn</p>
-                    <p className="mt-2 text-xl font-black text-white">
-                      {formatMinor(summary.refundedRevenueMinor, currency)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Vé bán / Check-in</p>
-                    <p className="mt-2 text-xl font-black text-white">
-                      {summary.ticketsIssued.toLocaleString('vi-VN')}
-                      <span className="text-sm font-semibold text-[#9ca3af]">
-                        {' '}/ {summary.checkedIn.toLocaleString('vi-VN')}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Phí nền tảng</p>
-                    <p className="mt-2 text-xl font-black text-white">{formatMinor(summary.platformFeeMinor, currency)}</p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Đã hoàn phí nền tảng</p>
-                    <p className="mt-2 text-xl font-black text-white">{formatMinor(summary.platformFeeRefundedMinor, currency)}</p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">Phí cổng thanh toán</p>
-                    <p className="mt-2 text-xl font-black text-white">
-                      {summary.providerFeeMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.providerFeeMinor, currency)}
-                    </p>
-                    <p className="mt-1 text-xs text-[#9ca3af]">{providerFeeStatusLabel(summary.providerFeeStatus)}</p>
-                  </div>
-                  <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-                    <p className="text-xs font-semibold text-[#9ca3af]">
-                      {payoutLabel(summary.payoutStatus)}
-                    </p>
-                    <p className="mt-2 text-xl font-black text-white">
-                      {summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}
-                    </p>
-                  </div>
-                </div>
-              </section>
+              <div className={`${tab === 'revenue' ? 'grid' : 'hidden'} items-start gap-4 xl:grid-cols-[420px_minmax(0,1fr)]`}>
+                <section aria-labelledby="report-money-title" className="oc-panel px-5 pb-4 pt-5">
+                  <h2 id="report-money-title" className="text-base font-medium text-[var(--tbx-ink)]">Doanh thu</h2>
+                  <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Theo đơn đã thanh toán trong khoảng ngày</p>
+                  <dl className="mt-3 text-sm">
+                    <MoneyRow label="Tổng thu" value={formatMinor(summary.grossRevenueMinor, currency)} />
+                    <MoneyRow label="Đã hoàn" value={summary.refundedRevenueMinor > 0 ? `− ${formatMinor(summary.refundedRevenueMinor, currency)}` : formatMinor(0, currency)} muted />
+                    <MoneyRow label="Doanh thu sau hoàn · chưa trừ phí" value={formatMinor(summary.netRevenueMinor, currency)} strong divider />
+                    <MoneyRow label="Phí nền tảng" value={formatMinor(summary.platformFeeMinor, currency)} />
+                    <MoneyRow label="Đã hoàn phí nền tảng" value={formatMinor(summary.platformFeeRefundedMinor, currency)} muted />
+                    <MoneyRow
+                      label="Phí cổng thanh toán"
+                      value={<span className="inline-flex items-center gap-2"><StatusBadge tone={providerFeeTone(summary.providerFeeStatus)}>{providerFeeStatusLabel(summary.providerFeeStatus)}</StatusBadge>{summary.providerFeeMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.providerFeeMinor, currency)}</span>}
+                    />
+                    <div className="flex items-end justify-between gap-4 border-t border-[var(--tbx-border)] pt-3">
+                      <dt className="min-w-0 text-[var(--tbx-text-secondary)]">{payoutLabel(summary.payoutStatus)}</dt>
+                      <dd className="oc-mono shrink-0 text-xl font-medium text-[var(--tbx-ink)]">{summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}</dd>
+                    </div>
+                  </dl>
+                </section>
 
-              <section className="mt-8" hidden={tab !== 'revenue'}>
-                  <h2 className="text-sm font-black text-white">Theo suất diễn</h2>
+                <section aria-labelledby="report-shows-title" className="oc-panel overflow-hidden">
+                  <div className="flex items-baseline justify-between gap-3 px-5 pb-3 pt-5">
+                    <h2 id="report-shows-title" className="text-base font-medium text-[var(--tbx-ink)]">Theo suất diễn</h2>
+                    <span className="oc-mono text-xs text-[var(--tbx-muted)]">{summary.ticketsIssued.toLocaleString('vi-VN')} vé · {summary.checkedIn.toLocaleString('vi-VN')} check-in</span>
+                  </div>
                   {data.byShow.length === 0 ? (
-                    <p className="mt-3 text-xs text-[#9ca3af]">Sự kiện chưa có suất diễn nào.</p>
+                    <StateBlock kind="empty" title="Sự kiện chưa có suất diễn nào." />
                   ) : (
-                    <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
-                      <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                    <div className="overflow-x-auto">
+                      <table className="oc-table min-w-[560px]">
                         <caption className="sr-only">Doanh thu theo suất diễn</caption>
-                        <thead>
-                          <tr className="bg-[#1c212b] text-[#9ca3af]">
-                            <th scope="col" className="px-3 py-2.5 font-semibold">Suất diễn</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đơn</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tổng thu</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Sau hoàn</th>
-                          </tr>
-                        </thead>
+                        <thead><tr>
+                          <th scope="col">Suất diễn</th>
+                          <th scope="col" className="num">Đơn</th>
+                          <th scope="col" className="num">Tổng thu</th>
+                          <th scope="col" className="num">Đã hoàn</th>
+                          <th scope="col" className="num">Sau hoàn</th>
+                        </tr></thead>
                         <tbody>
                           {data.byShow.map((show) => (
-                            <tr key={show.showId} className="border-t border-[#1f2937]">
-                              <th scope="row" className="px-3 py-2.5 font-medium text-white">
-                                {formatDateTime(show.startAt)}
-                              </th>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">{show.paidOrders}</td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
-                                {formatMinor(show.grossRevenueMinor, currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
-                                {formatMinor(show.refundedRevenueMinor, currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-white">
-                                {formatMinor(show.netRevenueMinor, currency)}
-                              </td>
+                            <tr key={show.showId}>
+                              <th scope="row" className="oc-mono text-xs font-normal">{formatDateTime(show.startAt, data?.event.timeZone)}</th>
+                              <td className="num">{show.paidOrders}</td>
+                              <td className="num">{formatMinor(show.grossRevenueMinor, currency)}</td>
+                              <td className="num text-[var(--tbx-muted)]">{formatMinor(show.refundedRevenueMinor, currency)}</td>
+                              <td className="num">{formatMinor(show.netRevenueMinor, currency)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )}
-              </section>
-              <section className="mt-8" hidden={tab !== 'orders'}>
-                  <h2 className="text-sm font-black text-white">Đơn hàng</h2>
-                  {/* Ô tìm email là quyền riêng: không có `catalog.events.attendees.read` thì không hiện,
-                      đừng để người dùng gõ rồi ăn 403. */}
-                  {canSearchByEmail && (
-                    <div className="relative mt-3">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9ca3af]" />
-                      <label htmlFor="order-search" className="sr-only">Tìm theo email người mua</label>
-                      <input
+                </section>
+              </div>
+              <section className="oc-panel overflow-hidden" hidden={tab !== 'orders'} aria-labelledby="report-orders-title">
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-5">
+                    <div>
+                      <h2 id="report-orders-title" className="text-base font-medium text-[var(--tbx-ink)]">Đơn hàng</h2>
+                      <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Mỗi dòng tách tiền vé, phí và phần ban tổ chức nhận</p>
+                    </div>
+                    {/* Ô tìm email là quyền riêng: không có `catalog.events.attendees.read` thì không hiện. */}
+                    {canSearchByEmail && (
+                      <SearchField
                         id="order-search"
-                        type="search"
+                        label="Tìm theo email người mua"
                         value={query}
                         onChange={(event) => changeFilter(() => setQuery(event.target.value))}
                         placeholder="Tìm theo email người mua"
-                        className="h-10 w-full rounded-lg border border-[#1f2937] bg-[#1c212b] pl-9 pr-3 text-sm text-white placeholder-[#9ca3af] outline-none focus:border-[#22c55e]"
+                        className="w-full sm:w-72"
                       />
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Lỗi của BỘ LỌC: cảnh báo tại chỗ, báo cáo bên trên vẫn còn nguyên. */}
                   {filterError && (
-                    <p role="alert" className="mt-3 text-xs font-semibold text-amber-400">
+                    <p role="alert" className="px-5 pb-3 text-xs text-[var(--tbx-warning)]">
                       {filterError}
                     </p>
                   )}
 
                   {data.orders.totalCount === 0 ? (
-                    <p className="mt-4 text-xs text-[#9ca3af]">Không có đơn hàng khớp bộ lọc.</p>
+                    <StateBlock kind="empty" title="Không có đơn hàng khớp bộ lọc." />
                   ) : data.orders.items.length === 0 ? (
-                    // Trang rỗng nhưng còn đơn = đang ở trang vượt quá trang cuối. "Không có đơn
-                    // hàng khớp bộ lọc" ở đây là bịa, và bảng cũng không còn nút quay lại.
-                    <div className="mt-4 rounded-xl border border-[#1f2937] bg-[#1c212b] px-4 py-8 text-center">
-                      <p className="text-xs text-[#9ca3af]">
-                        Trang {data.orders.pageNumber} không có dòng nào, nhưng còn{' '}
-                        <strong className="text-white">{data.orders.totalCount.toLocaleString('vi-VN')}</strong>{' '}
-                        đơn khớp bộ lọc.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => changeFilter(() => setPage(1))}
-                        className="mt-3 rounded-lg bg-[#22c55e] px-3.5 py-2 text-xs font-bold text-black transition hover:bg-[#16a34a]"
-                      >
-                        Về trang đầu
-                      </button>
-                    </div>
+                    // Trang rỗng nhưng còn đơn = đang ở trang vượt quá trang cuối.
+                    <StateBlock
+                      kind="empty"
+                      title={`Trang ${data.orders.pageNumber} không có dòng nào, nhưng còn ${data.orders.totalCount.toLocaleString('vi-VN')} đơn khớp bộ lọc.`}
+                      action={<OcButton size="sm" onClick={() => changeFilter(() => setPage(1))}>Về trang đầu</OcButton>}
+                    />
                   ) : (
-                    <div className="mt-3 overflow-x-auto rounded-xl border border-[#1f2937]">
-                      <table className="w-full min-w-[1320px] border-collapse text-left text-xs">
+                    <div className="overflow-x-auto" role="region" aria-label="Bảng đơn hàng, cuộn ngang để xem thêm" tabIndex={0}>
+                      <table className="oc-table min-w-[1320px]" aria-busy={loading}>
                         <caption className="sr-only">Danh sách đơn hàng của sự kiện</caption>
-                        <thead>
-                          <tr className="bg-[#1c212b] text-[#9ca3af]">
-                            <th scope="col" className="px-3 py-2.5 font-semibold">Thời điểm</th>
-                            <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Số vé</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tiền vé</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Tổng người mua trả</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Phí nền tảng</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Phí cổng thanh toán</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Đã hoàn phí nền tảng</th>
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Organizer phải trả</th>
-                            <th scope="col" className="px-3 py-2.5 font-semibold">Trạng thái payout</th>
-                          </tr>
-                        </thead>
+                        <thead><tr>
+                          <th scope="col">Thời điểm</th>
+                          <th scope="col">Trạng thái</th>
+                          <th scope="col" className="num">Vé</th>
+                          <th scope="col" className="num">Tiền vé</th>
+                          <th scope="col" className="num">Người mua trả</th>
+                          <th scope="col" className="num">Phí nền tảng</th>
+                          <th scope="col" className="num">Phí cổng</th>
+                          <th scope="col" className="num">Đã hoàn</th>
+                          <th scope="col" className="num">Hoàn phí nền tảng</th>
+                          <th scope="col" className="num">BTC nhận</th>
+                          <th scope="col">Thanh toán BTC</th>
+                        </tr></thead>
                         <tbody>
                           {data.orders.items.map((order) => (
-                            <tr key={order.orderId} className="border-t border-[#1f2937]">
-                              <th scope="row" className="px-3 py-2.5 font-medium text-white">
-                                {formatDateTime(order.paidAt ?? order.createdAt)}
-                              </th>
-                              <td className="px-3 py-2.5 text-[#d1d5db]">{order.status}</td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">{order.ticketQuantity}</td>
-                              <td className="px-3 py-2.5 text-right text-white">
-                                {formatMinor(order.ticketSubtotalMinor, order.currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-white">
-                                {formatMinor(order.buyerTotalMinor, order.currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
-                                {formatMinor(order.platformFeeMinor, order.currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
+                            <tr key={order.orderId}>
+                              <th scope="row" className="oc-mono whitespace-nowrap text-xs font-normal">{formatDateTime(order.paidAt ?? order.createdAt, data?.event.timeZone)}</th>
+                              <td className="text-[var(--tbx-text-secondary)]">{order.status}</td>
+                              <td className="num">{order.ticketQuantity}</td>
+                              <td className="num">{formatMinor(order.ticketSubtotalMinor, order.currency)}</td>
+                              <td className="num">{formatMinor(order.buyerTotalMinor, order.currency)}</td>
+                              <td className="num">{formatMinor(order.platformFeeMinor, order.currency)}</td>
+                              <td className="num">
                                 {order.providerFeeMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.providerFeeMinor, order.currency)}
-                                <span className="mt-1 block text-[10px] text-[#9ca3af]">{providerFeeStatusLabel(order.providerFeeStatus)}</span>
+                                <span className="mt-0.5 block text-[11px] text-[var(--tbx-muted)]">{providerFeeStatusLabel(order.providerFeeStatus)}</span>
                               </td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
-                                {order.refundedAmountMinor > 0
-                                  ? formatMinor(order.refundedAmountMinor, order.currency)
-                                  : '—'}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-[#d1d5db]">
-                                {formatMinor(order.platformFeeRefundedMinor, order.currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-right text-white">
-                                {order.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.organizerPayableMinor, order.currency)}
-                              </td>
-                              <td className="px-3 py-2.5 text-[#d1d5db]">
-                                {payoutLabel(order.payoutStatus)}
-                              </td>
+                              <td className="num">{order.refundedAmountMinor > 0 ? formatMinor(order.refundedAmountMinor, order.currency) : '—'}</td>
+                              <td className="num text-[var(--tbx-muted)]">{formatMinor(order.platformFeeRefundedMinor, order.currency)}</td>
+                              <td className="num">{order.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.organizerPayableMinor, order.currency)}</td>
+                              <td className="text-[var(--tbx-text-secondary)]">{payoutLabel(order.payoutStatus)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -461,29 +387,32 @@ export default function EventReportsPage() {
                   )}
 
                   {data.orders.totalCount > 0 && (
+                    <div className="border-t border-[var(--tbx-border)] px-5 pb-4">
                     <WorkspacePagination
+                      pageSize={PAGE_SIZE}
                       page={data.orders.pageNumber}
                       totalPages={data.orders.totalPages}
                       totalCount={data.orders.totalCount}
                       unit="đơn hàng"
                       onChange={setPage}
                     />
+                    </div>
                   )}
               </section>
 
-              <p className="mt-6 text-xs leading-relaxed text-[#9ca3af]">
-                Khoảng ngày tính trên thời điểm thanh toán (UTC). Doanh thu sau hoàn = tổng đơn đã
+              <p className="mt-5 text-xs leading-relaxed text-[var(--tbx-muted)]">
+                Khoảng ngày tính trên thời điểm thanh toán, theo giờ của sự kiện. Doanh thu sau hoàn = tổng đơn đã
                 thanh toán trừ phần đã hoàn mà hệ thống đã xác nhận; chỉ số này chưa trừ phí. Giữ chỗ và đơn chờ trả tiền
                 không được tính vào doanh thu.
               </p>
             </>
           )}
         </WorkspaceState>
-        {data && loading && <p className="mt-3 text-xs text-[#9ca3af]" role="status">Đang cập nhật dữ liệu…</p>}
+        {data && loading && <p className="mt-3 text-xs text-[var(--tbx-muted)]" role="status">Đang cập nhật dữ liệu…</p>}
         {data && error && (
-          <p className="mt-3 text-xs text-amber-400" role="alert">
+          <p className="mt-3 text-xs text-[var(--tbx-warning)]" role="alert">
             {error}{' '}
-            <button type="button" onClick={() => void load()} className="font-bold underline">Thử lại</button>
+            <button type="button" onClick={() => void load()} className="underline">Thử lại</button>
           </p>
         )}
         </div>
@@ -494,11 +423,11 @@ export default function EventReportsPage() {
 
 function CheckInBreakdown({ title, empty, rows }: { title: string; empty: string; rows: { key: string; label: string; count: number }[] }) {
   return (
-    <section className="min-w-0 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4 sm:p-5">
-      <h2 className="text-sm font-bold text-white">{title}</h2>
-      {rows.length === 0 ? <p className="mt-3 text-xs text-[#cbd5e1]">{empty}</p> : (
-        <ul className="mt-3 divide-y divide-[#303846]">
-          {rows.map((row) => <li key={row.key} className="flex min-h-10 items-center justify-between gap-4 py-2 text-xs"><span className="min-w-0 break-words text-[#cbd5e1]">{row.label}</span><span className="shrink-0 font-semibold tabular-nums text-white">{row.count.toLocaleString('vi-VN')}</span></li>)}
+    <section className="oc-panel min-w-0 p-5">
+      <h2 className="text-sm font-medium text-[var(--tbx-ink)]">{title}</h2>
+      {rows.length === 0 ? <p className="mt-3 text-xs text-[var(--tbx-muted)]">{empty}</p> : (
+        <ul className="mt-3 divide-y divide-[var(--tbx-border)]">
+          {rows.map((row) => <li key={row.key} className="flex min-h-10 items-center justify-between gap-4 py-2 text-[13px]"><span className="min-w-0 break-words text-[var(--tbx-text-secondary)]">{row.label}</span><span className="oc-mono shrink-0 text-[var(--tbx-ink)]">{row.count.toLocaleString('vi-VN')}</span></li>)}
         </ul>
       )}
     </section>

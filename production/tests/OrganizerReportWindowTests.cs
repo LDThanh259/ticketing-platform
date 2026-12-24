@@ -84,4 +84,27 @@ public class OrganizerReportWindowTests
         Assert.Equal(new DateTime(2026, 10, 1, 13, 45, 0, DateTimeKind.Utc), window.From);
         Assert.Null(window.ToExclusive);
     }
+
+    [Fact]
+    public void NgayTheoMuiGioSuKien_LaNuaDemDiaPhuongDoiRaUtc()
+    {
+        // 01/10–02/10 ở Việt Nam (UTC+7) = [30/09 17:00Z, 02/10 17:00Z).
+        var window = OrganizerReportWindow.ResolveLocalDays(
+            new DateTime(2026, 10, 1), new DateTime(2026, 10, 2), "Asia/Ho_Chi_Minh");
+
+        Assert.Equal(new DateTime(2026, 9, 30, 17, 0, 0, DateTimeKind.Utc), window.From);
+        Assert.Equal(new DateTime(2026, 10, 2, 17, 0, 0, DateTimeKind.Utc), window.ToExclusive);
+        Assert.Equal("Asia/Ho_Chi_Minh", window.TimeZone);
+    }
+
+    [Fact]
+    public void NgayTheoMuiGio_CoDst_VanDungNuaDemDiaPhuong()
+    {
+        // New York đổi giờ ngày 08/03/2026: nửa đêm 08/03 vẫn là EST (UTC-5), ngày 09/03 là EDT (UTC-4).
+        var window = OrganizerReportWindow.ResolveLocalDays(
+            new DateTime(2026, 3, 8), new DateTime(2026, 3, 8), "America/New_York");
+
+        Assert.Equal(new DateTime(2026, 3, 8, 5, 0, 0, DateTimeKind.Utc), window.From);
+        Assert.Equal(new DateTime(2026, 3, 9, 4, 0, 0, DateTimeKind.Utc), window.ToExclusive);
+    }
 }

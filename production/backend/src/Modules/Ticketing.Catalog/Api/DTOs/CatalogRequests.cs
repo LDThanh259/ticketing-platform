@@ -39,6 +39,9 @@ public sealed record CreateEventRequest
     /// </summary>
     public string? Currency { get; init; }
 
+    /// <summary>Múi giờ IANA. Bỏ trống = múi giờ của địa điểm, không có địa điểm = Asia/Ho_Chi_Minh.</summary>
+    public string? TimeZone { get; init; }
+
     /// <summary>Stable client key; retries reuse the same entity id.</summary>
     public Guid? ClientId { get; init; }
 }
@@ -94,6 +97,9 @@ public sealed record UpdateEventRequest
     /// order/payment, vì order đã chụp currency tại thời điểm checkout.
     /// </summary>
     public string? Currency { get; init; }
+
+    /// <summary>Múi giờ IANA; null = giữ nguyên.</summary>
+    public string? TimeZone { get; init; }
 }
 
 /// <summary>POST /api/catalog/events/{id}/submit</summary>
@@ -106,6 +112,14 @@ public sealed record SubmitEventRequest
 public sealed record CancelEventRequest
 {
     public required string Reason { get; init; }
+
+    /// <summary>false = không gửi thư báo hủy cho người mua (hoàn tiền vẫn chạy). Mặc định true.</summary>
+    public bool NotifyBuyers { get; init; } = true;
+
+    /// <summary>
+    /// <c>version</c> từ cancel-preview. Có thể gửi qua header <c>If-Match</c> thay cho trường này.
+    /// </summary>
+    public DateTime? ExpectedUpdatedAt { get; init; }
 }
 
 /// <summary>POST /api/catalog/events/{eventId}/shows</summary>
@@ -187,6 +201,8 @@ public sealed record CreateVenueRequest
     public string? District { get; init; }
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
+    /// <summary>Múi giờ IANA; bỏ trống = Asia/Ho_Chi_Minh.</summary>
+    public string? TimeZone { get; init; }
     public Guid? ClientId { get; init; }
 }
 
@@ -198,6 +214,8 @@ public sealed record UpdateVenueRequest
     public string? District { get; init; }
     public string? Ward { get; init; }
     public string? AddressDetail { get; init; }
+    /// <summary>Múi giờ IANA; null = giữ nguyên.</summary>
+    public string? TimeZone { get; init; }
 }
 
 public sealed record ReviewEventRequest(bool Approve, string? Reason, DateTime? ExpectedUpdatedAt = null, bool? IsFeatured = null);

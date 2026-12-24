@@ -1,6 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { OcButton, StateBlock, UnderlineTabs } from './ui';
 import OrganizerLayout from './OrganizerLayout';
 import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerNavItem } from './OrganizerLayout';
@@ -57,20 +58,39 @@ const EventWorkspaceMetadataContext = createContext<EventWorkspaceMetadata | nul
 
 const logoutToHome = () => { window.location.href = '/'; };
 
+/** Breadcrumb trên top bar: "Sự kiện › Tên sự kiện". Tên đầy đủ nằm ở tiêu đề trang. */
+function WorkspaceBreadcrumb({ title }: { title: string }) {
+  const { locale } = useOrganizerLocale();
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+      <Link to="/my-events" className="shrink-0 text-[var(--tbx-muted)] transition-colors hover:text-[var(--tbx-ink)]">
+        {locale === 'en' ? 'Events' : 'Sự kiện'}
+      </Link>
+      <ChevronRight className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
+      <span aria-current="page" className="truncate text-[var(--tbx-ink)]">{title}</span>
+    </nav>
+  );
+}
+
+function WorkspaceHeading({ title, subtitle }: { title: string; subtitle?: ReactNode }) {
+  return (
+    <div className="mb-5 min-w-0">
+      <h1 className="truncate text-[28px] font-medium leading-tight text-[var(--tbx-ink)]">{title}</h1>
+      {subtitle && <p className="mt-1 truncate text-sm text-[var(--tbx-muted)]">{subtitle}</p>}
+    </div>
+  );
+}
+
 function EventWorkspaceEventTitle() {
   const metadata = useContext(EventWorkspaceMetadataContext);
   const { locale } = useOrganizerLocale();
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <Link to="/my-events" aria-label={locale === 'en' ? 'Back to events' : 'Về danh sách sự kiện'} title={locale === 'en' ? 'Back to events' : 'Về danh sách sự kiện'} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white">
-        <ChevronLeft className="h-4 w-4" />
-      </Link>
-      <div className="min-w-0">
-        <h1 className="truncate text-lg font-black text-white">{metadata?.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…')}</h1>
-        {metadata?.subtitle && <p className="truncate text-xs text-[#9ca3af]">{metadata.subtitle}</p>}
-      </div>
-    </div>
-  );
+  return <WorkspaceBreadcrumb title={metadata?.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…')} />;
+}
+
+function EventWorkspaceEventHeading() {
+  const metadata = useContext(EventWorkspaceMetadataContext);
+  const { locale } = useOrganizerLocale();
+  return <WorkspaceHeading title={metadata?.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…')} subtitle={metadata?.subtitle} />;
 }
 
 const EventWorkspaceShell = memo(function EventWorkspaceShell({
@@ -92,7 +112,8 @@ const EventWorkspaceShell = memo(function EventWorkspaceShell({
       onNavigate={onNavigate}
       onNavigateAccount={onNavigateAccount}
     >
-      <div className="w-full px-5 py-6 sm:px-7">
+      <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-8 sm:py-8">
+        <EventWorkspaceEventHeading />
         <EventWorkspaceTabs eventId={eventId} tabs={tabs} />
         <Outlet />
       </div>
@@ -112,10 +133,8 @@ export function EventWorkspaceLayout() {
   const [metadata, setMetadata] = useState<{ eventId: string; title: string; subtitle?: ReactNode }>({ eventId, title: 'Đang tải sự kiện…' });
   const tabs = useMemo(() => TABS.filter((tab) => (Array.isArray(tab.permission) ? tab.permission.some(hasPermission) : hasPermission(tab.permission))), [hasPermission]);
   const onNavigate = useCallback((item: OrganizerNavItem) => {
-    navigateRef.current(item === 'members' && orgId
-      ? `/admin/orgs?orgId=${encodeURIComponent(orgId)}`
-      : ORGANIZER_NAV_ROUTES[item]);
-  }, [orgId]);
+    navigateRef.current(ORGANIZER_NAV_ROUTES[item]);
+  }, []);
   const onNavigateAccount = useCallback(() => navigateRef.current('/admin'), []);
   const setWorkspaceMetadata = useCallback((title: string, subtitle?: ReactNode) => {
     setMetadata((current) => current.eventId === eventId && current.title === title && current.subtitle === subtitle
@@ -168,25 +187,16 @@ function EventWorkspaceTabs({ eventId, tabs }: { eventId: string; tabs: typeof T
       ? 'reports'
       : 'overview';
 
+  const orgId = location.pathname.match(/^\/org\/([^/]+)\//)?.[1];
+  const base = orgId ? `/org/${orgId}/events/${eventId}` : `/my-events/${eventId}`;
   return (
-    <nav aria-label={locale === 'en' ? 'Event sections' : 'Mục sự kiện'} className="mb-6 flex min-w-0 gap-1.5 overflow-x-auto border-b border-[#1f2937] pb-3">
-      {tabs.map((tab) => {
-        const orgId = location.pathname.match(/^\/org\/([^/]+)\//)?.[1];
-        const base = orgId ? `/org/${orgId}/events/${eventId}` : `/my-events/${eventId}`;
-        const to = `${base}${TAB_ROUTES[tab.key]}`;
-        const active = tab.key === activeTab;
-        return (
-          <Link
-            key={tab.key}
-            to={to}
-            aria-current={active ? 'page' : undefined}
-            className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${active ? 'bg-[#22c55e] text-black' : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'}`}
-          >
-            {tab.label[locale]}
-          </Link>
-        );
-      })}
-    </nav>
+    <div className="mb-6">
+      <UnderlineTabs
+        label={locale === 'en' ? 'Event sections' : 'Mục sự kiện'}
+        active={activeTab}
+        items={tabs.map((tab) => ({ key: tab.key, label: tab.label[locale], to: `${base}${TAB_ROUTES[tab.key]}` }))}
+      />
+    </div>
   );
 }
 
@@ -228,39 +238,24 @@ export default function EventWorkspace({
     // nhau.
     <OrganizerLayout
       activeItem="events"
-      title={
-        <div className="flex min-w-0 items-center gap-3">
-          <Link
-            to="/my-events"
-            aria-label="Về danh sách sự kiện"
-            title="Về danh sách sự kiện"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] transition hover:border-[#22c55e] hover:text-white"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-black text-white">{title}</h1>
-            {subtitle && <p className="truncate text-xs text-[#9ca3af]">{subtitle}</p>}
-          </div>
-        </div>
-      }
+      title={<WorkspaceBreadcrumb title={title} />}
       headerActions={undefined}
       onLogout={onLogout}
       onNavigate={(item) => navigate(ORGANIZER_NAV_ROUTES[item])}
       onNavigateAccount={onNavigateAccount}
     >
-      <div className="w-full px-5 py-6 sm:px-7">
+      <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-8 sm:py-8">
+        <WorkspaceHeading title={title} subtitle={subtitle} />
         {tabs.length === 0 ? (
           // Không có quyền nào trong workspace này: nói rõ thay vì để thanh tab rỗng rác
           // và một màn hình trắng dưới đó.
-          <div className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-6 py-10 text-center">
-            <p className="text-sm font-semibold text-white">{locale === 'en' ? 'You do not have access to this section.' : 'Bạn chưa có quyền xem mục này'}</p>
-            <p className="mt-1.5 text-xs text-[#9ca3af]">
-              {locale === 'en'
-                ? 'Contact your organization admin to request access to event overview, attendees, or reports.'
-                : 'Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, khách tham dự hoặc báo cáo của sự kiện.'}
-            </p>
-          </div>
+          <StateBlock
+            kind="empty"
+            title={locale === 'en' ? 'You do not have access to this section.' : 'Bạn chưa có quyền xem mục này'}
+            hint={locale === 'en'
+              ? 'Contact your organization admin to request access to event overview, attendees, or reports.'
+              : 'Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, khách tham dự hoặc báo cáo của sự kiện.'}
+          />
         ) : (
           <>
             <EventWorkspaceTabs eventId={eventId} tabs={tabs} />
@@ -291,37 +286,17 @@ export function WorkspaceState({
   children: ReactNode;
 }) {
   const { locale } = useOrganizerLocale();
-  if (loading) {
-    return (
-      <div aria-busy="true" aria-live="polite" className="rounded-xl border border-[#1f2937] bg-[#1c212b] px-6 py-12 text-center">
-        <p className="text-sm text-[#cbd5e1]">{locale === 'en' ? 'Loading data…' : 'Đang tải dữ liệu…'}</p>
-      </div>
-    );
-  }
+  if (loading) return <StateBlock kind="loading" title={locale === 'en' ? 'Loading data…' : 'Đang tải dữ liệu…'} />;
   if (error) {
     return (
-      <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-6 py-8 text-center">
-        <p className="text-sm font-semibold text-red-400">{error}</p>
-        {onRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="mt-4 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
-          >
-            {locale === 'en' ? 'Try again' : 'Thử lại'}
-          </button>
-        )}
-      </div>
+      <StateBlock
+        kind="error"
+        title={error}
+        action={onRetry && <OcButton size="sm" onClick={onRetry}>{locale === 'en' ? 'Try again' : 'Thử lại'}</OcButton>}
+      />
     );
   }
-  if (isEmpty) {
-    return (
-      <div className="rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-6 py-12 text-center">
-        <p className="text-sm font-semibold text-[#9ca3af]">{emptyTitle}</p>
-        {emptyHint && <p className="mt-1.5 text-xs text-[#9ca3af]">{emptyHint}</p>}
-      </div>
-    );
-  }
+  if (isEmpty) return <StateBlock kind="empty" title={emptyTitle} hint={emptyHint} />;
   return <>{children}</>;
 }
 
@@ -331,40 +306,34 @@ export function WorkspacePagination({
   totalPages,
   totalCount,
   unit,
+  pageSize,
   onChange,
 }: {
   page: number;
   totalPages: number;
   totalCount: number;
   unit: string;
+  /** Có pageSize thì hiện khoảng đang xem ("1–5 / 37 sự kiện") thay vì chỉ tổng. */
+  pageSize?: number;
   onChange: (page: number) => void;
 }) {
+  const from = pageSize ? Math.min(totalCount, (page - 1) * pageSize + 1) : 0;
+  const to = pageSize ? Math.min(totalCount, page * pageSize) : 0;
+  const stepClass = 'h-8 rounded-lg border border-[var(--tbx-border)] px-3 text-xs text-[var(--tbx-text-secondary)] transition-colors hover:bg-[var(--tbx-surface-elevated)] hover:text-[var(--tbx-ink)] disabled:pointer-events-none disabled:opacity-40';
   return (
     <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-      <p className="text-xs text-[#9ca3af]" aria-live="polite">
-        {totalCount.toLocaleString('vi-VN')} {unit}
+      <p className="text-xs text-[var(--tbx-muted)]" aria-live="polite">
+        {pageSize
+          ? <>Hiển thị <span className="oc-mono">{from}–{to}</span> / <span className="oc-mono">{totalCount.toLocaleString('vi-VN')}</span> {unit}</>
+          : <>{totalCount.toLocaleString('vi-VN')} {unit}</>}
       </p>
       {totalPages > 1 && (
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Trang trước"
-            disabled={page <= 1}
-            onClick={() => onChange(page - 1)}
-            className="h-9 rounded-lg border border-[#1f2937] px-3 text-xs font-bold text-[#9ca3af] transition hover:bg-[#1c212b] hover:text-white disabled:pointer-events-none disabled:opacity-40"
-          >
+          <button type="button" aria-label="Trang trước" disabled={page <= 1} onClick={() => onChange(page - 1)} className={stepClass}>
             Trước
           </button>
-          <span className="text-xs text-[#9ca3af]">
-            Trang {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            aria-label="Trang sau"
-            disabled={page >= totalPages}
-            onClick={() => onChange(page + 1)}
-            className="h-9 rounded-lg border border-[#1f2937] px-3 text-xs font-bold text-[#9ca3af] transition hover:bg-[#1c212b] hover:text-white disabled:pointer-events-none disabled:opacity-40"
-          >
+          <span className="oc-mono text-xs text-[var(--tbx-muted)]">{page} / {totalPages}</span>
+          <button type="button" aria-label="Trang sau" disabled={page >= totalPages} onClick={() => onChange(page + 1)} className={stepClass}>
             Sau
           </button>
         </div>

@@ -28,4 +28,5 @@ public sealed record UpdateEventCommand(
     bool? IsFeatured = null,
     Guid OrganizationId = default,
     string? Currency = null,
-    Dtos.VenueDto? VenueSnapshot = null);
+    Dtos.VenueDto? VenueSnapshot = null,
+    string? TimeZone = null);

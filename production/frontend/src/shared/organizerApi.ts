@@ -22,7 +22,8 @@ export type OrganizerEventSort = 'start_asc' | 'start_desc' | 'title_asc';
 export interface OrganizerWindow {
   from?: string | null;
   toExclusive?: string | null;
-  timeZone: 'UTC';
+  /** Lịch chia ngày của khoảng: 'UTC' cho báo cáo doanh thu, múi giờ sự kiện cho timeseries. */
+  timeZone: string;
 }
 
 export interface OrganizerEventHeader {
@@ -33,6 +34,8 @@ export interface OrganizerEventHeader {
   startAt: string;
   endAt: string;
   showCount: number;
+  /** Múi giờ IANA để hiển thị giờ của sự kiện. */
+  timeZone?: string;
 }
 
 export interface OrganizerShowTotal {
@@ -103,6 +106,35 @@ export interface OrganizerPortfolioEvent {
   grossRevenueMinor: number;
   refundedRevenueMinor: number;
   netRevenueMinor: number;
+  /** Múi giờ IANA của sự kiện. */
+  timeZone?: string;
+  /** Tổng sức chứa hạng vé của các suất chưa hủy. */
+  capacity?: number;
+}
+
+export type OrganizerReadinessKey = 'published' | 'ticketsOnSale' | 'seatMap' | 'gates' | 'staff';
+
+/** GET /mine/{eventId}/readiness — chỉ gồm mục áp dụng cho sự kiện; suất đã hủy không tính. */
+export interface OrganizerEventReadiness {
+  eventId: string;
+  startAt: string;
+  doneCount: number;
+  items: { key: OrganizerReadinessKey; done: boolean; count?: number | null; total?: number | null }[];
+}
+
+/** GET /mine/{eventId}/cancel-preview — tác động của việc hủy, đúng tập mà luồng hoàn tiền xử lý. */
+export interface OrganizerCancelPreview {
+  eventId: string;
+  status: EventStatusNumber;
+  canCancel: boolean;
+  /** UpdatedAt hiện tại; gửi lại khi hủy để chống hủy trên số liệu cũ. */
+  version: string;
+  paidOrders: number;
+  ticketsIssued: number;
+  pendingPaymentOrders: number;
+  refundTotalMinor: number;
+  currency: string;
+  refundablePayments: number;
 }
 
 export interface OrganizerPortfolioOverview {
@@ -121,6 +153,7 @@ export interface OrganizerPortfolioAttendeeEvent {
   title: string;
   status: EventStatusNumber;
   startAt: string;
+  timeZone?: string;
 }
 
 export interface OrganizerPortfolioAttendee extends OrganizerAttendee {
@@ -369,6 +402,20 @@ export const organizerApi = {
     return scoped<OrganizerPortfolioOverview>(`${BASE}/overview`);
   },
 
+  /**
+   * Chỉ số của các sự kiện đang hiển thị (tối đa 100 id): vé đã phát hành, sức chứa, doanh thu thuần.
+   * Id không thuộc tổ chức hiện tại bị server bỏ qua.
+   */
+  getEventMetrics(eventIds: string[], signal?: AbortSignal): Promise<OrganizerPortfolioEvent[]> {
+    if (eventIds.length === 0) return Promise.resolve([]);
+    return scoped<OrganizerPortfolioEvent[]>(`${BASE}/metrics${queryString({ ids: eventIds.join(',') })}`, signal);
+  },
+
+  /** Số đơn đã trả, vé đã phát hành và tổng tiền sẽ hoàn nếu hủy sự kiện. */
+  getCancelPreview(eventId: string, signal?: AbortSignal): Promise<OrganizerCancelPreview> {
+    return scoped<OrganizerCancelPreview>(`${BASE}/${encodeURIComponent(eventId)}/cancel-preview`, signal);
+  },
+
   /** All issued tickets across the organizer's events, filtered and paged by the server. */
   getPortfolioAttendees(
     query: OrganizerPortfolioAttendeesQuery,
@@ -447,6 +494,11 @@ export const organizerApi = {
       `${BASE}/${encodeURIComponent(eventId)}/orders/recent`,
       signal,
     );
+  },
+
+  /** Việc còn thiếu trước ngày diễn (công khai, vé đang bán, sơ đồ ghế, cổng, nhân viên). */
+  getEventReadiness(eventId: string, signal?: AbortSignal): Promise<OrganizerEventReadiness> {
+    return scoped<OrganizerEventReadiness>(`${BASE}/${encodeURIComponent(eventId)}/readiness`, signal);
   },
 
   /** Gate setup, recent check-in activity, and retained scan-error counts. */

@@ -77,7 +77,7 @@ describe('VenueDetailPage', () => {
     ['Tổng quan', '/my-events/overview'],
     ['Đơn hàng', '/my-events/orders'],
     ['Vé & check-in', '/my-events/tickets'],
-    ['Thành viên tổ chức', '/admin/orgs'],
+    ['Thành viên', '/my-events/members'],
   ])('navigates to %s from the venue menu', async (label, path) => {
     renderVenueDetailPage();
     await waitFor(() => expect(catalogApi.getMyVenues).toHaveBeenCalled());
@@ -137,6 +137,7 @@ describe('VenueDetailPage', () => {
         district: 'Phú Nhuận',
         ward: 'Phường 2',
         addressDetail: '202A Hoàng Văn Thụ',
+        timeZone: 'Asia/Ho_Chi_Minh',
       });
     });
 

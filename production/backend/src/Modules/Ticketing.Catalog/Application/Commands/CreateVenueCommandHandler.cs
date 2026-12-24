@@ -41,6 +41,9 @@ public sealed class CreateVenueCommandHandler
             }
         }
 
+        if (!Domain.EventTimeZone.IsValid(command.TimeZone))
+            throw new ValidationException(BusinessErrorCodes.ValidationError, $"Time zone '{command.TimeZone}' is not a valid IANA time zone.");
+
         var venue = Venue.Create(
             command.Name,
             command.Province,
@@ -49,7 +52,8 @@ public sealed class CreateVenueCommandHandler
             command.AddressDetail,
             command.OrganizerId,
             command.OrganizationId,
-            id: command.ClientId);
+            id: command.ClientId,
+            timeZone: command.TimeZone);
 
         await _repository.AddVenueAsync(venue, ct);
         _logger.LogInformation("Catalog venue {VenueId} created.", venue.Id);

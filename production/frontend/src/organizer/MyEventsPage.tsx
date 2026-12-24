@@ -1,23 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { formatEventStart } from '../shared/eventTime';
 import {
   Armchair,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
+  Ban,
   ClipboardList,
   Copy,
-  MapPin,
   Pencil,
   PieChart,
   Plus,
-  Search,
+  Send,
   Ticket,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useOrganizerEvents } from './useOrganizerEvents';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import { useAuth } from '../shared/auth';
-import { LoadingState } from '../components/ui/LoadingState';
 import type { OrganizerEventStatusFilter } from '../shared/catalogApi';
 import OrganizerLayout from './OrganizerLayout';
 import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
@@ -26,7 +23,16 @@ import ScopedMediaImage from '../shared/ScopedMediaImage';
 import { catalogApi } from '../shared/catalogApi';
 import { objectApi } from '../shared/objectApi';
 import { useToast } from '../components/ui/Toast';
-import { useConfirm } from '../components/ui/ConfirmDialog';
+import { Dialog, DialogContent } from '../components/arc/dialog/dialog';
+import { Textarea } from '../components/arc/textarea/textarea';
+import { Checkbox } from '../components/arc/checkbox/checkbox';
+import { ApiError } from '../shared/apiTypes';
+import type { BadgeTone } from '../components/arc/badge/badge';
+import { WorkspacePagination } from './EventWorkspace';
+import { OcButton, PageHeader, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
+import { organizerApi } from '../shared/organizerApi';
+import type { OrganizerCancelPreview, OrganizerPortfolioEvent } from '../shared/organizerApi';
+import { formatCompactAmount, formatMinor, fromMinor } from '../shared/money';
 
 // ============================================================
 // Types
@@ -99,37 +105,42 @@ const QUICK_ACTIONS: { key: string; label: string; icon: typeof PieChart }[] = [
 // Helpers
 // ============================================================
 
-function formatEventDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const weekday = d.toLocaleDateString('vi-VN', { weekday: 'long' });
-  const day = d.getDate();
-  const month = d.toLocaleDateString('vi-VN', { month: 'long' });
-  const year = d.getFullYear();
-  const time = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${time}, ${weekday}, ${day} tháng ${String(month).replace(/^tháng\s+/i, '')} ${year}`;
-}
+const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
+  upcoming: 'success',
+  past: 'neutral',
+  pending: 'warning',
+  draft: 'info',
+  cancelled: 'danger',
+};
+
 
 // ============================================================
 // Sub-components
 // ============================================================
 
-function StatusPill({ status }: { status: EventStatusLabel }) {
-  const styles: Record<EventStatusLabel, string> = {
-    upcoming: 'bg-[#22c55e]/10 text-[#22c55e]',
-    past: 'bg-[#6b7280]/10 text-[#9ca3af]',
-    pending: 'bg-[#f59e0b]/10 text-[#f59e0b]',
-    draft: 'bg-[#3b82f6]/10 text-[#3b82f6]',
-    cancelled: 'bg-[#ef4444]/10 text-[#f87171]',
-  };
+/** Vé đã phát hành / sức chứa, kèm doanh thu thuần. Số lấy từ `/mine/metrics`, không ước lượng. */
+function SalesCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
+  if (!metrics) return <p className="col-start-2 text-xs text-[var(--tbx-muted)] md:col-start-auto" aria-label="Chưa có số liệu bán">—</p>;
+  const capacity = metrics.capacity ?? 0;
+  const ratio = capacity > 0 ? Math.min(1, metrics.ticketsIssued / capacity) : 0;
+  const locale = metrics.currency === 'VND' ? 'vi-VN' : 'en-US';
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${styles[status]}`}>
-      {STATUS_LABELS[status]}
-    </span>
+    <div className="col-start-2 min-w-0 md:col-start-auto">
+      <p className="oc-mono text-xs text-[var(--tbx-ink)]">
+        {metrics.ticketsIssued.toLocaleString('vi-VN')}
+        <span className="text-[var(--tbx-muted)]"> / {capacity > 0 ? capacity.toLocaleString('vi-VN') : '—'}</span>
+      </p>
+      {capacity > 0 && (
+        <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]" aria-hidden="true">
+          <div className="h-full rounded-full bg-[var(--tbx-accent)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
+        </div>
+      )}
+      <p className="oc-mono mt-1 text-[11px] text-[var(--tbx-muted)]">{formatCompactAmount(fromMinor(metrics.netRevenueMinor, metrics.currency), metrics.currency, locale)}</p>
+    </div>
   );
 }
 
-function EventCard({
+function EventRow({
   event,
   onEditEvent,
   onSetupSeats,
@@ -141,8 +152,11 @@ function EventCard({
   canReadAttendees,
   canReadReports,
   canEdit,
+  metrics,
 }: {
   event: OrganizerEventDisplay;
+  /** undefined = đang tải hoặc không có quyền báo cáo; ô hiện gạch ngang thay vì số giả. */
+  metrics?: OrganizerPortfolioEvent;
   onEditEvent?: (event: OrganizerEventDisplay) => void;
   onSetupSeats?: (event: OrganizerEventDisplay) => void;
   onSubmitEvent?: (event: OrganizerEventDisplay) => void;
@@ -155,175 +169,174 @@ function EventCard({
   canReadReports: boolean;
   canEdit: boolean;
 }) {
-  const posterUrl = event.bannerMediaId;
-
   // Quyền quyết định nút nào có việc để làm. Nút không có quyền thì không render — thay vì
   // render rồi bấm không phản hồi.
   // "Chỉnh sửa" chỉ có nghĩa khi event còn sửa được: Draft (sửa toàn bộ) hoặc PendingReview
   // (chỉ sửa capacity/liên kết sơ đồ). Event đã phát hành / đã qua / đã hủy mở ra chỉ là
   // form khoá toàn bộ, nên ẩn hẳn thay vì dẫn người dùng vào ngõ cụt.
   const allowed = (key: string) => {
-    if (key === 'edit') {
-      return canEdit && (event.status === 'draft' || event.status === 'pending');
-    }
+    if (key === 'edit') return canEdit && (event.status === 'draft' || event.status === 'pending');
     if (key === 'tickets') return canReadAttendees;
     if (key === 'overview' || key === 'orders') return canReadReports;
     return true;
   };
 
   const handleAction = (key: string) => {
-    if (key === 'edit') {
-      onEditEvent?.(event);
-    } else if (key === 'seats') {
-      onSetupSeats?.(event);
-    } else {
-      onQuickAction(event, key);
-    }
+    if (key === 'edit') onEditEvent?.(event);
+    else if (key === 'seats') onSetupSeats?.(event);
+    else onQuickAction(event, key);
   };
 
+  const cancellable = event.status !== 'cancelled' && event.status !== 'past';
+  const menuItems = [
+    ...(onDuplicateEvent ? [{ key: 'duplicate', label: duplicating ? 'Đang tạo bản sao…' : 'Nhân bản', icon: <Copy className="h-4 w-4" />, disabled: duplicating, onSelect: () => onDuplicateEvent(event) }] : []),
+    ...(event.status === 'draft' && onSubmitEvent ? [{ key: 'submit', label: 'Gửi duyệt', icon: <Send className="h-4 w-4" />, onSelect: () => onSubmitEvent(event) }] : []),
+    ...(cancellable && onCancelEvent ? [{ key: 'cancel', label: 'Hủy sự kiện', icon: <Ban className="h-4 w-4" />, danger: true, onSelect: () => onCancelEvent(event) }] : []),
+  ];
+
   return (
-    <article className="overflow-hidden rounded-xl bg-[#2d323f] shadow-sm">
-      <div className="flex flex-col gap-4 p-4 sm:flex-row">
-        {/* Poster */}
-        <div className="aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-[#1c212b] sm:w-44">
-          {posterUrl ? (
-            <ScopedMediaImage
-              mediaId={posterUrl}
-              alt={event.title}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-[32px]">🎟️</div>
-          )}
-        </div>
-
-        {/* Info */}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-[15px] font-bold text-white">{event.title}</h3>
-            <StatusPill status={event.status} />
-            {event.mode === 1 && (
-              <span className="rounded-full bg-[#3b82f6]/10 px-2 py-0.5 text-[11px] font-bold text-[#60a5fa]">
-                Online
-              </span>
-            )}
-          </div>
-
-          <div className="mt-2.5 flex items-center gap-1.5 text-xs text-[#22c55e]">
-            <Calendar className="h-3.5 w-3.5 shrink-0" />
-            <span className="font-medium">{formatEventDate(event.startAt)}</span>
-          </div>
-
-          <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[#9ca3af]">
-            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {event.venueName ? (
-              <span className="leading-snug">
-                <span className="font-semibold text-[#d1d5db]">{event.venueName}</span>
-                {event.venueAddress && (
-                  <span className="block text-[#9ca3af]">{event.venueAddress}</span>
-                )}
-              </span>
-            ) : (
-              <span className="font-medium">
-                {event.mode === 1 ? 'Sự kiện trực tuyến (Online)' : 'Địa điểm sẽ cập nhật'}
-              </span>
-            )}
-          </div>
-        </div>
+    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_170px_150px_120px_200px]">
+      <div className="h-10 w-16 overflow-hidden rounded-md bg-[var(--tbx-surface-muted)]">
+        {event.bannerMediaId && <ScopedMediaImage mediaId={event.bannerMediaId} alt="" className="h-full w-full object-cover" />}
       </div>
 
-      {/* Quick actions */}
-      <div className="border-t border-[#1f2937]">
-        <div className="flex flex-wrap items-stretch justify-center">
-          {QUICK_ACTIONS.filter(({ key }) => allowed(key)).map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => handleAction(key)}
-              className="flex-1 min-w-[92px] flex-col items-center gap-1 px-2 py-3 text-[11px] font-semibold text-[#9ca3af] transition hover:bg-[#383e4d] hover:text-white"
-            >
-              <Icon className="h-4 w-4" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-        {(event.status === 'draft' || event.status === 'pending' || event.status === 'upcoming' || onDuplicateEvent) && (
-          <div className="flex justify-end gap-2 border-t border-[#1f2937] px-4 py-2">
-            {onDuplicateEvent && (
-              <button
-                type="button"
-                onClick={() => onDuplicateEvent(event)}
-                disabled={duplicating}
-                aria-label={`Nhân bản ${event.title}`}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-[#d1d5db] transition hover:bg-[#383e4d] hover:text-white disabled:cursor-wait disabled:opacity-60"
-              >
-                <Copy className="h-4 w-4" aria-hidden="true" />
-                {duplicating ? 'Đang tạo bản sao…' : 'Nhân bản'}
-              </button>
-            )}
-            {event.status === 'draft' && onSubmitEvent && (
-              <button type="button" onClick={() => onSubmitEvent(event)} className="min-h-10 px-3 text-xs font-bold text-[#22c55e]">
-                Gửi duyệt
-              </button>
-            )}
-            {onCancelEvent && (
-              <button type="button" onClick={() => onCancelEvent(event)} className="min-h-10 px-3 text-xs font-bold text-red-400">
-                Hủy sự kiện
-              </button>
-            )}
-          </div>
-        )}
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-medium text-[var(--tbx-ink)]" title={event.title}>{event.title}</h3>
+        <p className="mt-0.5 truncate text-xs text-[var(--tbx-muted)]">
+          {event.venueName
+            ? [event.venueName, event.venueAddress].filter(Boolean).join(' · ')
+            : event.mode === 1 ? 'Sự kiện trực tuyến' : 'Địa điểm sẽ cập nhật'}
+        </p>
       </div>
-    </article>
+
+      <p className="oc-mono col-start-2 text-xs text-[var(--tbx-text-secondary)] md:col-start-auto">{formatEventStart(event.startAt, event.timeZone)}</p>
+
+      <SalesCell metrics={metrics} />
+
+      <div className="col-start-2 md:col-start-auto">
+        <StatusBadge tone={STATUS_TONES[event.status]}>{STATUS_LABELS[event.status]}</StatusBadge>
+      </div>
+
+      <div className="col-span-2 flex items-center justify-end gap-0.5 md:col-span-1">
+        {QUICK_ACTIONS.filter(({ key }) => allowed(key)).map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => handleAction(key)}
+            aria-label={label}
+            title={label}
+            className="grid h-8 w-8 place-items-center rounded-lg text-[var(--tbx-muted)] transition-colors hover:bg-[var(--tbx-surface-muted)] hover:text-[var(--tbx-ink)]"
+          >
+            <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        ))}
+        <RowMenu label={`Thao tác khác cho ${event.title}`} items={menuItems} />
+      </div>
+    </li>
   );
 }
 
-function Pagination({
-  page,
-  totalPages,
-  onChange,
-}: {
-  page: number;
-  totalPages: number;
-  onChange: (page: number) => void;
+export interface CancelEventOptions {
+  notifyBuyers: boolean;
+  expectedUpdatedAt?: string;
+}
+
+/**
+ * Hủy sự kiện có xem trước: tải số đơn đã trả, vé đã phát hành và tổng tiền sẽ hoàn từ server
+ * trước khi cho bấm hủy. Gửi kèm `version` của số liệu đó; nếu sự kiện đổi trong lúc người dùng
+ * đọc (409), số liệu được tải lại thay vì hủy trên thông tin cũ.
+ */
+function CancelEventDialog({ event, onClose, onConfirm }: {
+  event: OrganizerEventDisplay | null;
+  onClose: () => void;
+  onConfirm: (event: OrganizerEventDisplay, reason: string, options: CancelEventOptions) => Promise<'done' | 'stale' | 'failed'>;
 }) {
-  if (totalPages <= 1) return null;
+  const [reason, setReason] = useState('');
+  const [notifyBuyers, setNotifyBuyers] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<OrganizerCancelPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [staleNotice, setStaleNotice] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const trimmed = reason.trim();
+  const eventId = event?.id;
+
+  useEffect(() => {
+    if (!eventId) return;
+    const controller = new AbortController();
+    setPreview(null);
+    setPreviewError(null);
+    organizerApi.getCancelPreview(eventId, controller.signal)
+      .then(setPreview)
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setPreviewError(err instanceof Error ? err.message : 'Không tải được số liệu trước khi hủy.');
+      });
+    return () => controller.abort();
+  }, [eventId, reloadKey]);
+
+  const reset = () => { setReason(''); setNotifyBuyers(true); setStaleNotice(false); };
+  const close = () => { if (busy) return; reset(); onClose(); };
+  const locale = preview?.currency === 'VND' ? 'vi-VN' : 'en-US';
+  const ready = preview !== null && preview.canCancel;
+
   return (
-    <div className="flex items-center justify-end gap-1 pt-5">
-      <button
-        type="button"
-        aria-label="Trang trước"
-        disabled={page <= 1}
-        onClick={() => onChange(page - 1)}
-        className="grid h-8 w-8 place-items-center rounded-md border border-[#1f2937] text-[#9ca3af] transition hover:bg-[#1f2937] hover:text-white disabled:opacity-40 disabled:pointer-events-none"
-      >
-        <ChevronLeft className="h-4 w-4" />
-      </button>
-      {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-        <button
-          key={p}
-          type="button"
-          onClick={() => onChange(p)}
-          aria-current={p === page ? 'page' : undefined}
-          className={`h-8 w-8 rounded-md text-xs font-bold transition ${
-            p === page
-              ? 'bg-[#22c55e] text-black'
-              : 'border border-[#1f2937] text-[#9ca3af] hover:bg-[#1f2937] hover:text-white'
-          }`}
+    <Dialog open={event !== null} onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent title="Hủy sự kiện?" description={event ? `“${event.title}” sẽ ngừng bán ngay. Thao tác này không hoàn tác được.` : undefined}>
+        <form
+          className="mt-4 space-y-4"
+          onSubmit={async (formEvent) => {
+            formEvent.preventDefault();
+            if (!event || !ready || trimmed.length < 5) return;
+            setBusy(true);
+            try {
+              const result = await onConfirm(event, trimmed, { notifyBuyers, expectedUpdatedAt: preview.version });
+              if (result === 'done') reset();
+              if (result === 'stale') { setStaleNotice(true); setReloadKey((key) => key + 1); }
+            } finally { setBusy(false); }
+          }}
         >
-          {p}
-        </button>
-      ))}
-      <button
-        type="button"
-        aria-label="Trang sau"
-        disabled={page >= totalPages}
-        onClick={() => onChange(page + 1)}
-        className="grid h-8 w-8 place-items-center rounded-md border border-[#1f2937] text-[#9ca3af] transition hover:bg-[#1f2937] hover:text-white disabled:opacity-40 disabled:pointer-events-none"
-      >
-        <ChevronRight className="h-4 w-4" />
-      </button>
-    </div>
+          <section aria-label="Tác động khi hủy" className="rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] p-3">
+            {previewError ? (
+              <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--tbx-danger)]">
+                <span>{previewError}</span>
+                <OcButton type="button" size="sm" variant="secondary" onClick={() => setReloadKey((key) => key + 1)}>Thử lại</OcButton>
+              </div>
+            ) : !preview ? (
+              <p className="text-[13px] text-[var(--tbx-muted)]">Đang tính số đơn và tiền hoàn…</p>
+            ) : (
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
+                <dt className="text-[var(--tbx-muted)]">Đơn đã thanh toán</dt>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{preview.paidOrders.toLocaleString('vi-VN')}</dd>
+                <dt className="text-[var(--tbx-muted)]">Vé đã phát hành</dt>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{preview.ticketsIssued.toLocaleString('vi-VN')}</dd>
+                <dt className="text-[var(--tbx-muted)]">Tiền sẽ hoàn cho người mua</dt>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{formatMinor(preview.refundTotalMinor, preview.currency, locale)}</dd>
+                {preview.pendingPaymentOrders > 0 && (
+                  <p className="col-span-2 text-xs text-[var(--tbx-text-secondary)]">
+                    {preview.pendingPaymentOrders.toLocaleString('vi-VN')} đơn đang chờ thanh toán; nếu khách vẫn trả sau khi hủy, khoản đó được hoàn tự động.
+                  </p>
+                )}
+              </dl>
+            )}
+            {preview && !preview.canCancel && <p className="mt-2 text-[13px] text-[var(--tbx-danger)]">Sự kiện ở trạng thái này không hủy được nữa.</p>}
+          </section>
+          {staleNotice && (
+            <p role="status" className="text-[13px] text-[var(--tbx-warning)]">Sự kiện vừa thay đổi. Số liệu đã được tải lại, hãy kiểm tra rồi xác nhận lần nữa.</p>
+          )}
+          <Textarea label="Lý do hủy" description="Gửi trong thư cho người mua và lưu vào nhật ký. Tối thiểu 5 ký tự." value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={1000} required />
+          <Checkbox
+            label="Gửi email báo hủy cho người mua"
+            description="Bỏ chọn nếu bạn tự thông báo. Hoàn tiền vẫn chạy dù không gửi thư."
+            checked={notifyBuyers}
+            onCheckedChange={(value) => setNotifyBuyers(value === true)}
+          />
+          <div className="flex justify-end gap-2">
+            <OcButton type="button" variant="ghost" onClick={close} disabled={busy}>Giữ sự kiện</OcButton>
+            <OcButton type="submit" variant="danger" loading={busy} disabled={!ready || trimmed.length < 5}>Hủy sự kiện</OcButton>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -340,7 +353,6 @@ export default function MyEventsPage({
   onSetupSeats,
 }: MyEventsPageProps) {
   const navigate = useNavigate();
-  const confirm = useConfirm();
   const { logout: authLogout, hasPermission } = useAuth();
   const toast = useToast();
   const canRead = hasPermission('catalog.events.read.own');
@@ -356,6 +368,7 @@ export default function MyEventsPage({
     page: 1,
   });
   const [duplicatingEventId, setDuplicatingEventId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<OrganizerEventDisplay | null>(null);
 
   // Lọc/phân trang gửi lên server; `page` luôn được ép về 1 khi đổi tab hoặc từ khóa.
   const {
@@ -366,13 +379,27 @@ export default function MyEventsPage({
     loading,
     error,
     reload,
+    facets,
   } = useOrganizerEvents({
     enabled: canRead,
     status: filters.tab,
     keyword: filters.keyword,
     page: filters.page,
     pageSize: PAGE_SIZE,
+    includeFacets: true,
   });
+
+  // Chỉ số bán của đúng các dòng đang hiện; thiếu quyền báo cáo thì không gọi và cột hiện "—".
+  const [metrics, setMetrics] = useState<Map<string, OrganizerPortfolioEvent>>(new Map());
+  const eventIdsKey = events.map((event) => event.id).join(',');
+  useEffect(() => {
+    if (!canReadReports || !eventIdsKey) { setMetrics(new Map()); return; }
+    const controller = new AbortController();
+    organizerApi.getEventMetrics(eventIdsKey.split(','), controller.signal)
+      .then((rows) => setMetrics(new Map(rows.map((row) => [row.eventId, row]))))
+      .catch(() => { if (!controller.signal.aborted) setMetrics(new Map()); });
+    return () => controller.abort();
+  }, [canReadReports, eventIdsKey]);
 
   // Đếm trên chính trang đang hiện — banner phải mô tả được thứ người dùng nhìn thấy.
   const pendingCount = events.filter((event) => event.status === 'pending').length;
@@ -423,20 +450,20 @@ export default function MyEventsPage({
     }
   };
 
-  const cancelEvent = async (event: OrganizerEventDisplay) => {
-    if (!(await confirm({
-      title: 'Hủy sự kiện?',
-      description: `Bạn có chắc chắn muốn hủy sự kiện “${event.title}”?`,
-      confirmLabel: 'Hủy sự kiện',
-      tone: 'danger',
-    }))) return;
+  const cancelEvent = async (event: OrganizerEventDisplay, reason: string, options: CancelEventOptions) => {
+    if (!canCancel) return 'failed' as const;
     try {
-      if (!canCancel) return;
-      await catalogApi.cancelEvent(event.id, 'Organizer cancelled event.');
+      await catalogApi.cancelEvent(event.id, reason, options);
+      setCancelTarget(null);
       await reload();
-      toast.success('Đã hủy sự kiện và đồng bộ trạng thái từ máy chủ.');
+      toast.success(options.notifyBuyers
+        ? 'Đã hủy sự kiện. Người mua sẽ nhận email và được hoàn tiền.'
+        : 'Đã hủy sự kiện. Hoàn tiền đang chạy; không gửi email cho người mua.');
+      return 'done' as const;
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) return 'stale' as const;
       toast.error(err instanceof Error ? err.message : 'Hủy sự kiện thất bại.');
+      return 'failed' as const;
     }
   };
 
@@ -461,134 +488,95 @@ export default function MyEventsPage({
   return (
     <OrganizerLayout
       activeItem="events"
-      title={
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-black text-white">Sự kiện của tôi</h1>
-          {filters.tab !== 'all' && (
-            <span className="hidden rounded-full bg-[#22c55e]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#22c55e] sm:inline-block">
-              {STATUS_LABELS[filters.tab as EventStatusLabel]}
-            </span>
-          )}
-        </div>
-      }
+      title={<span className="font-medium text-[var(--tbx-ink)]">Sự kiện</span>}
       onCreateEvent={canCreate ? handleCreateEvent : undefined}
       onNavigate={handleSidebarNav}
       onNavigateAccount={handleNavigateAccount}
       onLogout={handleLogout}
     >
-      <div className="mx-auto max-w-4xl px-5 py-6 sm:px-7">
-        {/* Search + Tabs. Lọc chạy ngay khi gõ (debounce 350ms). Không có nút "Tìm kiếm":
-            một nút submit chỉ preventDefault là nút bấm không phản hồi — đúng thứ ta
-            không muốn có trên sản phẩm này. */}
-          <section>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9ca3af]" />
-              <label htmlFor="organizer-event-search" className="sr-only">Tìm kiếm sự kiện</label>
-              <input
-                id="organizer-event-search"
-                type="search"
-                value={filters.keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="Tìm theo tên sự kiện — lọc ngay khi bạn nhập"
-                className="h-10 w-full rounded-lg border border-[#1f2937] bg-[#1c212b] pl-10 pr-3 text-sm text-white placeholder-[#9ca3af] outline-none transition focus:border-[#22c55e]"
-              />
-            </div>
+      <div className="mx-auto max-w-[1200px] space-y-5 px-4 py-6 sm:px-8 sm:py-8">
+        <PageHeader
+          title="Sự kiện"
+          description={<span aria-live="polite">{loading ? 'Đang tải…' : `${totalCount.toLocaleString('vi-VN')} sự kiện`}</span>}
+        />
 
-          {/* Status tabs */}
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            {TABS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                aria-pressed={filters.tab === key}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  filters.tab === key
-                    ? 'bg-[#22c55e] text-black'
-                    : 'bg-[#1c212b] text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </section>
+        <UnderlineTabs
+          label="Lọc theo trạng thái"
+          active={filters.tab}
+          items={TABS.map(({ key, label }) => ({ key, label, count: facets?.[key], onSelect: () => setTab(key) }))}
+        />
+
+        {/* Lọc chạy ngay khi gõ (debounce 350ms). Không có nút "Tìm kiếm": một nút submit
+            chỉ preventDefault là nút bấm không phản hồi. */}
+        <SearchField
+          label="Tìm kiếm sự kiện"
+          id="organizer-event-search"
+          value={filters.keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          placeholder="Tên sự kiện, lọc ngay khi bạn nhập"
+          className="max-w-md"
+        />
 
         {/* Cảnh báo duyệt — CHỈ hiện khi trang hiện tại thực sự có sự kiện chờ duyệt.
-            Trước đây banner hiện vô điều kiện, nên khi đang xem tab "Sắp tới" người dùng
-            thấy cảnh báo về sự kiện không hề xuất hiện trong danh sách — đọc xong tưởng
-            mình đang bị chặn. Đếm trên chính các dòng server đã trả về, không suy đoán. */}
-        {!loading && !error && events.some((event) => event.status === 'pending') && (
-          <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#eab308]/60 bg-[#eab308]/10 px-4 py-3.5">
-            <span className="mt-0.5 text-base" aria-hidden="true">⚠️</span>
-            <p className="text-xs leading-relaxed text-[#fde68a]">
-              <strong className="font-black text-[#fbbf24]">Lưu ý:</strong>{' '}
-              {pendingCount} sự kiện trong danh sách này đang chờ duyệt — chúng chưa hiển thị
-              công khai. Quyền truy cập chỉ dành cho chủ sở hữu và quản trị viên được ủy
-              quyền.
-            </p>
+            Đếm trên chính các dòng server đã trả về, không suy đoán. */}
+        {!loading && !error && pendingCount > 0 && (
+          <p className="rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-4 py-3 text-[13px] text-[var(--tbx-text-secondary)]">
+            <span className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-[var(--tbx-warning)] align-middle" aria-hidden="true" />
+            {pendingCount} sự kiện trong danh sách này đang chờ duyệt và chưa hiển thị công khai.
+          </p>
+        )}
+
+        {loading ? (
+          <StateBlock kind="loading" title="Đang tải sự kiện…" />
+        ) : error ? (
+          <StateBlock kind="error" title={error} action={<OcButton size="sm" onClick={reload}>Thử lại</OcButton>} />
+        ) : events.length === 0 ? (
+          <StateBlock
+            kind="empty"
+            title={filters.keyword ? `Không có sự kiện khớp “${filters.keyword}”` : 'Chưa có sự kiện ở mục này'}
+            action={canCreate && !filters.keyword ? (
+              <OcButton variant="primary" size="sm" onClick={handleCreateEvent}>Tạo sự kiện<Plus className="h-4 w-4" aria-hidden="true" /></OcButton>
+            ) : undefined}
+          />
+        ) : (
+          <div className="oc-panel overflow-hidden">
+            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_170px_150px_120px_200px]" aria-hidden="true">
+              <span />
+              <span>Sự kiện</span>
+              <span>Thời gian</span>
+              <span>Đã bán</span>
+              <span>Trạng thái</span>
+              <span className="w-8" />
+            </div>
+            <ul aria-label="Danh sách sự kiện">
+              {events.map((event) => (
+                <EventRow
+                  key={event.id}
+                  event={event}
+                  onEditEvent={canUpdate ? handleEditEvent : undefined}
+                  onSetupSeats={handleSetupSeats}
+                  onSubmitEvent={canPublish ? submitEvent : undefined}
+                  onCancelEvent={canCancel ? setCancelTarget : undefined}
+                  onDuplicateEvent={canCreate ? duplicateEvent : undefined}
+                  duplicating={duplicatingEventId === event.id}
+                  onQuickAction={handleQuickAction}
+                  canReadAttendees={canReadAttendees}
+                  canReadReports={canReadReports}
+                  canEdit={canUpdate}
+                  metrics={metrics.get(event.id)}
+                />
+              ))}
+            </ul>
           </div>
         )}
 
-        {/* Tổng số kết quả — đếm ở server, không phải độ dài mảng client. */}
-        <p className="mt-5 text-xs text-[#9ca3af]" aria-live="polite">
-          {loading ? 'Đang tải…' : `${totalCount.toLocaleString('vi-VN')} sự kiện`}
-        </p>
-
-        {/* Event list */}
-        <section className="mt-3 space-y-4">
-          {loading ? (
-            <LoadingState label="Đang tải sự kiện..." />
-          ) : error ? (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-6 py-8 text-center">
-              <p className="text-sm font-semibold text-red-400">{error}</p>
-              <button
-                type="button"
-                onClick={reload}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
-              >
-                Thử lại
-              </button>
-            </div>
-          ) : events.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-6 py-12 text-center">
-              <p className="text-sm font-semibold text-[#9ca3af]">
-                Không có sự kiện nào ở mục này
-              </p>
-              {canCreate && (
-                <button
-                  type="button"
-                  onClick={handleCreateEvent}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110"
-                >
-                  <Plus className="h-4 w-4" strokeWidth={3} />
-                  Tạo sự kiện
-                </button>
-              )}
-            </div>
-          ) : (
-            events.map((event) => (
-              <EventCard
-                key={event.id}
-                event={event}
-                onEditEvent={canUpdate ? handleEditEvent : undefined}
-                onSetupSeats={handleSetupSeats}
-                onSubmitEvent={canPublish ? submitEvent : undefined}
-                onCancelEvent={canCancel ? cancelEvent : undefined}
-                onDuplicateEvent={canCreate ? duplicateEvent : undefined}
-                duplicating={duplicatingEventId === event.id}
-                onQuickAction={handleQuickAction}
-                canReadAttendees={canReadAttendees}
-                canReadReports={canReadReports}
-                canEdit={canUpdate}
-              />
-            ))
-          )}
-        </section>
-
-        {/* Phân trang theo totalPages của server */}
-        <Pagination page={pageNumber} totalPages={totalPages} onChange={setPage} />
+        {/* Phân trang theo totalPages của server; ẩn khi chỉ có một trang. */}
+        {!loading && !error && totalPages > 1 && (
+          <WorkspacePagination page={pageNumber} totalPages={totalPages} totalCount={totalCount} unit="sự kiện" pageSize={PAGE_SIZE} onChange={setPage} />
+        )}
       </div>
+
+      <CancelEventDialog event={cancelTarget} onClose={() => setCancelTarget(null)} onConfirm={cancelEvent} />
     </OrganizerLayout>
   );
 }

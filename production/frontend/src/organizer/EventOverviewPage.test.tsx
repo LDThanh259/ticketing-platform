@@ -9,6 +9,7 @@ const {
   getEventSalesTimeseries,
   getRecentEventOrders,
   getEventCheckInOperations,
+  getEventReadiness,
   getMyEvent,
   getVenue,
 } = vi.hoisted(() => ({
@@ -17,6 +18,7 @@ const {
   getEventSalesTimeseries: vi.fn(),
   getRecentEventOrders: vi.fn(),
   getEventCheckInOperations: vi.fn(),
+  getEventReadiness: vi.fn(),
   getMyEvent: vi.fn(),
   getVenue: vi.fn(),
 }));
@@ -27,6 +29,7 @@ vi.mock('../shared/organizerApi', () => ({ organizerApi: {
   getEventSalesTimeseries,
   getRecentEventOrders,
   getEventCheckInOperations,
+  getEventReadiness,
 } }));
 vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEvent, getVenue } }));
 vi.mock('./EventWorkspace', () => ({
@@ -144,6 +147,7 @@ function renderPage() {
     <MemoryRouter initialEntries={['/org/org-1/events/event-1']}>
       <Routes>
         <Route path="/org/:orgId/events/:eventId" element={<EventOverviewPage />} />
+        <Route path="/org/:orgId/events/:eventId/checkin" element={<p>checkin route</p>} />
       </Routes>
     </MemoryRouter>
   );
@@ -170,6 +174,7 @@ describe('EventOverviewPage', () => {
       assignedStaffCount: 0, failedScansLast7Days: 0, duplicateScansLast7Days: 0,
       scanAttemptRetentionDays: 7, byGate: [], byHourLast24Hours: [],
     });
+    getEventReadiness.mockRejectedValue(new Error('not available'));
     getMyEvent.mockResolvedValue(event);
     getVenue.mockResolvedValue(null);
   });
@@ -181,6 +186,26 @@ describe('EventOverviewPage', () => {
     expect(screen.queryByRole('heading', { name: 'Theo suất diễn' })).toBeNull();
     expect(screen.getByText('Chưa mở check-in')).toBeInTheDocument();
     expect(screen.queryByText(/0%/)).toBeNull();
+  });
+
+  it('shows the server readiness checklist with a fix action for each missing item', async () => {
+    getEventReadiness.mockResolvedValue({
+      eventId: 'event-1', startAt: '2099-11-15T12:00:00Z', doneCount: 2,
+      items: [
+        { key: 'published', done: true }, { key: 'ticketsOnSale', done: true, count: 1 },
+        { key: 'seatMap', done: false, count: 1, total: 2 }, { key: 'gates', done: false, count: 0 },
+      ],
+    });
+    renderPage();
+
+    const panel = await screen.findByRole('region', { name: 'Sẵn sàng cho ngày diễn' });
+    expect(panel).toHaveTextContent('2/4 mục đã xong');
+    expect(panel).toHaveTextContent('1/2');
+    expect(screen.queryByRole('button', { name: 'Xử lý: Sự kiện đã công khai' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Xử lý: Đã cấu hình cổng check-in' }));
+    expect(await screen.findByText('checkin route')).toBeInTheDocument();
+    // Không lặp lại cảnh báo thiếu cổng/nhân viên khi checklist đã có.
+    expect(screen.queryByText(/chưa đủ cổng và nhân viên/)).toBeNull();
   });
 
   it('shows the configured capacity alongside issued tickets and exposes the UTC toggle', async () => {

@@ -113,6 +113,12 @@ public class Event
     /// </summary>
     public string Currency { get; private set; } = CurrencyCatalog.DefaultCode;
 
+    /// <summary>
+    /// Múi giờ IANA để hiển thị giờ diễn và chia ngày báo cáo. Mặc định lấy từ địa điểm khi tạo;
+    /// ban tổ chức ghi đè được (sự kiện online, hoặc địa điểm khai sai múi giờ).
+    /// </summary>
+    public string TimeZone { get; private set; } = EventTimeZone.Default;
+
     public Guid OrganizerId { get; private set; }
     public Guid OrganizationId { get; private set; }
     public DateTime StartAt { get; private set; }
@@ -268,6 +274,13 @@ public class Event
     /// their released seat allocations cannot be restored. Media IDs are omitted because
     /// Catalog media assets are owned by exactly one event.
     /// </summary>
+    /// <summary>Đặt múi giờ; null/blank = giữ nguyên. Không ràng buộc trạng thái vì không đổi dữ liệu UTC.</summary>
+    public void SetTimeZone(string? timeZone)
+    {
+        if (string.IsNullOrWhiteSpace(timeZone)) return;
+        TimeZone = EventTimeZone.Resolve(timeZone);
+    }
+
     public Event DuplicateDraft(DateTime? now = null)
     {
         const string suffix = " (Bản sao)";
@@ -305,6 +318,7 @@ public class Event
         duplicate.VenueDistrict = VenueDistrict;
         duplicate.VenueWard = VenueWard;
         duplicate.VenueAddressDetail = VenueAddressDetail;
+        duplicate.TimeZone = TimeZone;
         foreach (var sourceShow in _shows)
         {
             var show = duplicate.AddShow(sourceShow.StartAt, sourceShow.EndAt, now);

@@ -22,6 +22,29 @@ internal static class OrganizerReportWindow
         AsUtc(from),
         AsUtc(to)?.Date.AddDays(1));
 
+    /// <summary>
+    /// Như <see cref="Resolve(DateTime?, DateTime?)"/> nhưng <c>from</c>/<c>to</c> là NGÀY LỊCH của
+    /// <paramref name="timeZoneId"/>: from = 00:00 địa phương ngày đó, toExclusive = 00:00 địa phương
+    /// ngày sau <c>to</c>, đổi ra UTC. Giờ trong giá trị (nếu có) bị bỏ, chỉ lấy ngày.
+    /// <c>timeZoneId</c> phải là IANA hợp lệ (người gọi đã kiểm tra).
+    /// </summary>
+    public static OrganizerWindowDto ResolveLocalDays(DateTime? from, DateTime? to, string timeZoneId)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        return new(
+            from is DateTime f ? LocalMidnightUtc(f.Date, zone) : null,
+            to is DateTime t ? LocalMidnightUtc(t.Date.AddDays(1), zone) : null)
+        { TimeZone = timeZoneId };
+    }
+
+    /// <summary>00:00 địa phương → UTC; nếu nửa đêm rơi vào giờ bị nhảy (DST) thì lấy giờ hợp lệ đầu tiên.</summary>
+    private static DateTime LocalMidnightUtc(DateTime date, TimeZoneInfo zone)
+    {
+        var local = DateTime.SpecifyKind(date, DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(local)) local = local.AddMinutes(30);
+        return TimeZoneInfo.ConvertTimeToUtc(local, zone);
+    }
+
     /// <summary>Ngày không kèm offset luôn là UTC, không bao giờ là giờ máy chủ.</summary>
     public static DateTime? AsUtc(DateTime? value) => value switch
     {

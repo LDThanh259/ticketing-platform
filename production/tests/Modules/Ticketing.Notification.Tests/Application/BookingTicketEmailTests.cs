@@ -259,6 +259,67 @@ public sealed class BookingTicketEmailTests
         Assert.Equal("ADMIN Event", email.Sent[1].Subject);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task EventCancellation_SendsBuyerNotice_OnlyWhenOrganizerAskedToNotify(bool notifyBuyers, int expectedEmails)
+    {
+        await using var db = TestDb.Create($"{nameof(EventCancellation_SendsBuyerNotice_OnlyWhenOrganizerAskedToNotify)}-{notifyBuyers}");
+        var userId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        var eventId = Guid.NewGuid();
+        var showId = Guid.NewGuid();
+        db.NotificationUsers.Add(new NotificationUser(userId, "buyer@example.com", null, "buyer"));
+        await db.SaveChangesAsync();
+
+        var order = new BookingOrderNotificationDto(
+            orderId, userId, 12500, "USD", showId, [new(Guid.NewGuid(), Guid.NewGuid(), "Standard", 1)],
+            BuyerEmail: "buyer@example.com");
+        var template = NotificationTemplate.Create(NotificationTemplateConstants.BookingCancelled, "Cancelled");
+        template.AddVersion("", "", "", "Cancelled", "Cancelled: {{Reason}}", "", "", ["Reason", "EventName"], "vi");
+        template.UpdateChannelConfig(push: false, email: true, sms: false);
+        var email = new FakeEmailService();
+        var consumer = new EventCancellationNotificationConsumer(
+            "catalog.event.cancelled",
+            NotificationServiceHarness.Create(db, template, email).Service,
+            new ListingOrderReader(order),
+            new ListingEventReader(new CatalogEventContextDto(eventId, "Concert", null), showId),
+            new FakeShowScheduleReader(new ShowScheduleDto(DateTime.UtcNow.AddDays(1), DateTime.UtcNow.AddDays(1).AddHours(2), false)),
+            NullLogger<EventCancellationNotificationConsumer>.Instance);
+
+        var payload = new global::Ticketing.Core.Contracts.IntegrationEvents.EventCancelledIntegrationEvent(
+            eventId, "Nghệ sĩ ốm", DateTimeOffset.UtcNow, notifyBuyers);
+        await consumer.HandleAsync(new OutboxMessage(
+            Guid.NewGuid(), "event", eventId.ToString("D"), "catalog.event.cancelled",
+            JsonSerializer.Serialize(payload), DateTimeOffset.UtcNow, null, 0, DateTimeOffset.UtcNow, null, null),
+            CancellationToken.None);
+
+        Assert.Equal(expectedEmails, email.Sent.Count);
+        if (expectedEmails > 0) Assert.Equal("buyer@example.com", email.Sent[0].To);
+    }
+
+    private sealed class ListingOrderReader(BookingOrderNotificationDto order) : IBookingOrderReader
+    {
+        public Task<BookingOrderNotificationDto?> GetForNotificationAsync(Guid orderId, CancellationToken cancellationToken = default)
+            => Task.FromResult<BookingOrderNotificationDto?>(orderId == order.OrderId ? order : null);
+
+        public Task<IReadOnlyList<Guid>> ListNotifiableOrderIdsAsync(
+            IReadOnlyCollection<Guid> showIds, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>(showIds.Contains(order.ShowId) ? [order.OrderId] : []);
+    }
+
+    private sealed class ListingEventReader(CatalogEventContextDto value, Guid showId) : ICatalogEventReader
+    {
+        public Task<CatalogEventContextDto?> GetByEventAsync(Guid eventId, CancellationToken cancellationToken = default)
+            => Task.FromResult<CatalogEventContextDto?>(value.EventId == eventId ? value : null);
+        public Task<CatalogEventContextDto?> GetByShowAsync(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult<CatalogEventContextDto?>(value);
+        public Task<IReadOnlyList<Guid>> GetShowIdsByEventAsync(Guid eventId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>(eventId == value.EventId ? [showId] : []);
+        public Task<IReadOnlyList<CatalogEventContextDto>> ListByOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<CatalogEventContextDto>>([value]);
+    }
+
     private static NotificationTemplate BookingTemplate(
         string subject,
         bool isEmailEnabled,

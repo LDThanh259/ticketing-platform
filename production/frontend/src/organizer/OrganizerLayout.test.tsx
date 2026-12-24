@@ -55,19 +55,19 @@ describe('OrganizerLayout sidebar', () => {
 
   it('mục có đường đi mặc định thì tự điều hướng, không cần onNavigate', async () => {
     renderLayout('events');
-    const button = await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    const button = await screen.findByRole('button', { name: 'Sự kiện' });
 
     expect(button).toBeEnabled();
     fireEvent.click(button);
     await waitFor(() => expect(currentPath).toBe('/my-events'));
   });
 
-  it('opens the common members page for the selected organization', async () => {
+  it('opens the organizer members page', async () => {
     renderLayout('events');
-    const button = await screen.findByRole('button', { name: 'Thành viên tổ chức' });
+    const button = await screen.findByRole('button', { name: 'Thành viên' });
 
     fireEvent.click(button);
-    await waitFor(() => expect(currentPath).toBe('/admin/orgs?orgId=org-1'));
+    await waitFor(() => expect(currentPath).toBe('/my-events/members'));
   });
 
   it.each([
@@ -79,12 +79,12 @@ describe('OrganizerLayout sidebar', () => {
     hasPermission.mockImplementation((key: string) => key === permission);
     renderLayout('events');
 
-    expect(await screen.findByRole('button', { name: 'Thành viên tổ chức' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Thành viên' })).toBeInTheDocument();
   });
 
   it('không hiện mục điều khoản đã bị loại khỏi menu', async () => {
     renderLayout('terms');
-    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    await screen.findByRole('button', { name: 'Sự kiện' });
     expect(screen.queryByRole('button', { name: /Điều khoản/ })).toBeNull();
   });
 
@@ -92,14 +92,14 @@ describe('OrganizerLayout sidebar', () => {
     const onNavigate = vi.fn();
     renderLayout('events', onNavigate);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Sự kiện của tôi/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sự kiện' }));
 
     expect(onNavigate).toHaveBeenCalledWith('events');
   });
 
   it('không hiện mục báo cáo đã bị loại khỏi menu', async () => {
     renderLayout('reports');
-    await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    await screen.findByRole('button', { name: 'Sự kiện' });
     const nav = screen.getByRole('navigation');
     expect(within(nav).queryByRole('button', { name: /Báo cáo/ })).toBeNull();
     expect(within(nav).getAllByRole('button').every((button) => !button.hasAttribute('disabled'))).toBe(true);

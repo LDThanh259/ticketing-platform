@@ -31,6 +31,12 @@ public interface ICatalogRepository
     /// <summary>Lọc + đếm + phân trang tại DB cho danh sách Ban tổ chức (không tải toàn bộ events).</summary>
     Task<PagedResult<EventDto>> SearchOrganizerEventsAsync(
         Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default);
+    /// <summary>Sự kiện trong <paramref name="eventIds"/> thuộc đúng organizer + organization (kèm suất và hạng vé); id ngoài phạm vi bị bỏ qua.</summary>
+    Task<List<Event>> GetEventsForOrganizerByIdsAsync(
+        IReadOnlyCollection<Guid> eventIds, Guid organizerId, Guid organizationId, CancellationToken ct = default);
+    /// <summary>Số sự kiện mỗi tab trạng thái, cùng phạm vi và từ khóa <c>q</c> nhưng bỏ qua <c>status</c>.</summary>
+    Task<Application.Queries.OrganizerEventFacets> CountOrganizerEventFacetsAsync(
+        Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default);
     Task<List<Event>> GetPublicEventsAsync(CancellationToken ct = default);
     /// <summary>Checks for a public offline show with an assigned map at the venue.</summary>
     Task<bool> HasPublicEventForVenueAsync(Guid venueId, CancellationToken ct = default);

@@ -370,6 +370,69 @@ public sealed class OrganizerSalesQueryTests
     }
 
     [Fact]
+    public async Task XuHuongBanHang_ChiaNgayTheoMuiGioSuKien()
+    {
+        using var holder = NewBooking();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        var type = Guid.NewGuid();
+        var day = Now.Date; // 15/06 UTC
+        // 18:00 UTC ngày 14 = 01:00 ngày 15 ở Việt Nam (UTC+7): cùng ngày địa phương với đơn 09:00 UTC ngày 15.
+        AddOrder(db, show, OrderStatus.Paid, 200_000, day.AddDays(-1).AddHours(18), [(type, 100_000, 2)]);
+        AddOrder(db, show, OrderStatus.Paid, 300_000, day.AddHours(9), [(type, 100_000, 3)]);
+        // 16:59 UTC ngày 15 = 23:59 ngày 15 ở Việt Nam; 17:00 UTC đã sang ngày 16.
+        AddOrder(db, show, OrderStatus.Paid, 100_000, day.AddHours(16).AddMinutes(59), [(type, 100_000, 1)]);
+        AddOrder(db, show, OrderStatus.Paid, 400_000, day.AddHours(17), [(type, 100_000, 4)]);
+        db.SaveChanges();
+
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+        var days = await new OrganizerOrderQueries(db).GetSalesByLocalDayAsync(
+            [show], day.AddDays(-3), day.AddDays(2), zone);
+
+        Assert.Equal(2, days.Count);
+        Assert.Equal(day.AddHours(-7), days[0].DateUtc); // nửa đêm 15/06 giờ VN
+        Assert.Equal(3, days[0].PaidOrders);
+        Assert.Equal(6, days[0].TicketsSold);
+        Assert.Equal(600_000, days[0].GrossRevenueMinor);
+        Assert.Equal(day.AddHours(17), days[1].DateUtc);
+        Assert.Equal(4, days[1].TicketsSold);
+    }
+
+    [Fact]
+    public async Task DanhSachDon_FacetDemTheoTrangThaiHieuLuc_KhopVoiLocStatus()
+    {
+        using var holder = NewBooking();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        AddOrder(db, show, OrderStatus.Paid, 100_000);
+        AddOrder(db, show, OrderStatus.Paid, 100_000);
+        AddOrder(db, show, OrderStatus.PendingPayment, 100_000);   // ExpiresAt = Now + 15 phút
+        AddOrder(db, show, OrderStatus.Expired, 100_000);
+        AddOrder(db, show, OrderStatus.Refunded, 100_000);
+        db.SaveChanges();
+
+        var scoped = db.Orders.AsNoTracking();
+        var beforeExpiry = await OrderListQuery.CountStatusFacetsAsync(scoped, Now);
+        var afterExpiry = await OrderListQuery.CountStatusFacetsAsync(scoped, Now.AddHours(1));
+
+        Assert.Equal(5, beforeExpiry["all"]);
+        Assert.Equal(2, beforeExpiry["paid"]);
+        Assert.Equal(1, beforeExpiry["pendingPayment"]);
+        Assert.Equal(1, beforeExpiry["expired"]);
+        Assert.Equal(0, beforeExpiry["refundPending"]);
+        // Đơn chờ thanh toán quá hạn được tính là Expired, giống cột status của từng dòng.
+        Assert.Equal(0, afterExpiry["pendingPayment"]);
+        Assert.Equal(2, afterExpiry["expired"]);
+
+        foreach (var (status, expected) in new[] { ("Expired", 2), ("PendingPayment", 0), ("paid", 2) })
+        {
+            Assert.True(OrderListQuery.TryApplyStatus(scoped, status, Now.AddHours(1), out var filtered));
+            Assert.Equal(expected, await filtered.CountAsync());
+        }
+        Assert.False(OrderListQuery.TryApplyStatus(scoped, "Cancelled", Now, out _));
+    }
+
+    [Fact]
     public async Task DonHangGanDay_EmailChiTraVeChoCallerDuocUyQuyen()
     {
         using var holder = NewBooking();

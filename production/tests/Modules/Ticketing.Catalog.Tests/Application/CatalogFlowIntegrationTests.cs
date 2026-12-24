@@ -117,6 +117,29 @@ public class CatalogFlowIntegrationTests
                 .Select(number => new MapSeatDto(Guid.NewGuid(), number.ToString(), null, null, true))
                 .ToList(), true)]);
 
+    // ======================= Múi giờ =======================
+
+    [Fact]
+    public async Task CreateEvent_InheritsVenueTimeZone_UnlessOverridden_AndRejectsInvalid()
+    {
+        var h = NewHarness();
+        await UpdateVenue(h).HandleAsync(new UpdateVenueCommand(VenueA, OrganizerA, "Test Hall", null, null, null, null,
+            OrganizationA, TimeZone: "Asia/Bangkok"));
+
+        var inherited = await CreateEvent(h).HandleAsync(NewOfflineCommand(OrganizerA, h.Banner(), VenueA));
+        var overridden = await CreateEvent(h).HandleAsync(
+            NewOfflineCommand(OrganizerA, h.Banner(), VenueA) with { TimeZone = "Asia/Tokyo" });
+        var online = await CreateEvent(h).HandleAsync(NewCreateCommand(OrganizerA, h.Banner()));
+
+        Assert.Equal("Asia/Bangkok", inherited.TimeZone);
+        Assert.Equal("Asia/Tokyo", overridden.TimeZone);
+        Assert.Equal("Asia/Ho_Chi_Minh", online.TimeZone);
+        await Assert.ThrowsAsync<ValidationException>(() => CreateEvent(h).HandleAsync(
+            NewCreateCommand(OrganizerA, h.Banner()) with { TimeZone = "Nowhere/Here" }));
+        await Assert.ThrowsAsync<ValidationException>(() => UpdateVenue(h).HandleAsync(
+            new UpdateVenueCommand(VenueA, OrganizerA, "Test Hall", null, null, null, null, OrganizationA, TimeZone: "GMT+7")));
+    }
+
     // ======================= 1. Tạo Event — banner bắt buộc =======================
 
     [Fact]
@@ -1331,6 +1354,39 @@ public class CatalogFlowIntegrationTests
         var payload = Assert.IsType<EventCancelledIntegrationEvent>(msg.Payload);
         Assert.Equal(eventId, payload.EventId);
         Assert.Equal("Weather", payload.Reason);
+    }
+
+    [Fact]
+    public async Task CancelEvent_RejectsStaleVersionAndBlankReason_AndCarriesNotifyBuyers()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var current = (await h.Repository.GetEventForOrganizerAsync(eventId, OrganizerA, OrganizationA))!.UpdatedAt;
+        var before = h.Outbox.Written.Count;
+
+        var stale = await Assert.ThrowsAsync<ConflictException>(() => CancelEvent(h).HandleAsync(
+            new CancelEventCommand(eventId, OrganizerA, "Weather", OrganizationA, ExpectedUpdatedAt: current.AddSeconds(-1))));
+        Assert.Equal(BusinessErrorCodes.InvalidEventStatusTransition, stale.ErrorCode);
+        await Assert.ThrowsAsync<ValidationException>(() => CancelEvent(h).HandleAsync(
+            new CancelEventCommand(eventId, OrganizerA, "   ", OrganizationA)));
+        Assert.Equal(before, h.Outbox.Written.Count);
+
+        var ev = await CancelEvent(h).HandleAsync(new CancelEventCommand(
+            eventId, OrganizerA, "  Weather  ", OrganizationA, ExpectedUpdatedAt: current, NotifyBuyers: false));
+
+        Assert.Equal(EventStatus.Cancelled, ev.Status);
+        Assert.Equal("Weather", ev.CancelReason);
+        var payload = Assert.IsType<EventCancelledIntegrationEvent>(h.Outbox.Written[^1].Payload);
+        Assert.False(payload.NotifyBuyers);
+    }
+
+    [Fact]
+    public void EventCancelledPayload_WithoutNotifyBuyers_DefaultsToNotify()
+    {
+        var payload = System.Text.Json.JsonSerializer.Deserialize<EventCancelledIntegrationEvent>(
+            """{"eventId":"00000000-0000-0000-0000-000000000001","reason":"x","occurredAt":"2026-12-24T00:00:00Z"}""",
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        Assert.True(payload!.NotifyBuyers);
     }
 
     [Fact]

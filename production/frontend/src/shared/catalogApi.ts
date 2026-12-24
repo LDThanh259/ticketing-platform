@@ -62,6 +62,8 @@ export interface CatalogEventDto {
    * `resolveCurrency` sẽ đọc thiếu là VND — đúng như server đang ghi.
    */
   currency?: SupportedCurrency;
+  /** Múi giờ IANA để hiển thị startAt/endAt (các mốc vẫn là UTC). */
+  timeZone?: string;
   /** numeric: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
   status: EventStatusNumber;
   isFeatured?: boolean;
@@ -228,6 +230,16 @@ export interface TicketPreviewDto {
  * Standardized paginated response envelope for public APIs.
  * Follows the backend PagedResult contract (items, totalCount, pageNumber, pageSize, etc.).
  */
+/** Số sự kiện mỗi tab của danh sách ban tổ chức (`include=facets`). */
+export interface OrganizerEventFacets {
+  all: number;
+  upcoming: number;
+  past: number;
+  pending: number;
+  draft: number;
+  cancelled: number;
+}
+
 export interface PagedResult<T> {
   items: T[];
   totalCount: number;
@@ -303,6 +315,8 @@ export interface VenueDto {
   district?: string;
   ward?: string;
   addressDetail?: string;
+  /** Múi giờ IANA; sự kiện mới tại địa điểm này kế thừa giá trị này. */
+  timeZone?: string | null;
 }
 
 /** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
@@ -353,6 +367,8 @@ export interface CreateVenueRequest {
   addressDetail?: string;
   /** Stable retry key; the backend uses it as the venue id. */
   clientId?: string;
+  /** Múi giờ IANA; bỏ trống = Asia/Ho_Chi_Minh (tạo) hoặc giữ nguyên (sửa). */
+  timeZone?: string;
 }
 
 /** Media asset — response of POST /api/media (direct upload) */
@@ -468,23 +484,27 @@ export const catalogApi = {
       sort,
       page,
       pageSize,
+      includeFacets,
     }: {
       q?: string;
       status?: OrganizerEventStatusFilter;
       sort?: OrganizerEventSort;
       page?: number;
       pageSize?: number;
+      /** Kèm số đếm mỗi tab (một truy vấn GROUP BY thêm ở server). */
+      includeFacets?: boolean;
     } = {},
     signal?: AbortSignal
-  ): Promise<PagedResult<CatalogEventDto>> {
+  ): Promise<PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null }> {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (status) params.set('status', status);
     if (sort) params.set('sort', sort);
     if (page) params.set('page', String(page));
     if (pageSize) params.set('pageSize', String(pageSize));
+    if (includeFacets) params.set('include', 'facets');
     const query = params.toString();
-    return apiFetch<PagedResult<CatalogEventDto>>(
+    return apiFetch<PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null }>(
       `${BASE}/events/mine${query ? `?${query}` : ''}`,
       { signal, headers: requireOrganizationHeaders() }
     );
@@ -548,11 +568,19 @@ export const catalogApi = {
   },
 
   /** Organizer: hủy event; server kiểm tra ownership và trạng thái. */
-  cancelEvent(id: string, reason: string): Promise<CatalogEventDto> {
+  /**
+   * Hủy sự kiện. `expectedUpdatedAt` = `version` từ cancel-preview: server trả 409 nếu sự kiện đã
+   * đổi sau khi người dùng xem số liệu. `notifyBuyers: false` chỉ bỏ thư báo hủy, hoàn tiền vẫn chạy.
+   */
+  cancelEvent(
+    id: string,
+    reason: string,
+    options: { notifyBuyers?: boolean; expectedUpdatedAt?: string } = {},
+  ): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/cancel`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, ...options }),
     });
   },
 

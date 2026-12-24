@@ -42,6 +42,7 @@ const OrganizerOrdersPage = lazy(() => import('./operations/OrdersPage'));
 const OrganizerOrderPortfolioPage = lazy(() => import('./operations/OrdersPage').then((module) => ({ default: module.OrganizerOrderPortfolioPage })));
 const EventFinancePage = lazy(() => import('./organizer/EventFinancePage'));
 const EventTeamPage = lazy(() => import('./organizer/EventTeamPage'));
+const OrganizerMembersPage = lazy(() => import('./organizer/OrganizerMembersPage'));
 const EventComingSoonPage = lazy(() => import('./organizer/EventComingSoonPage'));
 const AdminLayout = lazy(() => import('./layouts/admin').then((module) => ({ default: module.AdminLayout })));
 const ConfirmEmailPage = lazy(() => import('./auth/AccountFlows').then((module) => ({ default: module.ConfirmEmailPage })));
@@ -228,7 +229,7 @@ export function App() {
               <Route path="/my-events/overview" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerPortfolioOverviewPage /></ProtectedRoute>} />
               <Route path="/my-events/orders" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><OrganizerOrderPortfolioPage /></ProtectedRoute>} />
               <Route path="/my-events/tickets" element={<ProtectedRoute permissionKey="catalog.events.attendees.read"><OrganizerTicketsManagementPage /></ProtectedRoute>} />
-              <Route path="/my-events/members" element={<ProtectedRoute permissionKeys={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']}><EventTeamPage /></ProtectedRoute>} />
+              <Route path="/my-events/members" element={<ProtectedRoute permissionKeys={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']}><OrganizerMembersPage /></ProtectedRoute>} />
               <Route path="/my-events/:eventId/*" element={<LegacyOrganizerEventRedirect />} />
               <Route path="/org/:orgId/events/:eventId" element={<EventWorkspaceLayout />}>
                 <Route index element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventOverviewPage /></ProtectedRoute>} />

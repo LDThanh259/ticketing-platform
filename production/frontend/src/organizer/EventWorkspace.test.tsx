@@ -50,7 +50,7 @@ describe('EventWorkspace sidebar', () => {
 
   it('"Sự kiện của tôi" điều hướng thật thay vì bấm không phản hồi', async () => {
     renderWorkspace();
-    const button = await screen.findByRole('button', { name: /Sự kiện của tôi/ });
+    const button = await screen.findByRole('button', { name: 'Sự kiện' });
 
     // Đây là điều kiện tiên quyết: nút KHÔNG được disabled.
     expect(button).toBeEnabled();
@@ -64,8 +64,8 @@ describe('EventWorkspace sidebar', () => {
     // Workspace là nội dung CỦA một sự kiện trong danh sách. Báo cáo chỉ là tab cấp hai.
     // Nếu sidebar tô sáng "Quản lý báo cáo" ở cả ba tab thì sidebar và tab trong trang
     // sẽ chỉ về hai hướng khác nhau.
-    const mine = await screen.findByRole('button', { name: /Sự kiện của tôi/ });
-    expect(mine).toHaveClass('text-[#22c55e]');
+    const mine = await screen.findByRole('button', { name: 'Sự kiện' });
+    expect(mine).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('button', { name: /Quản lý báo cáo/ })).toBeNull();
   });
 

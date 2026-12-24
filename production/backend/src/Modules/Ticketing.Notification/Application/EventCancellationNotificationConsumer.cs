@@ -34,6 +34,8 @@ public sealed class EventCancellationNotificationConsumer(
         {
             var payload = JsonSerializer.Deserialize<EventCancelledIntegrationEvent>(message.PayloadJson, JsonOptions)
                 ?? throw new InvalidOperationException("EventCancelled payload is empty.");
+            // Ban tổ chức chọn tự báo người mua: không gửi thư, nhưng vẫn xử lý xong message.
+            if (!payload.NotifyBuyers) return;
             showIds = (await events.GetShowIdsByEventAsync(payload.EventId, ct)).ToArray();
             reason = payload.Reason;
         }

@@ -2,12 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrdersPage } from './OrdersPage';
+import { setCurrentOrganizationId } from '../shared/organizationContext';
 
-const { apiFetch, permissions } = vi.hoisted(() => ({
+const { apiFetch, apiDownload, permissions } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
+  apiDownload: vi.fn(),
   permissions: new Set<string>(),
 }));
-vi.mock('../shared/apiClient.v2', () => ({ apiFetch }));
+vi.mock('../shared/apiClient.v2', () => ({ apiFetch, apiDownload }));
 vi.mock('../shared/auth', () => ({
   useAuth: () => ({
     hasPermission: (key: string) => permissions.has(key),
@@ -131,7 +133,8 @@ describe('Admin orders', () => {
     open([order({ status: 'PendingPayment', hasPaymentAttempt: false })], { eventId: 'event-1' });
     await screen.findByRole('button', { name: 'Xác nhận tiền đã nhận' });
     expect(apiFetch.mock.calls[0][0]).toMatch(/^\/api\/catalog\/events\/mine\/event-1\/orders\?/);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    // V2: organizer có bảng trên desktop (ẩn dưới md), thẻ có thao tác trên mobile.
+    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 
   it('resets the result page when a server status filter changes', async () => {
@@ -143,5 +146,83 @@ describe('Admin orders', () => {
         true
       )
     );
+  });
+});
+
+describe('Organizer portfolio orders', () => {
+  const detail = {
+    orderId: 'order-1', eventName: 'Concert', showStartAt: null, status: 'Paid', currency: 'VND',
+    ticketSubtotalMinor: 450000, platformFeeMinor: 0, amountMinor: 450000, organizerPayableMinor: null,
+    buyer: { fullName: 'Lan', email: 'l***@example.com', emailMasked: true },
+    items: [{ ticketTypeId: 't1', ticketTypeName: 'VIP', unitPriceMinor: 150000, quantity: 3,
+      tickets: [{ ticketId: 'k1', ordinal: 1, seatLabel: 'A-1', status: 'Issued', issuedAt: '2026-11-27T06:45:00Z', revokedAt: null }] }],
+    timeline: [{ type: 'created', at: '2026-11-27T06:40:00Z' }, { type: 'paid', at: '2026-11-27T06:44:00Z', provider: 'PayPal' }],
+  };
+
+  beforeEach(() => setCurrentOrganizationId('org-a'));
+
+  function openPortfolio() {
+    apiFetch.mockImplementation((url: string) => Promise.resolve(String(url).includes('/mine/orders/order-1')
+      ? detail
+      : { items: [order({ status: 'Paid' })], total: 1, facets: { all: 12, paid: 5, expired: 7 } }));
+    return render(<MemoryRouter><OrdersPage organizerManagement /></MemoryRouter>);
+  }
+
+  it('asks for facets and shows status counts in the filter', async () => {
+    openPortfolio();
+    await screen.findByRole('table');
+    expect(apiFetch.mock.calls[0][0]).toContain('include=facets');
+    expect(screen.getByRole('option', { name: 'Tất cả (12)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Đã thanh toán (5)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Chờ hoàn tiền (0)' })).toBeInTheDocument();
+  });
+
+  it('sends a half-open created-at window from the date fields', async () => {
+    openPortfolio();
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Tạo từ ngày'), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(apiFetch.mock.calls.some(([url]) => String(url).includes('from='))).toBe(true));
+    const url = new URL(String(apiFetch.mock.calls[apiFetch.mock.calls.length - 1]?.[0]), 'http://x');
+    expect(url.searchParams.get('from')).toBe(new Date(2026, 11, 1).toISOString());
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-01' } });
+    await waitFor(() => {
+      const last = new URL(String(apiFetch.mock.calls[apiFetch.mock.calls.length - 1]?.[0]), 'http://x');
+      expect(last.searchParams.get('to')).toBe(new Date(2026, 11, 2).toISOString());
+    });
+  });
+
+  it('filters by payment method and keeps it in the export', async () => {
+    openPortfolio();
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Phương thức'), { target: { value: 'Cash' } });
+    await waitFor(() => expect(apiFetch.mock.calls.some(([url]) => String(url).includes('paymentMethod=Cash'))).toBe(true));
+  });
+
+  it('exports the current filter as CSV', async () => {
+    apiDownload.mockResolvedValue({ blob: new Blob(['a']), fileName: 'orders.csv' });
+    const createUrl = vi.fn(() => 'blob:x');
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revoke });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    openPortfolio();
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'Paid' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Xuất CSV' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất CSV' }));
+    await waitFor(() => expect(apiDownload).toHaveBeenCalledWith(
+      '/api/catalog/events/mine/orders/export?status=Paid', expect.objectContaining({ headers: expect.anything() })));
+    expect(createUrl).toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('loads buyer, tickets and timeline when an order is opened', async () => {
+    openPortfolio();
+    await screen.findByRole('table');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết đơn order-1' })[0]!);
+    const tickets = await screen.findByRole('region', { name: 'Vé của đơn' });
+    expect(tickets).toHaveTextContent('VIP · A-1');
+    expect(screen.getByRole('region', { name: 'Người mua' })).toHaveTextContent('(đã che)');
+    expect(screen.getByRole('region', { name: 'Lịch sử đơn' })).toHaveTextContent('Đã thanh toán · PayPal');
   });
 });

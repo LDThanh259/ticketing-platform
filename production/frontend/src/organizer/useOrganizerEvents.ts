@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi } from '../shared/catalogApi';
-import type { CatalogEventDto, OrganizerEventStatusFilter, PagedResult, VenueDto } from '../shared/catalogApi';
+import type { CatalogEventDto, OrganizerEventFacets, OrganizerEventStatusFilter, PagedResult, VenueDto } from '../shared/catalogApi';
 import { getCurrentOrganizationId } from '../shared/organizationContext';
 
 // ============================================================
@@ -36,6 +36,8 @@ export interface OrganizerEventDisplay {
   bannerMediaId?: string;
   startAt: string;
   endAt: string;
+  /** Múi giờ IANA để hiển thị giờ diễn. */
+  timeZone?: string;
   /** 0 = Offline, 1 = Online */
   mode: number;
   /** venue id (để edit pre-fill) */
@@ -71,6 +73,8 @@ function mapStatus(status: number, now: number, endAt: string): EventStatusLabel
 
 export interface OrganizerEventPage {
   events: OrganizerEventDisplay[];
+  /** Số đếm mỗi tab; null khi không yêu cầu hoặc server chưa trả. */
+  facets: OrganizerEventFacets | null;
   totalCount: number;
   pageNumber: number;
   pageSize: number;
@@ -89,6 +93,8 @@ export interface UseOrganizerEventsOptions {
   pageSize?: number;
   /** Bỏ qua debounce (test hoặc khi cần tìm ngay). */
   immediate?: boolean;
+  /** Yêu cầu số đếm mỗi tab từ server. */
+  includeFacets?: boolean;
 }
 
 /** Độ trễ ô tìm kiếm: đủ để gõ xong một từ, ngắn để không tạo cảm giác "chết". */
@@ -96,6 +102,7 @@ export const KEYWORD_DEBOUNCE_MS = 350;
 
 const EMPTY_PAGE = (pageSize: number): OrganizerEventPage => ({
   events: [],
+  facets: null,
   totalCount: 0,
   pageNumber: 1,
   pageSize,
@@ -111,6 +118,7 @@ export function useOrganizerEvents({
   page = 1,
   pageSize = 5,
   immediate = false,
+  includeFacets = false,
 }: UseOrganizerEventsOptions = {}) {
   const [debouncedKeyword, setDebouncedKeyword] = useState(keyword);
   const [data, setData] = useState<OrganizerEventPage>(() => EMPTY_PAGE(pageSize));
@@ -147,11 +155,12 @@ export function useOrganizerEvents({
     setError(null);
     try {
       // Lọc + đếm + phân trang đều ở server. Client KHÔNG tải toàn bộ events về rồi lọc.
-      const result: PagedResult<CatalogEventDto> = await catalogApi.getMyEventsPaged({
+      const result: PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null } = await catalogApi.getMyEventsPaged({
         q: debouncedKeyword.trim() || undefined,
         status,
         page,
         pageSize,
+        ...(includeFacets ? { includeFacets: true } : {}),
       });
       if (!mountedRef.current || version !== requestVersion.current) return;
 
@@ -165,6 +174,7 @@ export function useOrganizerEvents({
           bannerMediaId: dto.bannerMediaId ?? undefined,
           startAt: dto.startAt,
           endAt: dto.endAt,
+          timeZone: dto.timeZone,
           mode: dto.mode,
           venueId: dto.venueId?.toString(),
           venueName: venue?.name,
@@ -188,6 +198,7 @@ export function useOrganizerEvents({
         });
         setData({
           events: withVenues,
+          facets: result.facets ?? null,
           totalCount: result.totalCount,
           pageNumber: result.pageNumber,
           pageSize: result.pageSize,
@@ -203,7 +214,7 @@ export function useOrganizerEvents({
     } finally {
       if (mountedRef.current && version === requestVersion.current) setLoading(false);
     }
-  }, [enabled, organizationId, debouncedKeyword, status, page, pageSize]);
+  }, [enabled, organizationId, debouncedKeyword, status, page, pageSize, includeFacets]);
 
   useEffect(() => {
     const onOrganizationChanged = () => {

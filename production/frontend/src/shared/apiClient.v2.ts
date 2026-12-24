@@ -114,3 +114,28 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (object && 'data' in object) return object.data as T;
   return body as T;
 }
+
+/**
+ * Tải một file (CSV, ...) với cùng cookie và header như `apiFetch`. Lỗi máy chủ được chuyển thành
+ * `ApiError` như các request JSON. Trả về blob cùng tên file từ `Content-Disposition`.
+ */
+export async function apiDownload(path: string, options: RequestInit = {}): Promise<{ blob: Blob; fileName: string | null }> {
+  const headers = new Headers(options.headers);
+  if (!headers.has('X-Correlation-ID')) headers.set('X-Correlation-ID', crypto.randomUUID());
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), { ...options, method: 'GET', credentials: 'include', headers });
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+    throw new ApiError(0, statusMessage(0));
+  }
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_UNAUTHORIZED_EVENT));
+  if (!response.ok) {
+    let problem: ApiProblemDetails | undefined;
+    try { problem = await response.json() as ApiProblemDetails; } catch { problem = undefined; }
+    throw new ApiError(response.status, problem?.detail ?? problem?.title ?? statusMessage(response.status), problem);
+  }
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  return { blob: await response.blob(), fileName: match ? decodeURIComponent(match[1]!) : null };
+}

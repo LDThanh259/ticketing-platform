@@ -1,8 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { adminRoutes } from './routes';
+
+// Mỗi test ở đây nạp route lazy thật (chỉ trang bên trong bị mock). Khi cả bộ test chạy song song,
+// lần nạp chunk đầu tiên có thể quá 1 giây mặc định của findBy/waitFor.
+configure({ asyncUtilTimeout: 5000 });
 
 const state = vi.hoisted(() => ({
   isLoading: false,

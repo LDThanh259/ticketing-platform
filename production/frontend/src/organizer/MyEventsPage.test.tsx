@@ -4,10 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MyEventsPage from './MyEventsPage';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { ToastProvider } from '../components/ui/Toast';
+import { ApiError } from '../shared/apiTypes';
 
-const { getMyEventsPaged, getVenue, apiFetch } = vi.hoisted(() => ({
+const { getMyEventsPaged, getVenue, cancelEvent, apiFetch } = vi.hoisted(() => ({
   getMyEventsPaged: vi.fn(),
   getVenue: vi.fn(),
+  cancelEvent: vi.fn(),
   apiFetch: vi.fn(),
 }));
 const permissions = { events: new Set<string>(), attendees: true, reports: true };
@@ -23,7 +25,7 @@ vi.mock('../shared/auth', () => ({
     session: { authenticated: true, subject: 'internal-user-id', userName: 'an@example.com' },
   }),
 }));
-vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue } }));
+vi.mock('../shared/catalogApi', () => ({ catalogApi: { getMyEventsPaged, getVenue, cancelEvent } }));
 vi.mock('./useAccountDisplayName', () => ({
   useAccountDisplayName: () => 'An Nguyễn',
   ACCOUNT_FALLBACK_LABEL: 'Tài khoản',
@@ -87,6 +89,80 @@ describe('MyEventsPage quick actions', () => {
 
     await waitFor(() => expect(screen.getByText('37 sự kiện')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Trang sau' })).toBeEnabled();
+  });
+
+  it('shows server facet counts on tabs and per-event sales from the metrics endpoint', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [event], totalCount: 1, pageNumber: 1, pageSize: 5, totalPages: 1, hasNext: false, hasPrevious: false,
+      facets: { all: 9, upcoming: 4, past: 2, pending: 1, draft: 1, cancelled: 1 },
+    });
+    apiFetch.mockImplementation((url: string) => Promise.resolve(url.includes('/mine/metrics')
+      ? [{ eventId: 'event-1', ticketsIssued: 120, capacity: 200, netRevenueMinor: 12_000_000, currency: 'VND' }]
+      : []));
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: 'Tất cả 9' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đã hủy 1' })).toBeInTheDocument();
+    expect(getMyEventsPaged).toHaveBeenLastCalledWith(expect.objectContaining({ includeFacets: true }));
+    expect(await screen.findByText('120')).toBeInTheDocument();
+    expect(screen.getByText('/ 200')).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith(expect.stringContaining('/mine/metrics?ids=event-1'), expect.anything());
+  });
+
+  it('does not request sales metrics without the reports permission', async () => {
+    permissions.reports = false;
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
+    expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining('/mine/metrics'), expect.anything());
+    expect(screen.getByLabelText('Chưa có số liệu bán')).toBeInTheDocument();
+  });
+
+  it('shows the cancellation impact and cancels with the previewed version', async () => {
+    permissions.events.add('catalog.events.cancel');
+    const preview = { eventId: 'event-1', status: 2, canCancel: true, version: '2026-12-24T10:00:00.123456Z', paidOrders: 3,
+      ticketsIssued: 7, pendingPaymentOrders: 1, refundTotalMinor: 1_500_000, currency: 'VND', refundablePayments: 3 };
+    apiFetch.mockImplementation((url: string) => Promise.resolve(url.includes('/cancel-preview') ? preview : []));
+    cancelEvent.mockResolvedValue({});
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Hủy sự kiện/ }));
+
+    const impact = await screen.findByRole('region', { name: 'Tác động khi hủy' });
+    await waitFor(() => expect(impact).toHaveTextContent('Đơn đã thanh toán3'));
+    expect(impact).toHaveTextContent('Vé đã phát hành7');
+    expect(impact).toHaveTextContent(/1\.500\.000/);
+    expect(impact).toHaveTextContent('1 đơn đang chờ thanh toán');
+
+    fireEvent.change(screen.getByLabelText('Lý do hủy'), { target: { value: 'Nghệ sĩ ốm' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Gửi email báo hủy cho người mua' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy sự kiện' }));
+
+    await waitFor(() => expect(cancelEvent).toHaveBeenCalledWith('event-1', 'Nghệ sĩ ốm',
+      { notifyBuyers: false, expectedUpdatedAt: preview.version }));
+  });
+
+  it('reloads the preview instead of cancelling when the event changed meanwhile', async () => {
+    permissions.events.add('catalog.events.cancel');
+    let previews = 0;
+    apiFetch.mockImplementation((url: string) => {
+      if (!url.includes('/cancel-preview')) return Promise.resolve([]);
+      previews += 1;
+      return Promise.resolve({ eventId: 'event-1', status: 2, canCancel: true, version: `v${previews}`, paidOrders: previews,
+        ticketsIssued: 0, pendingPaymentOrders: 0, refundTotalMinor: 0, currency: 'VND', refundablePayments: 0 });
+    });
+    cancelEvent.mockRejectedValue(new ApiError(409, 'Event changed'));
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Thao tác khác cho Đêm nhạc' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Hủy sự kiện/ }));
+    await screen.findByText('Đơn đã thanh toán');
+    fireEvent.change(screen.getByLabelText('Lý do hủy'), { target: { value: 'Đổi lịch diễn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy sự kiện' }));
+
+    expect(await screen.findByText(/Sự kiện vừa thay đổi/)).toBeInTheDocument();
+    await waitFor(() => expect(previews).toBe(2));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('resets to page 1 when the tab changes', async () => {

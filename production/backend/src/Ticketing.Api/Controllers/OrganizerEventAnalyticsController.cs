@@ -79,21 +79,28 @@ public sealed class OrganizerEventAnalyticsController(
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerSalesTimeseriesDto>>> GetSalesTimeseries(
-        Guid eventId, string range = "30d", CancellationToken ct = default)
+        Guid eventId, string range = "30d", string? tz = null, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
+        // tz bỏ trống = múi giờ của sự kiện; "UTC" giữ hành vi cũ cho client chưa cập nhật.
+        var timeZoneId = string.IsNullOrWhiteSpace(tz) ? scope.Event.TimeZone : tz.Trim();
+        if (!global::Ticketing.Catalog.Domain.EventTimeZone.IsValid(timeZoneId))
+            throw new BadHttpRequestException("tz must be an IANA time zone.");
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
         var now = DateTime.UtcNow;
-        var today = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc);
+        var localToday = TimeZoneInfo.ConvertTimeFromUtc(now, zone).Date;
+        DateTime LocalMidnightUtc(int daysBack) => TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localToday.AddDays(-daysBack), DateTimeKind.Unspecified), zone);
         var normalizedRange = range.Trim().ToLowerInvariant();
         var from = normalizedRange switch
         {
-            "7d" => today.AddDays(-6),
-            "30d" => today.AddDays(-29),
+            "7d" => LocalMidnightUtc(6),
+            "30d" => LocalMidnightUtc(29),
             "all" => (DateTime?)null,
             _ => throw new BadHttpRequestException("range must be 7d, 30d, or all.")
         };
-        var window = new OrganizerWindowDto(from, DateTime.SpecifyKind(now, DateTimeKind.Utc));
-        var rows = await orders.GetSalesByDayAsync(scope.ShowIds, window.From, window.ToExclusive, ct);
+        var window = new OrganizerWindowDto(from, DateTime.SpecifyKind(now, DateTimeKind.Utc)) { TimeZone = timeZoneId };
+        var rows = await orders.GetSalesByLocalDayAsync(scope.ShowIds, window.From, window.ToExclusive, zone, ct);
 
         return Ok(ApiResponse<OrganizerSalesTimeseriesDto>.Ok(new OrganizerSalesTimeseriesDto(
             window,
@@ -191,6 +198,58 @@ public sealed class OrganizerEventAnalyticsController(
             [.. summary.ByOutcomeLast7Days.Select(x => new OrganizerCheckInOutcomeDto(x.Outcome, x.ScanCount))])));
     }
 
+    /// <summary>
+    /// Việc còn thiếu trước ngày diễn, tính ở server để FE không tự ghép luật nghiệp vụ từ nhiều API.
+    /// </summary>
+    [HttpGet("readiness")]
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.reports.read")]
+    public async Task<ActionResult<ApiResponse<OrganizerEventReadinessDto>>> GetReadiness(
+        Guid eventId, CancellationToken ct = default)
+    {
+        var scope = await ResolveAsync(eventId, ct);
+        var now = DateTime.UtcNow;
+        var items = BuildReadiness(scope.Event, now, null);
+        if (scope.Event.Mode == global::Ticketing.Catalog.Domain.Enums.EventMode.Offline)
+        {
+            var activeShowIds = scope.Event.Shows
+                .Where(show => show.Status != global::Ticketing.Catalog.Domain.Enums.ShowStatus.Cancelled)
+                .Select(show => show.Id).ToArray();
+            var summary = await checkIns.GetOperationsSummaryAsync(activeShowIds, now, ct);
+            items = BuildReadiness(scope.Event, now, (summary.ActiveGateCount, summary.AssignedStaffCount));
+        }
+        return Ok(ApiResponse<OrganizerEventReadinessDto>.Ok(new OrganizerEventReadinessDto(
+            scope.Event.Id, scope.Event.StartAt, items.Count(item => item.Done), items)));
+    }
+
+    /// <summary>Luật readiness thuần (không I/O) để test được riêng.</summary>
+    internal static IReadOnlyList<OrganizerReadinessItemDto> BuildReadiness(
+        EventDto e, DateTime now, (int ActiveGates, int AssignedStaff)? admission)
+    {
+        var shows = e.Shows.Where(show => show.Status != global::Ticketing.Catalog.Domain.Enums.ShowStatus.Cancelled).ToArray();
+        var items = new List<OrganizerReadinessItemDto>
+        {
+            new("published", e.Status == global::Ticketing.Catalog.Domain.Enums.EventStatus.Published),
+        };
+        // Có ít nhất một hạng vé còn bán được: chưa đóng/hết, còn sức chứa, hạn bán chưa qua.
+        var sellable = shows.SelectMany(show => show.TicketTypes).Count(type =>
+            type.Status is global::Ticketing.Catalog.Domain.Enums.TicketTypeStatus.Scheduled or global::Ticketing.Catalog.Domain.Enums.TicketTypeStatus.OnSale
+            && type.Capacity > 0 && type.SaleEndAt > now);
+        items.Add(new("ticketsOnSale", sellable > 0, sellable));
+        var mappedShows = shows.Where(show => show.TicketTypes.Any(type => type.SalesMode == global::Ticketing.Catalog.Domain.Enums.TicketSalesMode.Mapped)).ToArray();
+        if (mappedShows.Length > 0)
+        {
+            var assigned = mappedShows.Count(show => show.MapVersionId is not null);
+            items.Add(new("seatMap", assigned == mappedShows.Length, assigned, mappedShows.Length));
+        }
+        if (admission is var (gates, staff))
+        {
+            items.Add(new("gates", gates > 0, gates));
+            items.Add(new("staff", staff > 0, staff));
+        }
+        return items;
+    }
+
     private sealed record Scope(
         EventDto Event,
         Guid[] ShowIds,
@@ -208,7 +267,7 @@ public sealed class OrganizerEventAnalyticsController(
     }
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
-        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count);
+        e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
 
     private static string? MaskEmail(string? email)
     {
