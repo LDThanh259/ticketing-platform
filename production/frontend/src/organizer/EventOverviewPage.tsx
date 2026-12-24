@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   CalendarDays,
   CheckCircle2,
+  Circle,
   CircleHelp,
   Clock3,
   ExternalLink,
@@ -19,7 +20,9 @@ import { organizerApi } from '../shared/organizerApi';
 import type {
   OrganizerCheckInOperations,
   OrganizerEventOverview,
+  OrganizerEventReadiness,
   OrganizerInventoryReport,
+  OrganizerReadinessKey,
   OrganizerRecentOrders,
   OrganizerSalesRange,
   OrganizerSalesTimeseries,
@@ -107,6 +110,16 @@ const copy = {
     checkInSetupAttention: 'Sự kiện sắp diễn ra nhưng chưa đủ cổng và nhân viên check-in.',
     openTickets: 'Mở Vé & giá',
     openCheckIn: 'Mở Check-in',
+    readiness: 'Sẵn sàng cho ngày diễn',
+    readinessProgress: (done: number, total: number) => `${done}/${total} mục đã xong`,
+    readinessItems: {
+      published: 'Sự kiện đã công khai',
+      ticketsOnSale: 'Có hạng vé đang mở bán',
+      seatMap: 'Mọi suất cần sơ đồ đã gán sơ đồ ghế',
+      gates: 'Đã cấu hình cổng check-in',
+      staff: 'Đã phân công nhân viên check-in',
+    } satisfies Record<OrganizerReadinessKey, string>,
+    readinessFix: 'Xử lý',
     tickets: 'Vé đã phát hành',
     capacity: (value: number) => `Sức chứa ${value}`,
     capacityMissing: 'Chưa có dữ liệu sức chứa',
@@ -219,6 +232,16 @@ const copy = {
     checkInSetupAttention: 'The event is within seven days, but check-in gates or staff are missing.',
     openTickets: 'Open Tickets & pricing',
     openCheckIn: 'Open Check-in',
+    readiness: 'Ready for show day',
+    readinessProgress: (done: number, total: number) => `${done} of ${total} done`,
+    readinessItems: {
+      published: 'Event is published',
+      ticketsOnSale: 'A ticket type is on sale',
+      seatMap: 'Every seated show has a seat map',
+      gates: 'Check-in gates are configured',
+      staff: 'Check-in staff are assigned',
+    } satisfies Record<OrganizerReadinessKey, string>,
+    readinessFix: 'Fix',
     tickets: 'Tickets issued',
     capacity: (value: number) => `Capacity ${value}`,
     capacityMissing: 'Capacity not available',
@@ -364,6 +387,58 @@ function KpiCard({
   );
 }
 
+/** Nơi xử lý từng mục readiness; route do FE quyết định, server chỉ trả key. */
+function readinessRoute(key: OrganizerReadinessKey, eventId: string, eventRouteBase: string): string {
+  switch (key) {
+    case 'published': return `/edit/${encodeURIComponent(eventId)}`;
+    case 'ticketsOnSale': return `${eventRouteBase}/tickets`;
+    case 'seatMap': return `/my-events/${encodeURIComponent(eventId)}/map`;
+    case 'gates':
+    case 'staff': return `${eventRouteBase}/checkin`;
+  }
+}
+
+function ReadinessPanel({ readiness, labels, onFix }: {
+  readiness: OrganizerEventReadiness;
+  labels: { readiness: string; readinessProgress: (done: number, total: number) => string; readinessItems: Record<OrganizerReadinessKey, string>; readinessFix: string };
+  onFix: (key: OrganizerReadinessKey) => void;
+}) {
+  const total = readiness.items.length;
+  return (
+    <section aria-label={labels.readiness} className="rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-medium text-[var(--tbx-ink)]">{labels.readiness}</h3>
+        <p className="oc-mono text-xs text-[var(--tbx-muted)]">{labels.readinessProgress(readiness.doneCount, total)}</p>
+      </div>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]" aria-hidden="true">
+        <div className="h-full rounded-full bg-[var(--tbx-accent)]" style={{ width: `${total ? Math.round((readiness.doneCount / total) * 100) : 0}%` }} />
+      </div>
+      <ul className="mt-3 divide-y divide-[var(--tbx-border)] text-sm">
+        {readiness.items.map((item) => (
+          <li key={item.key} className="flex min-h-11 items-center justify-between gap-3 py-2">
+            <span className="flex min-w-0 items-center gap-2">
+              {item.done
+                ? <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--tbx-success)]" aria-hidden="true" />
+                : <Circle className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />}
+              <span className={item.done ? 'text-[var(--tbx-text-secondary)]' : 'text-[var(--tbx-ink)]'}>
+                {labels.readinessItems[item.key]}
+                {item.total != null && <span className="oc-mono ml-2 text-xs text-[var(--tbx-muted)]">{item.count ?? 0}/{item.total}</span>}
+              </span>
+              <span className="sr-only">{item.done ? '(xong)' : '(chưa xong)'}</span>
+            </span>
+            {!item.done && (
+              <button type="button" onClick={() => onFix(item.key)} aria-label={`${labels.readinessFix}: ${labels.readinessItems[item.key]}`}
+                className="min-h-9 shrink-0 rounded-lg border border-[var(--tbx-border)] px-3 text-xs font-medium text-[var(--tbx-ink)] hover:bg-[var(--tbx-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-accent)]">
+                {labels.readinessFix}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function EventOverviewPage() {
   const { eventId = '', orgId = '' } = useParams();
   const eventRouteBase = orgId
@@ -378,6 +453,7 @@ export default function EventOverviewPage() {
   const [salesReport, setSalesReport] = useState<OrganizerSalesTimeseries | null>(null);
   const [recentOrders, setRecentOrders] = useState<OrganizerRecentOrders | null>(null);
   const [checkInOps, setCheckInOps] = useState<OrganizerCheckInOperations | null>(null);
+  const [readiness, setReadiness] = useState<OrganizerEventReadiness | null>(null);
   const [venue, setVenue] = useState<VenueDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -400,13 +476,14 @@ export default function EventOverviewPage() {
     setError(null);
     setNotice(null);
     try {
-      const [overviewResult, eventResult, inventoryResult, salesResult, ordersResult, checkInResult] = await Promise.allSettled([
+      const [overviewResult, eventResult, inventoryResult, salesResult, ordersResult, checkInResult, readinessResult] = await Promise.allSettled([
         organizerApi.getEventOverview(eventId, { signal: controller.signal }),
         catalogApi.getMyEvent(eventId, controller.signal),
         organizerApi.getEventInventory(eventId, controller.signal),
         organizerApi.getEventSalesTimeseries(eventId, salesRange, controller.signal),
         organizerApi.getRecentEventOrders(eventId, controller.signal),
         organizerApi.getEventCheckInOperations(eventId, controller.signal),
+        organizerApi.getEventReadiness(eventId, controller.signal),
       ]);
       if (currentRequest !== requestId.current || controller.signal.aborted) return;
       if (overviewResult.status === 'rejected') throw overviewResult.reason;
@@ -415,6 +492,7 @@ export default function EventOverviewPage() {
       setSalesReport(salesResult.status === 'fulfilled' ? salesResult.value : null);
       setRecentOrders(ordersResult.status === 'fulfilled' ? ordersResult.value : null);
       setCheckInOps(checkInResult.status === 'fulfilled' ? checkInResult.value : null);
+      setReadiness(readinessResult.status === 'fulfilled' ? readinessResult.value : null);
 
       if (eventResult.status === 'fulfilled') {
         setCatalogEvent(eventResult.value);
@@ -452,6 +530,7 @@ export default function EventOverviewPage() {
     setSalesReport(null);
     setRecentOrders(null);
     setCheckInOps(null);
+    setReadiness(null);
     setVenue(null);
   }, [eventId]);
 
@@ -565,7 +644,8 @@ export default function EventOverviewPage() {
     startDate && startDate.getTime() > Date.now()
       ? Math.ceil((startDate.getTime() - Date.now()) / 86_400_000)
       : undefined;
-  const checkInSetupNeeded = checkInContext !== 'ended' &&
+  // Khi có readiness từ server, nháp và thiếu cổng/nhân viên đã nằm trong danh sách đó.
+  const checkInSetupNeeded = readiness === null && checkInContext !== 'ended' &&
     (checkInContext === 'live' || (countdownDays !== undefined && countdownDays <= 7)) && checkInOps !== null &&
     (checkInOps.configuredGateCount === 0 || checkInOps.assignedStaffCount === 0);
   const statusLabel = t.status[lifecycle];
@@ -739,14 +819,22 @@ export default function EventOverviewPage() {
               </button>
             </div>
 
-            {(lifecycle === 'draft' || lowStockTypes.length > 0 || checkInSetupNeeded) && (
+            {readiness && readiness.items.length > 0 && lifecycle !== 'cancelled' && lifecycle !== 'completed' && (
+              <ReadinessPanel
+                readiness={readiness}
+                labels={t}
+                onFix={(key) => navigate(readinessRoute(key, eventId, eventRouteBase))}
+              />
+            )}
+
+            {((lifecycle === 'draft' && readiness === null) || lowStockTypes.length > 0 || checkInSetupNeeded) && (
               <section
                 aria-label={t.needsAttention}
                 className="rounded-[14px] border border-amber-300/30 bg-amber-300/[0.06] p-4"
               >
                 <h3 className="text-sm font-medium text-amber-100">{t.needsAttention}</h3>
                 <ul className="mt-2 space-y-2 text-sm text-[var(--tbx-text-secondary)]">
-                  {lifecycle === 'draft' && (
+                  {lifecycle === 'draft' && readiness === null && (
                     <li className="flex flex-wrap items-center justify-between gap-3">
                       <span>{t.draftAttention}</span>
                       <button type="button" onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)} className="min-h-9 rounded-lg border border-amber-200/30 px-3 text-xs font-medium text-amber-50 hover:bg-amber-200/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200">{t.finishSetup}</button>

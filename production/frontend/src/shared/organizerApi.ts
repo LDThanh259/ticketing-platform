@@ -112,6 +112,16 @@ export interface OrganizerPortfolioEvent {
   capacity?: number;
 }
 
+export type OrganizerReadinessKey = 'published' | 'ticketsOnSale' | 'seatMap' | 'gates' | 'staff';
+
+/** GET /mine/{eventId}/readiness — chỉ gồm mục áp dụng cho sự kiện; suất đã hủy không tính. */
+export interface OrganizerEventReadiness {
+  eventId: string;
+  startAt: string;
+  doneCount: number;
+  items: { key: OrganizerReadinessKey; done: boolean; count?: number | null; total?: number | null }[];
+}
+
 /** GET /mine/{eventId}/cancel-preview — tác động của việc hủy, đúng tập mà luồng hoàn tiền xử lý. */
 export interface OrganizerCancelPreview {
   eventId: string;
@@ -484,6 +494,11 @@ export const organizerApi = {
       `${BASE}/${encodeURIComponent(eventId)}/orders/recent`,
       signal,
     );
+  },
+
+  /** Việc còn thiếu trước ngày diễn (công khai, vé đang bán, sơ đồ ghế, cổng, nhân viên). */
+  getEventReadiness(eventId: string, signal?: AbortSignal): Promise<OrganizerEventReadiness> {
+    return scoped<OrganizerEventReadiness>(`${BASE}/${encodeURIComponent(eventId)}/readiness`, signal);
   },
 
   /** Gate setup, recent check-in activity, and retained scan-error counts. */

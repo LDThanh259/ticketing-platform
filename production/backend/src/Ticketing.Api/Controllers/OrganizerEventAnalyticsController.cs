@@ -198,6 +198,58 @@ public sealed class OrganizerEventAnalyticsController(
             [.. summary.ByOutcomeLast7Days.Select(x => new OrganizerCheckInOutcomeDto(x.Outcome, x.ScanCount))])));
     }
 
+    /// <summary>
+    /// Việc còn thiếu trước ngày diễn, tính ở server để FE không tự ghép luật nghiệp vụ từ nhiều API.
+    /// </summary>
+    [HttpGet("readiness")]
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.reports.read")]
+    public async Task<ActionResult<ApiResponse<OrganizerEventReadinessDto>>> GetReadiness(
+        Guid eventId, CancellationToken ct = default)
+    {
+        var scope = await ResolveAsync(eventId, ct);
+        var now = DateTime.UtcNow;
+        var items = BuildReadiness(scope.Event, now, null);
+        if (scope.Event.Mode == global::Ticketing.Catalog.Domain.Enums.EventMode.Offline)
+        {
+            var activeShowIds = scope.Event.Shows
+                .Where(show => show.Status != global::Ticketing.Catalog.Domain.Enums.ShowStatus.Cancelled)
+                .Select(show => show.Id).ToArray();
+            var summary = await checkIns.GetOperationsSummaryAsync(activeShowIds, now, ct);
+            items = BuildReadiness(scope.Event, now, (summary.ActiveGateCount, summary.AssignedStaffCount));
+        }
+        return Ok(ApiResponse<OrganizerEventReadinessDto>.Ok(new OrganizerEventReadinessDto(
+            scope.Event.Id, scope.Event.StartAt, items.Count(item => item.Done), items)));
+    }
+
+    /// <summary>Luật readiness thuần (không I/O) để test được riêng.</summary>
+    internal static IReadOnlyList<OrganizerReadinessItemDto> BuildReadiness(
+        EventDto e, DateTime now, (int ActiveGates, int AssignedStaff)? admission)
+    {
+        var shows = e.Shows.Where(show => show.Status != global::Ticketing.Catalog.Domain.Enums.ShowStatus.Cancelled).ToArray();
+        var items = new List<OrganizerReadinessItemDto>
+        {
+            new("published", e.Status == global::Ticketing.Catalog.Domain.Enums.EventStatus.Published),
+        };
+        // Có ít nhất một hạng vé còn bán được: chưa đóng/hết, còn sức chứa, hạn bán chưa qua.
+        var sellable = shows.SelectMany(show => show.TicketTypes).Count(type =>
+            type.Status is global::Ticketing.Catalog.Domain.Enums.TicketTypeStatus.Scheduled or global::Ticketing.Catalog.Domain.Enums.TicketTypeStatus.OnSale
+            && type.Capacity > 0 && type.SaleEndAt > now);
+        items.Add(new("ticketsOnSale", sellable > 0, sellable));
+        var mappedShows = shows.Where(show => show.TicketTypes.Any(type => type.SalesMode == global::Ticketing.Catalog.Domain.Enums.TicketSalesMode.Mapped)).ToArray();
+        if (mappedShows.Length > 0)
+        {
+            var assigned = mappedShows.Count(show => show.MapVersionId is not null);
+            items.Add(new("seatMap", assigned == mappedShows.Length, assigned, mappedShows.Length));
+        }
+        if (admission is var (gates, staff))
+        {
+            items.Add(new("gates", gates > 0, gates));
+            items.Add(new("staff", staff > 0, staff));
+        }
+        return items;
+    }
+
     private sealed record Scope(
         EventDto Event,
         Guid[] ShowIds,
