@@ -331,40 +331,34 @@ export function WorkspacePagination({
   totalPages,
   totalCount,
   unit,
+  pageSize,
   onChange,
 }: {
   page: number;
   totalPages: number;
   totalCount: number;
   unit: string;
+  /** Có pageSize thì hiện khoảng đang xem ("1–5 / 37 sự kiện") thay vì chỉ tổng. */
+  pageSize?: number;
   onChange: (page: number) => void;
 }) {
+  const from = pageSize ? Math.min(totalCount, (page - 1) * pageSize + 1) : 0;
+  const to = pageSize ? Math.min(totalCount, page * pageSize) : 0;
+  const stepClass = 'h-8 rounded-lg border border-[var(--tbx-border)] px-3 text-xs text-[var(--tbx-text-secondary)] transition-colors hover:bg-[var(--tbx-surface-elevated)] hover:text-[var(--tbx-ink)] disabled:pointer-events-none disabled:opacity-40';
   return (
     <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-      <p className="text-xs text-[#9ca3af]" aria-live="polite">
-        {totalCount.toLocaleString('vi-VN')} {unit}
+      <p className="text-xs text-[var(--tbx-muted)]" aria-live="polite">
+        {pageSize
+          ? <>Hiển thị <span className="oc-mono">{from}–{to}</span> / <span className="oc-mono">{totalCount.toLocaleString('vi-VN')}</span> {unit}</>
+          : <>{totalCount.toLocaleString('vi-VN')} {unit}</>}
       </p>
       {totalPages > 1 && (
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Trang trước"
-            disabled={page <= 1}
-            onClick={() => onChange(page - 1)}
-            className="h-9 rounded-lg border border-[#1f2937] px-3 text-xs font-bold text-[#9ca3af] transition hover:bg-[#1c212b] hover:text-white disabled:pointer-events-none disabled:opacity-40"
-          >
+          <button type="button" aria-label="Trang trước" disabled={page <= 1} onClick={() => onChange(page - 1)} className={stepClass}>
             Trước
           </button>
-          <span className="text-xs text-[#9ca3af]">
-            Trang {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            aria-label="Trang sau"
-            disabled={page >= totalPages}
-            onClick={() => onChange(page + 1)}
-            className="h-9 rounded-lg border border-[#1f2937] px-3 text-xs font-bold text-[#9ca3af] transition hover:bg-[#1c212b] hover:text-white disabled:pointer-events-none disabled:opacity-40"
-          >
+          <span className="oc-mono text-xs text-[var(--tbx-muted)]">{page} / {totalPages}</span>
+          <button type="button" aria-label="Trang sau" disabled={page >= totalPages} onClick={() => onChange(page + 1)} className={stepClass}>
             Sau
           </button>
         </div>
