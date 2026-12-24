@@ -18,9 +18,11 @@ SPEC.loader.exec_module(scope)
 
 
 class ClassificationTests(unittest.TestCase):
-    def assert_scope(self, paths, backend, frontend):
+    def assert_scope(self, paths, backend, frontend, ticketbox=None):
+        if ticketbox is None:
+            ticketbox = backend and frontend
         self.assertEqual({"backend": backend, "frontend": frontend,
-                          "integration": backend}, scope.classify(paths))
+                          "integration": backend, "ticketbox": ticketbox}, scope.classify(paths))
 
     def test_frontend_only_with_handoff_and_design_does_not_run_backend(self):
         self.assert_scope([
@@ -43,7 +45,19 @@ class ClassificationTests(unittest.TestCase):
     def test_contracts_run_both_including_contract_documentation(self):
         for path in ("docs/api/openapi.yaml", "docs/api/README.md"):
             with self.subTest(path=path):
-                self.assert_scope([path], True, True)
+                self.assert_scope([path], True, True, False)
+
+    def test_ticketbox_tooling_runs_only_its_python_suite(self):
+        for path in ("scripts/ticketbox_pipeline/p4_runner.py", "scripts/ticketbox_state.py",
+                     "scripts/crawl_ticketbox.py", "scripts/gen_ticketbox_sql.py",
+                     "scripts/tests/test_ticketbox_p4.py", "scripts/tests/test_crawl_ticketbox.py",
+                     "data/ticketbox/import-workspaces/a/bundle.json"):
+            with self.subTest(path=path):
+                self.assert_scope([path], False, False, True)
+        self.assert_scope(["scripts/ticketbox_pipeline/cli.py", "production/frontend/src/App.tsx"],
+                          False, True, True)
+        # Other scripts can still affect builds, images or deployment.
+        self.assert_scope(["scripts/runtime-images.py"], True, True, True)
 
     def test_shared_build_deploy_and_unknown_paths_run_every_suite(self):
         for path in (".github/workflows/ci.yml", ".github/actions/setup-dotnet/action.yml",
@@ -150,6 +164,7 @@ class GitHistoryTests(unittest.TestCase):
                 self.assertTrue(result["backend"])
                 self.assertTrue(result["frontend"])
                 self.assertTrue(result["integration"])
+                self.assertTrue(result["ticketbox"])
                 self.assertIsNone(result["changed_files"])
 
     def test_invalid_revision_never_becomes_a_git_option(self):
@@ -165,7 +180,8 @@ class GitHistoryTests(unittest.TestCase):
                        "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
         subprocess.run([sys.executable, str(HELPER), "--root", str(self.root)], env=environment,
                        check=True, capture_output=True)
-        self.assertEqual("backend=false\nfrontend=true\nintegration=false\n", output.read_text(encoding="utf-8"))
+        self.assertEqual("backend=false\nfrontend=true\nintegration=false\nticketbox=false\n",
+                         output.read_text(encoding="utf-8"))
         self.assertIn("| backend | false |", summary.read_text(encoding="utf-8"))
 
 

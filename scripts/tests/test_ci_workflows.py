@@ -51,14 +51,14 @@ class WorkflowGateTests(unittest.TestCase):
         self.ci = jobs("ci.yml")
         self.pr = self.ci  # PR delegates to this same reusable workflow.
 
-    def results(self, *, backend=False, frontend=True, pr=False):
+    def results(self, *, backend=False, frontend=True, pr=False, ticketbox=False):
         workflow = self.pr if pr else self.ci
         result = {}
         for name, job in workflow.items():
             if name == "changes":
                 result[name] = {"result": "success", "outputs": {
                     "backend": str(backend).lower(), "frontend": str(frontend).lower(),
-                    "integration": str(backend).lower(),
+                    "integration": str(backend).lower(), "ticketbox": str(ticketbox).lower(),
                     "nuget_audit": "false", "npm_audit": "false", "sbom_syft": "false",
                     "trivy_filesystem": "false", "trivy_images": "false"}}
             elif name == "verify-integration":
@@ -69,6 +69,8 @@ class WorkflowGateTests(unittest.TestCase):
                 result[name] = {"result": "success" if backend else "skipped"}
             elif re.search(r"^    if: needs.changes.outputs.frontend == 'true'", job, re.MULTILINE):
                 result[name] = {"result": "success" if frontend else "skipped"}
+            elif re.search(r"^    if: needs.changes.outputs.ticketbox == 'true'", job, re.MULTILINE):
+                result[name] = {"result": "success" if ticketbox else "skipped"}
             else:
                 result[name] = {"result": "success"}
         return result
@@ -76,7 +78,7 @@ class WorkflowGateTests(unittest.TestCase):
     def test_frontend_only_all_backend_jobs_skip_in_both_workflows(self):
         for workflow in (self.ci, self.pr):
             needs = self.results()
-            for name in ("build-backend", "backend-full-postgres", "migrate-foundation"):
+            for name in ("backend-full-postgres", "migrate-foundation"):
                 with self.subTest(job=name):
                     self.assertFalse(evaluate(condition(workflow[name]), needs))
             frontend = "build-frontend" if "build-frontend" in workflow else "frontend-checks"
@@ -101,7 +103,7 @@ class WorkflowGateTests(unittest.TestCase):
         self.assertIn("scripts/smoke-frontend.py", standalone)
 
     def test_integration_never_runs_after_selected_job_failure_cancellation_or_skip(self):
-        names = ["build-backend", "backend-full-postgres", "migrate-foundation",
+        names = ["backend-full-postgres", "migrate-foundation",
                  "build-frontend", "security-scans", "changes"]
         for name in names:
             for status in ("failure", "cancelled", "skipped"):
@@ -161,7 +163,7 @@ class WorkflowGateTests(unittest.TestCase):
             ("Run Trivy filesystem scan", "trivy_filesystem"),
         ):
             self.assertIn(f"- name: {step}\n        if: needs.changes.outputs.{flag} == 'true'", ci)
-        for output in ("backend", "frontend", "integration", "nuget_audit", "npm_audit",
+        for output in ("backend", "frontend", "integration", "ticketbox", "nuget_audit", "npm_audit",
                        "sbom_syft", "trivy_filesystem", "trivy_images"):
             self.assertIn(f"{output}: ${{{{ steps.scope.outputs.{output} }}}}", ci)
         action = (ROOT / ".github/actions/ci-changes/action.yml").read_text(encoding="utf-8")
@@ -229,17 +231,15 @@ class WorkflowGateTests(unittest.TestCase):
         for removed in ("catalog-postgres", "outbox-postgres", "api-postgres",
                         "cache-scope", "windows-latest"):
             self.assertNotIn(removed, ci)
-        self.assertIn("runs-on: ubuntu-latest", self.ci["build-backend"])
-        # Every test suite step must run the whole set exactly once: no
-        # -Project/-Filter subsets elsewhere in the workflow.
-        for job in ("build-backend", "backend-full-postgres", "migrate-foundation"):
+        # The DB-independent subset job re-built the solution and re-ran suites
+        # already covered by backend-full-postgres; it must not come back.
+        self.assertNotIn("build-backend", self.ci)
+        self.assertNotIn("-Project @(", ci)
+        self.assertIn("runs-on: ubuntu-latest", self.ci["backend-full-postgres"])
+        for job in ("backend-full-postgres", "migrate-foundation"):
             self.assertNotIn("-Filter", self.ci[job])
         self.assertIn("scripts/test.ps1 -NoBuild\n", self.ci["backend-full-postgres"])
-        self.assertIn("./scripts/test.ps1 -NoBuild -Project @(", self.ci["build-backend"])
-        # The @(...) array literal is PowerShell syntax: dropping shell: pwsh
-        # makes bash fail with "syntax error near unexpected token `('".
-        self.assertIn("Run DB-independent backend suites\n        shell: pwsh\n",
-                      self.ci["build-backend"])
+        self.assertIn("check-dotnet-audit.ps1", self.ci["backend-full-postgres"])
         action = (ROOT / ".github/actions/setup-dotnet/action.yml").read_text(encoding="utf-8")
         self.assertNotIn("cache-scope", action)
 
@@ -255,7 +255,7 @@ class WorkflowGateTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
 
     def test_pr_aggregate_fails_when_a_selected_job_does_not_succeed(self):
-        selected = ["changes", "build-backend", "backend-full-postgres", "migrate-foundation",
+        selected = ["changes", "backend-full-postgres", "migrate-foundation",
                     "build-frontend", "verify-frontend"]
         for name in selected:
             for status in ("failure", "cancelled", "skipped"):
@@ -263,6 +263,30 @@ class WorkflowGateTests(unittest.TestCase):
                     needs = self.results(backend=name != "verify-frontend", pr=True)
                     needs[name]["result"] = status
                     self.assertNotEqual(0, self.run_pr_gate(needs).returncode)
+
+
+    def test_ticketbox_tooling_runs_alone_and_is_required_by_the_gate(self):
+        job = self.ci["ticketbox-scripts"]
+        self.assertEqual("needs.changes.outputs.ticketbox == 'true'", condition(job))
+        self.assertIn("scripts/ticketbox_pipeline/requirements.txt", job)
+        self.assertIn("test_*ticketbox*.py", job)
+        for name in ("verify-integration", "publish-images", "backend-full-postgres", "build-frontend"):
+            self.assertFalse(evaluate(condition(self.ci[name]), self.results(frontend=False, ticketbox=True)))
+        self.assertEqual(0, self.run_pr_gate(self.results(frontend=False, ticketbox=True, pr=True)).returncode)
+        for status in ("failure", "cancelled", "skipped"):
+            with self.subTest(status=status):
+                needs = self.results(frontend=False, ticketbox=True, pr=True)
+                needs["ticketbox-scripts"]["result"] = status
+                self.assertNotEqual(0, self.run_pr_gate(needs).returncode)
+
+    def test_runtime_image_archives_expire_quickly(self):
+        for name in ("verify-integration", "verify-frontend"):
+            self.assertIn("retention-days: 3", self.ci[name])
+
+    def test_draft_pull_requests_do_not_start_ci(self):
+        caller = jobs("pr.yml")["checks"]
+        self.assertIn("if: github.event.pull_request.draft == false", caller)
+        self.assertIn("ready_for_review", (ROOT / ".github/workflows/pr.yml").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

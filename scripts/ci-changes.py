@@ -19,14 +19,23 @@ import subprocess
 REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
+# Offline Ticketbox import tooling and its data never enter a runtime image or
+# deployment; only its own Python suite has to run.
+TICKETBOX = ("scripts/ticketbox_", "scripts/crawl_ticketbox", "scripts/gen_ticketbox_",
+             "scripts/tests/test_ticketbox_", "scripts/tests/test_crawl_ticketbox",
+             "scripts/tests/test_gen_ticketbox_", "data/ticketbox/")
+
+
 def classify(paths):
-    backend = frontend = False
+    backend = frontend = ticketbox = False
     for path in paths:
         # API contracts must be checked before the documentation exclusion.
         if path.startswith("docs/api/"):
             backend = frontend = True
         elif path.startswith(("docs/", "design/")) or path.lower().endswith(".md"):
             continue
+        elif path.startswith(TICKETBOX):
+            ticketbox = True
         elif path.startswith("production/frontend/"):
             frontend = True
         elif path.startswith(("production/backend/", "production/tests/")) or path == "production/Ticketing.sln":
@@ -34,8 +43,8 @@ def classify(paths):
         else:
             # Workflow/build tooling, Compose and new/unclassified inputs affect
             # the whole pipeline until their scope has been explicitly reviewed.
-            backend = frontend = True
-    return {"backend": backend, "frontend": frontend, "integration": backend}
+            backend = frontend = ticketbox = True
+    return {"backend": backend, "frontend": frontend, "integration": backend, "ticketbox": ticketbox}
 
 
 def git(root, *args):
@@ -66,7 +75,7 @@ def plan(root, event_name, event):
     try:
         paths = changed_paths(root, event_name, event)
     except (KeyError, TypeError, ValueError, UnicodeError, OSError, subprocess.CalledProcessError) as error:
-        return {"backend": True, "frontend": True, "integration": True,
+        return {"backend": True, "frontend": True, "integration": True, "ticketbox": True,
                 "reason": "Full checks: " + type(error).__name__, "changed_files": None}
     return {**classify(paths), "reason": "Complete Git diff", "changed_files": len(paths)}
 
@@ -78,14 +87,14 @@ def main():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     result = plan(args.root, os.environ["GITHUB_EVENT_NAME"], event)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        for name in ("backend", "frontend", "integration"):
+        for name in ("backend", "frontend", "integration", "ticketbox"):
             output.write(f"{name}={str(result[name]).lower()}\n")
     print(json.dumps(result, indent=2))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with Path(summary).open("a", encoding="utf-8") as output:
             output.write("### CI scope\n\n| Suite | Selected |\n| --- | --- |\n")
-            for name in ("backend", "frontend", "integration"):
+            for name in ("backend", "frontend", "integration", "ticketbox"):
                 output.write(f"| {name} | {str(result[name]).lower()} |\n")
             output.write(f"\n{result['reason']}; changed files: {result['changed_files']}\n")
 
