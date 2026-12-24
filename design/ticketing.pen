@@ -288507,7 +288507,7 @@
       "name": "25 · Ban tổ chức · Điều hướng 2 tầng V3",
       "clip": true,
       "width": 6600,
-      "height": 5200,
+      "height": 6800,
       "fill": "$tbx-bg",
       "layout": "none",
       "children": [
@@ -307580,6 +307580,2734 @@
               "fontFamily": "$font-ui",
               "fontSize": 14,
               "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "a1tNGg",
+          "x": 64,
+          "y": 5324,
+          "name": "Nhãn · OC V3 / Sự kiện / Check-in thủ công",
+          "fill": "$tbx-muted",
+          "content": "OC V3 / Sự kiện / Check-in thủ công",
+          "fontFamily": "$font-ui",
+          "fontSize": 16,
+          "fontWeight": "600"
+        },
+        {
+          "type": "frame",
+          "id": "M7d9SH",
+          "x": 64,
+          "y": 5360,
+          "name": "OC V3 / Sự kiện / Check-in thủ công",
+          "clip": true,
+          "width": 1440,
+          "height": 1000,
+          "fill": "$tbx-bg",
+          "children": [
+            {
+              "id": "BBJnR",
+              "type": "ref",
+              "ref": "lWTN9",
+              "name": "Sidebar",
+              "height": 1000,
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "azdVI": {
+                  "content": "Countdown Party | SPIN INTO 2027"
+                },
+                "miCGT": {
+                  "content": "31/12/2026 · 22:00 GMT+7"
+                },
+                "iZWC6": {
+                  "id": "oQHDp",
+                  "type": "ref",
+                  "ref": "iaFKz",
+                  "name": "Nav · Tổng quan sự kiện",
+                  "width": "fill_container",
+                  "descendants": {
+                    "jbeNa": {
+                      "icon": "layout-dashboard"
+                    },
+                    "gC13X": {
+                      "content": "Tổng quan sự kiện"
+                    },
+                    "hdQM6": {
+                      "content": "",
+                      "fontFamily": "$font-ui"
+                    }
+                  }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "iGZ4l": {
+                  "id": "pXVLu",
+                  "type": "ref",
+                  "ref": "h7kXO",
+                  "name": "Nav · Check-in & cổng",
+                  "width": "fill_container",
+                  "descendants": {
+                    "vRDaV": {
+                      "icon": "clipboard-check"
+                    },
+                    "KzvQU": {
+                      "content": "Check-in thủ công"
+                    },
+                    "DIejT": {
+                      "content": "",
+                      "fontFamily": "$font-ui"
+                    }
+                  }
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "yDeAh",
+              "name": "Main",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "tuMAH",
+                  "type": "ref",
+                  "ref": "Y4WgyC",
+                  "name": "Top bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Nl6OP": {
+                      "content": "Sự kiện"
+                    },
+                    "Bjhoq": {
+                      "content": "Countdown Party | SPIN INTO 2027"
+                    },
+                    "Qvzgo": {
+                      "id": "Ar2Dz",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "width": 16,
+                          "height": 16,
+                          "icon": "plus"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "S3kJIi",
+                  "name": "Event header",
+                  "width": "fill_container",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": {
+                    "bottom": 1
+                  },
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": [
+                    24,
+                    32,
+                    4,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "oiPhy",
+                      "name": "Header row",
+                      "width": "fill_container",
+                      "gap": 16,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "BIWw7",
+                          "name": "Title block",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "kl7Va",
+                              "name": "Title line",
+                              "gap": 10,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "qeSYd",
+                                  "name": "Title",
+                                  "fill": "$tbx-ink",
+                                  "content": "Check-in thủ công",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 22,
+                                  "fontWeight": "700"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "M83T5n",
+                              "name": "Mô tả mục",
+                              "fill": "$tbx-text-secondary",
+                              "content": "Tìm người mua theo mã vé, mã đơn, email, tên, số điện thoại hoặc ghế để check-in mà không cần quét QR.",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "w4nC3",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    24,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Ef896",
+                      "name": "Show and search",
+                      "width": "fill_container",
+                      "gap": 12,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "uzRfT",
+                          "type": "ref",
+                          "ref": "jvey9",
+                          "name": "Show select",
+                          "descendants": {
+                            "drG0Y": {
+                              "content": "Suất:"
+                            },
+                            "uAEkx": {
+                              "content": "T5, 31/12/2026 · 22:00 (GMT+7)"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "A3Vvtd",
+                          "name": "Search input",
+                          "width": "fill_container",
+                          "height": 40,
+                          "fill": "$tbx-bg",
+                          "cornerRadius": "$radius-control",
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "NQn5O",
+                              "name": "Search icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "search",
+                              "library": "lucide",
+                              "fill": "$tbx-muted"
+                            },
+                            {
+                              "type": "text",
+                              "id": "FugIz",
+                              "name": "Value",
+                              "fill": "$tbx-ink",
+                              "content": "lan",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "A78sV",
+                          "type": "ref",
+                          "ref": "AR03J",
+                          "name": "Search button",
+                          "height": 40,
+                          "descendants": {
+                            "WJM4C": {
+                              "content": "Tìm vé",
+                              "fontSize": 13
+                            },
+                            "Z4Ands": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "LPmW3",
+                      "name": "Search hint",
+                      "fill": "$tbx-muted",
+                      "content": "Gõ ít nhất 2 ký tự. Email và số điện thoại cần gõ đầy đủ; mã vé, mã đơn chỉ cần 6 ký tự đầu.",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "qw9wM",
+                      "name": "Result notice",
+                      "width": "fill_container",
+                      "fill": "$tbx-accent-subtle",
+                      "cornerRadius": "$radius-control",
+                      "gap": 10,
+                      "padding": [
+                        12,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "V8dqm0",
+                          "name": "Ok icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "circle-check",
+                          "library": "lucide",
+                          "fill": "$tbx-accent"
+                        },
+                        {
+                          "type": "text",
+                          "id": "yLYSD",
+                          "name": "Notice text",
+                          "fill": "$tbx-ink",
+                          "content": "Đã check-in vé #77C0E4AB · Nguyễn Thị Lan · ghế A-13 lúc 21:40. Vé này không quét QR lại được.",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "w21f8",
+                      "name": "Results card",
+                      "clip": true,
+                      "width": "fill_container",
+                      "fill": "$tbx-surface",
+                      "cornerRadius": "$radius-panel",
+                      "stroke": "$tbx-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "uc9G6",
+                          "name": "Results head",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            16,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ONSUl",
+                              "name": "Results title",
+                              "fill": "$tbx-ink",
+                              "content": "3 vé khớp “lan”",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "VDEYg",
+                          "name": "Header",
+                          "width": "fill_container",
+                          "height": 36,
+                          "fill": "$tbx-surface-elevated",
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "n5tHuT",
+                              "name": "H · Mã vé",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "wSagU",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Mã vé",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Yd5Bo",
+                              "name": "H · Người mua",
+                              "width": "fill_container",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "hZ7of",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Người mua",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "mqZoF",
+                              "name": "H · Ghế · hạng vé",
+                              "width": 170,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "p0ggae",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Ghế · hạng vé",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vibXa",
+                              "name": "H · Trạng thái",
+                              "width": 210,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "QQ7v5",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Trạng thái",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "WxExB",
+                              "name": "H · Thao tác",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "H3x6E",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "JSFU0",
+                          "name": "Row 77C0E4AA",
+                          "width": "fill_container",
+                          "height": 64,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "biqIS",
+                              "name": "C code",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "P6o2d7",
+                                  "name": "Code",
+                                  "fill": "$tbx-ink",
+                                  "content": "#77C0E4AA",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "CgMC6",
+                              "name": "C buyer",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "O6DHy",
+                                  "name": "Name",
+                                  "fill": "$tbx-ink",
+                                  "content": "Nguyễn Thị Lan",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "V5Bxy4",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "l***@gmail.com · *** *** 567",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "iNy8A",
+                              "name": "C seat",
+                              "width": 170,
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "flRbL",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "A-12",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "VRhDF",
+                                  "name": "Type",
+                                  "fill": "$tbx-muted",
+                                  "content": "Thường",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "U8sG6g",
+                              "name": "C state",
+                              "width": 210,
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "hIJ1i",
+                                  "type": "ref",
+                                  "ref": "V8Ex1r",
+                                  "name": "State",
+                                  "variant": {
+                                    "tone": "neutral"
+                                  },
+                                  "descendants": {
+                                    "x8Uawr": {
+                                      "content": "Chưa check-in"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "fbbOv",
+                              "name": "C action",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "id": "qBPmA",
+                                  "type": "ref",
+                                  "ref": "AR03J",
+                                  "name": "Check-in",
+                                  "height": 34,
+                                  "descendants": {
+                                    "WJM4C": {
+                                      "content": "Check-in",
+                                      "fontSize": 13
+                                    },
+                                    "Z4Ands": {
+                                      "icon": "check",
+                                      "width": 14,
+                                      "height": 14
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ML1yt",
+                          "name": "Row 77C0E4AB",
+                          "width": "fill_container",
+                          "height": 64,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "NHi7W",
+                              "name": "C code",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "mHGye",
+                                  "name": "Code",
+                                  "fill": "$tbx-ink",
+                                  "content": "#77C0E4AB",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "DnPcL",
+                              "name": "C buyer",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "qUThM",
+                                  "name": "Name",
+                                  "fill": "$tbx-ink",
+                                  "content": "Nguyễn Thị Lan",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "w57um",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "l***@gmail.com · *** *** 567",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "c9mnP",
+                              "name": "C seat",
+                              "width": 170,
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "TAjKL",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "A-13",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "uH0Vb",
+                                  "name": "Type",
+                                  "fill": "$tbx-muted",
+                                  "content": "Thường",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Z6zBmO",
+                              "name": "C state",
+                              "width": 210,
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "f9Jt4",
+                                  "type": "ref",
+                                  "ref": "V8Ex1r",
+                                  "name": "State",
+                                  "variant": {
+                                    "tone": "success"
+                                  },
+                                  "descendants": {
+                                    "fhJwS": {
+                                      "content": "Đã check-in"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "I6dlXM",
+                                  "name": "State sub",
+                                  "fill": "$tbx-muted",
+                                  "content": "21:40 · thủ công",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "uaEpJ",
+                              "name": "C action",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "MTHvt",
+                                  "name": "No action",
+                                  "fill": "$tbx-muted",
+                                  "content": "—",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Egj3g",
+                          "name": "Row 3F9D21C0",
+                          "width": "fill_container",
+                          "height": 64,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Hj0YX",
+                              "name": "C code",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "q0OmEp",
+                                  "name": "Code",
+                                  "fill": "$tbx-ink",
+                                  "content": "#3F9D21C0",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "jSTSK",
+                              "name": "C buyer",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Q79Dy",
+                                  "name": "Name",
+                                  "fill": "$tbx-ink",
+                                  "content": "Phạm Lan Anh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "OvuBj",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "p***@yahoo.com · *** *** 204",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "nRIva",
+                              "name": "C seat",
+                              "width": 170,
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ZTp4g",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "VIP-07",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "dDBq3",
+                                  "name": "Type",
+                                  "fill": "$tbx-muted",
+                                  "content": "VIP",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "BpIUi",
+                              "name": "C state",
+                              "width": 210,
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "HfslH",
+                                  "type": "ref",
+                                  "ref": "V8Ex1r",
+                                  "name": "State",
+                                  "variant": {
+                                    "tone": "danger"
+                                  },
+                                  "descendants": {
+                                    "iykuT": {
+                                      "content": "Đã thu hồi"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "P4vU6",
+                                  "name": "State sub",
+                                  "fill": "$tbx-muted",
+                                  "content": "Hoàn tiền",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "JUdVZ",
+                              "name": "C action",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "U6IY41",
+                                  "name": "No action",
+                                  "fill": "$tbx-muted",
+                                  "content": "—",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "T6Yd6f",
+          "x": 1600,
+          "y": 5324,
+          "name": "Nhãn · OC V3 / Sự kiện / Check-in thủ công · Xác nhận",
+          "fill": "$tbx-muted",
+          "content": "OC V3 / Sự kiện / Check-in thủ công · Xác nhận và lỗi",
+          "fontFamily": "$font-ui",
+          "fontSize": 16,
+          "fontWeight": "600"
+        },
+        {
+          "type": "frame",
+          "id": "YRDoq",
+          "x": 1600,
+          "y": 5360,
+          "name": "OC V3 / Sự kiện / Check-in thủ công · Xác nhận",
+          "clip": true,
+          "width": 1440,
+          "height": 1000,
+          "fill": "$tbx-bg",
+          "children": [
+            {
+              "id": "a7b30R",
+              "type": "ref",
+              "ref": "lWTN9",
+              "name": "Sidebar",
+              "height": 1000,
+              "x": 0,
+              "y": 0,
+              "descendants": {
+                "azdVI": {
+                  "content": "Countdown Party | SPIN INTO 2027"
+                },
+                "miCGT": {
+                  "content": "31/12/2026 · 22:00 GMT+7"
+                },
+                "iZWC6": {
+                  "id": "XReiS",
+                  "type": "ref",
+                  "ref": "iaFKz",
+                  "name": "Nav · Tổng quan sự kiện",
+                  "width": "fill_container",
+                  "descendants": {
+                    "jbeNa": {
+                      "icon": "layout-dashboard"
+                    },
+                    "gC13X": {
+                      "content": "Tổng quan sự kiện"
+                    },
+                    "hdQM6": {
+                      "content": "",
+                      "fontFamily": "$font-ui"
+                    }
+                  }
+                },
+                "vhi2w/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "a09HT/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "aFUTm/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "JKojj/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "iGZ4l": {
+                  "id": "OvxfD",
+                  "type": "ref",
+                  "ref": "h7kXO",
+                  "name": "Nav · Check-in & cổng",
+                  "width": "fill_container",
+                  "descendants": {
+                    "vRDaV": {
+                      "icon": "clipboard-check"
+                    },
+                    "KzvQU": {
+                      "content": "Check-in thủ công"
+                    },
+                    "DIejT": {
+                      "content": "",
+                      "fontFamily": "$font-ui"
+                    }
+                  }
+                },
+                "y6Tyn/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "TKNSx/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "oT5s8/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "eDXNt/hdQM6": {
+                  "fontFamily": "$font-ui"
+                },
+                "hI6mM/hdQM6": {
+                  "fontFamily": "$font-ui"
+                }
+              }
+            },
+            {
+              "type": "frame",
+              "id": "eCC6h",
+              "name": "Main",
+              "width": "fill_container",
+              "height": "fill_container",
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "s5wDz",
+                  "type": "ref",
+                  "ref": "Y4WgyC",
+                  "name": "Top bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Nl6OP": {
+                      "content": "Sự kiện"
+                    },
+                    "Bjhoq": {
+                      "content": "Countdown Party | SPIN INTO 2027"
+                    },
+                    "Qvzgo": {
+                      "id": "WZH40",
+                      "type": "ref",
+                      "ref": "as8v7",
+                      "name": "Primary CTA",
+                      "descendants": {
+                        "ghZzr": {
+                          "content": "Tạo sự kiện",
+                          "fontSize": 13
+                        },
+                        "fShng": {
+                          "width": 16,
+                          "height": 16,
+                          "icon": "plus"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "ojf6r",
+                  "name": "Event header",
+                  "width": "fill_container",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": {
+                    "bottom": 1
+                  },
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": [
+                    24,
+                    32,
+                    4,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "cfI7Z",
+                      "name": "Header row",
+                      "width": "fill_container",
+                      "gap": 16,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Z6AoTC",
+                          "name": "Title block",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "xN0Gs",
+                              "name": "Title line",
+                              "gap": 10,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "hkSVH",
+                                  "name": "Title",
+                                  "fill": "$tbx-ink",
+                                  "content": "Check-in thủ công",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 22,
+                                  "fontWeight": "700"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "uv4gi",
+                              "name": "Mô tả mục",
+                              "fill": "$tbx-text-secondary",
+                              "content": "Tìm người mua theo mã vé, mã đơn, email, tên, số điện thoại hoặc ghế để check-in mà không cần quét QR.",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "kfcji",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": [
+                    24,
+                    32
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "iobuv",
+                      "name": "Show and search",
+                      "width": "fill_container",
+                      "gap": 12,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "id": "sbqzZ",
+                          "type": "ref",
+                          "ref": "jvey9",
+                          "name": "Show select",
+                          "descendants": {
+                            "drG0Y": {
+                              "content": "Suất:"
+                            },
+                            "uAEkx": {
+                              "content": "T5, 31/12/2026 · 22:00 (GMT+7)"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "GjkuS",
+                          "name": "Search input",
+                          "width": "fill_container",
+                          "height": 40,
+                          "fill": "$tbx-bg",
+                          "cornerRadius": "$radius-control",
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            12
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "T5Ocn",
+                              "name": "Search icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "search",
+                              "library": "lucide",
+                              "fill": "$tbx-muted"
+                            },
+                            {
+                              "type": "text",
+                              "id": "t7WGx",
+                              "name": "Value",
+                              "fill": "$tbx-ink",
+                              "content": "lan",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tWD6I",
+                          "type": "ref",
+                          "ref": "AR03J",
+                          "name": "Search button",
+                          "height": 40,
+                          "descendants": {
+                            "WJM4C": {
+                              "content": "Tìm vé",
+                              "fontSize": 13
+                            },
+                            "Z4Ands": {
+                              "enabled": false
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "d6da1",
+                      "name": "Search hint",
+                      "fill": "$tbx-muted",
+                      "content": "Gõ ít nhất 2 ký tự. Email và số điện thoại cần gõ đầy đủ; mã vé, mã đơn chỉ cần 6 ký tự đầu.",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pVgyo",
+                      "name": "Result notice",
+                      "width": "fill_container",
+                      "fill": "$tbx-danger-subtle",
+                      "cornerRadius": "$radius-control",
+                      "gap": 10,
+                      "padding": [
+                        12,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "kV3nR",
+                          "name": "Ok icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "circle-alert",
+                          "library": "lucide",
+                          "fill": "$tbx-danger"
+                        },
+                        {
+                          "type": "text",
+                          "id": "TNSr7",
+                          "name": "Notice text",
+                          "fill": "$tbx-ink",
+                          "content": "Vé #77C0E4AB đã check-in lúc 21:40 (thủ công). Không check-in lại.",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "kxFax",
+                      "name": "Results card",
+                      "clip": true,
+                      "width": "fill_container",
+                      "fill": "$tbx-surface",
+                      "cornerRadius": "$radius-panel",
+                      "stroke": "$tbx-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "AZOSU",
+                          "name": "Results head",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            16,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "yjui6",
+                              "name": "Results title",
+                              "fill": "$tbx-ink",
+                              "content": "3 vé khớp “lan”",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "LT44H",
+                          "name": "Header",
+                          "width": "fill_container",
+                          "height": 36,
+                          "fill": "$tbx-surface-elevated",
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "t5DAm",
+                              "name": "H · Mã vé",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "IqDFb",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Mã vé",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "uUccm",
+                              "name": "H · Người mua",
+                              "width": "fill_container",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "CA5vQ",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Người mua",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "jtunK",
+                              "name": "H · Ghế · hạng vé",
+                              "width": 170,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "KKUvX",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Ghế · hạng vé",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "BDrF6",
+                              "name": "H · Trạng thái",
+                              "width": 210,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "E6srfB",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "content": "Trạng thái",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "H0HPD",
+                              "name": "H · Thao tác",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "lxGNH",
+                                  "name": "H",
+                                  "fill": "$tbx-muted",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "eNvzd",
+                          "name": "Row 77C0E4AA",
+                          "width": "fill_container",
+                          "height": 64,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "u7jNI",
+                              "name": "C code",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "i6Z7t",
+                                  "name": "Code",
+                                  "fill": "$tbx-ink",
+                                  "content": "#77C0E4AA",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "rIvjv",
+                              "name": "C buyer",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "q3lHhu",
+                                  "name": "Name",
+                                  "fill": "$tbx-ink",
+                                  "content": "Nguyễn Thị Lan",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "r2hzAJ",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "l***@gmail.com · *** *** 567",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "izVoR",
+                              "name": "C seat",
+                              "width": 170,
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "XIyS6",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "A-12",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "XQO1b",
+                                  "name": "Type",
+                                  "fill": "$tbx-muted",
+                                  "content": "Thường",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "YMCj9",
+                              "name": "C state",
+                              "width": 210,
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "OuB9h",
+                                  "type": "ref",
+                                  "ref": "V8Ex1r",
+                                  "name": "State",
+                                  "variant": {
+                                    "tone": "neutral"
+                                  },
+                                  "descendants": {
+                                    "x8Uawr": {
+                                      "content": "Chưa check-in"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "v9HvVR",
+                              "name": "C action",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "id": "G95rk",
+                                  "type": "ref",
+                                  "ref": "AR03J",
+                                  "name": "Check-in",
+                                  "height": 34,
+                                  "descendants": {
+                                    "WJM4C": {
+                                      "content": "Check-in",
+                                      "fontSize": 13
+                                    },
+                                    "Z4Ands": {
+                                      "width": 14,
+                                      "height": 14,
+                                      "icon": "check"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "XBk3U",
+                          "name": "Row 77C0E4AB",
+                          "width": "fill_container",
+                          "height": 64,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "hh7cd",
+                              "name": "C code",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "MdzFm",
+                                  "name": "Code",
+                                  "fill": "$tbx-ink",
+                                  "content": "#77C0E4AB",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "l188Vl",
+                              "name": "C buyer",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "owaGv",
+                                  "name": "Name",
+                                  "fill": "$tbx-ink",
+                                  "content": "Nguyễn Thị Lan",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "JXLTk",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "l***@gmail.com · *** *** 567",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "RI8Dg",
+                              "name": "C seat",
+                              "width": 170,
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ZRolL",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "A-13",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "sIZcJ",
+                                  "name": "Type",
+                                  "fill": "$tbx-muted",
+                                  "content": "Thường",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "fWqva",
+                              "name": "C state",
+                              "width": 210,
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "b6ZOi",
+                                  "type": "ref",
+                                  "ref": "V8Ex1r",
+                                  "name": "State",
+                                  "variant": {
+                                    "tone": "success"
+                                  },
+                                  "descendants": {
+                                    "fhJwS": {
+                                      "content": "Đã check-in"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "g73I0n",
+                                  "name": "State sub",
+                                  "fill": "$tbx-muted",
+                                  "content": "21:40 · thủ công",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "BcIpV",
+                              "name": "C action",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "t0Nbp",
+                                  "name": "No action",
+                                  "fill": "$tbx-muted",
+                                  "content": "—",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "sYUFr",
+                          "name": "Row 3F9D21C0",
+                          "width": "fill_container",
+                          "height": 64,
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "padding": [
+                            0,
+                            20
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "awpPN",
+                              "name": "C code",
+                              "width": 120,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "mdFrX",
+                                  "name": "Code",
+                                  "fill": "$tbx-ink",
+                                  "content": "#3F9D21C0",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "dlAbW",
+                              "name": "C buyer",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "nAQDS",
+                                  "name": "Name",
+                                  "fill": "$tbx-ink",
+                                  "content": "Phạm Lan Anh",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "AamAx",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "p***@yahoo.com · *** *** 204",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "uV9qD",
+                              "name": "C seat",
+                              "width": 170,
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ce7J9",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "VIP-07",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "cH3JJ",
+                                  "name": "Type",
+                                  "fill": "$tbx-muted",
+                                  "content": "VIP",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "y1ceS",
+                              "name": "C state",
+                              "width": 210,
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "mad7K",
+                                  "type": "ref",
+                                  "ref": "V8Ex1r",
+                                  "name": "State",
+                                  "variant": {
+                                    "tone": "danger"
+                                  },
+                                  "descendants": {
+                                    "iykuT": {
+                                      "content": "Đã thu hồi"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "kK6FA",
+                                  "name": "State sub",
+                                  "fill": "$tbx-muted",
+                                  "content": "Hoàn tiền",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "jQkVX",
+                              "name": "C action",
+                              "width": 120,
+                              "justifyContent": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "BuMkJ",
+                                  "name": "No action",
+                                  "fill": "$tbx-muted",
+                                  "content": "—",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Sy5NR",
+              "layoutPosition": "absolute",
+              "x": 0,
+              "y": 0,
+              "name": "Scrim",
+              "width": 1440,
+              "height": 1000,
+              "fill": "#000000A6",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Vm9bs",
+                  "name": "Dialog · Xác nhận check-in",
+                  "width": 440,
+                  "fill": "$tbx-surface-elevated",
+                  "cornerRadius": 16,
+                  "stroke": "$tbx-border-strong",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#000000A0",
+                    "offset": {
+                      "x": 0,
+                      "y": 24
+                    },
+                    "blur": 64
+                  },
+                  "layout": "vertical",
+                  "gap": 20,
+                  "padding": 24,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "rBiud",
+                      "name": "Head",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "h0nREK",
+                          "name": "Dialog title",
+                          "fill": "$tbx-ink",
+                          "content": "Check-in vé này?",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 17,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Zcbml",
+                          "name": "Dialog body",
+                          "fill": "$tbx-text-secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Sau khi check-in, mã QR của vé không vào cổng được nữa. Thao tác được ghi nhận dưới tên của bạn.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "l5fHC1",
+                      "name": "Ticket stub",
+                      "width": "fill_container",
+                      "fill": "$tbx-bg",
+                      "cornerRadius": 12,
+                      "stroke": "$tbx-border",
+                      "strokeWidth": 1,
+                      "layout": "vertical",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "C6T5L7",
+                          "name": "Stub top",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            14,
+                            16
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ahccI",
+                              "name": "Who",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "P9bm0",
+                                  "name": "Buyer",
+                                  "fill": "$tbx-ink",
+                                  "content": "Nguyễn Thị Lan",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "UeGEU",
+                                  "name": "Contact",
+                                  "fill": "$tbx-muted",
+                                  "content": "l***@gmail.com · *** *** 567",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "MaZwc",
+                              "name": "Seat block",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "alignItems": "end",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "R9UyBm",
+                                  "name": "Seat label",
+                                  "fill": "$tbx-muted",
+                                  "content": "Ghế",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "XEPKh",
+                                  "name": "Seat",
+                                  "fill": "$tbx-ink",
+                                  "content": "A-12",
+                                  "fontFamily": "$font-mono",
+                                  "fontSize": 20,
+                                  "fontWeight": "600"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "M9jHp",
+                          "name": "Stub bottom",
+                          "width": "fill_container",
+                          "stroke": "$tbx-border",
+                          "strokeWidth": {
+                            "top": 1
+                          },
+                          "gap": 12,
+                          "padding": [
+                            10,
+                            16
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "WXYN0",
+                              "name": "Code",
+                              "fill": "$tbx-text-secondary",
+                              "content": "#77C0E4AA",
+                              "fontFamily": "$font-mono",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Jtfu9",
+                              "name": "Type",
+                              "fill": "$tbx-muted",
+                              "content": "Thường · T5 31/12 22:00",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ewh38",
+                      "name": "Actions",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "justifyContent": "end",
+                      "children": [
+                        {
+                          "id": "Q2i7k",
+                          "type": "ref",
+                          "ref": "as8v7",
+                          "name": "Cancel",
+                          "height": 40,
+                          "descendants": {
+                            "ghZzr": {
+                              "content": "Hủy"
+                            },
+                            "fShng": {
+                              "enabled": false
+                            }
+                          }
+                        },
+                        {
+                          "id": "AZpnT",
+                          "type": "ref",
+                          "ref": "AR03J",
+                          "name": "Confirm",
+                          "height": 40,
+                          "descendants": {
+                            "WJM4C": {
+                              "content": "Check-in",
+                              "fontSize": 13
+                            },
+                            "Z4Ands": {
+                              "icon": "check",
+                              "width": 14,
+                              "height": 14
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "gYJcA",
+          "x": 3136,
+          "y": 5324,
+          "name": "Nhãn · OC V3 / Mobile / Check-in thủ công",
+          "fill": "$tbx-muted",
+          "content": "OC V3 / Mobile / Sự kiện · Check-in thủ công",
+          "fontFamily": "$font-ui",
+          "fontSize": 16,
+          "fontWeight": "600"
+        },
+        {
+          "type": "frame",
+          "id": "KlDID",
+          "x": 3136,
+          "y": 5360,
+          "name": "OC V3 / Mobile / Sự kiện · Check-in thủ công",
+          "clip": true,
+          "width": 390,
+          "height": 844,
+          "fill": "$tbx-bg",
+          "layout": "vertical",
+          "children": [
+            {
+              "type": "frame",
+              "id": "h9mCz",
+              "name": "Mobile header",
+              "width": "fill_container",
+              "height": 56,
+              "stroke": "$tbx-border",
+              "strokeWidth": {
+                "bottom": 1
+              },
+              "gap": 4,
+              "padding": [
+                0,
+                8
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "StdKX",
+                  "name": "Về danh sách",
+                  "width": 40,
+                  "height": 40,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "L7S3Rc",
+                      "name": "Mũi tên",
+                      "width": 20,
+                      "height": 20,
+                      "icon": "arrow-left",
+                      "library": "lucide",
+                      "fill": "$tbx-ink"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "P7507",
+                  "name": "Thẻ sự kiện",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 2,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "apDvO",
+                      "name": "Tên",
+                      "fill": "$tbx-ink",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "Countdown Party | SPIN INTO 2027",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "apS28",
+                      "name": "Trạng thái",
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "z5Mrn",
+                          "name": "Chấm",
+                          "fill": "$tbx-success",
+                          "width": 6,
+                          "height": 6
+                        },
+                        {
+                          "type": "text",
+                          "id": "gRFNZ",
+                          "name": "Chữ",
+                          "fill": "$tbx-muted",
+                          "content": "Đang bán · 31/12 22:00 GMT+7",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 11,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "TL0BW",
+                  "name": "Đổi sự kiện",
+                  "width": 40,
+                  "height": 40,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "EsEmR",
+                      "name": "Icon",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "chevrons-up-down",
+                      "library": "lucide",
+                      "fill": "$tbx-muted"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "gtf9w",
+              "name": "Chọn mục wrap",
+              "width": "fill_container",
+              "padding": [
+                12,
+                16,
+                4,
+                16
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ggxq1",
+                  "name": "Chọn mục",
+                  "width": "fill_container",
+                  "height": 44,
+                  "fill": "$tbx-surface",
+                  "cornerRadius": 10,
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "gap": 10,
+                  "padding": [
+                    0,
+                    12
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "DKrSk",
+                      "name": "Icon",
+                      "width": 16,
+                      "height": 16,
+                      "icon": "clipboard-check",
+                      "library": "lucide",
+                      "fill": "$tbx-ink"
+                    },
+                    {
+                      "type": "text",
+                      "id": "RJ3U7",
+                      "name": "Mục",
+                      "fill": "$tbx-ink",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "Check-in thủ công",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 14,
+                      "fontWeight": "600"
+                    },
+                    {
+                      "type": "text",
+                      "id": "IDnEH",
+                      "name": "Gợi ý",
+                      "fill": "$tbx-muted",
+                      "content": "11 mục",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    },
+                    {
+                      "type": "icon",
+                      "id": "dy235",
+                      "name": "Mở",
+                      "width": 16,
+                      "height": 16,
+                      "icon": "chevron-down",
+                      "library": "lucide",
+                      "fill": "$tbx-muted"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "s514A",
+              "name": "Body",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 12,
+              "padding": 16,
+              "children": [
+                {
+                  "id": "J0bdE",
+                  "type": "ref",
+                  "ref": "jvey9",
+                  "name": "Show select",
+                  "width": "fill_container",
+                  "descendants": {
+                    "drG0Y": {
+                      "content": "Suất:"
+                    },
+                    "uAEkx": {
+                      "content": "T5, 31/12 · 22:00"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "Ts4E1",
+                  "name": "Search row",
+                  "width": "fill_container",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "hD47S",
+                      "name": "Search input",
+                      "width": "fill_container",
+                      "height": 44,
+                      "fill": "$tbx-bg",
+                      "cornerRadius": "$radius-control",
+                      "stroke": "$tbx-accent",
+                      "strokeWidth": 1,
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "JUnDI",
+                          "name": "Search icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "search",
+                          "library": "lucide",
+                          "fill": "$tbx-muted"
+                        },
+                        {
+                          "type": "text",
+                          "id": "I8Pro",
+                          "name": "Value",
+                          "fill": "$tbx-ink",
+                          "content": "0901 234 567",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "QquvM",
+                      "type": "ref",
+                      "ref": "AR03J",
+                      "name": "Search button",
+                      "height": 44,
+                      "descendants": {
+                        "WJM4C": {
+                          "content": "Tìm",
+                          "fontSize": 13
+                        },
+                        "Z4Ands": {
+                          "enabled": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "s9KCR",
+                  "name": "Results title",
+                  "fill": "$tbx-ink",
+                  "content": "2 vé khớp",
+                  "fontFamily": "$font-ui",
+                  "fontSize": 15,
+                  "fontWeight": "600"
+                },
+                {
+                  "type": "frame",
+                  "id": "auuEn",
+                  "name": "Ticket 77C0E4AA",
+                  "width": "fill_container",
+                  "fill": "$tbx-surface",
+                  "cornerRadius": "$radius-panel",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 12,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "hsQ3N",
+                      "name": "Top",
+                      "width": "fill_container",
+                      "gap": 12,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ykAT3",
+                          "name": "Who",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 2,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "JXIVC",
+                              "name": "Name",
+                              "fill": "$tbx-ink",
+                              "content": "Nguyễn Thị Lan",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Zih2z",
+                              "name": "Contact",
+                              "fill": "$tbx-muted",
+                              "content": "l***@gmail.com · *** *** 567",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "vhSwh",
+                          "name": "Seat",
+                          "fill": "$tbx-ink",
+                          "content": "A-12",
+                          "fontFamily": "$font-mono",
+                          "fontSize": 18,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "wWvOz",
+                      "name": "Meta",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "ApEAh",
+                          "name": "Code",
+                          "fill": "$tbx-text-secondary",
+                          "content": "#77C0E4AA",
+                          "fontFamily": "$font-mono",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "gvPQa",
+                          "name": "Type",
+                          "fill": "$tbx-muted",
+                          "content": "Thường",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pGyF5",
+                      "name": "State row",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "justifyContent": "space_between",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ne8GY",
+                          "name": "State",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "AQ5iV",
+                              "type": "ref",
+                              "ref": "V8Ex1r",
+                              "name": "Badge",
+                              "variant": {
+                                "tone": "neutral"
+                              },
+                              "descendants": {
+                                "x8Uawr": {
+                                  "content": "Chưa check-in"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "JuEXG",
+                          "type": "ref",
+                          "ref": "AR03J",
+                          "name": "Check-in",
+                          "height": 40,
+                          "descendants": {
+                            "WJM4C": {
+                              "content": "Check-in",
+                              "fontSize": 13
+                            },
+                            "Z4Ands": {
+                              "icon": "check",
+                              "width": 14,
+                              "height": 14
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "kTJP5",
+                  "name": "Ticket 77C0E4AB",
+                  "width": "fill_container",
+                  "fill": "$tbx-surface",
+                  "cornerRadius": "$radius-panel",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "layout": "vertical",
+                  "gap": 12,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "kGcVR",
+                      "name": "Top",
+                      "width": "fill_container",
+                      "gap": 12,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "j1UaS",
+                          "name": "Who",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 2,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "XSWM9",
+                              "name": "Name",
+                              "fill": "$tbx-ink",
+                              "content": "Nguyễn Thị Lan",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "J0aed",
+                              "name": "Contact",
+                              "fill": "$tbx-muted",
+                              "content": "l***@gmail.com · *** *** 567",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "SOO65",
+                          "name": "Seat",
+                          "fill": "$tbx-ink",
+                          "content": "A-13",
+                          "fontFamily": "$font-mono",
+                          "fontSize": 18,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "NALD4",
+                      "name": "Meta",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "ijoZ5",
+                          "name": "Code",
+                          "fill": "$tbx-text-secondary",
+                          "content": "#77C0E4AB",
+                          "fontFamily": "$font-mono",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "jmCEE",
+                          "name": "Type",
+                          "fill": "$tbx-muted",
+                          "content": "Thường",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "TW0px",
+                      "name": "State row",
+                      "width": "fill_container",
+                      "gap": 8,
+                      "justifyContent": "space_between",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "j12xxk",
+                          "name": "State",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "I4AB8",
+                              "type": "ref",
+                              "ref": "V8Ex1r",
+                              "name": "Badge",
+                              "variant": {
+                                "tone": "success"
+                              },
+                              "descendants": {
+                                "fhJwS": {
+                                  "content": "Đã check-in"
+                                }
+                              }
+                            },
+                            {
+                              "type": "text",
+                              "id": "N0Xzt",
+                              "name": "Sub",
+                              "fill": "$tbx-muted",
+                              "content": "21:40 · thủ công",
+                              "fontFamily": "$font-ui",
+                              "fontSize": 12,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
