@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspaceState } from './EventWorkspace';
+import { StatusBadge } from './ui';
 import { admissionApi } from '../shared/admissionApi';
 import type { AdmissionGate, AdmissionShow, AdmissionStaffMember, GateAssignment } from '../shared/admissionApi';
 
@@ -19,8 +20,8 @@ function staffName(member?: AdmissionStaffMember): string {
   return member.displayName?.trim() || member.email?.trim() || 'Nhân viên';
 }
 
-const inputClass = 'mt-1.5 h-11 w-full rounded-lg border border-[#374151] bg-[#11151d] px-3 text-sm text-white outline-none transition focus:border-[#22c55e] focus:ring-2 focus:ring-[#22c55e]/20';
-const actionClass = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-[#22c55e] px-4 text-sm font-bold text-[#07110a] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50';
+const inputClass = 'mt-1.5 h-11 w-full rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] px-3 text-sm text-[var(--tbx-ink)] outline-none transition focus:border-[var(--tbx-border-strong)] focus:ring-2 focus:ring-[var(--tbx-focus)]/20';
+const actionClass = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-[var(--tbx-accent)] px-4 text-sm font-medium text-[var(--tbx-on-accent)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function OrganizerGatesPage() {
   const { eventId = '' } = useParams();
@@ -138,16 +139,16 @@ export default function OrganizerGatesPage() {
         onRetry={() => selectedShowId ? setReloadKey((key) => key + 1) : setBaseReloadKey((key) => key + 1)}
       >
         <div className="space-y-5">
-          {notice && <div role="status" className="rounded-lg border border-[#22c55e]/30 bg-[#22c55e]/10 px-4 py-3 text-sm text-[#86efac]">{notice}</div>}
-          {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {notice && <div role="status" className="rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-surface)] px-4 py-3 text-sm text-[var(--tbx-ink)]">{notice}</div>}
+          {error && <div role="alert" className="rounded-lg border border-[var(--tbx-danger-soft)] bg-[var(--tbx-danger-soft)] px-4 py-3 text-sm text-[var(--tbx-danger)]">
             <p>{error}</p>
-            <button type="button" className="mt-3 min-h-11 rounded-lg border border-red-300/40 px-3 text-xs font-bold text-white" onClick={() => selectedShowId ? setReloadKey((key) => key + 1) : setBaseReloadKey((key) => key + 1)}>Thử tải lại</button>
+            <button type="button" className="mt-3 min-h-11 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)]" onClick={() => selectedShowId ? setReloadKey((key) => key + 1) : setBaseReloadKey((key) => key + 1)}>Thử tải lại</button>
           </div>}
 
-          <section className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4 sm:p-5">
-            <label htmlFor="gate-show" className="block text-sm font-bold text-white">Suất diễn</label>
+          <section className="rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4 sm:p-5">
+            <label htmlFor="gate-show" className="block text-sm font-medium text-[var(--tbx-ink)]">Suất diễn</label>
             {shows.length === 0 ? (
-              <p className="mt-2 text-sm text-[#9ca3af]">Sự kiện này chưa có suất diễn để cài đặt cổng.</p>
+              <p className="mt-2 text-sm text-[var(--tbx-muted)]">Sự kiện này chưa có suất diễn để cài đặt cổng.</p>
             ) : (
               <select id="gate-show" className={`${inputClass} max-w-2xl`} value={selectedShowId} onChange={(event) => setSelectedShowId(event.target.value)}>
                 {shows.map((show) => (
@@ -157,18 +158,18 @@ export default function OrganizerGatesPage() {
                 ))}
               </select>
             )}
-            {selectedShow && <p className="mt-2 text-xs text-[#9ca3af]">Kết thúc: {formatDate(selectedShow.endAt)}</p>}
+            {selectedShow && <p className="mt-2 text-xs text-[var(--tbx-muted)]">Kết thúc: {formatDate(selectedShow.endAt)}</p>}
           </section>
 
           {selectedShowId && (
             <div className="grid gap-5 xl:grid-cols-2">
-              <section className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4 sm:p-5">
+              <section className="rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4 sm:p-5">
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-black text-white">Cổng check-in</h2>
-                    <p className="mt-1 text-sm text-[#9ca3af]">Mã và tên sẽ hiển thị cho nhân viên quét vé.</p>
+                    <h2 className="text-base font-medium text-[var(--tbx-ink)]">Cổng check-in</h2>
+                    <p className="mt-1 text-sm text-[var(--tbx-muted)]">Mã và tên sẽ hiển thị cho nhân viên quét vé.</p>
                   </div>
-                  <span className="rounded-full bg-[#11151d] px-3 py-1 text-xs font-bold text-[#cbd5e1]">{gates.length} cổng</span>
+                  <span className="rounded-full bg-[var(--tbx-bg)] px-3 py-1 text-xs font-medium text-[var(--tbx-text-secondary)]">{gates.length} cổng</span>
                 </div>
 
                 <form className="grid gap-3 sm:grid-cols-[1fr_1.3fr_auto] sm:items-end" onSubmit={(event) => {
@@ -178,31 +179,31 @@ export default function OrganizerGatesPage() {
                   setGateName('');
                 }}>
                   <div>
-                    <label htmlFor="gate-code" className="text-xs font-semibold text-[#cbd5e1]">Mã cổng</label>
+                    <label htmlFor="gate-code" className="text-xs font-medium text-[var(--tbx-text-secondary)]">Mã cổng</label>
                     <input id="gate-code" className={inputClass} maxLength={64} required value={gateCode} onChange={(event) => setGateCode(event.target.value)} placeholder="VD: A1" />
                   </div>
                   <div>
-                    <label htmlFor="gate-name" className="text-xs font-semibold text-[#cbd5e1]">Tên cổng</label>
+                    <label htmlFor="gate-name" className="text-xs font-medium text-[var(--tbx-text-secondary)]">Tên cổng</label>
                     <input id="gate-name" className={inputClass} maxLength={128} required value={gateName} onChange={(event) => setGateName(event.target.value)} placeholder="VD: Cổng chính" />
                   </div>
                   <button className={actionClass} type="submit" disabled={busy || showLoading}>Tạo cổng</button>
                 </form>
 
-                {showLoading ? <p className="mt-5 text-sm text-[#9ca3af]">Đang tải cổng…</p> : gates.length === 0 ? (
-                  <div className="mt-5 rounded-lg border border-dashed border-[#374151] px-4 py-6 text-center text-sm text-[#9ca3af]">Chưa có cổng nào cho suất diễn này.</div>
+                {showLoading ? <p className="mt-5 text-sm text-[var(--tbx-muted)]">Đang tải cổng…</p> : gates.length === 0 ? (
+                  <div className="mt-5 rounded-lg border border-dashed border-[var(--tbx-border-strong)] px-4 py-6 text-center text-sm text-[var(--tbx-muted)]">Chưa có cổng nào cho suất diễn này.</div>
                 ) : (
                   <ul className="mt-5 space-y-2">
                     {gates.map((gate) => (
-                      <li key={gate.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#303846] bg-[#151922] p-3">
+                      <li key={gate.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-bg)] p-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-white">{gate.name}</p>
-                          <p className="mt-0.5 text-xs text-[#9ca3af]">Mã {gate.code}</p>
+                          <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{gate.name}</p>
+                          <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Mã {gate.code}</p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${gate.status === 'Active' ? 'bg-[#22c55e]/10 text-[#86efac]' : 'bg-[#374151] text-[#cbd5e1]'}`}>
+                          <StatusBadge tone={gate.status === 'Active' ? 'success' : 'neutral'}>
                             {gate.status === 'Active' ? 'Đang hoạt động' : 'Đã tắt'}
-                          </span>
-                          <button type="button" className="min-h-11 rounded-lg border border-[#374151] px-3 text-xs font-bold text-white transition hover:border-[#22c55e] disabled:opacity-50" disabled={busy} onClick={() => void runAction(() => admissionApi.setGateActive(gate.id, gate.status !== 'Active'), gate.status === 'Active' ? 'Đã tắt cổng.' : 'Đã bật cổng.')}>
+                          </StatusBadge>
+                          <button type="button" className="min-h-11 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-ink)] transition hover:border-[var(--tbx-border-strong)] disabled:opacity-50" disabled={busy} onClick={() => void runAction(() => admissionApi.setGateActive(gate.id, gate.status !== 'Active'), gate.status === 'Active' ? 'Đã tắt cổng.' : 'Đã bật cổng.')}>
                             {gate.status === 'Active' ? 'Tắt cổng' : 'Bật cổng'}
                           </button>
                         </div>
@@ -212,10 +213,10 @@ export default function OrganizerGatesPage() {
                 )}
               </section>
 
-              <section className="rounded-xl border border-[#1f2937] bg-[#1c212b] p-4 sm:p-5">
+              <section className="rounded-[14px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] p-4 sm:p-5">
                 <div className="mb-4">
-                  <h2 className="text-base font-black text-white">Phân công nhân viên</h2>
-                  <p className="mt-1 text-sm text-[#9ca3af]">Chỉ thành viên đang hoạt động trong tổ chức được chọn.</p>
+                  <h2 className="text-base font-medium text-[var(--tbx-ink)]">Phân công nhân viên</h2>
+                  <p className="mt-1 text-sm text-[var(--tbx-muted)]">Chỉ thành viên đang hoạt động trong tổ chức được chọn.</p>
                 </div>
 
                 <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => {
@@ -224,14 +225,14 @@ export default function OrganizerGatesPage() {
                   void runAction(() => admissionApi.grantAssignment(selectedShowId, selectedGateId, selectedStaffId), 'Đã phân công nhân viên vào cổng.');
                 }}>
                   <div>
-                    <label htmlFor="assignment-gate" className="text-xs font-semibold text-[#cbd5e1]">Cổng đang hoạt động</label>
+                    <label htmlFor="assignment-gate" className="text-xs font-medium text-[var(--tbx-text-secondary)]">Cổng đang hoạt động</label>
                     <select id="assignment-gate" className={inputClass} value={selectedGateId} onChange={(event) => setSelectedGateId(event.target.value)} required>
                       <option value="">Chọn cổng</option>
                       {gates.filter((gate) => gate.status === 'Active').map((gate) => <option key={gate.id} value={gate.id}>{gate.code} · {gate.name}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="assignment-staff" className="text-xs font-semibold text-[#cbd5e1]">Nhân viên</label>
+                    <label htmlFor="assignment-staff" className="text-xs font-medium text-[var(--tbx-text-secondary)]">Nhân viên</label>
                     <select id="assignment-staff" className={inputClass} value={selectedStaffId} onChange={(event) => setSelectedStaffId(event.target.value)} required>
                       <option value="">Chọn nhân viên</option>
                       {availableStaff.map((member) => <option key={member.userId} value={member.userId}>{staffName(member)}{member.email ? ` · ${member.email}` : ''}</option>)}
@@ -239,27 +240,27 @@ export default function OrganizerGatesPage() {
                   </div>
                   <button className={`${actionClass} sm:col-span-2`} type="submit" disabled={busy || showLoading || !selectedGateId || !selectedStaffId || availableStaff.length === 0}>Phân công</button>
                 </form>
-                {gates.every((gate) => gate.status !== 'Active') && <p className="mt-3 text-xs text-amber-300">Hãy tạo hoặc bật một cổng trước khi phân công.</p>}
-                {staff.length === 0 && <p className="mt-3 text-xs text-amber-300">Tổ chức chưa có thành viên đang hoạt động để phân công.</p>}
+                {gates.every((gate) => gate.status !== 'Active') && <p className="mt-3 text-xs text-[var(--tbx-warning)]">Hãy tạo hoặc bật một cổng trước khi phân công.</p>}
+                {staff.length === 0 && <p className="mt-3 text-xs text-[var(--tbx-warning)]">Tổ chức chưa có thành viên đang hoạt động để phân công.</p>}
 
-                <div className="mt-5 border-t border-[#303846] pt-4">
-                  <h3 className="text-sm font-bold text-white">Danh sách phân công</h3>
-                  {showLoading ? <p className="mt-3 text-sm text-[#9ca3af]">Đang tải phân công…</p> : assignments.length === 0 ? (
-                    <p className="mt-3 rounded-lg border border-dashed border-[#374151] px-4 py-5 text-center text-sm text-[#9ca3af]">Chưa có nhân viên nào được phân công.</p>
+                <div className="mt-5 border-t border-[var(--tbx-border)] pt-4">
+                  <h3 className="text-sm font-medium text-[var(--tbx-ink)]">Danh sách phân công</h3>
+                  {showLoading ? <p className="mt-3 text-sm text-[var(--tbx-muted)]">Đang tải phân công…</p> : assignments.length === 0 ? (
+                    <p className="mt-3 rounded-lg border border-dashed border-[var(--tbx-border-strong)] px-4 py-5 text-center text-sm text-[var(--tbx-muted)]">Chưa có nhân viên nào được phân công.</p>
                   ) : (
                     <ul className="mt-3 space-y-2">
                       {assignments.map((assignment) => {
                         const gate = gateById.get(assignment.gateId);
                         const revoked = Boolean(assignment.revokedAt);
                         return (
-                          <li key={assignment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#303846] bg-[#151922] p-3">
+                          <li key={assignment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-bg)] p-3">
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-white">{staffName(staffById.get(assignment.staffUserId))}</p>
-                              <p className="mt-0.5 truncate text-xs text-[#9ca3af]">{gate ? `${gate.code} · ${gate.name}` : 'Cổng đã ngừng sử dụng'}</p>
-                              {revoked && <p className="mt-1 text-xs text-[#9ca3af]">Đã thu hồi {formatDate(assignment.revokedAt!)}</p>}
+                              <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{staffName(staffById.get(assignment.staffUserId))}</p>
+                              <p className="mt-0.5 truncate text-xs text-[var(--tbx-muted)]">{gate ? `${gate.code} · ${gate.name}` : 'Cổng đã ngừng sử dụng'}</p>
+                              {revoked && <p className="mt-1 text-xs text-[var(--tbx-muted)]">Đã thu hồi {formatDate(assignment.revokedAt!)}</p>}
                             </div>
-                            {revoked ? <span className="rounded-full bg-[#374151] px-2.5 py-1 text-xs font-bold text-[#cbd5e1]">Đã thu hồi</span> : (
-                              <button type="button" className="min-h-11 rounded-lg border border-red-400/40 px-3 text-xs font-bold text-red-300 transition hover:bg-red-400/10 disabled:opacity-50" disabled={busy} onClick={() => void runAction(() => admissionApi.revokeAssignment(assignment.id), 'Đã thu hồi phân công.')}>Thu hồi</button>
+                            {revoked ? <StatusBadge tone="neutral">Đã thu hồi</StatusBadge> : (
+                              <button type="button" className="min-h-11 rounded-lg border border-[var(--tbx-border-strong)] px-3 text-xs font-medium text-[var(--tbx-danger)] transition hover:bg-[var(--tbx-danger-soft)] disabled:opacity-50" disabled={busy} onClick={() => void runAction(() => admissionApi.revokeAssignment(assignment.id), 'Đã thu hồi phân công.')}>Thu hồi</button>
                             )}
                           </li>
                         );
