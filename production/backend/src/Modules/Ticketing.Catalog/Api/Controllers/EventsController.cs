@@ -442,7 +442,18 @@ public class EventsController : ControllerBase
         var organizationId = OrganizationContext.TryRead(HttpContext);
         if (organizationId is null) return Forbid();
 
-        var eventAggregate = await handler.HandleAsync(new CancelEventCommand(id, userId.Value, request.Reason, organizationId.Value), ct);
+        var expected = request.ExpectedUpdatedAt;
+        var ifMatch = Request.Headers.IfMatch.ToString().Trim().Trim('"');
+        if (expected is null && ifMatch.Length > 0)
+        {
+            if (!DateTime.TryParse(ifMatch, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+                return BadRequest();
+            expected = parsed;
+        }
+
+        var eventAggregate = await handler.HandleAsync(new CancelEventCommand(
+            id, userId.Value, request.Reason, organizationId.Value, expected, request.NotifyBuyers), ct);
         return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event cancelled."));
     }
 

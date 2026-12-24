@@ -5,12 +5,14 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Api.Controllers;
 using Ticketing.Booking.Domain;
+using Ticketing.Booking.Infrastructure.Services;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Infrastructure.Persistence;
 using Ticketing.Core.Abstractions;
 using Ticketing.Core.Contracts;
+using Ticketing.Core.Models.Responses;
 using Ticketing.Payment.Domain;
 using Ticketing.Payment.Persistence;
 using Ticketing.Ticketing.Persistence;
@@ -103,6 +105,50 @@ public sealed class OrganizerOrderEndpointsTests
         Assert.DoesNotContain("buyer@example.com", text);
         Assert.Single(h.Audit.Entries, e => e.Action == "order.export");
     }
+
+    [Fact]
+    public async Task CancelPreview_CountsWhatCancellationWouldRefund_WithinOwnScope()
+    {
+        await using var h = await Harness.CreateAsync();
+        var (eventId, show, _) = h.AddEvent("A", Organizer, Organization);
+        var (foreignEvent, _, _) = h.AddEvent("Foreign", Guid.NewGuid(), Guid.NewGuid());
+        await h.Catalog.SaveChangesAsync();
+        var paid = h.AddOrder(show, Base.AddDays(1), OrderStatus.Paid);
+        var refunded = h.AddOrder(show, Base.AddDays(1), OrderStatus.Refunded);
+        h.AddOrder(show, DateTime.UtcNow, OrderStatus.PendingPayment); // còn hạn 15 phút
+        await h.Booking.SaveChangesAsync();
+        h.Payment.PaymentAttempts.AddRange(
+            Attempt(paid, PaymentStatus.Paid, 1200),
+            Attempt(paid, PaymentStatus.Expired, 999),
+            Attempt(refunded, PaymentStatus.Refunded, 500));
+        await h.Payment.SaveChangesAsync();
+
+        var controller = new OrganizerEventCancellationController(h.Catalog, h.Booking, h.Payment, h.Ticketing,
+            new BookingPaymentState(h.Booking, null!), new User(Organizer))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        controller.Request.Headers["X-Organization-Id"] = Organization.ToString("D");
+
+        var result = await controller.GetCancelPreview(eventId, CancellationToken.None);
+        var preview = Assert.IsType<OkObjectResult>(result.Result).Value as ApiResponse<OrganizerCancelPreviewDto>;
+        var data = preview!.Data!;
+        Assert.True(data.CanCancel);
+        Assert.Equal(1, data.PaidOrders);
+        Assert.Equal(1, data.PendingPaymentOrders);
+        Assert.Equal(1200, data.RefundTotalMinor);
+        Assert.Equal(1, data.RefundablePayments);
+        Assert.Equal("USD", data.Currency);
+
+        Assert.IsType<NotFoundResult>((await controller.GetCancelPreview(foreignEvent, CancellationToken.None)).Result);
+    }
+
+    private static PaymentAttempt Attempt(Guid orderId, PaymentStatus status, long amount) => new()
+    {
+        Id = Guid.NewGuid(), OrderId = orderId, ActorId = Guid.NewGuid(), IdempotencyKey = Guid.NewGuid().ToString("N"),
+        Provider = "PayPal", ProviderReference = Guid.NewGuid().ToString("N"), AmountMinor = amount, Currency = "USD",
+        Status = status, ExpiresAt = Base.AddDays(2), CreatedAt = Base.AddDays(1)
+    };
 
     private static long Total(IActionResult result) => Json(result).GetProperty("total").GetInt64();
 

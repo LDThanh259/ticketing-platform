@@ -1357,6 +1357,39 @@ public class CatalogFlowIntegrationTests
     }
 
     [Fact]
+    public async Task CancelEvent_RejectsStaleVersionAndBlankReason_AndCarriesNotifyBuyers()
+    {
+        var (h, eventId, _, _, _) = await BuildPublishableEventAsync();
+        await SubmitEvent(h).HandleAsync(new SubmitEventCommand(eventId, OrganizerA, OrganizationA));
+        var current = (await h.Repository.GetEventForOrganizerAsync(eventId, OrganizerA, OrganizationA))!.UpdatedAt;
+        var before = h.Outbox.Written.Count;
+
+        var stale = await Assert.ThrowsAsync<ConflictException>(() => CancelEvent(h).HandleAsync(
+            new CancelEventCommand(eventId, OrganizerA, "Weather", OrganizationA, ExpectedUpdatedAt: current.AddSeconds(-1))));
+        Assert.Equal(BusinessErrorCodes.InvalidEventStatusTransition, stale.ErrorCode);
+        await Assert.ThrowsAsync<ValidationException>(() => CancelEvent(h).HandleAsync(
+            new CancelEventCommand(eventId, OrganizerA, "   ", OrganizationA)));
+        Assert.Equal(before, h.Outbox.Written.Count);
+
+        var ev = await CancelEvent(h).HandleAsync(new CancelEventCommand(
+            eventId, OrganizerA, "  Weather  ", OrganizationA, ExpectedUpdatedAt: current, NotifyBuyers: false));
+
+        Assert.Equal(EventStatus.Cancelled, ev.Status);
+        Assert.Equal("Weather", ev.CancelReason);
+        var payload = Assert.IsType<EventCancelledIntegrationEvent>(h.Outbox.Written[^1].Payload);
+        Assert.False(payload.NotifyBuyers);
+    }
+
+    [Fact]
+    public void EventCancelledPayload_WithoutNotifyBuyers_DefaultsToNotify()
+    {
+        var payload = System.Text.Json.JsonSerializer.Deserialize<EventCancelledIntegrationEvent>(
+            """{"eventId":"00000000-0000-0000-0000-000000000001","reason":"x","occurredAt":"2026-12-24T00:00:00Z"}""",
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        Assert.True(payload!.NotifyBuyers);
+    }
+
+    [Fact]
     public async Task CloseTicketType_WritesTicketTypeClosedOutbox()
     {
         var (h, eventId, _, gaId, _) = await BuildPublishableEventAsync();

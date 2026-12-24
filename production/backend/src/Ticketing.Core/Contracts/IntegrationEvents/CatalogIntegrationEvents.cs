@@ -38,7 +38,10 @@ public sealed record EventRejectedIntegrationEvent(
 public sealed record EventCancelledIntegrationEvent(
     Guid EventId,
     string Reason,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    // Mặc định true để message cũ trong outbox (không có trường này) vẫn gửi thư như trước.
+    // false chỉ bỏ thư báo hủy; hoàn tiền vẫn chạy.
+    bool NotifyBuyers = true);
 
 /// <summary>
 /// Integration event khi Show bị cancel.

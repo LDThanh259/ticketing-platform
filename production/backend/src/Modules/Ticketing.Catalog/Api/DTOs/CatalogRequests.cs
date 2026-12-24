@@ -112,6 +112,14 @@ public sealed record SubmitEventRequest
 public sealed record CancelEventRequest
 {
     public required string Reason { get; init; }
+
+    /// <summary>false = không gửi thư báo hủy cho người mua (hoàn tiền vẫn chạy). Mặc định true.</summary>
+    public bool NotifyBuyers { get; init; } = true;
+
+    /// <summary>
+    /// <c>version</c> từ cancel-preview. Có thể gửi qua header <c>If-Match</c> thay cho trường này.
+    /// </summary>
+    public DateTime? ExpectedUpdatedAt { get; init; }
 }
 
 /// <summary>POST /api/catalog/events/{eventId}/shows</summary>
