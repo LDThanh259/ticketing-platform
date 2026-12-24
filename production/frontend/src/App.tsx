@@ -35,6 +35,7 @@ const OrganizerPortfolioOverviewPage = lazy(() => import('./organizer/OrganizerP
 const OrganizerTicketsManagementPage = lazy(() => import('./organizer/OrganizerPortfolioOverviewPage').then((module) => ({ default: module.OrganizerTicketsManagementPage })));
 const EventOverviewPage = lazy(() => import('./organizer/EventOverviewPage'));
 const EventAttendeesPage = lazy(() => import('./organizer/EventAttendeesPage'));
+const EventManualCheckInPage = lazy(() => import('./organizer/EventManualCheckInPage'));
 const EventReportsPage = lazy(() => import('./organizer/EventReportsPage'));
 const OrganizerGatesPage = lazy(() => import('./organizer/OrganizerGatesPage'));
 const EventTicketsPage = lazy(() => import('./organizer/EventTicketsPage'));
@@ -241,6 +242,7 @@ export function App() {
                 <Route path="promotions" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="promotions" /></ProtectedRoute>} />
                 <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventFinancePage /></ProtectedRoute>} />
                 <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage" requirePrivilegedMfa><OrganizerGatesPage /></ProtectedRoute>} />
+                <Route path="manual-checkin" element={<ProtectedRoute permissionKey="admission.checkin.manual"><EventManualCheckInPage /></ProtectedRoute>} />
                 <Route path="team" element={<ProtectedRoute permissionKeys={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']}><EventTeamPage /></ProtectedRoute>} />
                 <Route path="settings" element={<ProtectedRoute permissionKey="catalog.events.update"><EventSettingsRedirect /></ProtectedRoute>} />
                 <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />
