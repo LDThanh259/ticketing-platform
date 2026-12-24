@@ -262963,6 +262963,8 @@
                           "id": "GWj1f",
                           "name": "Hint",
                           "fill": "$tbx-muted",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
                           "content": "trên 2.000 chỗ · còn 716",
                           "fontFamily": "$font-ui",
                           "fontSize": 12,
@@ -266987,6 +266989,7 @@
                               "ref": "inlie",
                               "name": "KPI · Vé đã bán",
                               "width": "fill_container",
+                              "height": 124,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Vé đã bán"
@@ -266998,7 +267001,7 @@
                                   "content": "0 / 317"
                                 },
                                 "GWj1f": {
-                                  "content": "Còn 317 chỗ · mở bán đến 30/12"
+                                  "content": "Mở bán đến 30/12"
                                 },
                                 "Ds1VB": {
                                   "enabled": true
@@ -267014,6 +267017,7 @@
                               "ref": "inlie",
                               "name": "KPI · Doanh thu gộp",
                               "width": "fill_container",
+                              "height": 124,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Doanh thu gộp"
@@ -267041,6 +267045,7 @@
                               "ref": "inlie",
                               "name": "KPI · Doanh thu ròng",
                               "width": "fill_container",
+                              "height": 124,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Doanh thu ròng"
@@ -267052,7 +267057,7 @@
                                   "content": "0 US$"
                                 },
                                 "GWj1f": {
-                                  "content": "Sau hoàn · chưa trừ phí cổng"
+                                  "content": "Chưa trừ phí cổng"
                                 },
                                 "Ds1VB": {
                                   "enabled": false
@@ -267068,6 +267073,7 @@
                               "ref": "inlie",
                               "name": "KPI · Đơn đã thanh toán",
                               "width": "fill_container",
+                              "height": 124,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Đơn đã thanh toán"
@@ -270658,6 +270664,7 @@
                               "ref": "inlie",
                               "name": "Stat · Đã check-in",
                               "width": "fill_container",
+                              "height": 116,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Đã check-in"
@@ -270669,7 +270676,7 @@
                                   "content": "0 / 0"
                                 },
                                 "GWj1f": {
-                                  "content": "vé hợp lệ của suất này"
+                                  "content": "Vé hợp lệ của suất này"
                                 },
                                 "Ds1VB": {
                                   "enabled": false
@@ -270682,6 +270689,7 @@
                               "ref": "inlie",
                               "name": "Stat · Cổng hoạt động",
                               "width": "fill_container",
+                              "height": 116,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Cổng hoạt động"
@@ -270693,7 +270701,7 @@
                                   "content": "2 / 2"
                                 },
                                 "GWj1f": {
-                                  "content": "1 cổng chưa có nhân viên"
+                                  "content": "1 cổng thiếu nhân viên"
                                 },
                                 "Ds1VB": {
                                   "enabled": false
@@ -270706,6 +270714,7 @@
                               "ref": "inlie",
                               "name": "Stat · Quét lỗi (7 ngày)",
                               "width": "fill_container",
+                              "height": 116,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Quét lỗi (7 ngày)"
@@ -270730,6 +270739,7 @@
                               "ref": "inlie",
                               "name": "Stat · Quét trùng (7 ngày)",
                               "width": "fill_container",
+                              "height": 116,
                               "descendants": {
                                 "LzPLS": {
                                   "content": "Quét trùng (7 ngày)"
