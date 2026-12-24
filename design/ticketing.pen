@@ -264315,7 +264315,7 @@
                           "gap": 12,
                           "padding": [
                             12,
-                            14
+                            16
                           ],
                           "alignItems": "center",
                           "children": [
@@ -264377,14 +264377,14 @@
                               ]
                             },
                             {
-                              "type": "text",
-                              "id": "HCAyk",
+                              "type": "icon",
+                              "id": "cJe7P",
                               "name": "Todo action",
-                              "fill": "$tbx-ink",
-                              "content": "Thiết lập",
-                              "fontFamily": "$font-ui",
-                              "fontSize": 13,
-                              "fontWeight": "500"
+                              "width": 16,
+                              "height": 16,
+                              "icon": "chevron-right",
+                              "library": "lucide",
+                              "fill": "$tbx-muted"
                             }
                           ]
                         }
@@ -266562,7 +266562,7 @@
           "y": 168,
           "name": "Nhãn · Workspace",
           "fill": "$tbx-muted",
-          "content": "B · Workspace sự kiện / Tổng quan — [API có sẵn: overview, inventory, timeseries, orders/recent, checkin/summary] · [Cần API: readiness, timezone sự kiện]",
+          "content": "B · Workspace sự kiện / Tổng quan — [API có sẵn: overview, inventory, timeseries, orders/recent, checkin/summary] · [Cần API: readiness, timezone sự kiện] · Khối Đơn gần đây chỉ hiện khi sự kiện đã có đơn",
           "fontFamily": "$font-ui",
           "fontSize": 14,
           "fontWeight": "500"
@@ -267572,6 +267572,7 @@
                                   "x": 40,
                                   "y": 28,
                                   "name": "Grid line 1",
+                                  "enabled": false,
                                   "fill": "$tbx-border",
                                   "width": 660,
                                   "height": 1
@@ -267582,6 +267583,7 @@
                                   "x": 40,
                                   "y": 68,
                                   "name": "Grid line 2",
+                                  "enabled": false,
                                   "fill": "$tbx-border",
                                   "width": 660,
                                   "height": 1
@@ -267592,6 +267594,7 @@
                                   "x": 40,
                                   "y": 108,
                                   "name": "Grid line 3",
+                                  "enabled": false,
                                   "fill": "$tbx-border",
                                   "width": 660,
                                   "height": 1
@@ -267707,7 +267710,7 @@
                                       "id": "YphzU",
                                       "name": "Empty help",
                                       "fill": "$tbx-muted",
-                                      "content": "Chia sẻ trang sự kiện để bắt đầu bán — biểu đồ cập nhật mỗi 60 giây",
+                                      "content": "Chia sẻ trang sự kiện để bắt đầu bán; biểu đồ cập nhật mỗi 60 giây",
                                       "fontFamily": "$font-ui",
                                       "fontSize": 12,
                                       "fontWeight": "normal"
@@ -267718,6 +267721,7 @@
                                       "ref": "as8v7",
                                       "name": "Copy link",
                                       "height": 32,
+                                      "enabled": false,
                                       "descendants": {
                                         "ghZzr": {
                                           "content": "Sao chép liên kết",
@@ -268234,9 +268238,6 @@
                                 },
                                 "He5KA": {
                                   "content": "Cần cổng đang hoạt động trước"
-                                },
-                                "HCAyk": {
-                                  "content": "Phân công"
                                 }
                               }
                             },
@@ -268262,7 +268263,7 @@
                                 "He5KA": {
                                   "content": "Phê duyệt 04/12/2026"
                                 },
-                                "HCAyk": {
+                                "cJe7P": {
                                   "enabled": false
                                 }
                               }
@@ -268289,7 +268290,7 @@
                                 "He5KA": {
                                   "content": "1 loại · 317 chỗ"
                                 },
-                                "HCAyk": {
+                                "cJe7P": {
                                   "enabled": false
                                 }
                               }
@@ -268299,8 +268300,11 @@
                         {
                           "type": "frame",
                           "id": "lLOzd",
+                          "x": 0,
+                          "y": 446,
                           "name": "Recent orders",
-                          "width": "fill_container",
+                          "enabled": false,
+                          "width": "fill_container(340)",
                           "fill": "$tbx-surface",
                           "cornerRadius": "$radius-panel",
                           "stroke": "$tbx-border",
