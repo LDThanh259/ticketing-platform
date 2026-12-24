@@ -1,3 +1,4 @@
+import { DEFAULT_EVENT_TIME_ZONE, formatInEventZone, zoneLabel } from '../shared/eventTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspacePagination, WorkspaceState } from './EventWorkspace';
@@ -21,19 +22,6 @@ const STATUS_FILTERS = [
   { key: 'revoked', label: 'Đã thu hồi' },
 ] as const;
 
-function formatDateTime(iso?: string | null): string {
-  if (!iso) return '—';
-  const value = new Date(iso);
-  if (Number.isNaN(value.getTime())) return '—';
-  return value.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  });
-}
 
 /**
  * Nhãn hiển thị của người tham dự.
@@ -88,6 +76,9 @@ export default function EventAttendeesPage() {
   // Đổi bộ lọc luôn quay về trang 1 — trang 5 của bộ lọc cũ không có ý nghĩa với bộ lọc mới.
   const changeFilter = (apply: () => void) => { apply(); setPage(1); };
   const showStarts = new Map((data?.shows ?? []).map((show) => [show.showId, show.startAt]));
+  // Giờ hiển thị theo múi giờ của sự kiện, không theo máy người xem.
+  const zone = data?.event.timeZone ?? DEFAULT_EVENT_TIME_ZONE;
+  const zoneName = zoneLabel(zone, data?.event.startAt);
 
   return (
     <EventWorkspace
@@ -108,7 +99,7 @@ export default function EventAttendeesPage() {
           >
             <option value="">Tất cả suất</option>
             {data.shows.map((show) => (
-              <option key={show.showId} value={show.showId}>{formatDateTime(show.startAt)} UTC</option>
+              <option key={show.showId} value={show.showId}>{formatInEventZone(show.startAt, zone)} {zoneName}</option>
             ))}
           </PrefixSelect>
         )}
@@ -153,7 +144,7 @@ export default function EventAttendeesPage() {
                     <th scope="col">Người tham dự</th>
                     <th scope="col">Suất</th>
                     <th scope="col">Ghế</th>
-                    <th scope="col">Phát hành (UTC)</th>
+                    <th scope="col">Phát hành ({zoneName})</th>
                     <th scope="col">Trạng thái</th>
                     <th scope="col">Check-in</th>
                   </tr>
@@ -163,9 +154,9 @@ export default function EventAttendeesPage() {
                     <tr key={attendee.ticketId}>
                       <td className="oc-mono whitespace-nowrap text-xs"><span title={attendee.ticketId}>{attendee.ticketId.slice(0, 8).toUpperCase()}</span></td>
                       <th scope="row" className="font-normal text-[var(--tbx-ink)]">{attendeeLabel(attendee)}</th>
-                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-text-secondary)]">{formatDateTime(showStarts.get(attendee.showId))}</td>
+                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-text-secondary)]">{formatInEventZone(showStarts.get(attendee.showId), zone)}</td>
                       <td className="oc-mono text-xs">{attendee.seatLabel?.trim() || <span title="Vé không chọn ghế" className="text-[var(--tbx-muted)]">—</span>}</td>
-                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDateTime(attendee.issuedAt)}</td>
+                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatInEventZone(attendee.issuedAt, zone)}</td>
                       <td>
                         <span title={attendee.status === 0 ? undefined : attendee.revokeReason ?? undefined}>
                           <StatusBadge tone={attendee.status === 0 ? 'success' : 'neutral'}>{attendee.status === 0 ? 'Còn hiệu lực' : 'Đã thu hồi'}</StatusBadge>

@@ -36,6 +36,8 @@ export interface OrganizerEventDisplay {
   bannerMediaId?: string;
   startAt: string;
   endAt: string;
+  /** Múi giờ IANA để hiển thị giờ diễn. */
+  timeZone?: string;
   /** 0 = Offline, 1 = Online */
   mode: number;
   /** venue id (để edit pre-fill) */
@@ -165,6 +167,7 @@ export function useOrganizerEvents({
           bannerMediaId: dto.bannerMediaId ?? undefined,
           startAt: dto.startAt,
           endAt: dto.endAt,
+          timeZone: dto.timeZone,
           mode: dto.mode,
           venueId: dto.venueId?.toString(),
           venueName: venue?.name,

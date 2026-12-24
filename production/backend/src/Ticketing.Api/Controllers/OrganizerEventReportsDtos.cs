@@ -192,7 +192,7 @@ public sealed record OrganizerAttendeePageDto(
     PagedResult<OrganizerAttendeeDto> Attendees);
 
 /// <summary>Event filter option returned with the all-events attendee list.</summary>
-public sealed record OrganizerPortfolioAttendeeEventDto(Guid EventId, string Title, EventStatus Status, DateTime StartAt);
+public sealed record OrganizerPortfolioAttendeeEventDto(Guid EventId, string Title, EventStatus Status, DateTime StartAt, string TimeZone = "Asia/Ho_Chi_Minh");
 
 /// <summary>One issued ticket with its owning event, suitable for paging across an organizer portfolio.</summary>
 public sealed record OrganizerPortfolioAttendeeDto(

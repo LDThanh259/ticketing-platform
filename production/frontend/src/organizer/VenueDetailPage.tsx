@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_EVENT_TIME_ZONE, EVENT_TIME_ZONE_OPTIONS } from '../shared/eventTime';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Armchair, ArrowLeft, Lock, TriangleAlert } from 'lucide-react';
 import OrganizerLayout from './OrganizerLayout';
@@ -25,6 +26,7 @@ export default function VenueDetailPage() {
   const [district, setDistrict] = useState('');
   const [ward, setWard] = useState('');
   const [addressDetail, setAddressDetail] = useState('');
+  const [timeZone, setTimeZone] = useState(DEFAULT_EVENT_TIME_ZONE);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isLocked, setIsLocked] = useState(false);
@@ -73,6 +75,7 @@ export default function VenueDetailPage() {
         setDistrict(current.district || '');
         setWard(current.ward || '');
         setAddressDetail(current.addressDetail || '');
+        setTimeZone(current.timeZone || DEFAULT_EVENT_TIME_ZONE);
       } catch (err) {
         if (!cancelled && loadRequestIdRef.current === requestId && !controller.signal.aborted) {
           setVenue(null);
@@ -120,6 +123,7 @@ export default function VenueDetailPage() {
         district: district.trim() || undefined,
         ward: ward.trim() || undefined,
         addressDetail: addressDetail.trim() || undefined,
+        timeZone,
       };
 
       const updated = await catalogApi.updateVenue(venueId, payload);
@@ -287,6 +291,22 @@ export default function VenueDetailPage() {
                       placeholder="Số nhà, tên đường..."
                       className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
                     />
+                  </div>
+                  <div>
+                    <label htmlFor="venue-timezone" className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
+                      Múi giờ
+                    </label>
+                    <select
+                      id="venue-timezone"
+                      value={timeZone}
+                      onChange={(e) => setTimeZone(e.target.value)}
+                      disabled={saving || isLocked || !canUpdate}
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] outline-none transition focus:border-[var(--tbx-accent)] disabled:bg-[var(--tbx-surface-muted)] disabled:text-[var(--tbx-muted)]"
+                    >
+                      {[...EVENT_TIME_ZONE_OPTIONS, ...(EVENT_TIME_ZONE_OPTIONS.some((o) => o.value === timeZone) ? [] : [{ value: timeZone, label: timeZone }])]
+                        .map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                    <p className="mt-1 text-xs text-[var(--tbx-muted)]">Chỉ áp cho sự kiện tạo sau khi đổi; sự kiện đã có giữ múi giờ riêng.</p>
                   </div>
                 </div>
               </div>

@@ -152,6 +152,7 @@ describe('VenuesPage', () => {
         district: undefined,
         ward: undefined,
         addressDetail: undefined,
+        timeZone: 'Asia/Ho_Chi_Minh',
       });
     });
 

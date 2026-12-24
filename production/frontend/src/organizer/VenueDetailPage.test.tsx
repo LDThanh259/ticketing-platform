@@ -137,6 +137,7 @@ describe('VenueDetailPage', () => {
         district: 'Phú Nhuận',
         ward: 'Phường 2',
         addressDetail: '202A Hoàng Văn Thụ',
+        timeZone: 'Asia/Ho_Chi_Minh',
       });
     });
 

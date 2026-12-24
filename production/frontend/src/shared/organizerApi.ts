@@ -22,7 +22,8 @@ export type OrganizerEventSort = 'start_asc' | 'start_desc' | 'title_asc';
 export interface OrganizerWindow {
   from?: string | null;
   toExclusive?: string | null;
-  timeZone: 'UTC';
+  /** Lịch chia ngày của khoảng: 'UTC' cho báo cáo doanh thu, múi giờ sự kiện cho timeseries. */
+  timeZone: string;
 }
 
 export interface OrganizerEventHeader {
@@ -33,6 +34,8 @@ export interface OrganizerEventHeader {
   startAt: string;
   endAt: string;
   showCount: number;
+  /** Múi giờ IANA để hiển thị giờ của sự kiện. */
+  timeZone?: string;
 }
 
 export interface OrganizerShowTotal {
@@ -103,6 +106,10 @@ export interface OrganizerPortfolioEvent {
   grossRevenueMinor: number;
   refundedRevenueMinor: number;
   netRevenueMinor: number;
+  /** Múi giờ IANA của sự kiện. */
+  timeZone?: string;
+  /** Tổng sức chứa hạng vé của các suất chưa hủy. */
+  capacity?: number;
 }
 
 export interface OrganizerPortfolioOverview {
@@ -121,6 +128,7 @@ export interface OrganizerPortfolioAttendeeEvent {
   title: string;
   status: EventStatusNumber;
   startAt: string;
+  timeZone?: string;
 }
 
 export interface OrganizerPortfolioAttendee extends OrganizerAttendee {

@@ -1,3 +1,4 @@
+import { formatInEventZone } from '../shared/eventTime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -24,17 +25,9 @@ const SEARCH_DEBOUNCE_MS = 350;
 
 type ReportTab = 'revenue' | 'orders' | 'checkin';
 
-function formatDateTime(iso?: string | null): string {
-  if (!iso) return '—';
-  const value = new Date(iso);
-  if (Number.isNaN(value.getTime())) return '—';
-  return value.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/** Giờ hiển thị theo múi giờ sự kiện; khoảng ngày lọc vẫn tính theo ngày UTC như server. */
+function formatDateTime(iso?: string | null, timeZone?: string): string {
+  return formatInEventZone(iso, timeZone);
 }
 
 function providerFeeStatusLabel(status: OrganizerRevenueReport['summary']['providerFeeStatus']): string {
@@ -243,7 +236,7 @@ export default function EventReportsPage() {
                   <CheckInBreakdown title="Check-in theo cổng · toàn thời gian" empty="Chưa có cổng hoặc lượt check-in." rows={checkInData.byGate.map((gate) => ({ key: gate.gateId, label: `${gate.name || gate.code}${gate.active ? '' : ' · ngừng hoạt động'}`, count: gate.checkedInCount }))} />
                   <CheckInBreakdown title="Check-in theo nhân viên · toàn thời gian" empty="Chưa có lượt check-in theo nhân viên." rows={(checkInData.byStaff ?? []).map((staff) => ({ key: staff.staffLabel, label: staff.staffLabel, count: staff.checkedInCount }))} />
                   <CheckInBreakdown title={`Kết quả quét · ${checkInData.scanAttemptRetentionDays} ngày gần nhất`} empty="Không có lần quét trong thời gian lưu audit." rows={(checkInData.byOutcomeLast7Days ?? []).map((outcome) => ({ key: outcome.outcome, label: checkInOutcomeLabel(outcome.outcome), count: outcome.scanCount }))} />
-                  <CheckInBreakdown title="Check-in theo giờ · 24 giờ gần nhất" empty="Chưa có lượt check-in trong 24 giờ qua." rows={checkInData.byHourLast24Hours.map((hour) => ({ key: hour.hourUtc, label: formatDateTime(hour.hourUtc), count: hour.checkedInCount }))} />
+                  <CheckInBreakdown title="Check-in theo giờ · 24 giờ gần nhất" empty="Chưa có lượt check-in trong 24 giờ qua." rows={checkInData.byHourLast24Hours.map((hour) => ({ key: hour.hourUtc, label: formatDateTime(hour.hourUtc, data?.event.timeZone), count: hour.checkedInCount }))} />
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--tbx-muted)]">Check-in theo cổng và nhân viên là tổng lượt được chấp nhận. Kết quả quét chỉ lưu trong {checkInData.scanAttemptRetentionDays} ngày theo chính sách audit của hệ thống.</p>
               </section>
@@ -302,7 +295,7 @@ export default function EventReportsPage() {
                         <tbody>
                           {data.byShow.map((show) => (
                             <tr key={show.showId}>
-                              <th scope="row" className="oc-mono text-xs font-normal">{formatDateTime(show.startAt)}</th>
+                              <th scope="row" className="oc-mono text-xs font-normal">{formatDateTime(show.startAt, data?.event.timeZone)}</th>
                               <td className="num">{show.paidOrders}</td>
                               <td className="num">{formatMinor(show.grossRevenueMinor, currency)}</td>
                               <td className="num text-[var(--tbx-muted)]">{formatMinor(show.refundedRevenueMinor, currency)}</td>
@@ -370,7 +363,7 @@ export default function EventReportsPage() {
                         <tbody>
                           {data.orders.items.map((order) => (
                             <tr key={order.orderId}>
-                              <th scope="row" className="oc-mono whitespace-nowrap text-xs font-normal">{formatDateTime(order.paidAt ?? order.createdAt)}</th>
+                              <th scope="row" className="oc-mono whitespace-nowrap text-xs font-normal">{formatDateTime(order.paidAt ?? order.createdAt, data?.event.timeZone)}</th>
                               <td className="text-[var(--tbx-text-secondary)]">{order.status}</td>
                               <td className="num">{order.ticketQuantity}</td>
                               <td className="num">{formatMinor(order.ticketSubtotalMinor, order.currency)}</td>

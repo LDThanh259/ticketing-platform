@@ -177,7 +177,7 @@ public sealed class OrganizerEventReportsController(
         }).ToArray();
 
         return Ok(ApiResponse<OrganizerPortfolioAttendeePageDto>.Ok(new OrganizerPortfolioAttendeePageDto(
-            [.. events.Select(e => new OrganizerPortfolioAttendeeEventDto(e.Id, e.Title, e.Status, e.StartAt))],
+            [.. events.Select(e => new OrganizerPortfolioAttendeeEventDto(e.Id, e.Title, e.Status, e.StartAt, e.TimeZone))],
             new PagedResult<OrganizerPortfolioAttendeeDto>(rows, ticketPage.TotalCount, ticketPage.PageNumber, ticketPage.PageSize))));
     }
 

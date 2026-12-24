@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { DEFAULT_EVENT_TIME_ZONE, EVENT_TIME_ZONE_OPTIONS } from '../shared/eventTime';
 import { X } from 'lucide-react';
 import { OcButton } from './ui';
 import { catalogApi, type CreateVenueRequest, type VenueDto } from '../shared/catalogApi';
@@ -28,6 +29,7 @@ export default function CreateVenueModal({
   const [district, setDistrict] = useState('');
   const [ward, setWard] = useState('');
   const [addressDetail, setAddressDetail] = useState('');
+  const [timeZone, setTimeZone] = useState(DEFAULT_EVENT_TIME_ZONE);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +50,7 @@ export default function CreateVenueModal({
         district: district.trim() || undefined,
         ward: ward.trim() || undefined,
         addressDetail: addressDetail.trim() || undefined,
+        timeZone,
       };
       const created = await catalogApi.createVenue(payload);
       if (!mountedRef.current) return;
@@ -184,6 +187,22 @@ export default function CreateVenueModal({
             disabled={submitting}
             className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] placeholder:text-[var(--tbx-muted)] outline-none transition focus:border-[var(--tbx-accent)] disabled:opacity-60"
           />
+        </div>
+
+        <div>
+          <label htmlFor={`${formId}-timezone`} className="block text-[13px] font-medium text-[var(--tbx-text-secondary)]">
+            Múi giờ
+          </label>
+          <select
+            id={`${formId}-timezone`}
+            value={timeZone}
+            onChange={(e) => setTimeZone(e.target.value)}
+            disabled={submitting}
+            className="mt-1.5 h-10 w-full rounded-lg border border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-3 text-sm text-[var(--tbx-ink)] outline-none transition focus:border-[var(--tbx-accent)] disabled:opacity-60"
+          >
+            {EVENT_TIME_ZONE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <p className="mt-1 text-xs text-[var(--tbx-muted)]">Sự kiện mới tại đây hiển thị giờ theo múi giờ này.</p>
         </div>
 
         <div className="-mx-6 mt-5 flex items-center justify-end gap-2 border-t border-[var(--tbx-border)] px-6 py-4">

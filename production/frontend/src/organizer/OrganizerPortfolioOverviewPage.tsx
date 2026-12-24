@@ -1,3 +1,4 @@
+import { formatInEventZone, zoneLabel } from '../shared/eventTime';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
@@ -44,10 +45,9 @@ function getStatus(event: OrganizerPortfolioEvent): Exclude<PortfolioStatus, 'al
   return 'upcoming';
 }
 
-function formatDateTime(iso: string, withYear = true): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN', {
-    day: '2-digit', month: '2-digit', ...(withYear ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
+function formatDateTime(iso: string, timeZone?: string, withYear = true): string {
+  return formatInEventZone(iso, timeZone, {
+    day: '2-digit', month: '2-digit', ...(withYear ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit',
   });
 }
 
@@ -204,7 +204,7 @@ function OrganizerPortfolioOverview() {
                             <tr key={event.eventId}>
                               <th scope="row" className="font-normal">
                                 <Link to={`/my-events/${event.eventId}`} className="font-medium text-[var(--tbx-ink)] hover:underline">{event.title}</Link>
-                                <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDateTime(event.startAt)} UTC · {n(event.showCount)} suất</span>
+                                <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDateTime(event.startAt, event.timeZone)} {zoneLabel(event.timeZone, event.startAt)} · {n(event.showCount)} suất</span>
                               </th>
                               <td><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></td>
                               <td className="num">{n(event.ticketsIssued)}</td>
@@ -251,6 +251,7 @@ function OrganizerPortfolioTicketsPage() {
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [search, setSearch] = useState(q);
   const [data, setData] = useState<OrganizerPortfolioAttendeePage | null>(null);
+  const eventZones = new Map((data?.events ?? []).map((event) => [event.eventId, event.timeZone]));
   const [overview, setOverview] = useState<OrganizerPortfolioOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -373,10 +374,10 @@ function OrganizerPortfolioTicketsPage() {
                         <td className="text-[var(--tbx-text-secondary)]">{ticket.buyerEmail || 'Không có email'}</td>
                         <th scope="row" className="font-normal">
                           <Link to={`/my-events/${ticket.eventId}/attendees`} className="font-medium text-[var(--tbx-ink)] hover:underline">{ticket.eventTitle}</Link>
-                          <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.showStartAt)} UTC</span>
+                          <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.showStartAt, eventZones.get(ticket.eventId))} {zoneLabel(eventZones.get(ticket.eventId), ticket.showStartAt)}</span>
                         </th>
                         <td className="oc-mono text-xs">{ticket.seatLabel || '—'}</td>
-                        <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.issuedAt, false)}</td>
+                        <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.issuedAt, eventZones.get(ticket.eventId), false)}</td>
                         <td><StatusBadge tone={ticket.status === 0 ? 'success' : 'neutral'}>{ticket.status === 0 ? 'Còn hiệu lực' : 'Đã thu hồi'}</StatusBadge></td>
                         <td>{ticket.checkedIn
                           ? <span className="inline-flex items-center gap-1.5 text-[var(--tbx-ink)]"><CheckCircle2 className="h-3.5 w-3.5 text-[var(--tbx-accent)]" aria-hidden="true" />Đã vào</span>

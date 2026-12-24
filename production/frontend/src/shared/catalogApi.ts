@@ -62,6 +62,8 @@ export interface CatalogEventDto {
    * `resolveCurrency` sẽ đọc thiếu là VND — đúng như server đang ghi.
    */
   currency?: SupportedCurrency;
+  /** Múi giờ IANA để hiển thị startAt/endAt (các mốc vẫn là UTC). */
+  timeZone?: string;
   /** numeric: 0=Draft 1=PendingReview 2=Published 3=Completed 4=Cancelled */
   status: EventStatusNumber;
   isFeatured?: boolean;
@@ -303,6 +305,8 @@ export interface VenueDto {
   district?: string;
   ward?: string;
   addressDetail?: string;
+  /** Múi giờ IANA; sự kiện mới tại địa điểm này kế thừa giá trị này. */
+  timeZone?: string | null;
 }
 
 /** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
@@ -353,6 +357,8 @@ export interface CreateVenueRequest {
   addressDetail?: string;
   /** Stable retry key; the backend uses it as the venue id. */
   clientId?: string;
+  /** Múi giờ IANA; bỏ trống = Asia/Ho_Chi_Minh (tạo) hoặc giữ nguyên (sửa). */
+  timeZone?: string;
 }
 
 /** Media asset — response of POST /api/media (direct upload) */

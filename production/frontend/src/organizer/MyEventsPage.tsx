@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatEventStart } from '../shared/eventTime';
 import {
   Armchair,
   Ban,
@@ -107,15 +108,6 @@ const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
   cancelled: 'danger',
 };
 
-/** "20:00 · T7, 27/12/2026": ngày giờ đọc nhanh, cố định độ rộng nhờ font mono. */
-function formatEventDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const time = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  const weekday = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()];
-  const date = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  return `${time} · ${weekday}, ${date}`;
-}
 
 // ============================================================
 // Sub-components
@@ -187,7 +179,7 @@ function EventRow({
         </p>
       </div>
 
-      <p className="oc-mono col-start-2 text-xs text-[var(--tbx-text-secondary)] md:col-start-auto">{formatEventDate(event.startAt)}</p>
+      <p className="oc-mono col-start-2 text-xs text-[var(--tbx-text-secondary)] md:col-start-auto">{formatEventStart(event.startAt, event.timeZone)}</p>
 
       <div className="col-start-2 md:col-start-auto">
         <StatusBadge tone={STATUS_TONES[event.status]}>{STATUS_LABELS[event.status]}</StatusBadge>
