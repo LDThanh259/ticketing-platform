@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Ticketing.Booking.Application.Queries;
 using Ticketing.Booking.Domain;
 using Ticketing.Booking.Infrastructure.Persistence;
 using Ticketing.Catalog.Infrastructure.Persistence;
@@ -32,7 +33,7 @@ public sealed class OrderOperationsController(
 {
     [HttpGet]
     public async Task<IActionResult> List(Guid? eventId, string? q, string? status,
-        int page = 1, int pageSize = 25, CancellationToken ct = default)
+        int page = 1, int pageSize = 25, string? include = null, CancellationToken ct = default)
     {
         if (!await AllowedAsync(eventId, "financial.payments.review.global", "catalog.events.reports.read", ct)) return Forbid();
         var query = booking.Orders.AsNoTracking().Where(o => o.Hold != null);
@@ -41,14 +42,14 @@ public sealed class OrderOperationsController(
             var shows = await ShowIdsAsync(id, ct);
             query = query.Where(o => shows.Contains(o.Hold!.ShowId));
         }
-        return await ListRowsAsync(query, q, status, page, pageSize, ct);
+        return await ListRowsAsync(query, q, status, page, pageSize, IncludesFacets(include), ct);
     }
 
     [HttpGet("~/api/catalog/events/mine/orders")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<IActionResult> ListOrganizerOrders(string? q, string? status,
-        int page = 1, int pageSize = 25, CancellationToken ct = default)
+        int page = 1, int pageSize = 25, string? include = null, CancellationToken ct = default)
     {
         if (user.UserId is not Guid actor || OrganizationContext.TryRead(HttpContext) is not Guid organizationId)
             return Forbid();
@@ -63,27 +64,23 @@ public sealed class OrderOperationsController(
             .Select(show => show.Id)
             .ToArrayAsync(ct);
         var query = booking.Orders.AsNoTracking().Where(o => o.Hold != null && showIds.Contains(o.Hold.ShowId));
-        return await ListRowsAsync(query, q, status, page, pageSize, ct);
+        return await ListRowsAsync(query, q, status, page, pageSize, IncludesFacets(include), ct);
     }
 
+    private static bool IncludesFacets(string? include) =>
+        include?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Contains("facets", StringComparer.OrdinalIgnoreCase) == true;
+
     private async Task<IActionResult> ListRowsAsync(IQueryable<Order> query, string? q, string? status,
-        int page, int pageSize, CancellationToken ct)
+        int page, int pageSize, bool includeFacets, CancellationToken ct)
     {
         if (page < 1 || page > 100000 || pageSize is < 1 or > 100 || q?.Length > 100) return BadRequest();
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            if (!Enum.TryParse<OrderStatus>(status, out var parsed) || !Enum.IsDefined(parsed)) return BadRequest();
-            query = parsed == OrderStatus.Expired
-                ? query.Where(o => o.Status == parsed || (o.Status == OrderStatus.PendingPayment && o.ExpiresAt <= DateTime.UtcNow))
-                : parsed == OrderStatus.PendingPayment
-                    ? query.Where(o => o.Status == parsed && o.ExpiresAt > DateTime.UtcNow)
-                    : query.Where(o => o.Status == parsed);
-        }
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            if (Guid.TryParse(q.Trim(), out var orderId)) query = query.Where(o => o.Id == orderId);
-            else query = query.Where(o => o.EventName != null && o.EventName.Contains(q.Trim()));
-        }
+        var now = DateTime.UtcNow;
+        query = OrderListQuery.ApplySearch(query, q);
+        if (!OrderListQuery.TryApplyStatus(query, status, now, out var filtered)) return BadRequest();
+        // Facet đếm trên query CHƯA lọc status — xem OrderListQuery.CountStatusFacetsAsync.
+        var facets = includeFacets ? await OrderListQuery.CountStatusFacetsAsync(query, now, ct) : null;
+        query = filtered;
         var total = await query.CountAsync(ct);
         var rows = await query.OrderByDescending(o => o.CreatedAt).ThenBy(o => o.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
@@ -96,7 +93,7 @@ public sealed class OrderOperationsController(
         var itemIds = rows.SelectMany(o => o.itemIds).ToArray();
         var issued = await ticketing.Tickets.AsNoTracking().Where(t => itemIds.Contains(t.OrderItemId))
             .GroupBy(t => t.OrderItemId).Select(g => new { itemId = g.Key, count = g.Count() }).ToDictionaryAsync(x => x.itemId, x => x.count, ct);
-        return Ok(new { total, page, pageSize, items = rows.Select(o => new
+        return Ok(new { total, page, pageSize, facets, items = rows.Select(o => new
         {
             orderId = o.Id, o.EventName, o.ShowStartAt, status = OrderStatusRules.EffectiveStatus(o.Status, o.ExpiresAt, DateTime.UtcNow).ToString(),
             o.ExpiresAt, o.CreatedAt, o.PaidAt, amountMinor = o.BuyerTotalMinor, o.Currency, ticketQuantity = o.quantity,

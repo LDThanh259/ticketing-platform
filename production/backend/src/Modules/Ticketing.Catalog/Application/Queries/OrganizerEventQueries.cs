@@ -53,6 +53,22 @@ public sealed record OrganizerEventFilter
 }
 
 /// <summary>
+/// Số sự kiện mỗi tab của <see cref="OrganizerEventStatus"/>. Tính cùng phạm vi và cùng từ khóa
+/// với danh sách nhưng không áp tab, nên các số luôn khớp với <c>totalCount</c> khi chuyển tab.
+/// <c>All</c> = tổng các tab còn lại (mỗi sự kiện thuộc đúng một tab).
+/// </summary>
+public sealed record OrganizerEventFacets(int All, int Upcoming, int Past, int Pending, int Draft, int Cancelled);
+
+/// <summary>Trang danh sách kèm facet (null khi client không yêu cầu <c>include=facets</c>).</summary>
+public sealed record OrganizerEventPage : PagedResult<EventDto>
+{
+    public OrganizerEventPage(PagedResult<EventDto> page, OrganizerEventFacets? facets)
+        : base(page.Items, page.TotalCount, page.PageNumber, page.PageSize) => Facets = facets;
+
+    public OrganizerEventFacets? Facets { get; init; }
+}
+
+/// <summary>
 /// Truy vấn cho Organizer: trả Event của chính mình (mọi trạng thái).
 /// </summary>
 public sealed class OrganizerEventQueries
@@ -90,6 +106,20 @@ public sealed class OrganizerEventQueries
             Status = OrganizerEventStatus.IsKnown(filter.Status) ? filter.Status : OrganizerEventStatus.All,
             NowUtc = _clock.UtcNow
         }, organizerId, organizationId, ct);
+    }
+
+    /// <summary>Danh sách + facet trạng thái. Facet chạy một truy vấn GROUP BY riêng trong DB.</summary>
+    public async Task<OrganizerEventPage> SearchMyEventsWithFacetsAsync(
+        OrganizerEventFilter filter, Guid organizerId, Guid organizationId, bool includeFacets, CancellationToken ct = default)
+    {
+        var page = await SearchMyEventsAsync(filter, organizerId, organizationId, ct);
+        if (!includeFacets) return new OrganizerEventPage(page, null);
+        var facets = await _repository.CountOrganizerEventFacetsAsync(filter with
+        {
+            Q = Normalize(filter.Q),
+            NowUtc = _clock.UtcNow
+        }, organizerId, organizationId, ct);
+        return new OrganizerEventPage(page, facets);
     }
 
     public async Task<List<EventDto>> GetMyEventsAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)

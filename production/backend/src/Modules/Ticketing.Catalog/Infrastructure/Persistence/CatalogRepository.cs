@@ -207,6 +207,37 @@ public sealed class CatalogRepository : ICatalogRepository
             events.Select(e => e.ToDto()).ToList(), totalCount, page, pageSize);
     }
 
+    public async Task<Application.Queries.OrganizerEventFacets> CountOrganizerEventFacetsAsync(
+        Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+
+        var query = _db.Events
+            .AsNoTracking()
+            .Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
+        if (!string.IsNullOrWhiteSpace(filter.Q))
+        {
+            var q = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(e => e.Title.ToLower().Contains(q));
+        }
+
+        var nowUtc = filter.NowUtc;
+        var groups = await query
+            .GroupBy(e => new { e.Status, Ended = e.EndAt < nowUtc })
+            .Select(g => new { g.Key.Status, g.Key.Ended, Count = g.Count() })
+            .ToListAsync(ct);
+
+        int Count(Func<EventStatus, bool, bool> match) => groups.Where(g => match(g.Status, g.Ended)).Sum(g => g.Count);
+        // Cùng định nghĩa với ApplyOrganizerStatus bên dưới.
+        var upcoming = Count((s, ended) => s == EventStatus.Published && !ended);
+        var past = Count((s, ended) => s == EventStatus.Completed || (s == EventStatus.Published && ended));
+        var pending = Count((s, _) => s == EventStatus.PendingReview);
+        var draft = Count((s, _) => s == EventStatus.Draft);
+        var cancelled = Count((s, _) => s == EventStatus.Cancelled);
+        return new Application.Queries.OrganizerEventFacets(
+            groups.Sum(g => g.Count), upcoming, past, pending, draft, cancelled);
+    }
+
     /// <summary>
     /// Ngữ nghĩa tab, theo EventStatus + mốc UTC <c>NowUtc</c>:
     /// <list type="bullet">

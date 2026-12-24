@@ -154,28 +154,33 @@ public class EventsController : ControllerBase
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.read.own")]
     [HttpGet("events/mine")]
-    public async Task<ActionResult<ApiResponse<PagedResult<EventDto>>>> GetMyEvents(
+    public async Task<ActionResult<ApiResponse<OrganizerEventPage>>> GetMyEvents(
         [FromServices] OrganizerEventQueries queries,
         CancellationToken ct,
         string? q = null,
         string? status = null,
         string? sort = null,
         int page = 1,
-        int pageSize = 20)
+        int pageSize = 20,
+        string? include = null)
     {
         var userId = _currentUser.UserId;
         if (userId is null) return Unauthorized();
         var organizationId = OrganizationContext.TryRead(HttpContext);
         if (organizationId is null) return Forbid();
-        var result = await queries.SearchMyEventsAsync(new OrganizerEventFilter
+        // include=facets: thêm số đếm mỗi tab. Tách khỏi mặc định để caller cũ (vòng lặp đọc mọi
+        // trang ở báo cáo) không trả thêm một truy vấn GROUP BY mỗi trang.
+        var includeFacets = include?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Contains("facets", StringComparer.OrdinalIgnoreCase) == true;
+        var result = await queries.SearchMyEventsWithFacetsAsync(new OrganizerEventFilter
         {
             Q = q,
             Status = status,
             Sort = sort,
             Page = page,
             PageSize = pageSize
-        }, userId.Value, organizationId.Value, ct);
-        return Ok(ApiResponse<PagedResult<EventDto>>.Ok(result));
+        }, userId.Value, organizationId.Value, includeFacets, ct);
+        return Ok(ApiResponse<OrganizerEventPage>.Ok(result));
     }
 
     [Authorize(Policy = "RequirePermission")]

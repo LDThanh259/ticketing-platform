@@ -285,6 +285,37 @@ public sealed class OrganizerEventSearchTests
 
     private static TestDb<CatalogDbContext> NewDb() => new();
 
+    // ============================================================
+    // Facet đếm theo tab
+    // ============================================================
+
+    [Fact]
+    public async Task Facets_DemMoiTabTheoCungNghia_BoQuaStatusNhungGiuTuKhoa()
+    {
+        using var holder = NewDb();
+        var db = holder.Context;
+        Seed(db, "Hòa nhạc sắp tới", EventStatus.Published, Now.AddDays(10));
+        Seed(db, "Hòa nhạc đã qua", EventStatus.Published, Now.AddDays(-2));
+        Seed(db, "Hòa nhạc hoàn tất", EventStatus.Completed, Now.AddDays(-2));
+        Seed(db, "Hòa nhạc chờ duyệt", EventStatus.PendingReview, Now.AddDays(30));
+        Seed(db, "Hòa nhạc nháp", EventStatus.Draft, Now.AddDays(30));
+        Seed(db, "Hòa nhạc hủy", EventStatus.Cancelled, Now.AddDays(5));
+        Seed(db, "Kịch nháp", EventStatus.Draft, Now.AddDays(30));
+        Seed(db, "Hòa nhạc tổ chức khác", EventStatus.Published, Now.AddDays(10), organizationId: OtherOrganization);
+
+        var page = await Queries(db).SearchMyEventsWithFacetsAsync(
+            new OrganizerEventFilter { Q = "hòa nhạc", Status = OrganizerEventStatus.Draft, NowUtc = Now },
+            Organizer, Organization, includeFacets: true);
+
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(new OrganizerEventFacets(All: 6, Upcoming: 1, Past: 2, Pending: 1, Draft: 1, Cancelled: 1), page.Facets);
+
+        var withoutFacets = await Queries(db).SearchMyEventsWithFacetsAsync(
+            new OrganizerEventFilter(), Organizer, Organization, includeFacets: false);
+        Assert.Null(withoutFacets.Facets);
+        Assert.Equal(7, withoutFacets.TotalCount);
+    }
+
     private static OrganizerEventQueries Queries(CatalogDbContext db) =>
         new(new CatalogRepository(db), new FixedClock(Now));
 

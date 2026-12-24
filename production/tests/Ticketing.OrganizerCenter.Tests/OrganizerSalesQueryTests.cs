@@ -399,6 +399,40 @@ public sealed class OrganizerSalesQueryTests
     }
 
     [Fact]
+    public async Task DanhSachDon_FacetDemTheoTrangThaiHieuLuc_KhopVoiLocStatus()
+    {
+        using var holder = NewBooking();
+        var db = holder.Context;
+        var show = Guid.NewGuid();
+        AddOrder(db, show, OrderStatus.Paid, 100_000);
+        AddOrder(db, show, OrderStatus.Paid, 100_000);
+        AddOrder(db, show, OrderStatus.PendingPayment, 100_000);   // ExpiresAt = Now + 15 phút
+        AddOrder(db, show, OrderStatus.Expired, 100_000);
+        AddOrder(db, show, OrderStatus.Refunded, 100_000);
+        db.SaveChanges();
+
+        var scoped = db.Orders.AsNoTracking();
+        var beforeExpiry = await OrderListQuery.CountStatusFacetsAsync(scoped, Now);
+        var afterExpiry = await OrderListQuery.CountStatusFacetsAsync(scoped, Now.AddHours(1));
+
+        Assert.Equal(5, beforeExpiry["all"]);
+        Assert.Equal(2, beforeExpiry["paid"]);
+        Assert.Equal(1, beforeExpiry["pendingPayment"]);
+        Assert.Equal(1, beforeExpiry["expired"]);
+        Assert.Equal(0, beforeExpiry["refundPending"]);
+        // Đơn chờ thanh toán quá hạn được tính là Expired, giống cột status của từng dòng.
+        Assert.Equal(0, afterExpiry["pendingPayment"]);
+        Assert.Equal(2, afterExpiry["expired"]);
+
+        foreach (var (status, expected) in new[] { ("Expired", 2), ("PendingPayment", 0), ("paid", 2) })
+        {
+            Assert.True(OrderListQuery.TryApplyStatus(scoped, status, Now.AddHours(1), out var filtered));
+            Assert.Equal(expected, await filtered.CountAsync());
+        }
+        Assert.False(OrderListQuery.TryApplyStatus(scoped, "Cancelled", Now, out _));
+    }
+
+    [Fact]
     public async Task DonHangGanDay_EmailChiTraVeChoCallerDuocUyQuyen()
     {
         using var holder = NewBooking();
