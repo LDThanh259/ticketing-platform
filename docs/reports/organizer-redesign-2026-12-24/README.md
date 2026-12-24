@@ -14,6 +14,14 @@ Thiết kế: `design/ticketing.pen` → khung gốc **`24 · Ban tổ chức ·
 | E · Sự kiện / Mobile | **Vừa**: thẻ gọn, chip cuộn ngang, nút tạo ở header | Như màn A | [E](images/E-su-kien-mobile.png) |
 | F · Xác nhận hủy sự kiện | **Vừa**: dialog modal, nêu tác động, bắt buộc lý do | **Một phần**: thiếu preview tác động và trường lý do | [F](images/F-xac-nhan-huy.png) |
 | G · Thành viên | **Lớn**: đưa vào shell tổ chức thay vì nhảy sang `/admin/orgs`; BTC chỉ gán vai trò, admin hệ thống thêm người | **Đủ**: members, roles, permissions theo tổ chức | [G](images/G-thanh-vien.png) |
+| H · Tổng quan tổ chức | **Vừa**: 4 thẻ số liệu, bảng theo sự kiện có tab trạng thái và thanh check-in | **Đủ**: `/mine/overview` | [H](images/H-tong-quan-to-chuc.png) |
+| I · Vé & check-in (tổ chức) | **Vừa**: bộ lọc sự kiện/trạng thái/tìm kiếm trên một hàng, bảng vé | **Đủ**: `/mine/attendees`; không có giờ check-in | [I](images/I-ve-check-in-to-chuc.png) |
+| J · Workspace / Báo cáo | **Lớn**: bảng đối soát tiền, theo suất, bảng đơn tách phí | **Đủ**: `/reports/revenue` | [J](images/J-bao-cao.png) |
+| K · Workspace / Khách tham dự | **Vừa**: lọc suất + trạng thái phân đoạn, bảng | **Gần đủ**: thiếu hạng vé và tìm kiếm | [K](images/K-khach-tham-du.png) |
+| L · Workspace / Vé & giá | **Vừa**: bảng tồn kho có thanh đã bán | **Đủ**: `/inventory` | [L](images/L-ve-va-gia.png) |
+| M · Workspace / Khuyến mãi | **Nhỏ**: trạng thái trống trung thực | **Chưa có** dịch vụ mã giảm giá | [M](images/M-khuyen-mai.png) |
+| N · Địa điểm + tạo mới | **Vừa**: bảng, tìm kiếm, dialog tạo | **Đủ** | [N](images/N-dia-diem.png) · [N2](images/N2-tao-dia-diem.png) |
+| O · Chi tiết địa điểm | **Vừa**: form 2 cột + ghi chú dùng chung/khóa | **Đủ** (409 → khóa) | [O](images/O-chi-tiet-dia-diem.png) |
 | Thư viện thành phần | Mới: Organizer V2 / * | — | [Kit](images/00-thu-vien-thanh-phan.png) |
 
 ## 2. Hiện trạng: các vấn đề đã ghi nhận trên vemoi.me
@@ -226,6 +234,83 @@ Dialog modal `<dialog>` + `showModal()`: tiêu đề có tên sự kiện, nêu 
 | Thêm, tạm ngưng, xoá thành viên | `POST/PATCH/DELETE /members` | ✅ chỉ admin hệ thống, không hiện cho BTC |
 | Nhãn tiếng Việt cho quyền | — | ⚠️ P2: thêm `displayName`/`group` vào `PermissionDto` hoặc bảng nhãn ở FE |
 
+### H · Tổng quan tổ chức: `/my-events/overview`
+
+- Bốn thẻ: Sự kiện (kèm số đã phát hành), Vé hiệu lực (kèm số đã thu hồi), Đã check-in (thanh tiến độ trên vé hiệu lực), Doanh thu sau hoàn (rút gọn "1,28 tỷ ₫", chú thích "chưa trừ phí"). Nhiều tiền tệ thì mỗi tiền tệ một dòng.
+- Bảng "Theo sự kiện": tên + giờ suất (mono), trạng thái, vé, check-in `x / y` có thanh, đơn, doanh thu sau hoàn. Bấm hàng mở workspace sự kiện.
+- Tab trạng thái và ô tìm kiếm lọc trên client vì `/mine/overview` đã trả toàn bộ sự kiện.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Số liệu toàn tổ chức và theo sự kiện | `GET /api/catalog/events/mine/overview` | ✅ |
+
+### I · Vé & check-in (tổ chức): `/my-events/tickets`
+
+- Ba thẻ số liệu lấy từ `/mine/overview` (ẩn nếu thiếu quyền báo cáo).
+- Một hàng lọc: Sự kiện, Trạng thái, tìm mã vé hoặc email. Bảng: mã vé (mono), người nhận, sự kiện + giờ, ghế, phát hành, trạng thái, check-in.
+- Cột check-in chỉ hiện "Đã vào"/"Chưa" vì API không trả giờ quét. Soát vé vẫn làm trong tab Check-in của từng sự kiện.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Vé toàn tổ chức, lọc và phân trang | `GET /api/catalog/events/mine/attendees?eventId&status&q&page&pageSize` | ✅ |
+| Giờ check-in | — | ⚠️ P2: thêm `checkedInAt` vào `OrganizerAttendee` |
+
+### J · Workspace / Báo cáo
+
+- Panel "Doanh thu" dạng đối soát: người mua trả → tiền vé → phí nền tảng → phí cổng (badge đã/chưa đối soát) → đã hoàn → doanh thu sau hoàn → **BTC nhận** → trạng thái thanh toán cho BTC.
+- Bảng "Theo suất diễn" và bảng "Đơn hàng" (tìm theo email, phân trang), mỗi đơn tách tiền vé, phí, phần BTC nhận.
+- Biểu đồ check-in chuyển hẳn về tab Check-in để báo cáo chỉ nói về tiền.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Tổng hợp, theo suất, đơn | `GET /api/catalog/events/mine/{id}/reports/revenue?from&to&q&page&pageSize` | ✅ |
+
+### K · Workspace / Khách tham dự
+
+- Lọc suất diễn + phân đoạn trạng thái (Tất cả / Còn hiệu lực / Đã thu hồi). Phân đoạn **không** có số đếm vì API không trả.
+- Bảng: mã vé, email người mua, suất, ghế, phát hành, trạng thái, check-in.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Vé theo sự kiện | `GET …/mine/{id}/attendees?showId&status&page&pageSize` | ✅ |
+| Hạng vé, tìm theo mã/email | — | ⚠️ P2: thêm `ticketTypeName` và `q` |
+
+### L · Workspace / Vé & giá
+
+- Chọn suất diễn; bảng hạng vé: giá, đã bán / sức chứa (thanh), đang giữ, còn lại, khóa, khung mở bán, trạng thái. Thời điểm chụp tồn kho hiện ở góc phải cùng nút "Tải lại".
+- Hạng vé chưa cấp tồn kho (`inventoryProvisioned=false`) hiện "—" ở các cột tồn kho. "Sửa hạng vé" dẫn sang trình chỉnh sửa sự kiện.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Tồn kho theo hạng vé | `GET …/mine/{id}/inventory` | ✅ |
+
+### M · Workspace / Khuyến mãi
+
+- Trạng thái trống nói thẳng là hệ thống chưa hỗ trợ mã giảm giá; không vẽ nút "Tạo mã" giả.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Mã khuyến mãi | — | ❌ P2: dịch vụ promotions (mã, % hoặc số tiền, hạn mức, hạng vé áp dụng) |
+
+### N · Địa điểm: `/my-events/venues` (và dialog tạo)
+
+- Nút chính duy nhất "Tạo địa điểm". Bảng: tên + địa chỉ, tỉnh/thành, nút "Sơ đồ mẫu" và nút sửa.
+- Dialog tạo: chỉ tên bắt buộc; tỉnh, quận, phường, địa chỉ chi tiết tùy chọn.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Danh sách | `GET /api/catalog/venues/mine` | ✅ |
+| Tạo | `POST /api/catalog/venues` (có `clientId` để thử lại an toàn) | ✅ |
+
+### O · Chi tiết địa điểm: `/my-events/venues/:id`
+
+- Form 2 cột, chân form có "Hoàn tác" và "Lưu thay đổi". Cột phải: ghi chú địa điểm dùng chung và trạng thái khóa.
+- `PUT` trả 409 khi địa điểm đang dùng cho sự kiện mở bán: các ô chuyển chỉ đọc, lý do khóa hiện ở cột phải.
+
+| Cần | API | Trạng thái |
+|---|---|---|
+| Đọc / cập nhật | `GET /api/catalog/venues/{id}`, `PUT /api/catalog/venues/{id}` | ✅ |
+
 ## 5. Đề xuất API (theo mức ưu tiên)
 
 ### P0: chặn hiển thị đúng
@@ -242,6 +327,8 @@ Dialog modal `<dialog>` + `showModal()`: tiêu đề có tên sự kiện, nêu 
 7. Check-in theo cổng (`byGate[]`) và luồng realtime lượt quét.
 8. Nhãn tiếng Việt và nhóm cho quyền tổ chức (`PermissionDto.displayName`, `group`); sửa seed `customer` về phạm vi `global`.
 9. Gửi lại email vé; organizer khởi tạo hoàn tiền (có duyệt).
+10. `OrganizerAttendee`: thêm `checkedInAt`, `ticketTypeName`; `/mine/{id}/attendees` nhận `q` (mã vé/email).
+11. Dịch vụ mã khuyến mãi cho tab Khuyến mãi.
 
 ## 6. Lộ trình triển khai đề xuất
 
