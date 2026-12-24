@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronsUpDown,
   LayoutDashboard,
-  Languages,
   LogOut,
   MapPin,
   Menu,
@@ -25,7 +24,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getCurrentOrganizationId, setCurrentOrganizationId } from '../shared/organizationContext';
 import { useAccountDisplayName } from './useAccountDisplayName';
 import { useAuth } from '../shared/auth';
-import { useOrganizerLocale } from './OrganizerLocaleContext';
 
 export type OrganizerNavItem = 'overview' | 'events' | 'venues' | 'orders' | 'tickets' | 'members' | 'reports' | 'terms';
 export const ORGANIZER_NAV_ROUTES: Record<OrganizerNavItem, string> = {
@@ -142,10 +140,10 @@ const NAV_ITEMS: { key: OrganizerNavItem; icon: typeof LayoutDashboard; to?: str
 ];
 
 /** Tầng tổ chức: việc của nhiều sự kiện, chia nhóm để không trùng tên với menu trong sự kiện. */
-const NAV_GROUPS: { key: string; label?: { vi: string; en: string }; items: OrganizerNavItem[] }[] = [
+const NAV_GROUPS: { key: string; label?: string; items: OrganizerNavItem[] }[] = [
   { key: 'main', items: ['overview', 'events'] },
-  { key: 'sales', label: { vi: 'Bán hàng · mọi sự kiện', en: 'Sales · all events' }, items: ['orders', 'tickets'] },
-  { key: 'shared', label: { vi: 'Tài nguyên dùng chung', en: 'Shared resources' }, items: ['venues', 'members'] },
+  { key: 'sales', label: 'Bán hàng · mọi sự kiện', items: ['orders', 'tickets'] },
+  { key: 'shared', label: 'Tài nguyên dùng chung', items: ['venues', 'members'] },
 ];
 
 const navItemClass = (active: boolean) => `flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors ${active
@@ -160,8 +158,6 @@ function NavGroupLabel({ children }: { children: ReactNode }) {
 function OrganizerSidebar({
   activeItem,
   onNavigate,
-  locale,
-  setLocale,
   mobile = false,
   onMobileNavigate,
   footer,
@@ -170,8 +166,6 @@ function OrganizerSidebar({
   eventContext?: OrganizerEventContext;
   activeItem: OrganizerNavItem;
   onNavigate?: (item: OrganizerNavItem) => void;
-  locale: 'vi' | 'en';
-  setLocale: (locale: 'vi' | 'en') => void;
   mobile?: boolean;
   onMobileNavigate?: () => void;
   footer?: ReactNode;
@@ -211,25 +205,23 @@ function OrganizerSidebar({
       hasPermission('identity.organizations.manage.global')
     )),
   );
-  const labels: Record<OrganizerNavItem, string> = locale === 'en'
-    ? { overview: 'Overview', events: 'Events', venues: 'Venues & maps', orders: 'Orders', tickets: 'Ticket lookup', members: 'Members & roles', reports: 'Reports', terms: 'Organizer terms' }
-    : { overview: 'Tổng quan', events: 'Sự kiện', venues: 'Địa điểm & sơ đồ', orders: 'Đơn hàng', tickets: 'Tra cứu vé', members: 'Thành viên & quyền', reports: 'Báo cáo', terms: 'Điều khoản' };
+  const labels: Record<OrganizerNavItem, string> = { overview: 'Tổng quan', events: 'Sự kiện', venues: 'Địa điểm & sơ đồ', orders: 'Đơn hàng', tickets: 'Tra cứu vé', members: 'Thành viên & quyền', reports: 'Báo cáo', terms: 'Điều khoản' };
   const notes: Partial<Record<OrganizerNavItem, string>> = {};
   const displayOrganizationName = (displayName: string) => {
     const value = displayName.trim();
-    if (!value || /^org[_-]?legalname$/i.test(value)) return locale === 'en' ? 'Organization' : 'Ban tổ chức';
+    if (!value || /^org[_-]?legalname$/i.test(value)) return 'Ban tổ chức';
     return value;
   };
 
   const currentOrganization = organizations.find((organization) => organization.id === organizationId);
-  const organizationName = currentOrganization ? displayOrganizationName(currentOrganization.displayName || '') : (locale === 'en' ? 'Organization' : 'Ban tổ chức');
+  const organizationName = currentOrganization ? displayOrganizationName(currentOrganization.displayName || '') : 'Ban tổ chức';
   const initials = organizationName.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase()).join('') || 'TB';
 
   return (
     <aside className={`${mobile ? 'flex h-full w-72' : 'hidden w-[248px] lg:flex'} shrink-0 flex-col border-r border-[var(--tbx-border)] bg-[var(--tbx-bg)]`}>
       <div className="flex items-center gap-2.5 px-4 pb-3 pt-5">
         <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--tbx-accent)] text-sm font-medium text-[var(--tbx-on-accent)]" aria-hidden="true">tb</span>
-        <span className="text-[15px] font-medium text-[var(--tbx-ink)]">{locale === 'en' ? 'Organizer Center' : 'Trung tâm ban tổ chức'}</span>
+        <span className="text-[15px] font-medium text-[var(--tbx-ink)]">Trung tâm ban tổ chức</span>
       </div>
 
       {eventContext ? (
@@ -269,11 +261,11 @@ function OrganizerSidebar({
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--tbx-surface-muted)] text-xs font-medium text-[var(--tbx-ink)]" aria-hidden="true">{initials}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-[var(--tbx-ink)]">{organizationName}</span>
-            <span className="block truncate text-xs text-[var(--tbx-muted)]">{locale === 'en' ? 'Current organization' : 'Tổ chức đang thao tác'}</span>
+            <span className="block truncate text-xs text-[var(--tbx-muted)]">Tổ chức đang thao tác</span>
           </span>
           <ChevronsUpDown className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
           {organizations.length > 0 && (
-            <select aria-label={locale === 'en' ? 'Organization' : 'Tổ chức'} value={organizationId} onChange={(event) => {
+            <select aria-label={'Tổ chức'} value={organizationId} onChange={(event) => {
               const nextOrganizationId = event.target.value;
               setOrganizationId(nextOrganizationId);
               setCurrentOrganizationId(nextOrganizationId);
@@ -285,13 +277,13 @@ function OrganizerSidebar({
         </div>
       </div>
 
-      <nav aria-label={locale === 'en' ? 'Organizer' : 'Ban tổ chức'} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+      <nav aria-label={'Ban tổ chức'} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
         {NAV_GROUPS.map((group) => {
           const items = available.filter((item) => group.items.includes(item.key));
           if (items.length === 0) return null;
           return (
             <div key={group.key} className="space-y-1">
-              {group.label && <NavGroupLabel>{group.label[locale]}</NavGroupLabel>}
+              {group.label && <NavGroupLabel>{group.label}</NavGroupLabel>}
               {items.map((item) => {
                 // Không có onNavigate VÀ không có đường đi mặc định ⇒ không đi đâu được. Hiện
                 // disabled + lý do, tuyệt đối không render một nút bấm không phản hồi.
@@ -309,7 +301,7 @@ function OrganizerSidebar({
                     type="button"
                     onClick={() => { go?.(); onMobileNavigate?.(); }}
                     disabled={!go}
-                    title={go ? notes[item.key] : (notes[item.key] ?? (locale === 'en' ? 'No page available yet' : 'Chưa có màn hình cho mục này'))}
+                    title={go ? notes[item.key] : (notes[item.key] ?? ('Chưa có màn hình cho mục này'))}
                     aria-current={active ? 'page' : undefined}
                     className={navItemClass(active)}
                   >
@@ -326,20 +318,6 @@ function OrganizerSidebar({
       )}
 
       <div className="border-t border-[var(--tbx-border)] px-3 py-3">
-        <label className="relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-[var(--tbx-text-secondary)] hover:bg-[var(--tbx-surface)]">
-          <Languages className="h-4 w-4 text-[var(--tbx-muted)]" strokeWidth={1.75} aria-hidden="true" />
-          <span className="sr-only">{locale === 'en' ? 'Language' : 'Ngôn ngữ'}</span>
-          <select
-            id={mobile ? 'organizer-language-mobile' : 'organizer-language'}
-            aria-label={locale === 'en' ? 'Language' : 'Ngôn ngữ'}
-            value={locale}
-            onChange={(event) => setLocale(event.target.value as 'vi' | 'en')}
-            className="min-w-0 flex-1 cursor-pointer appearance-none bg-transparent text-sm text-[var(--tbx-text-secondary)] outline-none [&>option]:bg-[var(--tbx-surface)]"
-          >
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
-          </select>
-        </label>
         {footer}
       </div>
     </aside>
@@ -352,17 +330,15 @@ function OrganizerSidebar({
 
 function AccountMenu({
   userName,
-  locale,
   onNavigateAccount,
   onLogout,
 }: {
   userName?: string;
-  locale: 'vi' | 'en';
   onNavigateAccount?: () => void;
   onLogout?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const label = userName?.trim() || (locale === 'en' ? 'Account' : 'Tài khoản');
+  const label = userName?.trim() || ('Tài khoản');
   const initial = label.slice(0, 1).toUpperCase();
   const itemClass = 'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-[var(--tbx-ink)] transition-colors hover:bg-[var(--tbx-surface-muted)]';
 
@@ -370,7 +346,7 @@ function AccountMenu({
     <div className="relative mt-1">
       <button
         type="button"
-        aria-label={locale === 'en' ? 'Account' : 'Tài khoản'}
+        aria-label={'Tài khoản'}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[var(--tbx-surface)]"
@@ -383,11 +359,11 @@ function AccountMenu({
         <div className="absolute bottom-12 left-0 z-50 w-full rounded-xl border border-[var(--tbx-border-strong)] bg-[var(--tbx-surface-elevated)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
           <button type="button" onClick={() => { setOpen(false); onNavigateAccount?.(); }} className={itemClass}>
             <User className="h-4 w-4 text-[var(--tbx-muted)]" aria-hidden="true" />
-            {locale === 'en' ? 'My account' : 'Tài khoản của tôi'}
+            {'Tài khoản của tôi'}
           </button>
           <button type="button" onClick={() => { setOpen(false); onLogout?.(); }} className={itemClass}>
             <LogOut className="h-4 w-4 text-[var(--tbx-muted)]" aria-hidden="true" />
-            {locale === 'en' ? 'Sign out' : 'Đăng xuất'}
+            {'Đăng xuất'}
           </button>
         </div>
       )}
@@ -415,7 +391,6 @@ export default function OrganizerLayout({
   // displayName từ /api/v1/account/profile, fallback userName → email → "Tài khoản".
   // Không dùng session.subject (user id) làm tên hiển thị.
   const userName = useAccountDisplayName();
-  const { locale, setLocale } = useOrganizerLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [sheet, setSheet] = useState<'sections' | 'events' | null>(null);
@@ -467,19 +442,19 @@ export default function OrganizerLayout({
   }, [mobileOpen, closeMobileMenu]);
 
   const account = (
-    <AccountMenu userName={userName} locale={locale} onNavigateAccount={onNavigateAccount} onLogout={onLogout} />
+    <AccountMenu userName={userName} onNavigateAccount={onNavigateAccount} onLogout={onLogout} />
   );
 
   return (
     <div className="oc flex h-screen overflow-hidden">
       {!hideSidebar && (
-        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} footer={account} eventContext={eventContext} />
+        <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} footer={account} eventContext={eventContext} />
       )}
       {!hideSidebar && mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <button type="button" aria-label={locale === 'en' ? 'Close menu' : 'Đóng menu'} onClick={closeMobileMenu} className="absolute inset-0 bg-black/70" />
-          <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Organizer navigation' : 'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0">
-            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} locale={locale} setLocale={setLocale} mobile onMobileNavigate={closeMobileMenu} footer={account} eventContext={eventContext} />
+          <button type="button" aria-label={'Đóng menu'} onClick={closeMobileMenu} className="absolute inset-0 bg-black/70" />
+          <div id="organizer-mobile-nav" role="dialog" aria-modal="true" aria-label={'Điều hướng ban tổ chức'} className="absolute inset-y-0 left-0">
+            <OrganizerSidebar activeItem={activeItem} onNavigate={onNavigate} mobile onMobileNavigate={closeMobileMenu} footer={account} eventContext={eventContext} />
           </div>
         </div>
       )}
@@ -502,7 +477,7 @@ export default function OrganizerLayout({
                 )}
               </div>
               {eventContext.mobile.events.length > 1 && (
-                <button type="button" aria-label={locale === 'en' ? 'Switch event' : 'Đổi sự kiện'} aria-haspopup="dialog" aria-expanded={sheet === 'events'} onClick={() => setSheet('events')} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--tbx-muted)] hover:bg-[var(--tbx-surface)]">
+                <button type="button" aria-label={'Đổi sự kiện'} aria-haspopup="dialog" aria-expanded={sheet === 'events'} onClick={() => setSheet('events')} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--tbx-muted)] hover:bg-[var(--tbx-surface)]">
                   <ChevronsUpDown className="h-[18px] w-[18px]" aria-hidden="true" />
                 </button>
               )}
@@ -510,7 +485,7 @@ export default function OrganizerLayout({
           )}
           <div className={`min-w-0 flex-1 items-center gap-2 ${!hideSidebar && eventContext ? 'hidden lg:flex' : 'flex'}`}>
             {!hideSidebar && !eventContext && (
-              <button ref={menuButtonRef} type="button" aria-label={locale === 'en' ? 'Open menu' : 'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--tbx-border)] text-[var(--tbx-ink)] lg:hidden">
+              <button ref={menuButtonRef} type="button" aria-label={'Mở menu'} aria-expanded={mobileOpen} aria-controls="organizer-mobile-nav" onClick={() => setMobileOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--tbx-border)] text-[var(--tbx-ink)] lg:hidden">
                 <Menu className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
@@ -526,7 +501,7 @@ export default function OrganizerLayout({
             {headerActions ?? (
               onCreateEvent && (
                 <OcButton variant="primary" size="sm" onClick={onCreateEvent}>
-                  {locale === 'en' ? 'Create event' : 'Tạo sự kiện'}
+                  {'Tạo sự kiện'}
                   <Plus className="h-4 w-4" aria-hidden="true" />
                 </OcButton>
               )
@@ -545,7 +520,7 @@ export default function OrganizerLayout({
                 <button type="button" aria-haspopup="dialog" aria-expanded={sheet === 'sections'} onClick={() => setSheet('sections')} className="flex h-11 w-full items-center gap-2.5 rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] px-3 text-left">
                   <CurrentIcon className="h-4 w-4 shrink-0 text-[var(--tbx-ink)]" strokeWidth={1.75} aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--tbx-ink)]">{current?.label ?? eventContext.navLabel}</span>
-                  <span className="text-xs text-[var(--tbx-muted)]">{count} {locale === 'en' ? 'sections' : 'mục'}</span>
+                  <span className="text-xs text-[var(--tbx-muted)]">{count} {'mục'}</span>
                   <ChevronDown className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
                 </button>
               </div>
@@ -554,7 +529,7 @@ export default function OrganizerLayout({
           {children}
         </main>
         {!hideSidebar && eventContext && sheet === 'sections' && (
-          <BottomSheet id="organizer-event-sections" title={locale === 'en' ? 'Go to a section' : 'Chuyển mục trong sự kiện'} onClose={closeSheet}>
+          <BottomSheet id="organizer-event-sections" title={'Chuyển mục trong sự kiện'} onClose={closeSheet}>
             <nav aria-label={eventContext.navLabel}>
               {eventContext.groups.map((group) => (
                 <div key={group.key} className="space-y-0.5">
@@ -573,9 +548,9 @@ export default function OrganizerLayout({
           </BottomSheet>
         )}
         {!hideSidebar && eventContext && sheet === 'events' && (
-          <BottomSheet id="organizer-event-switcher" title={locale === 'en' ? 'Switch event' : 'Đổi sự kiện'} onClose={closeSheet}>
+          <BottomSheet id="organizer-event-switcher" title={'Đổi sự kiện'} onClose={closeSheet}>
             <p className="pb-3 text-xs text-[var(--tbx-muted)]">
-              {locale === 'en' ? 'You stay on the same section.' : 'Giữ nguyên mục đang xem.'}
+              {'Giữ nguyên mục đang xem.'}
             </p>
             <ul className="space-y-1.5">
               {eventContext.mobile.events.map((event) => {

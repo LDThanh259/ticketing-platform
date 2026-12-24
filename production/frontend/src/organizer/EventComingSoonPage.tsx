@@ -3,43 +3,27 @@ import { useNavigate, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspaceState } from './EventWorkspace';
 import { catalogApi } from '../shared/catalogApi';
 import { BadgePercent } from 'lucide-react';
-import { useOrganizerLocale } from './OrganizerLocaleContext';
 import { OcButton } from './ui';
 
 export type ComingSoonSection = 'promotions' | 'finance' | 'team';
 
 const copy = {
-  vi: {
-    title: { promotions: 'Khuyến mãi', finance: 'Tài chính', team: 'Thành viên' },
-    heading: { promotions: 'Chưa hỗ trợ mã khuyến mãi', finance: 'Chưa có dữ liệu tài chính', team: 'Chưa có phân quyền theo sự kiện' },
-    pricing: 'Xem Vé & giá',
-    message: {
-      promotions: 'Hệ thống chưa có dịch vụ mã giảm giá, nên tab này chỉ để báo trước. Giá vé hiện áp dụng đúng như cấu hình trong Vé & giá.',
-      finance: 'Chưa có dữ liệu phí nền tảng, phí thanh toán, thuế hoặc trạng thái chi trả.',
-      team: 'Chưa có mô hình phân quyền thành viên theo từng sự kiện.',
-    },
-    status: 'Sắp ra mắt',
-    overview: 'Về tổng quan',
+  title: { promotions: 'Khuyến mãi', finance: 'Tài chính', team: 'Thành viên' },
+  heading: { promotions: 'Chưa hỗ trợ mã khuyến mãi', finance: 'Chưa có dữ liệu tài chính', team: 'Chưa có phân quyền theo sự kiện' },
+  pricing: 'Xem Vé & giá',
+  message: {
+    promotions: 'Hệ thống chưa có dịch vụ mã giảm giá, nên tab này chỉ để báo trước. Giá vé hiện áp dụng đúng như cấu hình trong Vé & giá.',
+    finance: 'Chưa có dữ liệu phí nền tảng, phí thanh toán, thuế hoặc trạng thái chi trả.',
+    team: 'Chưa có mô hình phân quyền thành viên theo từng sự kiện.',
   },
-  en: {
-    title: { promotions: 'Promotions', finance: 'Finance', team: 'Team' },
-    heading: { promotions: 'Promotion codes are not supported yet', finance: 'Finance data is not available yet', team: 'Event-level team roles are not available yet' },
-    pricing: 'View tickets & pricing',
-    message: {
-      promotions: 'The system does not yet store promotion codes or referral sources for orders.',
-      finance: 'Platform fees, payment fees, tax, and payout status are not available yet.',
-      team: 'Event-level team permissions are not modeled yet.',
-    },
-    status: 'Coming soon',
-    overview: 'Back to overview',
-  },
+  status: 'Sắp ra mắt',
+  overview: 'Về tổng quan',
 } as const;
 
 export default function EventComingSoonPage({ section }: { section: ComingSoonSection }) {
   const { eventId = '', orgId = '' } = useParams();
   const navigate = useNavigate();
-  const { locale } = useOrganizerLocale();
-  const t = copy[locale];
+  const t = copy;
   const [eventTitle, setEventTitle] = useState('');
 
   useEffect(() => {

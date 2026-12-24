@@ -11,7 +11,6 @@ import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/mone
 import { formatDateTime } from '../admin/catalogLabels';
 import { formatEventStart } from '../shared/eventTime';
 import { catalogApi } from '../shared/catalogApi';
-import { useOrganizerLocale } from '../organizer/OrganizerLocaleContext';
 import { DataState, Modal, PageHeader, Pagination, StatusBadge as AdminStatusBadge, type Tone } from '../admin/ui';
 import { OcButton, PageHeader as OcPageHeader, StatusBadge as OcStatusBadge } from '../organizer/ui';
 import './orders.css';
@@ -1063,7 +1062,6 @@ function OrganizerOrderExtra({ orderId, headers }: { orderId: string; headers: (
 
 export default function OrganizerOrdersPage() {
   const { eventId = '', orgId = '' } = useParams();
-  const { locale } = useOrganizerLocale();
   // Tên sự kiện cho breadcrumb và thẻ sự kiện; bảng đơn không đủ (sự kiện chưa có đơn nào).
   const [event, setEvent] = useState<{ id: string; title: string; timeZone?: string } | null>(null);
   useEffect(() => {
@@ -1078,9 +1076,7 @@ export default function OrganizerOrdersPage() {
     <EventWorkspace
       eventId={eventId}
       title={current?.title ?? 'Đang tải sự kiện…'}
-      subtitle={locale === 'en'
-        ? 'Orders of this event: confirm payments, issue missing tickets and handle refunds.'
-        : 'Đơn của sự kiện này: xác nhận tiền, phát hành vé còn thiếu và hoàn tiền.'}
+      subtitle={'Đơn của sự kiện này: xác nhận tiền, phát hành vé còn thiếu và hoàn tiền.'}
       activeTab="orders"
     >
       <OrdersPage eventId={eventId} eventTimeZone={current?.timeZone} key={`${orgId}:${eventId}`} />

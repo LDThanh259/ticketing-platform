@@ -24,7 +24,6 @@ import { Outlet } from 'react-router-dom';
 import { ForbiddenPage } from '../shared/RouteStates';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { eventsListPath } from './eventsListReturn';
-import { useOrganizerLocale } from './OrganizerLocaleContext';
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto } from '../shared/catalogApi';
 import { formatEventStart } from '../shared/eventTime';
@@ -43,31 +42,31 @@ type EventSection = EventWorkspaceTab | 'map';
  * được là một cái bẫy: bấm vào thì bị chặn, tệ hơn là không thấy. Khuyến mãi chưa có tính năng nên
  * không nằm trong menu (route vẫn còn).
  */
-const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label: { vi: string; en: string }; permission: string | string[] }[] = [
-  { key: 'overview', group: 'main', icon: LayoutDashboard, label: { vi: 'Tổng quan sự kiện', en: 'Event overview' }, permission: 'catalog.events.reports.read' },
-  { key: 'tickets', group: 'sales', icon: Tags, label: { vi: 'Hạng vé & giá', en: 'Tickets & pricing' }, permission: 'catalog.events.reports.read' },
-  { key: 'orders', group: 'sales', icon: ReceiptText, label: { vi: 'Đơn hàng', en: 'Orders' }, permission: 'catalog.events.reports.read' },
-  { key: 'attendees', group: 'day', icon: UserCheck, label: { vi: 'Khách tham dự', en: 'Attendees' }, permission: 'catalog.events.attendees.read' },
-  { key: 'gates', group: 'day', icon: ScanLine, label: { vi: 'Check-in & cổng', en: 'Check-in & gates' }, permission: 'admission.assignment.manage' },
-  { key: 'map', group: 'day', icon: Armchair, label: { vi: 'Sơ đồ chỗ ngồi', en: 'Seat map' }, permission: 'catalog.events.create' },
-  { key: 'reports', group: 'results', icon: ChartColumn, label: { vi: 'Báo cáo', en: 'Reports' }, permission: 'catalog.events.reports.read' },
-  { key: 'finance', group: 'results', icon: Wallet, label: { vi: 'Tài chính & đối soát', en: 'Finance & settlement' }, permission: 'catalog.events.reports.read' },
-  { key: 'settings', group: 'setup', icon: Settings2, label: { vi: 'Thông tin sự kiện', en: 'Event details' }, permission: 'catalog.events.update' },
-  { key: 'team', group: 'setup', icon: IdCard, label: { vi: 'Nhân sự sự kiện', en: 'Event staff' }, permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'] },
+const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label: string; permission: string | string[] }[] = [
+  { key: 'overview', group: 'main', icon: LayoutDashboard, label: 'Tổng quan sự kiện', permission: 'catalog.events.reports.read' },
+  { key: 'tickets', group: 'sales', icon: Tags, label: 'Hạng vé & giá', permission: 'catalog.events.reports.read' },
+  { key: 'orders', group: 'sales', icon: ReceiptText, label: 'Đơn hàng', permission: 'catalog.events.reports.read' },
+  { key: 'attendees', group: 'day', icon: UserCheck, label: 'Khách tham dự', permission: 'catalog.events.attendees.read' },
+  { key: 'gates', group: 'day', icon: ScanLine, label: 'Check-in & cổng', permission: 'admission.assignment.manage' },
+  { key: 'map', group: 'day', icon: Armchair, label: 'Sơ đồ chỗ ngồi', permission: 'catalog.events.create' },
+  { key: 'reports', group: 'results', icon: ChartColumn, label: 'Báo cáo', permission: 'catalog.events.reports.read' },
+  { key: 'finance', group: 'results', icon: Wallet, label: 'Tài chính & đối soát', permission: 'catalog.events.reports.read' },
+  { key: 'settings', group: 'setup', icon: Settings2, label: 'Thông tin sự kiện', permission: 'catalog.events.update' },
+  { key: 'team', group: 'setup', icon: IdCard, label: 'Nhân sự sự kiện', permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'] },
 ];
 
 type EventGroup = 'main' | 'sales' | 'day' | 'results' | 'setup';
-const GROUPS: { key: EventGroup; label?: { vi: string; en: string } }[] = [
+const GROUPS: { key: EventGroup; label?: string }[] = [
   { key: 'main' },
-  { key: 'sales', label: { vi: 'Bán vé', en: 'Sales' } },
-  { key: 'day', label: { vi: 'Ngày diễn', en: 'Event day' } },
-  { key: 'results', label: { vi: 'Kết quả', en: 'Results' } },
-  { key: 'setup', label: { vi: 'Thiết lập', en: 'Setup' } },
+  { key: 'sales', label: 'Bán vé' },
+  { key: 'day', label: 'Ngày diễn' },
+  { key: 'results', label: 'Kết quả' },
+  { key: 'setup', label: 'Thiết lập' },
 ];
 
 /** Tiêu đề cho các route không có mục riêng trong menu (Khuyến mãi). */
-const EXTRA_LABELS: Partial<Record<EventSection, { vi: string; en: string }>> = {
-  promotions: { vi: 'Khuyến mãi', en: 'Promotions' },
+const EXTRA_LABELS: Partial<Record<EventSection, string>> = {
+  promotions: 'Khuyến mãi',
 };
 
 const SECTION_ROUTES: Record<EventWorkspaceTab, string> = {
@@ -83,12 +82,12 @@ const SECTION_ROUTES: Record<EventWorkspaceTab, string> = {
   settings: '/settings',
 };
 
-const STATUS_LABELS: Record<number, { vi: string; en: string; tone: string }> = {
-  0: { vi: 'Nháp', en: 'Draft', tone: 'var(--tbx-muted)' },
-  1: { vi: 'Chờ duyệt', en: 'In review', tone: 'var(--tbx-warning)' },
-  2: { vi: 'Đã xuất bản', en: 'Published', tone: 'var(--tbx-success)' },
-  3: { vi: 'Đã kết thúc', en: 'Completed', tone: 'var(--tbx-muted)' },
-  4: { vi: 'Đã hủy', en: 'Cancelled', tone: 'var(--tbx-danger)' },
+const STATUS_LABELS: Record<number, { label: string; tone: string }> = {
+  0: { label: 'Nháp', tone: 'var(--tbx-muted)' },
+  1: { label: 'Chờ duyệt', tone: 'var(--tbx-warning)' },
+  2: { label: 'Đã xuất bản', tone: 'var(--tbx-success)' },
+  3: { label: 'Đã kết thúc', tone: 'var(--tbx-muted)' },
+  4: { label: 'Đã hủy', tone: 'var(--tbx-danger)' },
 };
 
 function allowed(permission: string | string[], hasPermission: (key: string) => boolean) {
@@ -108,8 +107,8 @@ function sectionFromLocation(pathname: string, search: string): EventSection {
   return 'overview';
 }
 
-function sectionLabel(section: EventSection, locale: 'vi' | 'en') {
-  return (SECTIONS.find((item) => item.key === section)?.label ?? EXTRA_LABELS[section] ?? SECTIONS[0].label)[locale];
+function sectionLabel(section: EventSection) {
+  return (SECTIONS.find((item) => item.key === section)?.label ?? EXTRA_LABELS[section] ?? SECTIONS[0].label);
 }
 
 interface EventWorkspaceMetadata {
@@ -125,11 +124,10 @@ const logoutToHome = () => { window.location.href = '/'; };
 
 /** Breadcrumb trên top bar: "Sự kiện › Tên sự kiện › Mục". */
 function WorkspaceBreadcrumb({ title, section, eventHref }: { title: string; section: string; eventHref: string }) {
-  const { locale } = useOrganizerLocale();
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
       <Link to="/my-events" className="shrink-0 text-[var(--tbx-muted)] transition-colors hover:text-[var(--tbx-ink)]">
-        {locale === 'en' ? 'Events' : 'Sự kiện'}
+        {'Sự kiện'}
       </Link>
       <ChevronRight className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
       <Link to={eventHref} className="min-w-0 truncate text-[var(--tbx-muted)] transition-colors hover:text-[var(--tbx-ink)]">{title}</Link>
@@ -179,7 +177,6 @@ function eventStart(event: CatalogEventDto) {
 }
 
 function EventSwitcherCard({ eventId, title, events, onSwitch }: { eventId: string; title: string; events: CatalogEventDto[]; onSwitch: (eventId: string) => void }) {
-  const { locale } = useOrganizerLocale();
   const current = events.find((event) => event.id === eventId);
   const status = current ? STATUS_LABELS[current.status] : undefined;
   const start = current ? eventStart(current) : undefined;
@@ -191,7 +188,7 @@ function EventSwitcherCard({ eventId, title, events, onSwitch }: { eventId: stri
         {status && (
           <span className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--tbx-text-secondary)]">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: status.tone }} aria-hidden="true" />
-            {status[locale]}
+            {status.label}
           </span>
         )}
       </span>
@@ -199,7 +196,7 @@ function EventSwitcherCard({ eventId, title, events, onSwitch }: { eventId: stri
         <>
           <ChevronsUpDown className="h-4 w-4 shrink-0 text-[var(--tbx-muted)]" aria-hidden="true" />
           <select
-            aria-label={locale === 'en' ? 'Switch event' : 'Đổi sự kiện'}
+            aria-label={'Đổi sự kiện'}
             value={eventId}
             onChange={(changeEvent) => {
               const next = changeEvent.target.value;
@@ -218,7 +215,6 @@ function EventSwitcherCard({ eventId, title, events, onSwitch }: { eventId: stri
 
 function useEventContext(eventId: string, title: string): { context: OrganizerEventContext; section: EventSection; visible: boolean; sectionAllowed: boolean } {
   const { hasPermission } = useAuth();
-  const { locale } = useOrganizerLocale();
   const location = useLocation();
   const navigate = useNavigate();
   const events = useSwitcherEvents();
@@ -234,10 +230,10 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
   const currentStart = current ? eventStart(current) : undefined;
   const groups = GROUPS.map((group) => ({
     key: group.key,
-    label: group.label?.[locale],
+    label: group.label,
     items: SECTIONS.filter((item) => item.group === group.key && allowed(item.permission, hasPermission)).map((item) => ({
       key: item.key,
-      label: item.label[locale],
+      label: item.label,
       icon: item.icon,
       to: item.key === 'map' ? `/my-events/${encodeURIComponent(eventId)}/map` : `${base}${SECTION_ROUTES[item.key]}`,
       active: item.key === section,
@@ -250,16 +246,16 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
     sectionAllowed: allowed(entry?.permission ?? 'catalog.events.reports.read', hasPermission),
     visible: groups.some((group) => group.items.some((item) => item.key !== 'map')),
     context: {
-      backLabel: locale === 'en' ? 'All events' : 'Tất cả sự kiện',
+      backLabel: 'Tất cả sự kiện',
       backTo: eventsListPath(),
-      navLabel: locale === 'en' ? 'Event sections' : 'Mục sự kiện',
+      navLabel: 'Mục sự kiện',
       card: <EventSwitcherCard eventId={eventId} title={title} events={events} onSwitch={onSwitch} />,
       groups,
       mobile: {
         title: current?.title ?? title,
-        meta: [status?.[locale], currentStart ? formatEventStart(currentStart, current?.timeZone) : undefined].filter(Boolean).join(' · ') || undefined,
+        meta: [status?.label, currentStart ? formatEventStart(currentStart, current?.timeZone) : undefined].filter(Boolean).join(' · ') || undefined,
         statusTone: status?.tone,
-        events: events.map((event) => ({ id: event.id, title: event.title, meta: [formatEventStart(eventStart(event), event.timeZone), STATUS_LABELS[event.status]?.[locale]].filter(Boolean).join(' · ') })),
+        events: events.map((event) => ({ id: event.id, title: event.title, meta: [formatEventStart(eventStart(event), event.timeZone), STATUS_LABELS[event.status]?.label].filter(Boolean).join(' · ') })),
         currentEventId: eventId,
         onSwitch,
       },
@@ -277,10 +273,9 @@ function WorkspaceFrame({ eventId, title, subtitle, onLogout, onNavigate, onNavi
   onNavigateAccount?: () => void;
   children: (state: { section: EventSection; visible: boolean }) => ReactNode;
 }) {
-  const { locale } = useOrganizerLocale();
   const location = useLocation();
   const { context, section, visible, sectionAllowed } = useEventContext(eventId, title);
-  const label = sectionLabel(section, locale);
+  const label = sectionLabel(section);
   return (
     <OrganizerLayout
       activeItem="events"
@@ -308,7 +303,6 @@ const EventWorkspaceShell = memo(function EventWorkspaceShell({
   onNavigateAccount: () => void;
 }) {
   const metadata = useContext(EventWorkspaceMetadataContext);
-  const { locale } = useOrganizerLocale();
   const location = useLocation();
   const section = sectionFromLocation(location.pathname, location.search);
   // Mô tả chỉ hiện khi đúng là của mục đang mở — trang không gửi mô tả thì không mượn của mục trước.
@@ -316,7 +310,7 @@ const EventWorkspaceShell = memo(function EventWorkspaceShell({
   return (
     <WorkspaceFrame
       eventId={eventId}
-      title={metadata?.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…')}
+      title={metadata?.title ?? ('Đang tải sự kiện…')}
       subtitle={subtitle}
       onLogout={logoutToHome}
       onNavigate={onNavigate}
@@ -347,8 +341,7 @@ export function EventWorkspaceLayout() {
       ? current
       : { eventId, title, subtitle, section });
   }, [eventId]);
-  const { locale } = useOrganizerLocale();
-  const title = metadata.eventId === eventId ? metadata.title : locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…';
+  const title = metadata.eventId === eventId ? metadata.title : 'Đang tải sự kiện…';
   const subtitle = metadata.eventId === eventId ? metadata.subtitle : undefined;
   const section = metadata.eventId === eventId ? metadata.section : undefined;
   const value = useMemo<EventWorkspaceMetadata>(() => ({
@@ -393,7 +386,6 @@ export default function EventWorkspace({
 }: EventWorkspaceProps) {
   const sharedMetadata = useContext(EventWorkspaceMetadataContext);
   const navigate = useNavigate();
-  const { locale } = useOrganizerLocale();
 
   useEffect(() => {
     if (sharedMetadata && title !== 'Đang tải sự kiện…') sharedMetadata.setMetadata(title, subtitle, activeTab);
@@ -415,10 +407,8 @@ export default function EventWorkspace({
         // Không có quyền nào trong workspace này: nói rõ thay vì để menu rỗng và màn hình trắng.
         <StateBlock
           kind="empty"
-          title={locale === 'en' ? 'You do not have access to this section.' : 'Bạn chưa có quyền xem mục này'}
-          hint={locale === 'en'
-            ? 'Contact your organization admin to request access to event overview, attendees, or reports.'
-            : 'Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, khách tham dự hoặc báo cáo của sự kiện.'}
+          title={'Bạn chưa có quyền xem mục này'}
+          hint={'Liên hệ quản trị viên của tổ chức để được cấp quyền xem tổng quan, khách tham dự hoặc báo cáo của sự kiện.'}
         />
       ))}
     </WorkspaceFrame>
@@ -443,14 +433,13 @@ export function WorkspaceState({
   onRetry?: () => void;
   children: ReactNode;
 }) {
-  const { locale } = useOrganizerLocale();
-  if (loading) return <StateBlock kind="loading" title={locale === 'en' ? 'Loading data…' : 'Đang tải dữ liệu…'} />;
+  if (loading) return <StateBlock kind="loading" title={'Đang tải dữ liệu…'} />;
   if (error) {
     return (
       <StateBlock
         kind="error"
         title={error}
-        action={onRetry && <OcButton size="sm" onClick={onRetry}>{locale === 'en' ? 'Try again' : 'Thử lại'}</OcButton>}
+        action={onRetry && <OcButton size="sm" onClick={onRetry}>Thử lại</OcButton>}
       />
     );
   }

@@ -28,15 +28,14 @@ import type {
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto } from '../shared/catalogApi';
 import { formatMinor } from '../shared/money';
-import { useOrganizerLocale } from './OrganizerLocaleContext';
 import { estimateSalesPace, resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
 
 type ClockMode = 'local' | 'utc';
 
-function formatDateTime(iso: string, locale: 'vi' | 'en', mode: ClockMode): string {
+function formatDateTime(iso: string, mode: ClockMode): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+  return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -46,288 +45,162 @@ function formatDateTime(iso: string, locale: 'vi' | 'en', mode: ClockMode): stri
   }).format(date);
 }
 
-function formatOverviewMoney(amountMinor: number, currency: string, locale: 'vi' | 'en'): string {
+function formatOverviewMoney(amountMinor: number, currency: string): string {
   return formatMinor(
     amountMinor,
     currency,
-    currency === 'VND' || locale === 'vi' ? 'vi-VN' : 'en-US'
+    'vi-VN'
   );
 }
 
-function formatTicketPrice(amount: number, currency: string, locale: 'vi' | 'en'): string {
-  return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+function formatTicketPrice(amount: number, currency: string): string {
+  return new Intl.NumberFormat('vi-VN', {
     style: 'currency',
     currency,
   }).format(amount);
 }
 
-function formatCount(value: number, locale: 'vi' | 'en'): string {
-  return value.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN');
+function formatCount(value: number): string {
+  return value.toLocaleString('vi-VN');
 }
 
-function formatUtcDay(iso: string, locale: 'vi' | 'en'): string {
+function formatUtcDay(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+  return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit',
     month: 'short',
     timeZone: 'UTC',
   }).format(date);
 }
 
-function errorMessage(error: unknown, locale: 'vi' | 'en'): string {
+function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
-    : locale === 'en'
-      ? 'Could not load the event overview.'
-      : 'Không thể tải tổng quan sự kiện.';
+    : 'Không thể tải tổng quan sự kiện.';
 }
 
 const copy = {
-  vi: {
-    overview: 'Tổng quan sự kiện',
-    refresh: 'Làm mới',
-    refreshing: 'Đang làm mới…',
-    updated: 'Cập nhật lúc',
-    localTime: 'Giờ thiết bị',
-    utc: 'UTC',
-    publicPage: 'Xem trang công khai',
-    share: 'Chia sẻ',
-    copied: 'Đã sao chép liên kết sự kiện.',
-    shareError: 'Không thể sao chép liên kết. Hãy thử lại.',
-    edit: 'Chỉnh sửa',
-    startsIn: (days: number) => `Còn ${days} ngày`,
-    started: 'Đã bắt đầu',
-    shows: (count: number) => `${count} suất diễn`,
-    noVenue: 'Chưa có địa điểm',
-    online: 'Sự kiện trực tuyến',
-    needsAttention: 'Cần xử lý',
-    draftAttention: 'Sự kiện đang ở trạng thái nháp.',
-    finishSetup: 'Hoàn thiện sự kiện',
-    lowStockAttention: (names: string) => `Sắp hết vé: ${names}.`,
-    checkInSetupAttention: 'Sự kiện sắp diễn ra nhưng chưa đủ cổng và nhân viên check-in.',
-    openTickets: 'Mở Vé & giá',
-    openCheckIn: 'Mở Check-in',
-    readiness: 'Sẵn sàng cho ngày diễn',
-    readinessProgress: (done: number, total: number) => `${done}/${total} mục đã xong`,
-    readinessItems: {
-      published: 'Sự kiện đã công khai',
-      ticketsOnSale: 'Có hạng vé đang mở bán',
-      seatMap: 'Mọi suất cần sơ đồ đã gán sơ đồ ghế',
-      gates: 'Đã cấu hình cổng check-in',
-      staff: 'Đã phân công nhân viên check-in',
-    } satisfies Record<OrganizerReadinessKey, string>,
-    readinessFix: 'Xử lý',
-    tickets: 'Vé đã phát hành',
-    capacity: (value: number) => `Sức chứa ${value}`,
-    capacityMissing: 'Chưa có dữ liệu sức chứa',
-    liveAvailable: (value: number) => `Còn ${value} vé có thể bán`,
-    gross: 'Doanh thu gộp',
-    paidGross: 'Tổng đơn đã thanh toán',
-    net: 'Sau khi trừ hoàn',
-    netHint: 'Chưa trừ phí nền tảng, cổng thanh toán hoặc thuế.',
-    paidOrders: 'Đơn đã thanh toán',
-    paidOrdersHint: 'Đơn đã được xác nhận thanh toán.',
-    checkIn: 'Check-in',
-    checkInUpcoming: 'Chưa mở check-in',
-    checkInUpcomingHint: 'Tỷ lệ sẽ hiển thị khi suất diễn bắt đầu.',
-    checkInLive: 'Đang diễn ra',
-    checkInEnded: 'Đã kết thúc',
-    noIssuedTickets: 'Chưa có vé phát hành',
-    status: {
-      draft: 'Nháp',
-      pending: 'Chờ duyệt',
-      onSale: 'Đang mở bán',
-      soldOut: 'Hết vé',
-      published: 'Đã xuất bản',
-      completed: 'Đã kết thúc',
-      cancelled: 'Đã hủy',
-    },
-    oneShow: 'Suất diễn',
-    eventDate: 'Thời gian sự kiện',
-    byShow: 'Theo suất diễn',
-    byShowHint: 'Tổng vé, check-in và doanh thu theo từng suất.',
-    showDate: 'Suất diễn',
-    issued: 'Vé phát hành',
-    revoked: 'Hủy/Hoàn',
-    orders: 'Đơn đã trả',
-    showRevenue: 'Doanh thu sau hoàn',
-    ticketTypes: 'Hạng vé',
-    ticketTypesHint: 'Sức chứa từ cấu hình vé; doanh thu là tổng trước khi trừ hoàn.',
-    ticketType: 'Hạng vé',
-    price: 'Giá vé',
-    capacityLabel: 'Sức chứa',
-    ticketGross: 'Doanh thu gộp',
-    noTicketTypes: 'Chưa có hạng vé nào được cấu hình.',
-    inventorySold: 'Đã bán (tồn kho)',
-    held: 'Đang giữ chỗ',
-    available: 'Còn bán',
-    inventoryPending: 'Tồn kho chưa được khởi tạo',
-    trend: 'Xu hướng bán vé',
-    trendHint: 'Đơn đã thanh toán theo ngày; doanh thu gộp chưa trừ hoàn.',
-    trendRange: 'Khoảng thời gian',
-    averageSalesPace: 'Trung bình {count} vé/ngày',
-    selloutEstimate: 'Ước tính còn {days} ngày sẽ hết vé',
-    sevenDays: '7 ngày',
-    thirtyDays: '30 ngày',
-    allTime: 'Toàn thời gian',
-    revenueByDay: 'Doanh thu/ngày',
-    ticketsByDay: 'Vé bán/ngày',
-    noTrend: 'Chưa có đơn thanh toán trong khoảng này.',
-    recentOrders: 'Đơn hàng gần đây',
-    recentOrdersHint: 'Thông tin người mua được che mặc định; mã đơn kỹ thuật không hiển thị.',
-    noRecentOrders: 'Chưa có đơn hàng — hãy chia sẻ trang sự kiện.',
-    ticketCount: (count: number) => `${count} vé`,
-    unknownBuyer: 'Khách mua vé',
-    paymentProvider: 'Thanh toán',
-    orderStatus: {
-      Paid: 'Đã thanh toán',
-      PendingPayment: 'Chờ thanh toán',
-      Expired: 'Hết hạn',
-      RefundPending: 'Chờ hoàn tiền',
-      Refunded: 'Đã hoàn tiền',
-      LateSuccessRefundPending: 'Chờ xử lý hoàn tiền',
-    },
-    checkInOps: 'Vận hành check-in',
-    gates: 'Cổng',
-    activeGates: (active: number, total: number) => `${active}/${total} đang hoạt động`,
-    assignedStaff: 'Nhân viên đã phân công',
-    failedScans: 'Lượt quét lỗi (7 ngày)',
-    duplicateScans: 'Quét trùng (7 ngày)',
-    checkInsByGate: 'Check-in theo cổng',
-    hourlyCheckIns: 'Check-in theo giờ · 24 giờ',
-    noGates: 'Chưa cấu hình cổng check-in.',
-    scanRetention: 'Lượt quét lỗi chỉ được lưu trong 7 ngày.',
-    checkInRate: (rate: number) => `${rate}% vé đã phát hành đã check-in`,
-    issuedCount: (value: number) => `${value} vé đã phát hành`,
-    definitions:
-      'Doanh thu gộp gồm đơn đã thanh toán. Số sau hoàn trừ khoản hoàn đã xác nhận; chưa bao gồm phí và thuế. Vé phát hành không tính vé đang giữ chỗ.',
-    emptyTitle: 'Chưa có dữ liệu tổng quan cho sự kiện này.',
-    retry: 'Thử lại',
-    timeZoneLabel: 'Múi giờ',
+  overview: 'Tổng quan sự kiện',
+  refresh: 'Làm mới',
+  refreshing: 'Đang làm mới…',
+  updated: 'Cập nhật lúc',
+  localTime: 'Giờ thiết bị',
+  utc: 'UTC',
+  publicPage: 'Xem trang công khai',
+  share: 'Chia sẻ',
+  copied: 'Đã sao chép liên kết sự kiện.',
+  shareError: 'Không thể sao chép liên kết. Hãy thử lại.',
+  edit: 'Chỉnh sửa',
+  startsIn: (days: number) => `Còn ${days} ngày`,
+  started: 'Đã bắt đầu',
+  shows: (count: number) => `${count} suất diễn`,
+  noVenue: 'Chưa có địa điểm',
+  online: 'Sự kiện trực tuyến',
+  needsAttention: 'Cần xử lý',
+  draftAttention: 'Sự kiện đang ở trạng thái nháp.',
+  finishSetup: 'Hoàn thiện sự kiện',
+  lowStockAttention: (names: string) => `Sắp hết vé: ${names}.`,
+  checkInSetupAttention: 'Sự kiện sắp diễn ra nhưng chưa đủ cổng và nhân viên check-in.',
+  openTickets: 'Mở Vé & giá',
+  openCheckIn: 'Mở Check-in',
+  readiness: 'Sẵn sàng cho ngày diễn',
+  readinessProgress: (done: number, total: number) => `${done}/${total} mục đã xong`,
+  readinessItems: {
+    published: 'Sự kiện đã công khai',
+    ticketsOnSale: 'Có hạng vé đang mở bán',
+    seatMap: 'Mọi suất cần sơ đồ đã gán sơ đồ ghế',
+    gates: 'Đã cấu hình cổng check-in',
+    staff: 'Đã phân công nhân viên check-in',
+  } satisfies Record<OrganizerReadinessKey, string>,
+  readinessFix: 'Xử lý',
+  tickets: 'Vé đã phát hành',
+  capacity: (value: number) => `Sức chứa ${value}`,
+  capacityMissing: 'Chưa có dữ liệu sức chứa',
+  liveAvailable: (value: number) => `Còn ${value} vé có thể bán`,
+  gross: 'Doanh thu gộp',
+  paidGross: 'Tổng đơn đã thanh toán',
+  net: 'Sau khi trừ hoàn',
+  netHint: 'Chưa trừ phí nền tảng, cổng thanh toán hoặc thuế.',
+  paidOrders: 'Đơn đã thanh toán',
+  paidOrdersHint: 'Đơn đã được xác nhận thanh toán.',
+  checkIn: 'Check-in',
+  checkInUpcoming: 'Chưa mở check-in',
+  checkInUpcomingHint: 'Tỷ lệ sẽ hiển thị khi suất diễn bắt đầu.',
+  checkInLive: 'Đang diễn ra',
+  checkInEnded: 'Đã kết thúc',
+  noIssuedTickets: 'Chưa có vé phát hành',
+  status: {
+    draft: 'Nháp',
+    pending: 'Chờ duyệt',
+    onSale: 'Đang mở bán',
+    soldOut: 'Hết vé',
+    published: 'Đã xuất bản',
+    completed: 'Đã kết thúc',
+    cancelled: 'Đã hủy',
   },
-  en: {
-    overview: 'Event overview',
-    refresh: 'Refresh',
-    refreshing: 'Refreshing…',
-    updated: 'Updated at',
-    localTime: 'Device time',
-    utc: 'UTC',
-    publicPage: 'View public page',
-    share: 'Share',
-    copied: 'Event link copied.',
-    shareError: 'Could not copy the link. Please try again.',
-    edit: 'Edit event',
-    startsIn: (days: number) => `${days} days to go`,
-    started: 'Started',
-    shows: (count: number) => `${count} shows`,
-    noVenue: 'No venue set',
-    online: 'Online event',
-    needsAttention: 'Needs attention',
-    draftAttention: 'This event is still a draft.',
-    finishSetup: 'Complete event setup',
-    lowStockAttention: (names: string) => `Tickets are running low: ${names}.`,
-    checkInSetupAttention: 'The event is within seven days, but check-in gates or staff are missing.',
-    openTickets: 'Open Tickets & pricing',
-    openCheckIn: 'Open Check-in',
-    readiness: 'Ready for show day',
-    readinessProgress: (done: number, total: number) => `${done} of ${total} done`,
-    readinessItems: {
-      published: 'Event is published',
-      ticketsOnSale: 'A ticket type is on sale',
-      seatMap: 'Every seated show has a seat map',
-      gates: 'Check-in gates are configured',
-      staff: 'Check-in staff are assigned',
-    } satisfies Record<OrganizerReadinessKey, string>,
-    readinessFix: 'Fix',
-    tickets: 'Tickets issued',
-    capacity: (value: number) => `Capacity ${value}`,
-    capacityMissing: 'Capacity not available',
-    liveAvailable: (value: number) => `${value} tickets available`,
-    gross: 'Gross revenue',
-    paidGross: 'Paid orders total',
-    net: 'After refunds',
-    netHint: 'Platform fees, payment fees, and tax are not deducted.',
-    paidOrders: 'Paid orders',
-    paidOrdersHint: 'Orders with confirmed payment.',
-    checkIn: 'Check-in',
-    checkInUpcoming: 'Check-in has not started',
-    checkInUpcomingHint: 'The rate will appear when a show begins.',
-    checkInLive: 'In progress',
-    checkInEnded: 'Ended',
-    noIssuedTickets: 'No tickets issued yet',
-    status: {
-      draft: 'Draft',
-      pending: 'Pending review',
-      onSale: 'On sale',
-      soldOut: 'Sold out',
-      published: 'Published',
-      completed: 'Ended',
-      cancelled: 'Cancelled',
-    },
-    oneShow: 'Show',
-    eventDate: 'Event time',
-    byShow: 'By show',
-    byShowHint: 'Tickets, check-ins, and revenue for each show.',
-    showDate: 'Show',
-    issued: 'Tickets issued',
-    revoked: 'Cancelled/refunded',
-    orders: 'Paid orders',
-    showRevenue: 'Revenue after refunds',
-    ticketTypes: 'Ticket types',
-    ticketTypesHint: 'Capacity comes from ticket setup; revenue is before refunds.',
-    ticketType: 'Ticket type',
-    price: 'Price',
-    capacityLabel: 'Capacity',
-    ticketGross: 'Gross revenue',
-    noTicketTypes: 'No ticket types have been configured.',
-    inventorySold: 'Sold (inventory)',
-    held: 'On hold',
-    available: 'Available',
-    inventoryPending: 'Inventory has not been provisioned',
-    trend: 'Sales trend',
-    trendHint: 'Paid orders by day; gross revenue does not subtract refunds.',
-    trendRange: 'Time range',
-    averageSalesPace: 'Average {count} tickets/day',
-    selloutEstimate: 'Estimated sellout in {days} days',
-    sevenDays: '7 days',
-    thirtyDays: '30 days',
-    allTime: 'All time',
-    revenueByDay: 'Revenue/day',
-    ticketsByDay: 'Tickets sold/day',
-    noTrend: 'No paid orders in this range.',
-    recentOrders: 'Recent orders',
-    recentOrdersHint: 'Buyer details are masked by default; technical order IDs are hidden.',
-    noRecentOrders: 'No orders yet — share the event page.',
-    ticketCount: (count: number) => `${count} tickets`,
-    unknownBuyer: 'Ticket buyer',
-    paymentProvider: 'Payment',
-    orderStatus: {
-      Paid: 'Paid',
-      PendingPayment: 'Awaiting payment',
-      Expired: 'Expired',
-      RefundPending: 'Refund pending',
-      Refunded: 'Refunded',
-      LateSuccessRefundPending: 'Refund processing',
-    },
-    checkInOps: 'Check-in operations',
-    gates: 'Gates',
-    activeGates: (active: number, total: number) => `${active}/${total} active`,
-    assignedStaff: 'Assigned staff',
-    failedScans: 'Failed scans (7 days)',
-    duplicateScans: 'Duplicate scans (7 days)',
-    checkInsByGate: 'Check-ins by gate',
-    hourlyCheckIns: 'Check-ins by hour · 24 hours',
-    noGates: 'No check-in gates configured.',
-    scanRetention: 'Failed scan records are retained for 7 days.',
-    checkInRate: (rate: number) => `${rate}% of issued tickets checked in`,
-    issuedCount: (value: number) => `${value} tickets issued`,
-    definitions:
-      'Gross revenue includes paid orders. The after-refund amount subtracts confirmed refunds; fees and taxes are not included. Issued tickets exclude tickets on hold.',
-    emptyTitle: 'No overview data is available for this event.',
-    retry: 'Try again',
-    timeZoneLabel: 'Time zone',
+  oneShow: 'Suất diễn',
+  eventDate: 'Thời gian sự kiện',
+  byShow: 'Theo suất diễn',
+  byShowHint: 'Tổng vé, check-in và doanh thu theo từng suất.',
+  showDate: 'Suất diễn',
+  issued: 'Vé phát hành',
+  revoked: 'Hủy/Hoàn',
+  orders: 'Đơn đã trả',
+  showRevenue: 'Doanh thu sau hoàn',
+  ticketTypes: 'Hạng vé',
+  ticketTypesHint: 'Sức chứa từ cấu hình vé; doanh thu là tổng trước khi trừ hoàn.',
+  ticketType: 'Hạng vé',
+  price: 'Giá vé',
+  capacityLabel: 'Sức chứa',
+  ticketGross: 'Doanh thu gộp',
+  noTicketTypes: 'Chưa có hạng vé nào được cấu hình.',
+  inventorySold: 'Đã bán (tồn kho)',
+  held: 'Đang giữ chỗ',
+  available: 'Còn bán',
+  inventoryPending: 'Tồn kho chưa được khởi tạo',
+  trend: 'Xu hướng bán vé',
+  trendHint: 'Đơn đã thanh toán theo ngày; doanh thu gộp chưa trừ hoàn.',
+  trendRange: 'Khoảng thời gian',
+  averageSalesPace: 'Trung bình {count} vé/ngày',
+  selloutEstimate: 'Ước tính còn {days} ngày sẽ hết vé',
+  sevenDays: '7 ngày',
+  thirtyDays: '30 ngày',
+  allTime: 'Toàn thời gian',
+  revenueByDay: 'Doanh thu/ngày',
+  ticketsByDay: 'Vé bán/ngày',
+  noTrend: 'Chưa có đơn thanh toán trong khoảng này.',
+  recentOrders: 'Đơn hàng gần đây',
+  recentOrdersHint: 'Thông tin người mua được che mặc định; mã đơn kỹ thuật không hiển thị.',
+  noRecentOrders: 'Chưa có đơn hàng — hãy chia sẻ trang sự kiện.',
+  ticketCount: (count: number) => `${count} vé`,
+  unknownBuyer: 'Khách mua vé',
+  paymentProvider: 'Thanh toán',
+  orderStatus: {
+    Paid: 'Đã thanh toán',
+    PendingPayment: 'Chờ thanh toán',
+    Expired: 'Hết hạn',
+    RefundPending: 'Chờ hoàn tiền',
+    Refunded: 'Đã hoàn tiền',
+    LateSuccessRefundPending: 'Chờ xử lý hoàn tiền',
   },
+  checkInOps: 'Vận hành check-in',
+  gates: 'Cổng',
+  activeGates: (active: number, total: number) => `${active}/${total} đang hoạt động`,
+  assignedStaff: 'Nhân viên đã phân công',
+  failedScans: 'Lượt quét lỗi (7 ngày)',
+  duplicateScans: 'Quét trùng (7 ngày)',
+  checkInsByGate: 'Check-in theo cổng',
+  hourlyCheckIns: 'Check-in theo giờ · 24 giờ',
+  noGates: 'Chưa cấu hình cổng check-in.',
+  scanRetention: 'Lượt quét lỗi chỉ được lưu trong 7 ngày.',
+  checkInRate: (rate: number) => `${rate}% vé đã phát hành đã check-in`,
+  issuedCount: (value: number) => `${value} vé đã phát hành`,
+  definitions:
+    'Doanh thu gộp gồm đơn đã thanh toán. Số sau hoàn trừ khoản hoàn đã xác nhận; chưa bao gồm phí và thuế. Vé phát hành không tính vé đang giữ chỗ.',
+  emptyTitle: 'Chưa có dữ liệu tổng quan cho sự kiện này.',
+  retry: 'Thử lại',
+  timeZoneLabel: 'Múi giờ',
 } as const;
 
 function KpiCard({
@@ -443,8 +316,7 @@ export default function EventOverviewPage() {
     ? `/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}`
     : `/my-events/${encodeURIComponent(eventId)}`;
   const navigate = useNavigate();
-  const { locale } = useOrganizerLocale();
-  const t = copy[locale];
+  const t = copy;
   const [data, setData] = useState<OrganizerEventOverview | null>(null);
   const [catalogEvent, setCatalogEvent] = useState<CatalogEventDto | null>(null);
   const [inventoryReport, setInventoryReport] = useState<OrganizerInventoryReport | null>(null);
@@ -460,8 +332,6 @@ export default function EventOverviewPage() {
   const [salesRange, setSalesRange] = useState<OrganizerSalesRange>('30d');
   const requestId = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
-  const localeRef = useRef(locale);
-  localeRef.current = locale;
 
   const load = useCallback(async () => {
     if (!eventId) return;
@@ -499,7 +369,7 @@ export default function EventOverviewPage() {
       if (currentRequest === requestId.current) setUpdatedAt(new Date());
     } catch (err) {
       if (currentRequest === requestId.current && !controller.signal.aborted)
-        setError(errorMessage(err, localeRef.current));
+        setError(errorMessage(err));
     } finally {
       if (currentRequest === requestId.current && !controller.signal.aborted) setLoading(false);
     }
@@ -634,8 +504,8 @@ export default function EventOverviewPage() {
     }
   };
 
-  const title = data?.event.title ?? (locale === 'en' ? 'Loading event…' : 'Đang tải sự kiện…');
-  const startLabel = data ? formatDateTime(data.event.startAt, locale, clockMode) : '—';
+  const title = data?.event.title ?? ('Đang tải sự kiện…');
+  const startLabel = data ? formatDateTime(data.event.startAt, clockMode) : '—';
 
   return (
     <EventWorkspace
@@ -644,7 +514,7 @@ export default function EventOverviewPage() {
       title={title}
       subtitle={
         data
-          ? `${startLabel} · ${showCount} ${locale === 'en' ? 'shows' : 'suất'} · ${timeZoneLabel}`
+          ? `${startLabel} · ${showCount} ${'suất'} · ${timeZoneLabel}`
           : undefined
       }
       onLogout={() => {
@@ -669,7 +539,7 @@ export default function EventOverviewPage() {
                 {updatedAt && (
                   <span>
                     {t.updated}{' '}
-                    {updatedAt.toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', {
+                    {updatedAt.toLocaleTimeString('vi-VN', {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
@@ -790,8 +660,8 @@ export default function EventOverviewPage() {
                 label={t.tickets}
                 value={
                   totalCapacity > 0
-                    ? `${formatCount(data.ticketsIssued, locale)} / ${formatCount(totalCapacity, locale)}`
-                    : formatCount(data.ticketsIssued, locale)
+                    ? `${formatCount(data.ticketsIssued)} / ${formatCount(totalCapacity)}`
+                    : formatCount(data.ticketsIssued)
                 }
                 hint={
                   totalCapacity > 0
@@ -805,24 +675,22 @@ export default function EventOverviewPage() {
               <KpiCard
                 icon={TrendingUp}
                 label={t.gross}
-                value={formatOverviewMoney(data.grossRevenueMinor, currency, locale)}
+                value={formatOverviewMoney(data.grossRevenueMinor, currency)}
                 hint={t.paidGross}
               />
               <KpiCard
                 icon={Receipt}
                 label={t.net}
-                value={formatOverviewMoney(data.netRevenueMinor, currency, locale)}
+                value={formatOverviewMoney(data.netRevenueMinor, currency)}
                 hint={t.netHint}
                 help={
-                  locale === 'en'
-                    ? 'Gross revenue minus refunds confirmed by the payment provider. Fees and taxes are not included.'
-                    : 'Doanh thu gộp trừ khoản hoàn đã được cổng thanh toán xác nhận. Chưa trừ phí và thuế.'
+                  'Doanh thu gộp trừ khoản hoàn đã được cổng thanh toán xác nhận. Chưa trừ phí và thuế.'
                 }
               />
               <KpiCard
                 icon={Receipt}
                 label={t.paidOrders}
-                value={formatCount(data.paidOrders, locale)}
+                value={formatCount(data.paidOrders)}
                 hint={t.paidOrdersHint}
               />
             </section>
@@ -842,12 +710,12 @@ export default function EventOverviewPage() {
                       <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">
                         {t.averageSalesPace.replace(
                           '{count}',
-                          salesPace.averageTicketsPerDay.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN', {
+                          salesPace.averageTicketsPerDay.toLocaleString('vi-VN', {
                             maximumFractionDigits: 1,
                           })
                         )}
                         {salesPace.daysToSellOut !== null && (
-                          <> · {t.selloutEstimate.replace('{days}', formatCount(salesPace.daysToSellOut, locale))}</>
+                          <> · {t.selloutEstimate.replace('{days}', formatCount(salesPace.daysToSellOut))}</>
                         )}
                       </p>
                     )}
@@ -882,11 +750,11 @@ export default function EventOverviewPage() {
                               const value = series.value(point);
                               const height = value === 0 ? 1 : Math.max(4, (value / series.max) * 100);
                               return (
-                                <div key={point.dateUtc} className="flex h-full w-8 flex-col items-center justify-end gap-1" title={`${formatUtcDay(point.dateUtc, locale)}: ${series.key === 'revenue' ? formatOverviewMoney(value, currency, locale) : formatCount(value, locale)}`}>
+                                <div key={point.dateUtc} className="flex h-full w-8 flex-col items-center justify-end gap-1" title={`${formatUtcDay(point.dateUtc)}: ${series.key === 'revenue' ? formatOverviewMoney(value, currency) : formatCount(value)}`}>
                                   <div className="flex h-full w-full items-end justify-center">
                                     <span className="w-4 rounded-t bg-[var(--tbx-accent)]" style={{ height: `${height}%` }} />
                                   </div>
-                                  <span className="pb-1 text-[10px] text-[var(--tbx-text-secondary)]">{formatUtcDay(point.dateUtc, locale)}</span>
+                                  <span className="pb-1 text-[10px] text-[var(--tbx-text-secondary)]">{formatUtcDay(point.dateUtc)}</span>
                                 </div>
                               );
                             })}
@@ -897,7 +765,7 @@ export default function EventOverviewPage() {
                     <table className="sr-only">
                       <caption>{t.trendHint}</caption>
                       <thead><tr><th scope="col">{t.showDate}</th><th scope="col">{t.paidOrders}</th><th scope="col">{t.ticketsByDay}</th><th scope="col">{t.revenueByDay}</th></tr></thead>
-                      <tbody>{salesPoints.map((point) => <tr key={point.dateUtc}><th scope="row">{formatUtcDay(point.dateUtc, locale)}</th><td>{point.paidOrders}</td><td>{point.ticketsSold}</td><td>{formatOverviewMoney(point.grossRevenueMinor, currency, locale)}</td></tr>)}</tbody>
+                      <tbody>{salesPoints.map((point) => <tr key={point.dateUtc}><th scope="row">{formatUtcDay(point.dateUtc)}</th><td>{point.paidOrders}</td><td>{point.ticketsSold}</td><td>{formatOverviewMoney(point.grossRevenueMinor, currency)}</td></tr>)}</tbody>
                     </table>
                   </div>
                 )}
@@ -921,11 +789,11 @@ export default function EventOverviewPage() {
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{order.buyerEmail ?? t.unknownBuyer}</p>
                               <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">
-                                {order.showStartAt ? formatDateTime(order.showStartAt, locale, clockMode) : '—'} · {t.ticketCount(order.ticketQuantity)} · {order.paymentProvider ?? '—'}
+                                {order.showStartAt ? formatDateTime(order.showStartAt, clockMode) : '—'} · {t.ticketCount(order.ticketQuantity)} · {order.paymentProvider ?? '—'}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1">
-                              <span className="text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatOverviewMoney(order.amountMinor, order.currency, locale)}</span>
+                              <span className="text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatOverviewMoney(order.amountMinor, order.currency)}</span>
                               <span className="text-xs text-[var(--tbx-text-secondary)]">{t.orderStatus[order.status as keyof typeof t.orderStatus] ?? order.status}</span>
                             </div>
                           </li>
@@ -933,7 +801,7 @@ export default function EventOverviewPage() {
                       </ul>
                     )}
                     <div className="border-t border-[var(--tbx-border)] px-4 py-3 text-right sm:px-5">
-                      <button type="button" onClick={() => navigate(`/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/orders`)} className="text-xs font-medium text-[var(--tbx-accent)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]">{locale === 'en' ? 'View all orders' : 'Xem tất cả đơn hàng'}</button>
+                      <button type="button" onClick={() => navigate(`/org/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/orders`)} className="text-xs font-medium text-[var(--tbx-accent)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tbx-focus)]">Xem tất cả đơn hàng</button>
                     </div>
                   </div>
                 )}
@@ -945,9 +813,9 @@ export default function EventOverviewPage() {
                     </div>
                     <dl className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-5">
                       <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.gates}</dt><dd className="mt-1 text-sm font-medium text-[var(--tbx-ink)]">{t.activeGates(checkInOps.activeGateCount, checkInOps.configuredGateCount)}</dd></div>
-                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.assignedStaff}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.assignedStaffCount, locale)}</dd></div>
-                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.failedScans}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.failedScansLast7Days, locale)}</dd></div>
-                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.duplicateScans}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.duplicateScansLast7Days, locale)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.assignedStaff}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.assignedStaffCount)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.failedScans}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.failedScansLast7Days)}</dd></div>
+                      <div><dt className="text-xs text-[var(--tbx-text-secondary)]">{t.duplicateScans}</dt><dd className="mt-1 text-sm font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(checkInOps.duplicateScansLast7Days)}</dd></div>
                     </dl>
                     {checkInOps.configuredGateCount === 0 ? (
                       <p className="px-5 pb-4 text-sm text-[var(--tbx-text-secondary)]">{t.noGates}</p>
@@ -956,12 +824,12 @@ export default function EventOverviewPage() {
                         <div>
                           <h4 className="mb-2 text-xs font-medium text-[var(--tbx-text-secondary)]">{t.checkInsByGate}</h4>
                           <ul className="space-y-2 text-xs">
-                            {checkInOps.byGate.map((gate) => <li key={gate.gateId} className="flex justify-between gap-3"><span className="truncate text-[var(--tbx-text-secondary)]">{gate.name || gate.code}{gate.active ? '' : ` · ${locale === 'en' ? 'inactive' : 'ngừng hoạt động'}`}</span><span className="font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(gate.checkedInCount, locale)}</span></li>)}
+                            {checkInOps.byGate.map((gate) => <li key={gate.gateId} className="flex justify-between gap-3"><span className="truncate text-[var(--tbx-text-secondary)]">{gate.name || gate.code}{gate.active ? '' : ` · ${'ngừng hoạt động'}`}</span><span className="font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(gate.checkedInCount)}</span></li>)}
                           </ul>
                         </div>
                         <div>
                           <h4 className="mb-2 text-xs font-medium text-[var(--tbx-text-secondary)]">{t.hourlyCheckIns}</h4>
-                          {checkInOps.byHourLast24Hours.length === 0 ? <p className="text-xs text-[var(--tbx-text-secondary)]">—</p> : <ul className="space-y-2 text-xs">{checkInOps.byHourLast24Hours.slice(-6).map((hour) => <li key={hour.hourUtc} className="flex justify-between gap-3"><span className="text-[var(--tbx-text-secondary)]">{formatDateTime(hour.hourUtc, locale, clockMode)}</span><span className="font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(hour.checkedInCount, locale)}</span></li>)}</ul>}
+                          {checkInOps.byHourLast24Hours.length === 0 ? <p className="text-xs text-[var(--tbx-text-secondary)]">—</p> : <ul className="space-y-2 text-xs">{checkInOps.byHourLast24Hours.slice(-6).map((hour) => <li key={hour.hourUtc} className="flex justify-between gap-3"><span className="text-[var(--tbx-text-secondary)]">{formatDateTime(hour.hourUtc, clockMode)}</span><span className="font-medium tabular-nums text-[var(--tbx-ink)]">{formatCount(hour.checkedInCount)}</span></li>)}</ul>}
                         </div>
                       </div>
                     )}
@@ -1021,22 +889,22 @@ export default function EventOverviewPage() {
                             scope="row"
                             className="whitespace-nowrap px-4 py-3 font-medium text-[var(--tbx-ink)]"
                           >
-                            {formatDateTime(show.startAt, locale, clockMode)}
+                            {formatDateTime(show.startAt, clockMode)}
                           </th>
                           <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                            {formatCount(show.ticketsIssued, locale)}
+                            {formatCount(show.ticketsIssued)}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                            {formatCount(show.ticketsRevoked, locale)}
+                            {formatCount(show.ticketsRevoked)}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                            {formatCount(show.checkedIn, locale)}
+                            {formatCount(show.checkedIn)}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                            {formatCount(show.paidOrders, locale)}
+                            {formatCount(show.paidOrders)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-[var(--tbx-ink)]">
-                            {formatOverviewMoney(show.netRevenueMinor, currency, locale)}
+                            {formatOverviewMoney(show.netRevenueMinor, currency)}
                           </td>
                         </tr>
                       ))}
@@ -1050,37 +918,37 @@ export default function EventOverviewPage() {
                       className="rounded-lg border border-[var(--tbx-border-strong)] bg-[var(--tbx-bg)] p-3"
                     >
                       <h4 className="text-sm font-medium text-[var(--tbx-ink)]">
-                        {formatDateTime(show.startAt, locale, clockMode)}
+                        {formatDateTime(show.startAt, clockMode)}
                       </h4>
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                         <div>
                           <dt className="text-[var(--tbx-text-secondary)]">{t.issued}</dt>
                           <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                            {formatCount(show.ticketsIssued, locale)}
+                            {formatCount(show.ticketsIssued)}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-[var(--tbx-text-secondary)]">{t.revoked}</dt>
                           <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                            {formatCount(show.ticketsRevoked, locale)}
+                            {formatCount(show.ticketsRevoked)}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-[var(--tbx-text-secondary)]">{t.checkIn}</dt>
                           <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                            {formatCount(show.checkedIn, locale)}
+                            {formatCount(show.checkedIn)}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-[var(--tbx-text-secondary)]">{t.orders}</dt>
                           <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                            {formatCount(show.paidOrders, locale)}
+                            {formatCount(show.paidOrders)}
                           </dd>
                         </div>
                         <div className="col-span-2">
                           <dt className="text-[var(--tbx-text-secondary)]">{t.showRevenue}</dt>
                           <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                            {formatOverviewMoney(show.netRevenueMinor, currency, locale)}
+                            {formatOverviewMoney(show.netRevenueMinor, currency)}
                           </dd>
                         </div>
                       </dl>
@@ -1160,30 +1028,29 @@ export default function EventOverviewPage() {
                                     {showDates.has(ticketType.showId)
                                       ? formatDateTime(
                                           showDates.get(ticketType.showId)!,
-                                          locale,
                                           clockMode
                                         )
                                       : ''}
                                   </span>
                                 </th>
                                 <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                                  {formatTicketPrice(ticketType.price, currency, locale)}
+                                  {formatTicketPrice(ticketType.price, currency)}
                                 </td>
                                 <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                                  {formatCount(ticketType.capacity, locale)}
+                                  {formatCount(ticketType.capacity)}
                                 </td>
                                 <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                                  {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0, locale) : '—'}
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0) : '—'}
                                 </td>
                                 <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                                  {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0, locale) : '—'}
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0) : '—'}
                                 </td>
                                 <td className="px-3 py-3 text-right tabular-nums text-[var(--tbx-text-secondary)]">
-                                  {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0, locale) : '—'}
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0) : '—'}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {total
-                                    ? formatOverviewMoney(total.revenueMinor, currency, locale)
+                                    ? formatOverviewMoney(total.revenueMinor, currency)
                                     : '—'}
                                 </td>
                               </tr>
@@ -1209,7 +1076,6 @@ export default function EventOverviewPage() {
                               {showDates.has(ticketType.showId)
                                 ? formatDateTime(
                                     showDates.get(ticketType.showId)!,
-                                    locale,
                                     clockMode
                                   )
                                 : ''}
@@ -1221,38 +1087,38 @@ export default function EventOverviewPage() {
                               <div>
                                 <dt className="text-[var(--tbx-text-secondary)]">{t.price}</dt>
                                 <dd className="mt-0.5 font-medium text-[var(--tbx-ink)]">
-                                  {formatTicketPrice(ticketType.price, currency, locale)}
+                                  {formatTicketPrice(ticketType.price, currency)}
                                 </dd>
                               </div>
                               <div>
                                 <dt className="text-[var(--tbx-text-secondary)]">{t.inventorySold}</dt>
                                 <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                                  {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0, locale) : '—'}
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.inventorySold ?? 0) : '—'}
                                 </dd>
                               </div>
                               <div>
                                 <dt className="text-[var(--tbx-text-secondary)]">{t.held}</dt>
                                 <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                                  {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0, locale) : '—'}
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.held ?? 0) : '—'}
                                 </dd>
                               </div>
                               <div>
                                 <dt className="text-[var(--tbx-text-secondary)]">{t.available}</dt>
                                 <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                                  {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0, locale) : '—'}
+                                  {inventory?.inventoryProvisioned ? formatCount(inventory.available ?? 0) : '—'}
                                 </dd>
                               </div>
                               <div>
                                 <dt className="text-[var(--tbx-text-secondary)]">{t.capacityLabel}</dt>
                                 <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
-                                  {formatCount(ticketType.capacity, locale)}
+                                  {formatCount(ticketType.capacity)}
                                 </dd>
                               </div>
                               <div className="col-span-2">
                                 <dt className="text-[var(--tbx-text-secondary)]">{t.ticketGross}</dt>
                                 <dd className="mt-0.5 font-medium tabular-nums text-[var(--tbx-ink)]">
                                   {total
-                                    ? formatOverviewMoney(total.revenueMinor, currency, locale)
+                                    ? formatOverviewMoney(total.revenueMinor, currency)
                                     : '—'}
                                 </dd>
                               </div>

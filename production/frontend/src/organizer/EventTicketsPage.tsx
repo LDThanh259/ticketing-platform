@@ -5,81 +5,53 @@ import EventWorkspace, { WorkspaceState } from './EventWorkspace';
 import { organizerApi } from '../shared/organizerApi';
 import type { OrganizerInventoryReport } from '../shared/organizerApi';
 import { useAuth } from '../shared/auth';
-import { useOrganizerLocale } from './OrganizerLocaleContext';
 import { OcButton, PrefixSelect, StateBlock, StatusBadge } from './ui';
 import type { BadgeTone } from '../components/arc/badge/badge';
 
 const copy = {
-  vi: {
-    title: 'Vé & giá',
-    loading: 'Đang tải tồn kho…',
-    error: 'Không thể tải tồn kho vé.',
-    empty: 'Sự kiện chưa có hạng vé.',
-    show: 'Suất diễn',
-    type: 'Hạng vé',
-    price: 'Giá vé',
-    capacity: 'Sức chứa cấu hình',
-    sold: 'Đã bán',
-    held: 'Giữ chỗ',
-    available: 'Còn bán',
-    sale: 'Thời gian mở bán',
-    notProvisioned: 'Tồn kho chưa khởi tạo',
-    edit: 'Sửa hạng vé',
-    retry: 'Thử lại',
-    reload: 'Tải lại',
-    allShows: 'Tất cả suất',
-    soldOfCapacity: 'Đã bán / sức chứa',
-    blocked: 'Khóa',
-    status: 'Trạng thái',
-    captured: 'Tồn kho lúc',
-    note: 'Giá, sức chứa và thời gian mở bán sửa trong trình chỉnh sửa sự kiện.',
-    states: { selling: 'Đang bán', soldOut: 'Hết vé', notOpen: 'Chưa mở', closed: 'Đã đóng', pending: 'Chưa cấp tồn kho' },
-  },
-  en: {
-    title: 'Tickets & pricing',
-    loading: 'Loading inventory…',
-    error: 'Could not load ticket inventory.',
-    empty: 'This event has no ticket types.',
-    show: 'Show',
-    type: 'Ticket type',
-    price: 'Price',
-    capacity: 'Configured capacity',
-    sold: 'Sold',
-    held: 'On hold',
-    available: 'Available',
-    sale: 'Sale window',
-    notProvisioned: 'Inventory not provisioned',
-    edit: 'Edit ticket types',
-    retry: 'Try again',
-    reload: 'Reload',
-    allShows: 'All shows',
-    soldOfCapacity: 'Sold / capacity',
-    blocked: 'Blocked',
-    status: 'Status',
-    captured: 'Inventory at',
-    note: 'Price, capacity and sale window are edited in the event editor.',
-    states: { selling: 'On sale', soldOut: 'Sold out', notOpen: 'Not open', closed: 'Closed', pending: 'Not provisioned' },
-  },
+  title: 'Vé & giá',
+  loading: 'Đang tải tồn kho…',
+  error: 'Không thể tải tồn kho vé.',
+  empty: 'Sự kiện chưa có hạng vé.',
+  show: 'Suất diễn',
+  type: 'Hạng vé',
+  price: 'Giá vé',
+  capacity: 'Sức chứa cấu hình',
+  sold: 'Đã bán',
+  held: 'Giữ chỗ',
+  available: 'Còn bán',
+  sale: 'Thời gian mở bán',
+  notProvisioned: 'Tồn kho chưa khởi tạo',
+  edit: 'Sửa hạng vé',
+  retry: 'Thử lại',
+  reload: 'Tải lại',
+  allShows: 'Tất cả suất',
+  soldOfCapacity: 'Đã bán / sức chứa',
+  blocked: 'Khóa',
+  status: 'Trạng thái',
+  captured: 'Tồn kho lúc',
+  note: 'Giá, sức chứa và thời gian mở bán sửa trong trình chỉnh sửa sự kiện.',
+  states: { selling: 'Đang bán', soldOut: 'Hết vé', notOpen: 'Chưa mở', closed: 'Đã đóng', pending: 'Chưa cấp tồn kho' },
 } as const;
 
-function formatMoney(value: number, currency: string, locale: 'vi' | 'en') {
-  return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+function formatMoney(value: number, currency: string) {
+  return new Intl.NumberFormat('vi-VN', {
     style: 'currency', currency,
   }).format(value);
 }
 
-function formatDate(value: string, locale: 'vi' | 'en') {
+function formatDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+  return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   }).format(date);
 }
 
-function formatShort(value: string, locale: 'vi' | 'en') {
+function formatShort(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(date);
+  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(date);
 }
 
 type SaleState = 'selling' | 'soldOut' | 'notOpen' | 'closed' | 'pending';
@@ -93,16 +65,15 @@ function saleState(item: OrganizerInventoryReport['ticketTypes'][number], now: n
   return 'selling';
 }
 
-function formatCount(value: number, locale: 'vi' | 'en') {
-  return value.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN');
+function formatCount(value: number) {
+  return value.toLocaleString('vi-VN');
 }
 
 export default function EventTicketsPage() {
   const { eventId = '' } = useParams();
   const navigate = useNavigate();
-  const { locale } = useOrganizerLocale();
   const { hasPermission } = useAuth();
-  const t = copy[locale];
+  const t = copy;
   const [data, setData] = useState<OrganizerInventoryReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -158,10 +129,10 @@ export default function EventTicketsPage() {
               {shows.length > 1 && (
                 <PrefixSelect prefix={t.show} value={showId} onChange={(event) => setShowId(event.target.value)}>
                   <option value="">{t.allShows}</option>
-                  {shows.map(([id, startAt]) => <option key={id} value={id}>{formatDate(startAt, locale)}</option>)}
+                  {shows.map(([id, startAt]) => <option key={id} value={id}>{formatDate(startAt)}</option>)}
                 </PrefixSelect>
               )}
-              <span className="oc-mono ml-auto text-xs text-[var(--tbx-muted)]">{t.captured} {formatShort(data.capturedAtUtc, locale)}</span>
+              <span className="oc-mono ml-auto text-xs text-[var(--tbx-muted)]">{t.captured} {formatShort(data.capturedAtUtc)}</span>
               <OcButton size="sm" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />{t.reload}</OcButton>
               {hasPermission('catalog.tickettypes.manage') && (
                 <OcButton size="sm" onClick={() => navigate(`/edit/${encodeURIComponent(eventId)}`)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" />{t.edit}</OcButton>
@@ -184,16 +155,16 @@ export default function EventTicketsPage() {
                   const sold = item.inventorySold ?? 0;
                   const capacity = item.sellableCapacity ?? item.configuredCapacity;
                   const pct = capacity > 0 ? Math.min(100, Math.round((sold / capacity) * 100)) : 0;
-                  const count = (value?: number | null) => item.inventoryProvisioned ? formatCount(value ?? 0, locale) : '—';
+                  const count = (value?: number | null) => item.inventoryProvisioned ? formatCount(value ?? 0) : '—';
                   return (
                     <tr key={`${item.showId}:${item.ticketTypeId}`}>
                       <th scope="row" className="font-normal">
                         <span className="font-medium text-[var(--tbx-ink)]">{item.ticketTypeName}</span>
-                        {!showId && shows.length > 1 && <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDate(item.showStartAt, locale)}</span>}
+                        {!showId && shows.length > 1 && <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDate(item.showStartAt)}</span>}
                       </th>
-                      <td className="num whitespace-nowrap">{formatMoney(item.price, item.currency, locale)}</td>
+                      <td className="num whitespace-nowrap">{formatMoney(item.price, item.currency)}</td>
                       <td>
-                        <span className="oc-mono text-xs text-[var(--tbx-text-secondary)]">{item.inventoryProvisioned ? formatCount(sold, locale) : '—'} / {formatCount(capacity, locale)}</span>
+                        <span className="oc-mono text-xs text-[var(--tbx-text-secondary)]">{item.inventoryProvisioned ? formatCount(sold) : '—'} / {formatCount(capacity)}</span>
                         <div className="mt-1.5 h-1 w-full max-w-[200px] overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]" role="img" aria-label={`${pct}%`}>
                           <div className={`h-full rounded-full ${state === 'soldOut' ? 'bg-[var(--tbx-muted)]' : 'bg-[var(--tbx-accent)]'}`} style={{ width: `${pct}%` }} />
                         </div>
@@ -201,7 +172,7 @@ export default function EventTicketsPage() {
                       <td className="num">{count(item.held)}</td>
                       <td className="num">{count(item.available)}</td>
                       <td className="num">{count(item.blocked)}</td>
-                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-text-secondary)]">{formatShort(item.saleStartAt, locale)} → {formatShort(item.saleEndAt, locale)}</td>
+                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-text-secondary)]">{formatShort(item.saleStartAt)} → {formatShort(item.saleEndAt)}</td>
                       <td><StatusBadge tone={SALE_TONE[state]}>{t.states[state]}</StatusBadge></td>
                     </tr>
                   );
