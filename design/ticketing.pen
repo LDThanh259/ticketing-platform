@@ -268342,7 +268342,14 @@
               "height": "fill_container",
               "descendants": {
                 "t5U8Z": {
-                  "fill": "#00000000"
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
                 },
                 "t5U8Z/vRDaV": {
                   "fill": "$tbx-muted"
@@ -268352,14 +268359,25 @@
                   "fontWeight": "500"
                 },
                 "vUXFy": {
-                  "fill": "$tbx-accent-subtle"
+                  "fill": "$tbx-surface-elevated",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "color": "#FFFFFF14",
+                    "offset": {
+                      "x": 0,
+                      "y": 1
+                    }
+                  }
                 },
                 "vUXFy/jbeNa": {
-                  "fill": "$tbx-accent"
+                  "fill": "$tbx-ink"
                 },
                 "vUXFy/gC13X": {
                   "fill": "$tbx-ink",
-                  "fontWeight": "600"
+                  "fontWeight": "500"
                 }
               }
             },
@@ -274863,7 +274881,14 @@
               "height": "fill_container",
               "descendants": {
                 "t5U8Z": {
-                  "fill": "#00000000"
+                  "fill": "#00000000",
+                  "stroke": "#00000000",
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "enabled": false,
+                    "color": "#000000"
+                  }
                 },
                 "t5U8Z/vRDaV": {
                   "fill": "$tbx-muted"
@@ -274873,14 +274898,25 @@
                   "fontWeight": "500"
                 },
                 "m1yUt": {
-                  "fill": "$tbx-accent-subtle"
+                  "fill": "$tbx-surface-elevated",
+                  "stroke": "$tbx-border",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "inner",
+                    "color": "#FFFFFF14",
+                    "offset": {
+                      "x": 0,
+                      "y": 1
+                    }
+                  }
                 },
                 "m1yUt/jbeNa": {
-                  "fill": "$tbx-accent"
+                  "fill": "$tbx-ink"
                 },
                 "m1yUt/gC13X": {
                   "fill": "$tbx-ink",
-                  "fontWeight": "600"
+                  "fontWeight": "500"
                 }
               }
             },
