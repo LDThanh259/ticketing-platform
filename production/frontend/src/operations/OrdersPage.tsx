@@ -9,6 +9,9 @@ import { useAuth } from '../shared/auth';
 import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
 import { formatDateTime } from '../admin/catalogLabels';
+import { formatEventStart } from '../shared/eventTime';
+import { catalogApi } from '../shared/catalogApi';
+import { useOrganizerLocale } from '../organizer/OrganizerLocaleContext';
 import { DataState, Modal, PageHeader, Pagination, StatusBadge as AdminStatusBadge, type Tone } from '../admin/ui';
 import { OcButton, PageHeader as OcPageHeader, StatusBadge as OcStatusBadge } from '../organizer/ui';
 import './orders.css';
@@ -131,9 +134,12 @@ function reconciliationNotice(outcome?: string, providerStatus?: string): string
 export function OrdersPage({
   eventId,
   organizerManagement = false,
+  eventTimeZone,
 }: {
   eventId?: string;
   organizerManagement?: boolean;
+  /** Múi giờ của sự kiện (khi đang ở trong một sự kiện) để hiện giờ suất diễn. */
+  eventTimeZone?: string;
 }) {
   const { hasPermission, session } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -524,9 +530,8 @@ export function OrdersPage({
           }
         />
       ) : eventId ? (
-        // Trong workspace của sự kiện đã có tiêu đề trang; chỉ giữ mô tả và nút tải lại.
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-[var(--tbx-muted)]">Theo dõi thanh toán, xác nhận tiền mặt/chuyển khoản và xử lý đơn thiếu vé.</p>
+        // Trong workspace của sự kiện đã có tiêu đề và mô tả của mục; chỉ giữ nút tải lại.
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <OcButton size="sm" disabled={loading || busy} onClick={() => { setSelection(null); void load(); }}>
             <RefreshCw size={14} aria-hidden="true" />
             Tải lại
@@ -885,7 +890,8 @@ export function OrdersPage({
                     <thead>
                       <tr>
                         <th scope="col">Mã đơn</th>
-                        <th scope="col">Sự kiện</th>
+                        {/* Trong một sự kiện, cột tên sự kiện lặp lại vô ích: hiện suất diễn. */}
+                        <th scope="col">{eventId ? 'Suất' : 'Sự kiện'}</th>
                         <th scope="col">Trạng thái</th>
                         <th scope="col">Thanh toán</th>
                         <th scope="col" className="num">Vé</th>
@@ -901,7 +907,9 @@ export function OrdersPage({
                               #{row.orderId.slice(0, 8)}
                             </button>
                           </td>
-                          <td className="max-w-[240px] truncate" title={row.eventName ?? undefined}>{row.eventName ?? 'Đơn mua vé'}</td>
+                          {eventId
+                            ? <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-text-secondary)]">{row.showStartAt ? formatEventStart(row.showStartAt, eventTimeZone) : '—'}</td>
+                            : <td className="max-w-[240px] truncate" title={row.eventName ?? undefined}>{row.eventName ?? 'Đơn mua vé'}</td>}
                           <td><StatusBadge tone={orderStatusTone(row.status)}>{orderStatusLabel(row.status)}</StatusBadge></td>
                           <td className="text-[var(--tbx-text-secondary)]">{paymentLabel(row)}</td>
                           <td className="num">{row.issuedTickets}/{row.ticketQuantity}</td>
@@ -921,7 +929,7 @@ export function OrdersPage({
                   >
                     <div className="flex flex-wrap justify-between gap-3">
                       <div>
-                        <h2 className="font-semibold">{row.eventName ?? 'Đơn mua vé'}</h2>
+                        <h2 className="font-semibold">{eventId ? (row.showStartAt ? `Suất ${formatEventStart(row.showStartAt, eventTimeZone)}` : `Đơn #${row.orderId.slice(0, 8)}`) : (row.eventName ?? 'Đơn mua vé')}</h2>
                         <p className="mt-1 break-all text-[13px] text-muted" title={row.orderId}>
                           {row.orderId}
                         </p>
@@ -1055,9 +1063,27 @@ function OrganizerOrderExtra({ orderId, headers }: { orderId: string; headers: (
 
 export default function OrganizerOrdersPage() {
   const { eventId = '', orgId = '' } = useParams();
+  const { locale } = useOrganizerLocale();
+  // Tên sự kiện cho breadcrumb và thẻ sự kiện; bảng đơn không đủ (sự kiện chưa có đơn nào).
+  const [event, setEvent] = useState<{ id: string; title: string; timeZone?: string } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    catalogApi.getMyEvent(eventId, controller.signal)
+      .then((value) => setEvent({ id: value.id, title: value.title, timeZone: value.timeZone }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [eventId]);
+  const current = event?.id === eventId ? event : null;
   return (
-    <EventWorkspace eventId={eventId} title="Đơn hàng" activeTab="orders">
-      <OrdersPage eventId={eventId} key={`${orgId}:${eventId}`} />
+    <EventWorkspace
+      eventId={eventId}
+      title={current?.title ?? 'Đang tải sự kiện…'}
+      subtitle={locale === 'en'
+        ? 'Orders of this event: confirm payments, issue missing tickets and handle refunds.'
+        : 'Đơn của sự kiện này: xác nhận tiền, phát hành vé còn thiếu và hoàn tiền.'}
+      activeTab="orders"
+    >
+      <OrdersPage eventId={eventId} eventTimeZone={current?.timeZone} key={`${orgId}:${eventId}`} />
     </EventWorkspace>
   );
 }
