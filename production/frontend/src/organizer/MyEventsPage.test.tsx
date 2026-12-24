@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MyEventsPage from './MyEventsPage';
+import { eventsListPath } from './eventsListReturn';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { ToastProvider } from '../components/ui/Toast';
 import { ApiError } from '../shared/apiTypes';
@@ -47,10 +48,10 @@ function LocationProbe() {
   return null;
 }
 
-function renderPage() {
+function renderPage(path = '/my-events') {
   return render(
     <ToastProvider>
-      <MemoryRouter initialEntries={['/my-events']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/my-events" element={<><MyEventsPage /><LocationProbe /></>} />
           <Route path="/my-events/:eventId" element={<LocationProbe />} />
@@ -175,6 +176,18 @@ describe('MyEventsPage quick actions', () => {
       expect(getMyEventsPaged).toHaveBeenLastCalledWith(
         expect.objectContaining({ status: 'cancelled', page: 1 }),
       ));
+  });
+
+  it('giữ bộ lọc trên URL và nhớ để quay lại từ một sự kiện', async () => {
+    renderPage('/my-events?tab=draft&q=nh%E1%BA%A1c');
+    await waitFor(() => expect(getMyEventsPaged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'draft', q: 'nhạc', page: 1 }),
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đã hủy' }));
+
+    await waitFor(() => expect(currentPath).toBe('/my-events?tab=cancelled&q=nh%E1%BA%A1c'));
+    expect(eventsListPath()).toBe('/my-events?tab=cancelled&q=nh%E1%BA%A1c');
   });
 
   it('exposes a cancelled tab — a cancelled event is not "past"', async () => {

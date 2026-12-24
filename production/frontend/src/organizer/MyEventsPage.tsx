@@ -11,7 +11,8 @@ import {
   Send,
   Ticket,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { rememberEventsListSearch } from './eventsListReturn';
 import { useOrganizerEvents } from './useOrganizerEvents';
 import type { EventStatusLabel, OrganizerEventDisplay } from './useOrganizerEvents';
 import { useAuth } from '../shared/auth';
@@ -362,11 +363,26 @@ export default function MyEventsPage({
   const canUpdate = hasPermission('catalog.events.update');
   const canReadReports = hasPermission('catalog.events.reports.read');
   const canReadAttendees = hasPermission('catalog.events.attendees.read');
-  const [filters, setFilters] = useState<MyEventsFilters>({
-    tab: 'all',
-    keyword: '',
-    page: 1,
+  // Bộ lọc nằm trên URL để quay lại từ một sự kiện vẫn đúng danh sách đang xem.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState<MyEventsFilters>(() => {
+    const tab = searchParams.get('tab');
+    const page = Number(searchParams.get('page'));
+    return {
+      tab: TABS.some((item) => item.key === tab) ? tab as EventTab : 'all',
+      keyword: searchParams.get('q') ?? '',
+      page: Number.isInteger(page) && page > 1 ? page : 1,
+    };
   });
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (filters.tab !== 'all') next.set('tab', filters.tab);
+    if (filters.keyword) next.set('q', filters.keyword);
+    if (filters.page > 1) next.set('page', String(filters.page));
+    const search = next.toString();
+    rememberEventsListSearch(search ? `?${search}` : '');
+    setSearchParams(next, { replace: true });
+  }, [filters, setSearchParams]);
   const [duplicatingEventId, setDuplicatingEventId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OrganizerEventDisplay | null>(null);
 

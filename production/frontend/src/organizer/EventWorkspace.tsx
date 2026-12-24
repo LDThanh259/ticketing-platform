@@ -23,6 +23,7 @@ import { useAuth } from '../shared/auth';
 import { Outlet } from 'react-router-dom';
 import { ForbiddenPage } from '../shared/RouteStates';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
+import { eventsListPath } from './eventsListReturn';
 import { useOrganizerLocale } from './OrganizerLocaleContext';
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto } from '../shared/catalogApi';
@@ -250,7 +251,7 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
     visible: groups.some((group) => group.items.some((item) => item.key !== 'map')),
     context: {
       backLabel: locale === 'en' ? 'All events' : 'Tất cả sự kiện',
-      backTo: '/my-events',
+      backTo: eventsListPath(),
       navLabel: locale === 'en' ? 'Event sections' : 'Mục sự kiện',
       card: <EventSwitcherCard eventId={eventId} title={title} events={events} onSwitch={onSwitch} />,
       groups,
