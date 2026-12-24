@@ -57,6 +57,31 @@ public sealed class OrganizerOrderEndpointsTests
     }
 
     [Fact]
+    public async Task List_FiltersByLatestPaymentMethod_IncludingOrdersWithoutAttempt()
+    {
+        await using var h = await Harness.CreateAsync();
+        var (_, show, _) = h.AddEvent("A", Organizer, Organization);
+        await h.Catalog.SaveChangesAsync();
+        var paypal = h.AddOrder(show, Base.AddDays(1));
+        var switched = h.AddOrder(show, Base.AddDays(1));
+        h.AddOrder(show, Base.AddDays(1)); // chưa có lần thanh toán
+        await h.Booking.SaveChangesAsync();
+        var cash = Attempt(switched, PaymentStatus.Paid, 100);
+        cash.Provider = "Cash";
+        cash.CreatedAt = Base.AddDays(1).AddHours(2);
+        h.Payment.PaymentAttempts.AddRange(Attempt(paypal, PaymentStatus.Paid, 100), Attempt(switched, PaymentStatus.Expired, 100), cash);
+        await h.Payment.SaveChangesAsync();
+
+        var controller = h.Controller();
+
+        Assert.Equal(1, Total(await controller.ListOrganizerOrders(null, null, paymentMethod: "paypal")));
+        Assert.Equal(1, Total(await controller.ListOrganizerOrders(null, null, paymentMethod: "Cash")));
+        Assert.Equal(1, Total(await controller.ListOrganizerOrders(null, null, paymentMethod: "none")));
+        Assert.Equal(0, Total(await controller.ListOrganizerOrders(null, null, paymentMethod: "BankTransfer")));
+        Assert.IsType<BadRequestResult>(await controller.ListOrganizerOrders(null, null, paymentMethod: "Bitcoin"));
+    }
+
+    [Fact]
     public async Task Detail_MasksEmailWithoutPermission_AndHidesForeignOrders()
     {
         await using var h = await Harness.CreateAsync();

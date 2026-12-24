@@ -142,6 +142,7 @@ export function OrdersPage({
   const status = params.get('status') ?? '';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
+  const paymentMethod = params.get('paymentMethod') ?? '';
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [data, setData] = useState<OrderPage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -204,6 +205,7 @@ export function OrdersPage({
           const toUtc = localDateToUtc(to, true);
           if (fromUtc) query.set('from', fromUtc);
           if (toUtc) query.set('to', toUtc);
+          if (paymentMethod) query.set('paymentMethod', paymentMethod);
         }
         const next = await apiFetch<OrderPage>(`${base}?${query}`, { signal, headers: headers() });
         if (!signal?.aborted && version === requestVersion.current) setData(next);
@@ -213,7 +215,7 @@ export function OrdersPage({
         if (!signal?.aborted && version === requestVersion.current) setLoading(false);
       }
     },
-    [base, headers, page, q, status, from, to, isAdmin, isPortfolio]
+    [base, headers, page, q, status, from, to, paymentMethod, isAdmin, isPortfolio]
   );
   const [exporting, setExporting] = useState(false);
   const exportCsv = async () => {
@@ -227,6 +229,7 @@ export function OrdersPage({
       const toUtc = localDateToUtc(to, true);
       if (fromUtc) query.set('from', fromUtc);
       if (toUtc) query.set('to', toUtc);
+      if (paymentMethod) query.set('paymentMethod', paymentMethod);
       const { blob, fileName } = await apiDownload(`/api/catalog/events/mine/orders/export?${query}`, { headers: headers() });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -568,7 +571,7 @@ export function OrdersPage({
         </p>
       )}
       <form
-        className={`grid gap-3 rounded-xl border border-border bg-surface p-4 ${isPortfolio ? 'sm:grid-cols-[1fr_15rem_10rem_10rem_auto]' : 'sm:grid-cols-[1fr_15rem_auto]'}`}
+        className={`grid gap-3 rounded-xl border border-border bg-surface p-4 ${isPortfolio ? 'sm:grid-cols-2 lg:grid-cols-[1fr_13rem_10rem_10rem_10rem_auto]' : 'sm:grid-cols-[1fr_15rem_auto]'}`}
         onSubmit={(e) => {
           e.preventDefault();
           filter({ q: search.trim() });
@@ -602,6 +605,16 @@ export function OrdersPage({
         </label>
         {isPortfolio && (
           <>
+            <label className="grid gap-1 text-sm">
+              Phương thức
+              <select className={field} value={paymentMethod} disabled={busy} onChange={(e) => filter({ paymentMethod: e.target.value })}>
+                <option value="">Tất cả</option>
+                <option value="PayPal">PayPal</option>
+                <option value="BankTransfer">Chuyển khoản</option>
+                <option value="Cash">Tiền mặt</option>
+                <option value="none">Chưa thanh toán</option>
+              </select>
+            </label>
             <label className="grid gap-1 text-sm">
               Tạo từ ngày
               <input className={field} type="date" value={from} max={to || undefined} disabled={busy} onChange={(e) => filter({ from: e.target.value })} />

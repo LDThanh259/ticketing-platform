@@ -48,16 +48,17 @@ public sealed class OrderOperationsController(
     /// <summary>
     /// Đơn của mọi sự kiện thuộc organizer + tổ chức hiện tại. Bộ lọc: <c>eventId</c>, <c>showId</c>
     /// (chỉ trong phạm vi của mình; ngoài phạm vi = danh sách rỗng, không lộ là có tồn tại),
-    /// <c>from</c>/<c>to</c> theo thời điểm tạo đơn, nửa mở [from, to) và là UTC.
+    /// <c>from</c>/<c>to</c> theo thời điểm tạo đơn, nửa mở [from, to) và là UTC,
+    /// <c>paymentMethod</c> theo lần thanh toán gần nhất (xem <see cref="PaymentMethods"/>).
     /// </summary>
     [HttpGet("~/api/catalog/events/mine/orders")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<IActionResult> ListOrganizerOrders(string? q, string? status,
         Guid? eventId = null, Guid? showId = null, DateTime? from = null, DateTime? to = null,
-        int page = 1, int pageSize = 25, string? include = null, CancellationToken ct = default)
+        string? paymentMethod = null, int page = 1, int pageSize = 25, string? include = null, CancellationToken ct = default)
     {
-        var scoped = await OrganizerOrdersAsync(eventId, showId, from, to, ct);
+        var scoped = await OrganizerOrdersAsync(eventId, showId, from, to, ct, paymentMethod);
         if (scoped.Error is not null) return scoped.Error;
         return await ListRowsAsync(scoped.Query!, q, status, page, pageSize, IncludesFacets(include), ct);
     }
@@ -72,10 +73,10 @@ public sealed class OrderOperationsController(
     [RequirePermission("catalog.events.reports.read")]
     public async Task<IActionResult> ExportOrganizerOrders(string? q, string? status,
         Guid? eventId = null, Guid? showId = null, DateTime? from = null, DateTime? to = null,
-        CancellationToken ct = default)
+        string? paymentMethod = null, CancellationToken ct = default)
     {
         if (q?.Length > 100) return BadRequest();
-        var scoped = await OrganizerOrdersAsync(eventId, showId, from, to, ct);
+        var scoped = await OrganizerOrdersAsync(eventId, showId, from, to, ct, paymentMethod);
         if (scoped.Error is not null) return scoped.Error;
         var now = DateTime.UtcNow;
         var query = OrderListQuery.ApplySearch(scoped.Query!, q);
@@ -100,7 +101,7 @@ public sealed class OrderOperationsController(
         await audit.WriteAsync(new(Guid.NewGuid(), user.UserId, "order.export", "organization",
             OrganizationContext.TryRead(HttpContext)?.ToString(),
             AuditMetadata.From(("rows", rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ("eventId", eventId?.ToString() ?? ""), ("status", status ?? "")),
+                ("eventId", eventId?.ToString() ?? ""), ("status", status ?? ""), ("paymentMethod", paymentMethod ?? "")),
             HttpContext.Connection.RemoteIpAddress?.ToString(), Request.Headers.UserAgent.ToString(), DateTimeOffset.UtcNow), ct);
 
         var csv = new System.Text.StringBuilder();
@@ -200,9 +201,21 @@ public sealed class OrderOperationsController(
     /// Query đơn đã giới hạn theo organizer + tổ chức hiện tại và bộ lọc phạm vi. Không bao giờ
     /// rơi về danh sách toàn hệ thống khi thiếu tổ chức hay quyền.
     /// </summary>
+    /// <summary>
+    /// Giá trị hợp lệ của <c>paymentMethod</c>: provider ghi trên lần thanh toán (PayPal online, Cash /
+    /// BankTransfer khi xác nhận thủ công) và <c>none</c> cho đơn chưa có lần thanh toán nào.
+    /// </summary>
+    internal static readonly string[] PaymentMethods = ["PayPal", "Cash", "BankTransfer", "none"];
+
     private async Task<OrganizerScope> OrganizerOrdersAsync(
-        Guid? eventId, Guid? showId, DateTime? from, DateTime? to, CancellationToken ct)
+        Guid? eventId, Guid? showId, DateTime? from, DateTime? to, CancellationToken ct, string? paymentMethod = null)
     {
+        string? method = null;
+        if (!string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            method = PaymentMethods.FirstOrDefault(m => string.Equals(m, paymentMethod.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (method is null) return new(null, BadRequest());
+        }
         if (user.UserId is not Guid actor || OrganizationContext.TryRead(HttpContext) is not Guid organizationId)
             return new(null, Forbid());
         if (!await permissions.HasPermissionAsync(actor, "catalog.events.reports.read", organizationId, ct))
@@ -225,6 +238,21 @@ public sealed class OrderOperationsController(
         {
             var value = DateTime.SpecifyKind(toUtc.ToUniversalTime(), DateTimeKind.Utc);
             query = query.Where(o => o.CreatedAt < value);
+        }
+        if (method is not null)
+        {
+            // Đơn và lần thanh toán ở hai context khác nhau nên không join được trong một câu SQL:
+            // lấy id đơn trong phạm vi, rồi chọn đơn có lần thanh toán GẦN NHẤT khớp provider,
+            // đúng với cột "Thanh toán" của danh sách.
+            var scopedIds = await query.Select(o => o.Id).ToArrayAsync(ct);
+            var latest = (await payment.PaymentAttempts.AsNoTracking().Where(p => scopedIds.Contains(p.OrderId))
+                    .Select(p => new { p.OrderId, p.Provider, p.CreatedAt }).ToListAsync(ct))
+                .GroupBy(p => p.OrderId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.CreatedAt).First().Provider);
+            var matching = method == "none"
+                ? scopedIds.Where(id => !latest.ContainsKey(id)).ToArray()
+                : latest.Where(pair => string.Equals(pair.Value, method, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key).ToArray();
+            query = query.Where(o => matching.Contains(o.Id));
         }
         return new(query, null);
     }

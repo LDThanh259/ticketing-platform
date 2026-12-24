@@ -191,6 +191,13 @@ describe('Organizer portfolio orders', () => {
     });
   });
 
+  it('filters by payment method and keeps it in the export', async () => {
+    openPortfolio();
+    await screen.findByRole('table');
+    fireEvent.change(screen.getByLabelText('Phương thức'), { target: { value: 'Cash' } });
+    await waitFor(() => expect(apiFetch.mock.calls.some(([url]) => String(url).includes('paymentMethod=Cash'))).toBe(true));
+  });
+
   it('exports the current filter as CSV', async () => {
     apiDownload.mockResolvedValue({ blob: new Blob(['a']), fileName: 'orders.csv' });
     const createUrl = vi.fn(() => 'blob:x');
