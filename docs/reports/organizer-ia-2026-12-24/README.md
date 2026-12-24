@@ -69,6 +69,20 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 | D | `OC V3 / Sự kiện / Khách tham dự` | ![](img/06-su-kien-khach-tham-du.png) |
 | E | `OC V3 / Sự kiện / Check-in & cổng` | ![](img/07-su-kien-checkin.png) |
 | F | `Luồng chuyển tầng`: vào sự kiện, đi từ tra cứu vé sang sự kiện, đổi sự kiện, quay lại tổ chức | ![](img/08-luong-chuyen-tang.png) |
+| G | `OC V3 / Sự kiện / Đơn hàng`: chỉ hiện đơn của sự kiện này. Cột "Sự kiện" đổi thành "Suất", ngăn chi tiết đơn giữ nguyên. | ![](img/09-su-kien-don-hang.png) |
+| H | `OC V3 / Sự kiện / Báo cáo`: bỏ poster và các nút ở đầu trang; ghi chú check-in trỏ sang mục "Check-in & cổng". | ![](img/10-su-kien-bao-cao.png) |
+| I | `OC V3 / Sự kiện / Thông tin sự kiện`: màn mới gồm form nội dung, thời gian & địa điểm, suất diễn; cột phải có trạng thái, ảnh bìa và vùng nguy hiểm "Hủy sự kiện…" (mở hộp xem trước hoàn tiền); thanh lưu cố định ở đáy. | ![](img/11-su-kien-thong-tin.png) |
+
+### Mobile (390×844)
+
+| Mã | Frame | Ảnh |
+|---|---|---|
+| J1 | `OC V3 / Mobile / Tổ chức · Menu mở`: nút menu mở sidebar tổ chức dạng ngăn trượt. | ![](img/12-mobile-menu-to-chuc.png) |
+| J2 | `OC V3 / Mobile / Sự kiện · Tổng quan` | ![](img/13-mobile-su-kien-tong-quan.png) |
+| J3 | `OC V3 / Mobile / Sự kiện · Chọn mục`: bottom sheet liệt kê 11 mục theo nhóm. | ![](img/14-mobile-chon-muc.png) |
+| J4 | `OC V3 / Mobile / Sự kiện · Đổi sự kiện`: bottom sheet chọn sự kiện khác, giữ nguyên mục đang xem; cuối sheet có "← Tất cả sự kiện". | ![](img/15-mobile-doi-su-kien.png) |
+
+Ở tầng sự kiện trên mobile, header có nút "←" (về danh sách sự kiện), tên và trạng thái sự kiện, cùng nút đổi sự kiện. Ngay dưới header là ô "Chọn mục". Mobile không dùng hamburger cho tầng sự kiện, để người dùng không nhầm hai menu.
 
 ## 4. Quy tắc hành vi
 
