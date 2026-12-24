@@ -54,7 +54,7 @@ Quy tắc: mỗi việc chỉ nằm ở đúng một tầng.
 | | Sơ đồ chỗ ngồi | `/my-events/:eventId/map`, nên chuyển vào `/org/:orgId/events/:eventId/map` |
 | Kết quả | Báo cáo | `reports` |
 | | Tài chính & đối soát | `finance` |
-| Thiết lập | Thông tin sự kiện | `settings` (tóm tắt); nút "Chỉnh sửa" mở `/edit/:id` hiện có |
+| Thiết lập | Thông tin sự kiện | `settings` chuyển thẳng tới `/edit/:id`: cùng giao diện với tạo mới |
 | | Nhân sự sự kiện | `team` |
 
 Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục và một dòng mô tả. Tên sự kiện đã có ở sidebar và breadcrumb (Tổ chức / Sự kiện / Mục) nên không nhắc lại.
@@ -71,7 +71,7 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 | F | `Luồng chuyển tầng`: vào sự kiện, đi từ tra cứu vé sang sự kiện, đổi sự kiện, quay lại tổ chức | ![](img/08-luong-chuyen-tang.png) |
 | G | `OC V3 / Sự kiện / Đơn hàng`: chỉ hiện đơn của sự kiện này. Cột "Sự kiện" đổi thành "Suất", ngăn chi tiết đơn giữ nguyên. | ![](img/09-su-kien-don-hang.png) |
 | H | `OC V3 / Sự kiện / Báo cáo`: bỏ poster và các nút ở đầu trang; ghi chú check-in trỏ sang mục "Check-in & cổng". | ![](img/10-su-kien-bao-cao.png) |
-| I | `OC V3 / Sự kiện / Thông tin sự kiện`: chỉ là trang tóm tắt nội dung, thời gian & địa điểm. Nút "Chỉnh sửa" mở trình tạo/sửa sự kiện hiện có. Cột phải có trạng thái, ảnh bìa và vùng nguy hiểm "Hủy sự kiện…" (mở hộp xem trước hoàn tiền). | ![](img/11-su-kien-thong-tin.png) |
+| I | Thông tin sự kiện: không có trang riêng. Bấm mục này sẽ mở lại trình tạo sự kiện ở chế độ sửa (`/edit/:id`), giống hệt khi tạo mới. | — |
 
 ### Mobile (390×844)
 
@@ -86,7 +86,7 @@ Phần đầu mỗi màn trong sự kiện chỉ gồm tiêu đề của mục v
 
 ## 4. Phạm vi giữ nguyên
 
-- **Tạo sự kiện** (`/create`) và **chỉnh sửa sự kiện** (`/edit/:id`) vẫn dùng `CreateEventPage` như hiện tại. Thiết kế V3 không đổi giao diện, các bước hay hành vi của trình tạo.
+- **Tạo sự kiện** (`/create`) và **chỉnh sửa sự kiện** (`/edit/:id`) vẫn dùng `CreateEventPage` như hiện tại. Mục "Thông tin sự kiện" trong sidebar sự kiện mở lại đúng giao diện này ở chế độ sửa. Thiết kế V3 không đổi giao diện, các bước hay hành vi của trình tạo.
 - Nút "Tạo sự kiện" trên top bar và trong danh sách sự kiện vẫn đi tới `/create`.
 - Việc thiết kế lại trình tạo sự kiện để quyết định sau.
 
