@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatEventStart } from '../shared/eventTime';
 import {
   Armchair,
@@ -28,6 +28,9 @@ import { Textarea } from '../components/arc/textarea/textarea';
 import type { BadgeTone } from '../components/arc/badge/badge';
 import { WorkspacePagination } from './EventWorkspace';
 import { OcButton, PageHeader, RowMenu, SearchField, StateBlock, StatusBadge, UnderlineTabs } from './ui';
+import { organizerApi } from '../shared/organizerApi';
+import type { OrganizerPortfolioEvent } from '../shared/organizerApi';
+import { formatCompactAmount, fromMinor } from '../shared/money';
 
 // ============================================================
 // Types
@@ -113,6 +116,28 @@ const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
 // Sub-components
 // ============================================================
 
+/** Vé đã phát hành / sức chứa, kèm doanh thu thuần. Số lấy từ `/mine/metrics`, không ước lượng. */
+function SalesCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
+  if (!metrics) return <p className="col-start-2 text-xs text-[var(--tbx-muted)] md:col-start-auto" aria-label="Chưa có số liệu bán">—</p>;
+  const capacity = metrics.capacity ?? 0;
+  const ratio = capacity > 0 ? Math.min(1, metrics.ticketsIssued / capacity) : 0;
+  const locale = metrics.currency === 'VND' ? 'vi-VN' : 'en-US';
+  return (
+    <div className="col-start-2 min-w-0 md:col-start-auto">
+      <p className="oc-mono text-xs text-[var(--tbx-ink)]">
+        {metrics.ticketsIssued.toLocaleString('vi-VN')}
+        <span className="text-[var(--tbx-muted)]"> / {capacity > 0 ? capacity.toLocaleString('vi-VN') : '—'}</span>
+      </p>
+      {capacity > 0 && (
+        <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-[var(--tbx-surface-muted)]" aria-hidden="true">
+          <div className="h-full rounded-full bg-[var(--tbx-accent)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
+        </div>
+      )}
+      <p className="oc-mono mt-1 text-[11px] text-[var(--tbx-muted)]">{formatCompactAmount(fromMinor(metrics.netRevenueMinor, metrics.currency), metrics.currency, locale)}</p>
+    </div>
+  );
+}
+
 function EventRow({
   event,
   onEditEvent,
@@ -125,8 +150,11 @@ function EventRow({
   canReadAttendees,
   canReadReports,
   canEdit,
+  metrics,
 }: {
   event: OrganizerEventDisplay;
+  /** undefined = đang tải hoặc không có quyền báo cáo; ô hiện gạch ngang thay vì số giả. */
+  metrics?: OrganizerPortfolioEvent;
   onEditEvent?: (event: OrganizerEventDisplay) => void;
   onSetupSeats?: (event: OrganizerEventDisplay) => void;
   onSubmitEvent?: (event: OrganizerEventDisplay) => void;
@@ -165,7 +193,7 @@ function EventRow({
   ];
 
   return (
-    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_180px_136px_200px]">
+    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_170px_150px_120px_200px]">
       <div className="h-10 w-16 overflow-hidden rounded-md bg-[var(--tbx-surface-muted)]">
         {event.bannerMediaId && <ScopedMediaImage mediaId={event.bannerMediaId} alt="" className="h-full w-full object-cover" />}
       </div>
@@ -180,6 +208,8 @@ function EventRow({
       </div>
 
       <p className="oc-mono col-start-2 text-xs text-[var(--tbx-text-secondary)] md:col-start-auto">{formatEventStart(event.startAt, event.timeZone)}</p>
+
+      <SalesCell metrics={metrics} />
 
       <div className="col-start-2 md:col-start-auto">
         <StatusBadge tone={STATUS_TONES[event.status]}>{STATUS_LABELS[event.status]}</StatusBadge>
@@ -271,13 +301,27 @@ export default function MyEventsPage({
     loading,
     error,
     reload,
+    facets,
   } = useOrganizerEvents({
     enabled: canRead,
     status: filters.tab,
     keyword: filters.keyword,
     page: filters.page,
     pageSize: PAGE_SIZE,
+    includeFacets: true,
   });
+
+  // Chỉ số bán của đúng các dòng đang hiện; thiếu quyền báo cáo thì không gọi và cột hiện "—".
+  const [metrics, setMetrics] = useState<Map<string, OrganizerPortfolioEvent>>(new Map());
+  const eventIdsKey = events.map((event) => event.id).join(',');
+  useEffect(() => {
+    if (!canReadReports || !eventIdsKey) { setMetrics(new Map()); return; }
+    const controller = new AbortController();
+    organizerApi.getEventMetrics(eventIdsKey.split(','), controller.signal)
+      .then((rows) => setMetrics(new Map(rows.map((row) => [row.eventId, row]))))
+      .catch(() => { if (!controller.signal.aborted) setMetrics(new Map()); });
+    return () => controller.abort();
+  }, [canReadReports, eventIdsKey]);
 
   // Đếm trên chính trang đang hiện — banner phải mô tả được thứ người dùng nhìn thấy.
   const pendingCount = events.filter((event) => event.status === 'pending').length;
@@ -376,7 +420,7 @@ export default function MyEventsPage({
         <UnderlineTabs
           label="Lọc theo trạng thái"
           active={filters.tab}
-          items={TABS.map(({ key, label }) => ({ key, label, onSelect: () => setTab(key) }))}
+          items={TABS.map(({ key, label }) => ({ key, label, count: facets?.[key], onSelect: () => setTab(key) }))}
         />
 
         {/* Lọc chạy ngay khi gõ (debounce 350ms). Không có nút "Tìm kiếm": một nút submit
@@ -413,10 +457,11 @@ export default function MyEventsPage({
           />
         ) : (
           <div className="oc-panel overflow-hidden">
-            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_180px_136px_200px]" aria-hidden="true">
+            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_170px_150px_120px_200px]" aria-hidden="true">
               <span />
               <span>Sự kiện</span>
               <span>Thời gian</span>
+              <span>Đã bán</span>
               <span>Trạng thái</span>
               <span className="w-8" />
             </div>
@@ -435,6 +480,7 @@ export default function MyEventsPage({
                   canReadAttendees={canReadAttendees}
                   canReadReports={canReadReports}
                   canEdit={canUpdate}
+                  metrics={metrics.get(event.id)}
                 />
               ))}
             </ul>

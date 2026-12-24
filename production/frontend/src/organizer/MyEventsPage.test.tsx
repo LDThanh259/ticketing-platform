@@ -89,6 +89,32 @@ describe('MyEventsPage quick actions', () => {
     expect(screen.getByRole('button', { name: 'Trang sau' })).toBeEnabled();
   });
 
+  it('shows server facet counts on tabs and per-event sales from the metrics endpoint', async () => {
+    getMyEventsPaged.mockResolvedValue({
+      items: [event], totalCount: 1, pageNumber: 1, pageSize: 5, totalPages: 1, hasNext: false, hasPrevious: false,
+      facets: { all: 9, upcoming: 4, past: 2, pending: 1, draft: 1, cancelled: 1 },
+    });
+    apiFetch.mockImplementation((url: string) => Promise.resolve(url.includes('/mine/metrics')
+      ? [{ eventId: 'event-1', ticketsIssued: 120, capacity: 200, netRevenueMinor: 12_000_000, currency: 'VND' }]
+      : []));
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: 'Tất cả 9' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đã hủy 1' })).toBeInTheDocument();
+    expect(getMyEventsPaged).toHaveBeenLastCalledWith(expect.objectContaining({ includeFacets: true }));
+    expect(await screen.findByText('120')).toBeInTheDocument();
+    expect(screen.getByText('/ 200')).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith(expect.stringContaining('/mine/metrics?ids=event-1'), expect.anything());
+  });
+
+  it('does not request sales metrics without the reports permission', async () => {
+    permissions.reports = false;
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Đêm nhạc' })).toBeInTheDocument());
+    expect(apiFetch).not.toHaveBeenCalledWith(expect.stringContaining('/mine/metrics'), expect.anything());
+    expect(screen.getByLabelText('Chưa có số liệu bán')).toBeInTheDocument();
+  });
+
   it('resets to page 1 when the tab changes', async () => {
     renderPage();
     await waitFor(() => expect(getMyEventsPaged).toHaveBeenCalled());

@@ -230,6 +230,16 @@ export interface TicketPreviewDto {
  * Standardized paginated response envelope for public APIs.
  * Follows the backend PagedResult contract (items, totalCount, pageNumber, pageSize, etc.).
  */
+/** Số sự kiện mỗi tab của danh sách ban tổ chức (`include=facets`). */
+export interface OrganizerEventFacets {
+  all: number;
+  upcoming: number;
+  past: number;
+  pending: number;
+  draft: number;
+  cancelled: number;
+}
+
 export interface PagedResult<T> {
   items: T[];
   totalCount: number;
@@ -474,23 +484,27 @@ export const catalogApi = {
       sort,
       page,
       pageSize,
+      includeFacets,
     }: {
       q?: string;
       status?: OrganizerEventStatusFilter;
       sort?: OrganizerEventSort;
       page?: number;
       pageSize?: number;
+      /** Kèm số đếm mỗi tab (một truy vấn GROUP BY thêm ở server). */
+      includeFacets?: boolean;
     } = {},
     signal?: AbortSignal
-  ): Promise<PagedResult<CatalogEventDto>> {
+  ): Promise<PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null }> {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (status) params.set('status', status);
     if (sort) params.set('sort', sort);
     if (page) params.set('page', String(page));
     if (pageSize) params.set('pageSize', String(pageSize));
+    if (includeFacets) params.set('include', 'facets');
     const query = params.toString();
-    return apiFetch<PagedResult<CatalogEventDto>>(
+    return apiFetch<PagedResult<CatalogEventDto> & { facets?: OrganizerEventFacets | null }>(
       `${BASE}/events/mine${query ? `?${query}` : ''}`,
       { signal, headers: requireOrganizationHeaders() }
     );

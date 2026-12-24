@@ -377,6 +377,15 @@ export const organizerApi = {
     return scoped<OrganizerPortfolioOverview>(`${BASE}/overview`);
   },
 
+  /**
+   * Chỉ số của các sự kiện đang hiển thị (tối đa 100 id): vé đã phát hành, sức chứa, doanh thu thuần.
+   * Id không thuộc tổ chức hiện tại bị server bỏ qua.
+   */
+  getEventMetrics(eventIds: string[], signal?: AbortSignal): Promise<OrganizerPortfolioEvent[]> {
+    if (eventIds.length === 0) return Promise.resolve([]);
+    return scoped<OrganizerPortfolioEvent[]>(`${BASE}/metrics${queryString({ ids: eventIds.join(',') })}`, signal);
+  },
+
   /** All issued tickets across the organizer's events, filtered and paged by the server. */
   getPortfolioAttendees(
     query: OrganizerPortfolioAttendeesQuery,
