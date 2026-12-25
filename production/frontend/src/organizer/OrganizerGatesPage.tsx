@@ -5,6 +5,8 @@ import { PrefixSelect, StatusBadge } from './ui';
 import { ExternalLink, Plus } from 'lucide-react';
 import { admissionApi } from '../shared/admissionApi';
 import { useAuth } from '../shared/auth';
+import { ApiError } from '../shared/apiTypes';
+import { eventStaffApi } from '../shared/eventStaffApi';
 import EventCheckInStats from './EventCheckInStats';
 import type { AdmissionGate, AdmissionShow, AdmissionStaffMember, GateAssignment } from '../shared/admissionApi';
 
@@ -12,6 +14,11 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('vi-VN', {
     day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
   });
+}
+
+/** Giờ ca theo múi giờ của máy, khớp ô nhập datetime-local. */
+function formatLocal(iso: string): string {
+  return new Date(iso).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function errorMessage(error: unknown): string {
@@ -48,6 +55,10 @@ export default function OrganizerGatesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [baseReloadKey, setBaseReloadKey] = useState(0);
+  // Flag bật: chỉ nhân sự sự kiện có vai trò Soát vé (GET /{eventId}/staff). Flag tắt: thành viên BTC.
+  const [eventStaffMode, setEventStaffMode] = useState(false);
+  const [shiftFrom, setShiftFrom] = useState('');
+  const [shiftUntil, setShiftUntil] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -55,9 +66,15 @@ export default function OrganizerGatesPage() {
     setError(null);
     void Promise.all([
       admissionApi.getEventShows(eventId, controller.signal),
-      admissionApi.getActiveStaff(controller.signal),
-    ]).then(([showList, members]) => {
+      eventStaffApi.listScanners(eventId, controller.signal)
+        .then((list) => ({ eventStaff: true, members: list.map((member) => ({ userId: member.userId, email: member.email, displayName: member.displayName })) }))
+        .catch(async (err: unknown) => {
+          if (!(err instanceof ApiError) || err.status !== 404) throw err;
+          return { eventStaff: false, members: await admissionApi.getActiveStaff(controller.signal) };
+        }),
+    ]).then(([showList, { eventStaff, members }]) => {
       if (controller.signal.aborted) return;
+      setEventStaffMode(eventStaff);
       setEventTitle(showList.eventTitle);
       setShows(showList.items);
       setStaff(members);
@@ -247,12 +264,25 @@ export default function OrganizerGatesPage() {
               <div className="min-w-0 space-y-5">
                 <section aria-labelledby="assignment-title" className="oc-panel p-5">
                   <h2 id="assignment-title" className="text-base font-semibold text-[var(--tbx-ink)]">Phân công nhân viên</h2>
-                  <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">Chọn cổng cho từng thành viên đang hoạt động của tổ chức.</p>
+                  <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">{eventStaffMode
+                    ? 'Chỉ nhân sự sự kiện có vai trò Soát vé. Thêm vai trò ở mục Nhân sự sự kiện.'
+                    : 'Chọn cổng cho từng thành viên đang hoạt động của tổ chức.'}</p>
 
                   <form className="mt-4 grid gap-3" onSubmit={(event) => {
                     event.preventDefault();
                     if (!selectedGateId || !selectedStaffId) return;
-                    void runAction(() => admissionApi.grantAssignment(selectedShowId, selectedGateId, selectedStaffId), 'Đã phân công nhân viên vào cổng.');
+                    if (shiftFrom && shiftUntil && new Date(shiftUntil) <= new Date(shiftFrom)) {
+                      setError('Giờ kết thúc ca phải sau giờ bắt đầu.');
+                      return;
+                    }
+                    void runAction(async () => {
+                      await admissionApi.grantAssignment(selectedShowId, selectedGateId, selectedStaffId, {
+                        validFrom: shiftFrom ? new Date(shiftFrom).toISOString() : null,
+                        validUntil: shiftUntil ? new Date(shiftUntil).toISOString() : null,
+                      });
+                      setShiftFrom('');
+                      setShiftUntil('');
+                    }, 'Đã xếp ca cho nhân viên.');
                   }}>
                     <div>
                       <label htmlFor="assignment-staff" className="text-xs text-[var(--tbx-muted)]">Nhân viên</label>
@@ -268,10 +298,23 @@ export default function OrganizerGatesPage() {
                         {gates.filter((gate) => gate.status === 'Active').map((gate) => <option key={gate.id} value={gate.id}>{gate.code} · {gate.name}</option>)}
                       </select>
                     </div>
-                    <button className={actionClass} type="submit" disabled={busy || showLoading || !selectedGateId || !selectedStaffId || availableStaff.length === 0}>Phân công</button>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="assignment-from" className="text-xs text-[var(--tbx-muted)]">Bắt đầu ca</label>
+                        <input id="assignment-from" type="datetime-local" className={inputClass} value={shiftFrom} onChange={(event) => setShiftFrom(event.target.value)} />
+                      </div>
+                      <div>
+                        <label htmlFor="assignment-until" className="text-xs text-[var(--tbx-muted)]">Kết thúc ca</label>
+                        <input id="assignment-until" type="datetime-local" className={inputClass} value={shiftUntil} onChange={(event) => setShiftUntil(event.target.value)} />
+                      </div>
+                    </div>
+                    <p className="-mt-1 text-xs text-[var(--tbx-muted)]">Để trống: bắt đầu ngay, kết thúc khi suất diễn kết thúc. Ca không vượt quá hạn của nhân sự.</p>
+                    <button className={actionClass} type="submit" disabled={busy || showLoading || !selectedGateId || !selectedStaffId || availableStaff.length === 0}>Xếp ca</button>
                   </form>
                   {gates.every((gate) => gate.status !== 'Active') && <p className="mt-3 text-xs text-[var(--tbx-warning)]">Hãy tạo hoặc bật một cổng trước khi phân công.</p>}
-                  {staff.length === 0 && <p className="mt-3 text-xs text-[var(--tbx-warning)]">Tổ chức chưa có thành viên đang hoạt động để phân công.</p>}
+                  {staff.length === 0 && <p className="mt-3 text-xs text-[var(--tbx-warning)]">{eventStaffMode
+                    ? 'Sự kiện chưa có nhân sự nào có vai trò Soát vé.'
+                    : 'Tổ chức chưa có thành viên đang hoạt động để phân công.'}</p>}
 
                   <h3 className="mt-5 border-t border-[var(--tbx-border)] pt-4 text-sm font-semibold text-[var(--tbx-ink)]">Đã phân công</h3>
                   {showLoading ? <p className="mt-3 text-sm text-[var(--tbx-muted)]">Đang tải phân công…</p> : assignments.length === 0 ? (
@@ -289,7 +332,8 @@ export default function OrganizerGatesPage() {
                               <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{name}</p>
                               <p className="truncate text-xs text-[var(--tbx-muted)]">
                                 {gate ? `${gate.code} · ${gate.name}` : 'Cổng đã ngừng sử dụng'}
-                                {revoked && ` · đã thu hồi ${formatDate(assignment.revokedAt!)}`}
+                                {` · ${formatLocal(assignment.validFrom)} – ${assignment.validUntil ? formatLocal(assignment.validUntil) : 'hết suất'}`}
+                                {revoked && ` · đã thu hồi ${formatLocal(assignment.revokedAt!)}`}
                               </p>
                             </div>
                             {revoked ? <StatusBadge tone="neutral">Đã thu hồi</StatusBadge> : (
