@@ -73,6 +73,15 @@ function sameBank(saved: BankInfoData | null, current: BankInfoData): boolean {
 
 type PayoutAccess = 'allowed' | 'denied' | 'unknown';
 
+function bankPayload(source: BankInfoData) {
+  return {
+    bankName: source.bankName.trim() || undefined,
+    bankAccountNumber: source.accountNumber.trim() || undefined,
+    bankAccountHolder: source.accountHolder.trim() || undefined,
+    bankBranch: source.bankBranch.trim() || undefined,
+  };
+}
+
 /**
  * Có event.payout.update không. /access tính cả quyền người tạo nên dùng được dù flag bật hay tắt.
  * Gọi lỗi (mạng, 5xx) thì không đoán: khóa tài khoản nhận tiền thay vì để lưu rồi gặp 403.
@@ -1021,14 +1030,10 @@ export default function CreateEventPage() {
           supportContactName: settings.supportContactName.trim() || undefined,
           supportContactPhone: settings.supportContactPhone.trim() || undefined,
           seoKeywords: settings.seoKeywords.trim() || undefined,
-          ...(canEditPayout
-            ? {
-                bankName: bank.bankName.trim() || undefined,
-                bankAccountNumber: bank.accountNumber.trim() || undefined,
-                bankAccountHolder: bank.accountHolder.trim() || undefined,
-                bankBranch: bank.bankBranch.trim() || undefined,
-              }
-            : {}),
+          // Không sửa được tài khoản (thiếu quyền hoặc chưa xác định được quyền): gửi lại đúng giá
+          // trị đã tải, không bỏ trống. Flag bật thì PUT bỏ qua các trường này; flag tắt thì PUT vẫn
+          // ghi chúng, nên bỏ trống sẽ xóa mất tài khoản nhận tiền khi chỉ sửa tiêu đề.
+          ...bankPayload(canEditPayout ? bank : (savedBankRef.current ?? EMPTY_BANK)),
           organizerName: basic.organizerName.trim() || undefined,
           organizerInfo: basic.organizerInfo.trim() || undefined,
           organizerLogoMediaId: basic.organizerLogoMediaId,

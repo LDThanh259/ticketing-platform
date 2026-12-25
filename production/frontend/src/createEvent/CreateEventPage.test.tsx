@@ -357,7 +357,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
   });
 
-  it('không gửi tài khoản nhận tiền khi thiếu event.payout.update, nên lưu không bị 403 giữa chừng', async () => {
+  it('thiếu event.payout.update: gửi lại đúng tài khoản đã tải và không gọi /payout', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/event-123/access'))
         return jsonResponse({ permissions: ['event.read', 'event.update', 'event.shows.manage'] });
@@ -378,12 +378,14 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const eventWrite = fetchMock.mock.calls.find(([url, init]) =>
       url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
     const body = JSON.parse(eventWrite![1]!.body as string);
-    expect(body.bankName).toBeUndefined();
-    expect(body.bankAccountNumber).toBeUndefined();
+    // Gửi lại nguyên giá trị: flag tắt thì PUT vẫn ghi các trường này, bỏ trống sẽ xóa tài khoản.
+    expect(body.bankName).toBe(mockEventDraft.bankName);
+    expect(body.bankAccountNumber).toBe(mockEventDraft.bankAccountNumber);
+    expect(body.bankBranch).toBe(mockEventDraft.bankBranch);
     expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
   });
 
-  it('khóa tài khoản nhận tiền khi không kiểm tra được quyền (lỗi 500), không mặc định cho sửa', async () => {
+  it('không kiểm tra được quyền (lỗi 500): khóa tài khoản nhưng vẫn giữ nguyên giá trị khi lưu', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/event-123/access')) return jsonResponse(null, 500);
       if (url.includes('/api/catalog/events/mine/event-123'))
@@ -400,7 +402,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       url.includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toBe(true));
     const eventWrite = fetchMock.mock.calls.find(([url, init]) =>
       url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
-    expect(JSON.parse(eventWrite![1]!.body as string).bankAccountNumber).toBeUndefined();
+    expect(JSON.parse(eventWrite![1]!.body as string).bankAccountNumber).toBe(mockEventDraft.bankAccountNumber);
     expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
   });
 
