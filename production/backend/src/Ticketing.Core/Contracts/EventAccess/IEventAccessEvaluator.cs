@@ -48,6 +48,12 @@ public interface IEventAccessEvaluator
 {
     Task<bool> CanAsync(Guid userId, Guid eventId, string eventPermission, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Địa điểm của sự kiện (sơ đồ suất diễn sao chép từ địa điểm này). Null khi không có hoặc bản
+    /// cài đặt không hỗ trợ: người gọi coi như không khớp.
+    /// </summary>
+    Task<Guid?> GetVenueIdAsync(Guid eventId, CancellationToken cancellationToken = default) => Task.FromResult<Guid?>(null);
+
     /// <returns>Null khi sự kiện không tồn tại hoặc người dùng không có quyền nào trên đó.</returns>
     Task<EventAccessDto?> GetAccessAsync(Guid userId, Guid eventId, CancellationToken cancellationToken = default);
 

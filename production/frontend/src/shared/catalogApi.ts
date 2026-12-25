@@ -325,6 +325,8 @@ export interface VenueDto {
   addressDetail?: string;
   /** Múi giờ IANA; sự kiện mới tại địa điểm này kế thừa giá trị này. */
   timeZone?: string | null;
+  /** Chỉ ở /venues/mine: false là địa điểm của người khác trong tổ chức (chỉ để sao chép sơ đồ). */
+  canEdit?: boolean | null;
 }
 
 /** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
@@ -840,11 +842,14 @@ export const catalogApi = {
 export async function uploadMediaFile(
   file: File,
   ownerModule = 'Catalog',
-  ownerEntityId?: string
+  ownerEntityId?: string,
+  /** Sự kiện đang sửa sơ đồ khi ảnh gắn với địa điểm (MapDefinition): nhân sự sự kiện tải được. */
+  contextEventId?: string
 ): Promise<MediaAssetResponse> {
   const form = new FormData();
   form.append('OwnerModule', ownerModule);
   if (ownerEntityId) form.append('OwnerEntityId', ownerEntityId);
+  if (contextEventId) form.append('ContextEventId', contextEventId);
   form.append('FileName', file.name);
   form.append('ContentType', file.type || 'application/octet-stream');
   form.append('File', file);

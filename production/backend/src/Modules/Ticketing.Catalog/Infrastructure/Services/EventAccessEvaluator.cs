@@ -29,6 +29,9 @@ public sealed class EventAccessEvaluator(
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
+    public Task<Guid?> GetVenueIdAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+        db.Events.AsNoTracking().Where(e => e.Id == eventId).Select(e => e.VenueId).FirstOrDefaultAsync(cancellationToken);
+
     public async Task<bool> CanAsync(Guid userId, Guid eventId, string eventPermission, CancellationToken cancellationToken = default)
     {
         if (!EventPermissions.IsKnown(eventPermission)) return false;

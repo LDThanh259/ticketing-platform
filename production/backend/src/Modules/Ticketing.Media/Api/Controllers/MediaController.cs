@@ -65,6 +65,7 @@ public class MediaController : ControllerBase
         {
             OwnerModule = request.OwnerModule,
             OwnerEntityId = request.OwnerEntityId,
+            ContextEventId = request.ContextEventId,
             OrganizationId = organizationId,
             FileName = request.File.FileName,
             ContentType = request.File.ContentType,

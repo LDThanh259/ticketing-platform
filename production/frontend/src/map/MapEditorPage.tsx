@@ -2303,7 +2303,7 @@ export default function MapEditorPage() {
       setUploadingBg(true);
       setBackgroundError(null);
       try {
-        const asset = await uploadMediaFile(file, 'MapDefinition', venueId ?? undefined);
+        const asset = await uploadMediaFile(file, 'MapDefinition', venueId ?? undefined, eventId);
         setBgImageObj(null);
         setBgImageUrl(`/api/media/${asset.id}/download`);
         markDirty();
@@ -2316,7 +2316,7 @@ export default function MapEditorPage() {
         setUploadingBg(false);
       }
     },
-    [mapLocked, mapLockReason, saving, toast, markDirty, venueId]
+    [mapLocked, mapLockReason, saving, toast, markDirty, venueId, eventId]
   );
 
   // ============================================================
