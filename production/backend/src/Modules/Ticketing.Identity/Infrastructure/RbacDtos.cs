@@ -66,7 +66,7 @@ public sealed class InMemoryRbacStore
     public sealed record PermissionRow(Guid Id, string Key, string Module, string Scope, string? Description, DateTime CreatedAt, DateTime UpdatedAt);
     public sealed record UserRoleRow(Guid Id, Guid UserId, Guid RoleId, Guid? OrgId, Guid? AssignedBy, DateTime AssignedAt);
     public sealed record UserPermissionRow(Guid Id, Guid UserId, Guid PermissionId, Guid? OrgId, string Effect, Guid? AssignedBy, DateTime AssignedAt);
-    public sealed record OrganizationMemberRow(Guid Id, Guid OrgId, Guid UserId, string Status, DateTime JoinedAt, DateTime UpdatedAt, int RowVersion);
+    public sealed record OrganizationMemberRow(Guid Id, Guid OrgId, Guid UserId, string Status, DateTime JoinedAt, DateTime UpdatedAt, int RowVersion, int MembershipGeneration = 1, DateTime? SuspendedAt = null);
 
     public ConcurrentDictionary<Guid, RoleRow> Roles { get; } = new();
     public ConcurrentDictionary<Guid, PermissionRow> Permissions { get; } = new();
@@ -82,7 +82,7 @@ public sealed class InMemoryRbacStore
     {
         Organizations.TryAdd(orgId, ($"Organization {orgId}", null, "active"));
         var now = DateTime.UtcNow;
-        var row = new OrganizationMemberRow(Guid.NewGuid(), orgId, userId, status, now, now, 1);
+        var row = OrganizationMemberTransition.New(orgId, userId, status, now);
         OrgMembers[(orgId, userId)] = row;
         return row;
     }

@@ -51,13 +51,13 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
                 if (current.Status != "left") throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
                 previousStatus = current.Status;
                 var now = DateTime.UtcNow;
-                var reactivated = current with { Status = request.Status, JoinedAt = now, UpdatedAt = now, RowVersion = current.RowVersion + 1 };
+                var reactivated = OrganizationMemberTransition.Apply(current, request.Status, now) with { JoinedAt = now };
                 if (!store.OrgMembers.TryUpdate(key, reactivated, current)) throw new ConflictException(BusinessErrorCodes.Conflict, "Membership was modified by another request.");
                 added = ToDto(reactivated);
             }
             else
             {
-                var newMember = new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), orgId, request.UserId, request.Status, DateTime.UtcNow, DateTime.UtcNow, 1);
+                var newMember = OrganizationMemberTransition.New(orgId, request.UserId, request.Status, DateTime.UtcNow);
                 if (!store.OrgMembers.TryAdd(key, newMember)) throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
                 added = ToDto(newMember);
             }
@@ -114,7 +114,7 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
             if (latest.Status == request.Status) return ToDto(latest);
             if (latest.Status == "active" && request.Status != "active" && OrganizationOwnerGuard.IsActiveOwner(store, orgId, userId, users))
                 OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwner(store, orgId, userId, users);
-            var updatedRow = latest with { Status = request.Status, UpdatedAt = DateTime.UtcNow, RowVersion = latest.RowVersion + 1 };
+            var updatedRow = OrganizationMemberTransition.Apply(latest, request.Status, DateTime.UtcNow);
             if (!store.OrgMembers.TryUpdate((orgId, userId), updatedRow, latest)) throw new ConflictException(BusinessErrorCodes.MembershipVersionConflict, "Membership was modified by another request.");
             if (latest.Status == "left" || request.Status == "left")
             {
@@ -221,7 +221,7 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         }
         if (currentStatus is not null && currentStatus != "left")
             throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
-        await using var cmd = new NpgsqlCommand("INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version) VALUES(@id,@org,@user,@status,now(),now(),1) ON CONFLICT (org_id,user_id) DO UPDATE SET status=EXCLUDED.status,joined_at=now(),updated_at=now(),row_version=organization_members.row_version+1 WHERE organization_members.status='left' RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version", c, tx);
+        await using var cmd = new NpgsqlCommand($"INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version,suspended_at) VALUES(@id,@org,@user,@status,now(),now(),1,{OrganizationMemberTransition.InsertSuspendedAtSql("@status")}) ON CONFLICT (org_id,user_id) DO UPDATE SET {OrganizationMemberTransition.SetClause("EXCLUDED.status")},joined_at=now() WHERE organization_members.status='left' RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version", c, tx);
         cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("org", orgId); cmd.Parameters.AddWithValue("user", request.UserId); cmd.Parameters.AddWithValue("status", request.Status);
         try
         {
@@ -281,7 +281,7 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
             await OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(c, tx, orgId, userId, cancellationToken);
 
         await using var cmd = new NpgsqlCommand(
-            "UPDATE organization_members SET status=@status,updated_at=now(),row_version=row_version+1 WHERE org_id=@org AND user_id=@user AND row_version=@version RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version",
+            $"UPDATE organization_members SET {OrganizationMemberTransition.SetClause("@status")} WHERE org_id=@org AND user_id=@user AND row_version=@version RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version",
             c, tx);
         cmd.Parameters.AddWithValue("org", orgId); cmd.Parameters.AddWithValue("user", userId); cmd.Parameters.AddWithValue("status", request.Status); cmd.Parameters.AddWithValue("version", request.ExpectedRowVersion);
         await using var updatedReader = await cmd.ExecuteReaderAsync(cancellationToken);

@@ -93,6 +93,9 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("EventMemberId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("GateId")
                         .HasColumnType("uuid");
 
@@ -126,6 +129,10 @@ namespace Ticketing.Admission.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EventMemberId")
+                        .HasDatabaseName("ix_check_in_assignments_active_event_member")
+                        .HasFilter("\"EventMemberId\" IS NOT NULL AND \"RevokedAt\" IS NULL");
 
                     b.HasIndex("GateId", "ShowId");
 

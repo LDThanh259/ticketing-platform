@@ -35,6 +35,13 @@ public sealed class CheckInAssignment
     /// <summary>Tổ chức sở hữu show — phạm vi để kiểm tra chéo organization (D8).</summary>
     public Guid OrganizationId { get; set; }
 
+    /// <summary>
+    /// Lần tham gia sự kiện (bảng <c>event_members</c> của Catalog) mà ca trực này dựa vào. Null
+    /// với ca cấp trước khi có nhân sự sự kiện. Không có FK vật lý vì khác module; thu hồi lần
+    /// tham gia thì Admission ghi <see cref="RevokedAt"/> cho các ca trỏ tới nó.
+    /// </summary>
+    public Guid? EventMemberId { get; set; }
+
     /// <summary>Permission được cấp kèm phân công (mặc định <c>admission.checkin.execute</c>).</summary>
     public string Permission { get; set; } = "admission.checkin.execute";
 

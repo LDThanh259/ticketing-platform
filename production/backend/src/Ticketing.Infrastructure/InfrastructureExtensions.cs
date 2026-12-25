@@ -31,6 +31,7 @@ public static class InfrastructureExtensions
         // Core Abstractions implementations
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
         services.AddScoped<ICurrentUserContext, HttpCurrentUserContext>();
+        services.AddSingleton<IFeatureFlags, ConfigurationFeatureFlags>();
 
         var postgresConnection = configuration.GetConnectionString("Postgres");
 

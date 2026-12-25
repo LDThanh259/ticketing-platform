@@ -114,11 +114,18 @@ public sealed class IdentityDbContext : DbContext
             b.Property(e => e.JoinedAt).HasColumnName("joined_at").IsRequired();
             b.Property(e => e.UpdatedAt).HasColumnName("updated_at").IsRequired().HasDefaultValueSql("now()");
             b.Property(e => e.RowVersion).HasColumnName("row_version").IsRequired().HasDefaultValue(1);
+            b.Property(e => e.MembershipGeneration).HasColumnName("membership_generation").IsRequired().HasDefaultValue(1);
+            b.Property(e => e.SuspendedAt).HasColumnName("suspended_at");
             b.HasIndex(e => new { e.OrgId, e.UserId }).IsUnique().HasDatabaseName("organization_members_org_user_uq");
             b.HasIndex(e => e.UserId).HasDatabaseName("organization_members_user_id_idx");
             b.HasOne<OrganizationEntity>().WithMany().HasForeignKey(e => e.OrgId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<UserEntity>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
-            b.ToTable("organization_members", t => t.HasCheckConstraint("organization_members_status_chk", "status IN ('active', 'suspended', 'left')"));
+            b.ToTable("organization_members", t =>
+            {
+                t.HasCheckConstraint("organization_members_status_chk", "status IN ('active', 'suspended', 'left')");
+                t.HasCheckConstraint("organization_members_generation_chk", "membership_generation >= 1");
+                t.HasCheckConstraint("organization_members_suspended_at_chk", "(status = 'suspended') = (suspended_at IS NOT NULL)");
+            });
         });
 
         modelBuilder.Entity<RoleEntity>(b =>
@@ -302,6 +309,10 @@ public sealed class OrganizationMemberEntity
     public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public int RowVersion { get; set; } = 1;
+    /// <summary>Tăng mỗi lần thành viên đã rời quay lại tổ chức; xem <c>OrganizationMemberTransition</c>.</summary>
+    public int MembershipGeneration { get; set; } = 1;
+    /// <summary>Thời điểm bắt đầu tạm ngưng hiện tại; null khi không tạm ngưng.</summary>
+    public DateTime? SuspendedAt { get; set; }
 }
 
 public sealed class RoleEntity

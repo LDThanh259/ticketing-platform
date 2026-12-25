@@ -66,7 +66,7 @@ public sealed class InMemoryOrganizationLifecycleService : IOrganizationLifecycl
                 || !store.RolePermissions.TryGetValue(role.Id, out var rolePermissions) || !rolePermissions.Contains(ownerPermission.Id))
                 throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "The org_owner role must grant identity.roles.manage.org.");
             var now = DateTime.UtcNow; var id = Guid.NewGuid(); created = new OrganizationDto(id, v.LegalName, v.DisplayName, "active", 1, v.Slug, now, now); store.OrganizationDetails[id] = created; store.Organizations[id] = (v.DisplayName, v.Slug, "active");
-            store.OrgMembers.TryAdd((id, ownerId), new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), id, ownerId, "active", now, now, 1));
+            store.OrgMembers.TryAdd((id, ownerId), OrganizationMemberTransition.New(id, ownerId, "active", now));
             store.UserRolesByUser.GetOrAdd(ownerId, _ => new()).TryAdd((role.Id, id), new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), ownerId, role.Id, id, actorId, now));
             if (!OrganizationOwnerGuard.IsActiveOwner(store, id, ownerId, users))
                 throw new ConflictException(BusinessErrorCodes.OrganizationOwnerInvariantViolation, "Organization must be created with a valid owner.");
@@ -121,10 +121,9 @@ public sealed class InMemoryOrganizationLifecycleService : IOrganizationLifecycl
                     foreach (var assignment in permissionsToRemove) existingPermissions.TryRemove((assignment.PermissionId, assignment.OrgId), out _);
                 }
             }
-            if (!wasLeft && current is not null)
-                store.OrgMembers[key] = current with { Status = "active", UpdatedAt = now, RowVersion = current.RowVersion + 1 };
-            else
-                store.OrgMembers[key] = new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), orgId, ownerUserId, "active", now, now, 1);
+            store.OrgMembers[key] = current is not null
+                ? OrganizationMemberTransition.Apply(current, "active", now)
+                : OrganizationMemberTransition.New(orgId, ownerUserId, "active", now);
             store.UserRolesByUser.GetOrAdd(ownerUserId, _ => new()).TryAdd(
                 (role.Id, orgId), new InMemoryRbacStore.UserRoleRow(Guid.NewGuid(), ownerUserId, role.Id, orgId, actorId, now));
             if (!OrganizationOwnerGuard.IsActiveOwner(store, orgId, ownerUserId, users))
@@ -272,7 +271,7 @@ public sealed class PostgresOrganizationLifecycleService(IConfiguration configur
         }
 
         await using (var member = new NpgsqlCommand(
-            "INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version) VALUES(@id,@org,@user,'active',now(),now(),1) ON CONFLICT(org_id,user_id) DO UPDATE SET status='active',updated_at=now(),row_version=organization_members.row_version+1;",
+            $"INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version) VALUES(@id,@org,@user,'active',now(),now(),1) ON CONFLICT(org_id,user_id) DO UPDATE SET {OrganizationMemberTransition.SetClause("'active'")};",
             c, tx))
         {
             member.Parameters.AddWithValue("id", Guid.NewGuid());
