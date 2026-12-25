@@ -105,14 +105,26 @@ public sealed class EventMembershipService(
             inherited.OrderBy(m => m.DisplayName ?? m.Email, StringComparer.CurrentCultureIgnoreCase).ToArray());
     }
 
-    /// <summary>Thành viên BTC đang hoạt động chưa có bản ghi chưa thu hồi trên sự kiện.</summary>
+    /// <summary>
+    /// Thành viên BTC đang hoạt động chưa có quyền còn hiệu lực trên sự kiện. Cùng điều kiện với
+    /// <see cref="AssignInternalAsync"/>: bản ghi quá hạn hoặc thuộc lần tham gia BTC trước không
+    /// chặn phân công lại, nên người đó vẫn là ứng viên.
+    /// </summary>
     public async Task<IReadOnlyList<EventMemberCandidateDto>> ListCandidatesAsync(Guid eventId, CancellationToken ct)
     {
         var organizationId = await OrganizationOfAsync(eventId, ct);
         var now = Now;
-        var taken = await db.EventMembers.AsNoTracking()
+        var open = await db.EventMembers.AsNoTracking()
             .Where(m => m.EventId == eventId && m.RevokedAt == null && (m.ExpiresAt == null || m.ExpiresAt > now))
-            .Select(m => m.UserId).ToListAsync(ct);
+            .Select(m => new { m.UserId, m.Source, m.OrganizationMembershipGeneration })
+            .ToListAsync(ct);
+        var taken = new HashSet<Guid>();
+        foreach (var row in open)
+        {
+            if (row.Source == EventMemberSources.External) { taken.Add(row.UserId); continue; }
+            var snapshot = await organizations.GetMembershipAsync(organizationId, row.UserId, ct);
+            if (snapshot?.IsActiveGeneration(row.OrganizationMembershipGeneration) == true) taken.Add(row.UserId);
+        }
         return (await organizations.ListActiveAsync(organizationId, ct))
             .Where(p => !taken.Contains(p.UserId))
             .Select(p => new EventMemberCandidateDto(p.UserId, p.Email, p.DisplayName))
@@ -173,16 +185,37 @@ public sealed class EventMembershipService(
         await InTransactionAsync(async (connection, transaction) =>
         {
             member = await LoadForWriteAsync(eventId, memberId, request.RowVersion, ct);
+            // Quá hạn là đã kết thúc, dù worker chưa kịp đóng: sửa hạn ở đây sẽ làm bản ghi sống
+            // lại và xóa ranh giới giữa hai lần phân công. Muốn tiếp tục thì phân công lại.
+            if (member.IsExpired(now))
+                throw new ConflictException(BusinessErrorCodes.EventMemberExpired,
+                    "This event staff access has expired. Assign the person again instead.");
             var hadScanner = member.RoleCodes.Contains(EventRoleCodes.Scanner);
-            var removed = roles is null ? [] : member.ReplaceRoles(roles, actorId, now);
             var expiryChanged = request.ClearExpiry || (request.ExpiresAt is not null && request.ExpiresAt != member.ExpiresAt);
+            var nextExpiry = expiryChanged ? expiresAt : member.ExpiresAt;
+
+            if (hadScanner && roles is not null && !roles.Contains(EventRoleCodes.Scanner))
+            {
+                // Gỡ soát vé: đóng bản ghi hiện tại (giữ vai trò làm lịch sử) và mở bản ghi mới.
+                var previous = member;
+                var removedRoles = previous.RoleCodes.Except(roles, StringComparer.Ordinal).ToArray();
+                member = previous.Succeed(roles, nextExpiry, actorId, now);
+                await SaveWithConcurrencyAsync(ct);
+                db.EventMembers.Add(member);
+                await db.SaveChangesAsync(ct);
+                await WriteScannerChangeAsync(previous, false, null, EventMemberRevokeReasons.RoleRemoved, now, connection, transaction, ct);
+                await WriteAuditAsync(actorId, "event.member.update", member, connection, transaction, ct,
+                    ("roles", string.Join(',', member.RoleCodes)), ("removedRoles", string.Join(',', removedRoles)),
+                    ("expiresAt", member.ExpiresAt), ("replaced", previous.Id));
+                return;
+            }
+
+            var removed = roles is null ? [] : member.ReplaceRoles(roles, actorId, now);
             if (expiryChanged) member.SetExpiry(expiresAt, now);
             else member.Touch(now);
             await SaveWithConcurrencyAsync(ct);
 
-            if (hadScanner && removed.Contains(EventRoleCodes.Scanner))
-                await WriteScannerChangeAsync(member, false, null, EventMemberRevokeReasons.RoleRemoved, now, connection, transaction, ct);
-            else if (hadScanner && expiryChanged)
+            if (hadScanner && expiryChanged)
                 await WriteScannerChangeAsync(member, true, member.ExpiresAt, "expiry_changed", now, connection, transaction, ct);
 
             await WriteAuditAsync(actorId, "event.member.update", member, connection, transaction, ct,

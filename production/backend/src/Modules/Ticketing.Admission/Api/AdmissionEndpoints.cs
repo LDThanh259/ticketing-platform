@@ -180,7 +180,7 @@ public static class AdmissionEndpoints
         var scopes = await assignments.ListActiveCheckInScopesAsync(staffId, now, ct);
         var items = new List<ActiveCheckInScope>(scopes.Count);
         foreach (var scope in scopes)
-            if (await staff.IsEligibleAsync(staffId, scope.OrganizationId, scope.ShowId, now, ct))
+            if (await staff.IsEligibleAsync(staffId, scope.OrganizationId, scope.ShowId, now, scope.EventMemberId, ct))
                 items.Add(scope);
         return Results.Ok(new { items });
     }

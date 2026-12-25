@@ -163,6 +163,11 @@ Ràng buộc và index:
   `event_scanner`. Tạo đủ năm mã ngay Đợt 1 để Đợt 2 không phải sửa constraint. API Đợt 1 chỉ cho gán hai mã đầu tiên của
   bảng 1.2.
 - Một bản ghi nhân sự phải có ít nhất một vai trò. Gỡ vai trò cuối cùng thì thu hồi bản ghi với `revoke_reason = role_removed`.
+- Gỡ `event_scanner` (còn vai trò khác) không sửa vai trò tại chỗ: bản ghi hiện tại bị thu hồi với
+  `revoke_reason = role_removed` và giữ nguyên vai trò làm lịch sử, rồi tạo bản ghi mới cùng nguồn, cùng lần tham gia BTC
+  với vai trò còn lại. Nhờ vậy đồng bộ offline xét được vai trò tại thời điểm quét (mục 6.4), và tin thu hồi đến muộn chỉ
+  áp lên ca của bản ghi cũ. API PATCH trả bản ghi mới (id mới).
+- Bản ghi đã quá hạn không sửa được (409, mã 3041), kể cả khi job chưa kịp đóng: muốn tiếp tục thì phân công lại.
 
 ### 3.4. Bảng mới `event_invitations` và `event_invitation_roles` (Đợt 2)
 
@@ -377,8 +382,10 @@ ghi cùng giao dịch với thay đổi.
 
 - `DELETE /members/{memberId}` trả kèm số ca trực bị ảnh hưởng để giao diện hiển thị trước khi xác nhận.
 - Đợt 1, `POST /members` từ chối vai trò Đợt 2 với lỗi `ROLE_NOT_AVAILABLE`.
-- `PUT /{eventId}/payout` tách khỏi `UpdateEventCommand` (H3). Sau khi tách, `UpdateEventCommand` và lưu nháp từ chối mọi
-  trường tài khoản nhận tiền. `GET` sự kiện chỉ trả trường này cho người có `event.payout.update` hoặc `event.finance.read`.
+- `PUT /{eventId}/payout` tách khỏi `UpdateEventCommand` (H3). Khi flag bật, `UpdateEventCommand` bỏ qua mọi trường tài
+  khoản nhận tiền (giữ giá trị đang lưu), để form sửa sự kiện mang dữ liệu cũ hoặc bị ẩn trường không ghi đè được tài
+  khoản vừa đổi; giao diện gọi riêng `/payout` khi các trường này đổi. `GET`, `PUT`, submit và hủy sự kiện chỉ trả trường
+  này cho người có `event.payout.update` hoặc `event.finance.read`.
 - Cập nhật OpenAPI và TypeScript DTO.
 
 ### 5.2. Giao diện cấp BTC
@@ -485,7 +492,9 @@ Trong khoảng thời gian outbox chưa xử lý xong, điều kiện có hiệu
 Thiết bị mất mạng không nhận được thu hồi ngay, nên backend kiểm tra lại khi đồng bộ. Mỗi lượt quét được so với thời
 điểm quét:
 
-- Chấp nhận nếu tại thời điểm quét, ca và bản ghi nhân sự đều còn hiệu lực.
+- Chấp nhận nếu tại thời điểm quét, ca và bản ghi nhân sự đều còn hiệu lực. Ca có `EventMemberId` thì bản ghi còn hiệu
+  lực tại thời điểm quét phải đúng là bản ghi đó: người bị thu hồi rồi được phân công lại không làm ca cũ sống lại trước
+  khi Admission xử lý tin thu hồi. Ca cũ chưa gắn `EventMemberId` chỉ xét theo người và thời điểm.
 - Từ chối nếu thời điểm quét sau `revoked_at` của ca hoặc bản ghi nhân sự, sau `expires_at`, hoặc sau `suspended_at` khi
   người đó vẫn đang bị tạm ngưng.
 - Giới hạn đã biết: một chu kỳ tạm ngưng rồi khôi phục xảy ra trọn trong lúc thiết bị mất mạng sẽ không bị phát hiện, vì

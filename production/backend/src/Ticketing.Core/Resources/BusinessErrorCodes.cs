@@ -82,6 +82,7 @@ public static class BusinessErrorCodes
     public const int EventMemberNotEligible = 3038;       // không phải thành viên BTC đang hoạt động của tổ chức sở hữu
     public const int EventMemberExpiryInvalid = 3039;     // hạn quyền không ở tương lai
     public const int EventMembershipDisabled = 3040;      // EventMembershipV1 đang tắt
+    public const int EventMemberExpired = 3041;           // bản ghi đã quá hạn: phân công lại thay vì sửa
 
     // ==========================================
     // 4000 - 4999: Inventory & MapDefinition Module

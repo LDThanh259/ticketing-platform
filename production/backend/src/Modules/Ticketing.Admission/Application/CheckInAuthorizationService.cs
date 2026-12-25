@@ -63,13 +63,12 @@ public sealed class CheckInAuthorizationService(
     {
         if (currentUser.UserId is not Guid staffId) return CheckInAuthorization.Unauthenticated;
 
-        var organizationId = await assignments.FindActiveOrganizationAsync(
-            staffId, showId, gateId, databaseNow, ct);
-        if (organizationId is not Guid org) return CheckInAuthorization.NotAssigned;
+        var scope = await assignments.FindActiveScopeAsync(staffId, showId, gateId, databaseNow, ct);
+        if (scope is null) return CheckInAuthorization.NotAssigned;
 
         // Ca còn hiệu lực chưa đủ: người quét phải còn là thành viên (và nhân sự sự kiện khi flag
         // bật). Trả cùng mã "chưa được gán" để không lộ lý do.
-        return await staff.IsEligibleAsync(staffId, org, showId, databaseNow, ct)
+        return await staff.IsEligibleAsync(staffId, scope.OrganizationId, showId, databaseNow, scope.EventMemberId, ct)
             ? CheckInAuthorization.Allowed
             : CheckInAuthorization.NotAssigned;
     }

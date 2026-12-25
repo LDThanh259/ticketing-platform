@@ -23,8 +23,16 @@ public sealed class StaffCheckInEligibility(
     IFeatureFlags features,
     IEventStaffDirectory? eventStaff = null)
 {
-    public async Task<bool> IsEligibleAsync(
+    public Task<bool> IsEligibleAsync(
         Guid staffUserId, Guid organizationId, Guid showId, DateTime at, CancellationToken ct)
+        => IsEligibleAsync(staffUserId, organizationId, showId, at, null, ct);
+
+    /// <param name="eventMemberId">Lần tham gia sự kiện ghi trên ca. Khi có, lần tham gia đủ điều
+    /// kiện tại <paramref name="at"/> phải đúng là nó: người bị thu hồi rồi được phân công lại có
+    /// bản ghi mới, nên ca cấp theo bản ghi cũ không sống lại khi Admission chưa kịp nhận tin thu
+    /// hồi. Ca cũ chưa gắn lần tham gia (null) chỉ xét theo người và thời điểm.</param>
+    public async Task<bool> IsEligibleAsync(
+        Guid staffUserId, Guid organizationId, Guid showId, DateTime at, Guid? eventMemberId, CancellationToken ct)
     {
         var membership = await organizations.GetMembershipAsync(organizationId, staffUserId, ct);
         if (!IsMemberAt(membership, at)) return false;
@@ -32,7 +40,8 @@ public sealed class StaffCheckInEligibility(
         if (!features.IsEnabled(FeatureNames.EventMembershipV1)) return true;
         if (eventStaff is null) return false;
         var eligibility = await eventStaff.GetScannerEligibilityAsync(staffUserId, showId, at, ct);
-        return eligibility.Eligible && eligibility.OrganizationId == organizationId;
+        return eligibility.Eligible && eligibility.OrganizationId == organizationId
+               && (eventMemberId is null || eligibility.EventMemberId == eventMemberId);
     }
 
     /// <summary>

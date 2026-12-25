@@ -27,7 +27,14 @@ public sealed record ActiveCheckInScope(
     /// <summary>Tổ chức ghi trên ca; không trả ra client.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid OrganizationId { get; init; }
+
+    /// <summary>Lần tham gia sự kiện mà ca được cấp theo; null với ca cũ. Không trả ra client.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? EventMemberId { get; init; }
 }
+
+/// <summary>Ca còn hiệu lực tại (show, gate): tổ chức và lần tham gia sự kiện ghi trên ca.</summary>
+public sealed record ActiveAssignmentScope(Guid OrganizationId, Guid? EventMemberId);
 
 /// <summary>
 /// Nguồn sự thật cho "staff này có được phép quét vé ở show/cổng này không" (D8).
@@ -48,10 +55,15 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     /// </summary>
     public async Task<bool> IsAssignedAsync(
         Guid staffUserId, Guid showId, Guid gateId, DateTime now, CancellationToken ct)
-        => await FindActiveOrganizationAsync(staffUserId, showId, gateId, now, ct) is not null;
+        => await FindActiveScopeAsync(staffUserId, showId, gateId, now, ct) is not null;
 
     /// <summary>Tổ chức của ca còn hiệu lực tại (show, gate); null khi không có ca.</summary>
     public async Task<Guid?> FindActiveOrganizationAsync(
+        Guid staffUserId, Guid showId, Guid gateId, DateTime now, CancellationToken ct)
+        => (await FindActiveScopeAsync(staffUserId, showId, gateId, now, ct))?.OrganizationId;
+
+    /// <summary>Ca còn hiệu lực tại (show, gate); null khi không có ca.</summary>
+    public async Task<ActiveAssignmentScope?> FindActiveScopeAsync(
         Guid staffUserId, Guid showId, Guid gateId, DateTime now, CancellationToken ct)
     {
         return await db.Assignments.AsNoTracking().Where(
@@ -62,7 +74,7 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
                  && a.RevokedAt == null
                  && a.ValidFrom <= now
                  && (a.ValidUntil == null || a.ValidUntil > now))
-            .Select(a => (Guid?)a.OrganizationId)
+            .Select(a => new ActiveAssignmentScope(a.OrganizationId, a.EventMemberId))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -81,7 +93,7 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
          orderby assignment.ShowId, gate.Code
          select new ActiveCheckInScope(
              assignment.Id, assignment.ShowId, gate.Id, gate.Code, gate.Name)
-         { OrganizationId = assignment.OrganizationId })
+         { OrganizationId = assignment.OrganizationId, EventMemberId = assignment.EventMemberId })
         .ToListAsync(ct);
 
     /// <summary>Danh sách phân công còn hiệu lực của một staff (dùng cho chẩn đoán/audit).</summary>

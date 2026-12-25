@@ -49,7 +49,7 @@ public sealed class OfflineCheckInBundleService(
             .OrderByDescending(x => x.ValidFrom).FirstOrDefaultAsync(ct);
         if (assignment is null || await gates.ResolveAsync(showId, gateId, ct) != GateLookup.Usable)
             return null;
-        if (!await staff.IsEligibleAsync(staffUserId, assignment.OrganizationId, showId, issuedAt, ct))
+        if (!await staff.IsEligibleAsync(staffUserId, assignment.OrganizationId, showId, issuedAt, assignment.EventMemberId, ct))
             return null;
 
         var activeBundle = await db.OfflineCheckInBundles.AsNoTracking()
@@ -238,7 +238,7 @@ public sealed class OfflineCheckInEventProcessor(
 
         var assignment = await db.Assignments.AsNoTracking()
             .Where(x => x.Id == bundle.AssignmentId)
-            .Select(x => new { x.ValidFrom, x.ValidUntil, x.RevokedAt, x.OrganizationId })
+            .Select(x => new { x.ValidFrom, x.ValidUntil, x.RevokedAt, x.OrganizationId, x.EventMemberId })
             .SingleOrDefaultAsync(ct);
         if (assignment is null)
         {
@@ -325,7 +325,8 @@ public sealed class OfflineCheckInEventProcessor(
         // Người quét phải còn đủ điều kiện TẠI thời điểm quét: lượt quét trước khi tạm ngưng hay
         // bị thu hồi nhân sự vẫn hợp lệ, lượt sau đó thì không.
         var staffAccessRevoked = !assignmentWindowViolation
-                                 && !await staff.IsEligibleAsync(staffUserId, assignment.OrganizationId, bundle.ShowId, scannedAt, ct);
+                                 && !await staff.IsEligibleAsync(
+                                     staffUserId, assignment.OrganizationId, bundle.ShowId, scannedAt, assignment.EventMemberId, ct);
         assignmentWindowViolation |= staffAccessRevoked;
         var outsideBundleWindow = scannedAt < bundle.IssuedAt || scannedAt > bundle.ExpiresAt;
         var warnings = new List<string>();

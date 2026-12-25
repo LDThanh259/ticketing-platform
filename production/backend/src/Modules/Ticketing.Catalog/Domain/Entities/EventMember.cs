@@ -113,6 +113,36 @@ public sealed class EventMember
         return removed.Select(role => role.RoleCode).ToArray();
     }
 
+    /// <summary>
+    /// Kết thúc bản ghi này với lý do <see cref="EventMemberRevokeReasons.RoleRemoved"/> và tạo bản
+    /// ghi kế tiếp cùng nguồn, cùng lần tham gia BTC, với vai trò mới. Dùng khi gỡ
+    /// <see cref="EventRoleCodes.Scanner"/>: bản ghi cũ giữ nguyên vai trò làm lịch sử, nên lượt quét
+    /// offline trước lúc gỡ vẫn xét được; ca trực cấp theo bản ghi cũ không áp được lên bản ghi mới.
+    /// Người gọi phải lưu bản ghi cũ trước khi thêm bản ghi mới (chỉ mục duy nhất trên bản ghi chưa thu hồi).
+    /// </summary>
+    public EventMember Succeed(IEnumerable<string> roles, DateTime? expiresAt, Guid actorId, DateTime now)
+    {
+        if (IsRevoked) throw new InvalidOperationException("A revoked event member cannot be succeeded.");
+        Revoke(EventMemberRevokeReasons.RoleRemoved, actorId, now);
+        var next = new EventMember
+        {
+            Id = Guid.NewGuid(),
+            EventId = EventId,
+            UserId = UserId,
+            Source = Source,
+            OrganizationMembershipGeneration = OrganizationMembershipGeneration,
+            InvitationId = InvitationId,
+            AssignedBy = actorId,
+            JoinedAt = now,
+            ExpiresAt = expiresAt,
+            CreatedAt = now,
+            UpdatedAt = now,
+            RowVersion = 1
+        };
+        next.ReplaceRoles(roles, actorId, now);
+        return next;
+    }
+
     public void SetExpiry(DateTime? expiresAt, DateTime now)
     {
         ExpiresAt = expiresAt;

@@ -221,10 +221,103 @@ public sealed class EventMembershipAccessTests
             h.EventId, member.Id, new UpdateEventMemberRequest([EventRoleCodes.Manager], null, false, member.RowVersion), h.Owner, default);
 
         Assert.Equal([EventRoleCodes.Manager], updated.Roles);
-        Assert.True(updated.RowVersion > member.RowVersion);
+        Assert.NotEqual(member.Id, updated.Id);
         var change = Assert.Single(await h.WrittenAsync(), m => m.EventType == EventMembershipEventTypes.ScannerAccessChanged);
+        Assert.Equal(member.Id.ToString(), change.AggregateId);
         Assert.Contains("\"ScannerActive\":false", change.PayloadJson);
         Assert.Contains(EventMemberRevokeReasons.RoleRemoved, change.PayloadJson);
+    }
+
+    /// <summary>
+    /// Gỡ soát vé đóng bản ghi cũ (giữ vai trò làm lịch sử) và mở bản ghi mới: lượt quét offline
+    /// trước lúc gỡ vẫn hợp lệ khi đồng bộ muộn, lượt sau thì không.
+    /// </summary>
+    [Fact]
+    public async Task RemovingScanner_KeepsOfflineHistory_AndStartsNewRecord()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var member = await h.AssignAsync(staff, EventRoleCodes.Scanner, extraRole: EventRoleCodes.Manager);
+        h.Clock.Advance(TimeSpan.FromMinutes(30));
+
+        var updated = await h.Service().UpdateAsync(
+            h.EventId, member.Id, new UpdateEventMemberRequest([EventRoleCodes.Manager], null, false, member.RowVersion), h.Owner, default);
+
+        var directory = new EventStaffDirectory(h.Db, h.Directory, h.Clock);
+        var before = await directory.GetScannerEligibilityAsync(staff, h.ShowId, Now.AddMinutes(10));
+        Assert.True(before.Eligible);
+        Assert.Equal(member.Id, before.EventMemberId);
+        Assert.Equal(Now.AddMinutes(30), before.ValidUntil);
+        Assert.False((await directory.GetScannerEligibilityAsync(staff, h.ShowId, Now.AddMinutes(31))).Eligible);
+
+        var old = await h.Db.EventMembers.AsNoTracking().Include(m => m.Roles).SingleAsync(m => m.Id == member.Id);
+        Assert.Equal(EventMemberRevokeReasons.RoleRemoved, old.RevokeReason);
+        Assert.Contains(EventRoleCodes.Scanner, old.RoleCodes);
+        var current = await h.Db.EventMembers.AsNoTracking().Include(m => m.Roles).SingleAsync(m => m.Id == updated.Id);
+        Assert.Null(current.RevokedAt);
+        Assert.Equal([EventRoleCodes.Manager], current.RoleCodes);
+        Assert.True((await h.Evaluator().GetAccessAsync(staff, h.EventId))!.Has(EventPermissions.Update));
+    }
+
+    /// <summary>
+    /// Thu hồi rồi phân công lại trước khi Admission nhận tin thu hồi: ca cấp theo bản ghi cũ
+    /// không có hiệu lực lại, ca theo bản ghi mới thì có; lượt quét trước lúc thu hồi vẫn hợp lệ.
+    /// </summary>
+    [Fact]
+    public async Task Reassignment_DoesNotReviveShiftBoundToPreviousRecord()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var first = await h.AssignAsync(staff, EventRoleCodes.Scanner);
+        h.Clock.Advance(TimeSpan.FromMinutes(10));
+        await h.Service().RevokeAsync(h.EventId, first.Id, first.RowVersion, h.Owner, default);
+        h.Clock.Advance(TimeSpan.FromMinutes(10));
+        var second = await h.AssignAsync(staff, EventRoleCodes.Scanner);
+        var eligibility = new StaffCheckInEligibility(h.Directory, h.Flags, new EventStaffDirectory(h.Db, h.Directory, h.Clock));
+        var at = Now.AddMinutes(30);
+
+        Assert.False(await eligibility.IsEligibleAsync(staff, h.OrganizationId, h.ShowId, at, first.Id, default));
+        Assert.True(await eligibility.IsEligibleAsync(staff, h.OrganizationId, h.ShowId, at, second.Id, default));
+        Assert.True(await eligibility.IsEligibleAsync(staff, h.OrganizationId, h.ShowId, Now.AddMinutes(5), first.Id, default));
+        Assert.True(await eligibility.IsEligibleAsync(staff, h.OrganizationId, h.ShowId, at, null, default));
+    }
+
+    [Fact]
+    public async Task Update_RejectsExpiredRecord_BeforeWorkerClosesIt()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var member = await h.AssignAsync(staff, EventRoleCodes.Scanner, expiresAt: Now.AddMinutes(5));
+        h.Clock.Advance(TimeSpan.FromHours(1));
+
+        var cleared = await Assert.ThrowsAsync<ConflictException>(() => h.Service().UpdateAsync(
+            h.EventId, member.Id, new UpdateEventMemberRequest(null, null, true, member.RowVersion), h.Owner, default));
+        Assert.Equal(BusinessErrorCodes.EventMemberExpired, cleared.ErrorCode);
+        var extended = await Assert.ThrowsAsync<ConflictException>(() => h.Service().UpdateAsync(
+            h.EventId, member.Id, new UpdateEventMemberRequest(null, Now.AddDays(1), false, member.RowVersion), h.Owner, default));
+        Assert.Equal(BusinessErrorCodes.EventMemberExpired, extended.ErrorCode);
+
+        var row = await h.Db.EventMembers.AsNoTracking().SingleAsync(m => m.Id == member.Id);
+        Assert.Equal(Now.AddMinutes(5), row.ExpiresAt);
+        Assert.Contains(await h.Service().ListCandidatesAsync(h.EventId, default), c => c.UserId == staff);
+    }
+
+    [Fact]
+    public async Task Candidates_IncludeMemberWhoRejoinedOrganization()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        await h.AssignAsync(staff, EventRoleCodes.Manager);
+        Assert.DoesNotContain(await h.Service().ListCandidatesAsync(h.EventId, default), c => c.UserId == staff);
+
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff) with { Generation = 2 };
+
+        Assert.Contains(await h.Service().ListCandidatesAsync(h.EventId, default), c => c.UserId == staff);
+        await h.AssignAsync(staff, EventRoleCodes.Manager);
     }
 
     [Fact]
