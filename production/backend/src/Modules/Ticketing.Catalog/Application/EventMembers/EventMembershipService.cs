@@ -166,10 +166,14 @@ public sealed class EventMembershipService(
                     throw new ConflictException(BusinessErrorCodes.EventMemberAlreadyAssigned,
                         "This person already has active access to the event.");
                 // Bản ghi cũ quá hạn hoặc thuộc lần tham gia BTC trước: kết thúc trước khi cấp mới.
-                existing.Revoke(existing.IsExpired(now) ? EventMemberRevokeReasons.Expired : EventMemberRevokeReasons.Replaced, actorId, now);
+                // Quá hạn thì kết thúc tại hạn đã đặt như CloseExpiredAsync, không phải lúc phân công
+                // lại: lượt quét offline giữa hai mốc đó vẫn phải bị từ chối.
+                var expired = existing.IsExpired(now);
+                var endedAt = expired ? existing.ExpiresAt!.Value : now;
+                existing.Revoke(expired ? EventMemberRevokeReasons.Expired : EventMemberRevokeReasons.Replaced, actorId, endedAt);
                 await db.SaveChangesAsync(ct);
                 replaced = existing.Id;
-                await WriteScannerChangeAsync(existing, false, null, existing.RevokeReason!, now, connection, transaction, ct);
+                await WriteScannerChangeAsync(existing, false, null, existing.RevokeReason!, endedAt, connection, transaction, ct);
             }
 
             created = EventMember.CreateInternal(eventId, request.UserId, membership.Generation, roles, expiresAt, actorId, now);
@@ -418,8 +422,9 @@ public sealed class EventMembershipService(
             : audit.WriteInTransactionAsync(entry, connection, transaction, ct);
     }
 
+    // Cùng nguồn với ListAsync: gồm cả người đang tạm ngưng.
     private async Task<OrganizationStaffMember?> ProfileAsync(Guid organizationId, Guid userId, CancellationToken ct) =>
-        (await organizations.ListActiveAsync(organizationId, ct)).FirstOrDefault(p => p.UserId == userId);
+        (await organizations.GetProfilesAsync(organizationId, [userId], ct)).GetValueOrDefault(userId);
 
     private static string StatusOf(EventMember member, OrganizationMembershipSnapshot? snapshot, DateTime now)
     {

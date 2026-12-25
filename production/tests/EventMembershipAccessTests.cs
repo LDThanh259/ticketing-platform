@@ -347,6 +347,37 @@ public sealed class EventMembershipAccessTests
         Assert.Contains(await h.Service().ListCandidatesAsync(h.EventId, default), c => c.UserId == staff);
     }
 
+    /// <summary>Phân công lại người đã quá hạn (worker chưa chạy): bản ghi cũ kết thúc tại hạn đã đặt.</summary>
+    [Fact]
+    public async Task Reassign_AfterExpiry_EndsOldRecordAtItsExpiry()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var old = await h.AssignAsync(staff, EventRoleCodes.Scanner, expiresAt: Now.AddMinutes(5));
+        h.Clock.Advance(TimeSpan.FromHours(2));
+
+        await h.AssignAsync(staff, EventRoleCodes.Scanner);
+        var row = await h.Db.EventMembers.AsNoTracking().SingleAsync(m => m.Id == old.Id);
+        Assert.Equal(Now.AddMinutes(5), row.RevokedAt);
+        Assert.Equal(EventMemberRevokeReasons.Expired, row.RevokeReason);
+    }
+
+    /// <summary>PATCH trả hồ sơ đầy đủ cả khi thành viên đang tạm ngưng.</summary>
+    [Fact]
+    public async Task Update_ReturnsProfileOfSuspendedMember()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var member = await h.AssignAsync(staff, EventRoleCodes.Manager);
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff) with { Status = "suspended", SuspendedAt = Now };
+
+        var updated = await h.Service().UpdateAsync(h.EventId, member.Id,
+            new UpdateEventMemberRequest(null, Now.AddDays(3), false, member.RowVersion), h.Owner, default);
+        Assert.Equal($"{staff:N}@example.test", updated.Email);
+    }
+
     /// <summary>Admin thứ hai lưu bằng phiên bản cũ sau khi admin đầu gỡ soát vé (bản ghi bị thay): 409.</summary>
     [Fact]
     public async Task Update_OnReplacedRecordWithStaleVersion_IsConflict()
