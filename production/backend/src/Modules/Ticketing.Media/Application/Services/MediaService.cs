@@ -326,7 +326,8 @@ public sealed class MediaService : IMediaService
         {
             return await _storageProvider.GetAsync(storageKey, ct);
         }
-        catch (Minio.Exceptions.ObjectNotFoundException ex)
+        // MinIO và Local storage báo thiếu object khác nhau; cả hai đều là 404, không phải 500.
+        catch (Exception ex) when (ex is Minio.Exceptions.ObjectNotFoundException or FileNotFoundException)
         {
             _logger.LogWarning(ex, "Media object is missing from storage. AssetId={AssetId} StorageKey={StorageKey}", assetId, storageKey);
             return null;
@@ -761,13 +762,16 @@ public sealed class MediaService : IMediaService
         if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
         if (_currentUser.UserId is not Guid actor) return false;
         var organizationId = ReadOrganizationId();
-        if (organizationId is null || asset.CreatedOrganizationId != organizationId) return false;
+        if (organizationId is null) return false;
+        // Ảnh tải lên từ tổ chức khác thì không đọc qua nhánh này. Ảnh cũ hoặc ảnh seed chưa ghi
+        // tổ chức tải lên (null) dựa vào tổ chức của sự kiện được gắn, kiểm tra ở dưới.
+        if (asset.CreatedOrganizationId is Guid createdOrganizationId && createdOrganizationId != organizationId) return false;
 
         // Ảnh nền sơ đồ (MapDefinition, gắn với địa điểm): người sửa sơ đồ của một sự kiện trong
         // tổ chức được sao chép sơ đồ từ địa điểm của tổ chức (event.maps.edit), nên phải đọc được
         // ảnh nền của sơ đồ nguồn dù chưa công khai. Chỉ ảnh do chính tổ chức này tải lên.
         if (string.Equals(asset.OwnerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase))
-            return (await _eventAccess.AccessibleEventIdsAsync(
+            return asset.CreatedOrganizationId == organizationId && (await _eventAccess.AccessibleEventIdsAsync(
                 actor, organizationId, Ticketing.Core.Contracts.EventAccess.EventPermissions.MapsEdit, ct)).Count > 0;
 
         if (asset.OwnerEntityId is not Guid eventId
