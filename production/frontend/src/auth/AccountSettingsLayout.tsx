@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Clock3, LogOut, MonitorSmartphone, ShieldCheck, Ticket, UserRound, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../shared/auth';
 import { bookingApi } from '../shared/bookingApi';
+import { LoadingState } from '../components/ui/LoadingState';
 import { useAccountLanguage } from './AccountSettingsContext';
 import './account-settings.css';
 
@@ -56,7 +57,8 @@ export function AccountSettingsLayout() {
   const { pathname } = useLocation();
   const { messages } = useAccountLanguage();
   const nav = messages.common;
-  const pendingCount = usePendingCount(pathname.split('/')[2] ?? '');
+  const section = pathname.split('/')[2] ?? '';
+  const pendingCount = usePendingCount(section);
   const identity = useAccountIdentity();
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -114,8 +116,12 @@ export function AccountSettingsLayout() {
             {nav.signOut}
           </button>
         </aside>
-        <div className="account-settings-content" key={pathname}>
-          <Outlet />
+        {/* Suspense riêng cho nội dung: trang con tải lười không còn thay cả sidebar bằng màn chờ.
+            Khóa theo mục (tickets, profile…) để đổi vé trong cùng mục không tải lại danh sách. */}
+        <div className="account-settings-content" key={section}>
+          <Suspense fallback={<LoadingState />}>
+            <Outlet />
+          </Suspense>
         </div>
       </div>
     </div>
