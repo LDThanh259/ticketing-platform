@@ -28,6 +28,7 @@ import type {
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto } from '../shared/catalogApi';
 import { formatMinor } from '../shared/money';
+import { DEFAULT_EVENT_TIME_ZONE, calendarDateInZone } from '../shared/eventTime';
 import { estimateSalesPace, resolveCheckInContext, resolveEventLifecycle } from './eventOverviewUtils';
 
 type ClockMode = 'local' | 'utc';
@@ -37,10 +38,11 @@ function formatDateTime(iso: string, mode: ClockMode): string {
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
     timeZone: mode === 'utc' ? 'UTC' : undefined,
   }).format(date);
 }
@@ -64,14 +66,20 @@ function formatCount(value: number): string {
   return value.toLocaleString('vi-VN');
 }
 
-function formatUtcDay(iso: string): string {
+/**
+ * Khóa ngày "yyyy-mm-dd" của một điểm timeseries. Backend chia ngày theo `window.timeZone`
+ * (múi giờ sự kiện) và trả nửa đêm địa phương quy về UTC — ví dụ 12/12 giờ VN là
+ * `2026-12-11T17:00Z`. Cắt chuỗi ISO theo UTC sẽ lùi một ngày, nên phải đọc lại bằng cùng múi giờ.
+ */
+function salesDayKey(iso: string, timeZone: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(date);
+  return Number.isNaN(date.getTime()) ? iso.slice(0, 10) : calendarDateInZone(date, timeZone);
+}
+
+/** "12/12" từ khóa "2026-12-12". */
+function formatDayKey(key: string): string {
+  const [, month, day] = key.split('-');
+  return month && day ? `${day}/${month}` : key;
 }
 
 function errorMessage(error: unknown): string {
@@ -115,7 +123,7 @@ const copy = {
   } satisfies Record<OrganizerReadinessKey, string>,
   readinessFix: 'Xử lý',
   tickets: 'Vé đã phát hành',
-  capacity: (value: number) => `Sức chứa ${value}`,
+  capacity: (value: number) => `Sức chứa ${value.toLocaleString('vi-VN')}`,
   capacityMissing: 'Chưa có dữ liệu sức chứa',
   liveAvailable: (value: number) => `Còn ${value} vé có thể bán`,
   gross: 'Doanh thu gộp',
@@ -445,19 +453,19 @@ export default function EventOverviewPage() {
   const liveAvailable = liveInventory.length === inventoryReport?.ticketTypes.length && liveInventory.length > 0
     ? liveInventory.reduce((total, item) => total + (item.available ?? 0), 0)
     : null;
+  const salesZone = salesReport?.window.timeZone || DEFAULT_EVENT_TIME_ZONE;
   const salesPoints = useMemo(() => {
-    const actual = new Map((salesReport?.days ?? []).map((item) => [item.dateUtc.slice(0, 10), item]));
+    const actual = new Map((salesReport?.days ?? []).map((item) => [salesDayKey(item.dateUtc, salesZone), { ...item, dayKey: salesDayKey(item.dateUtc, salesZone) }]));
     if (salesRange === 'all') return [...actual.values()];
     const count = salesRange === '7d' ? 7 : 30;
-    const today = new Date();
-    const todayUtc = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    const todayKey = calendarDateInZone(new Date(), salesZone);
+    const [year, month, date] = todayKey.split('-').map(Number);
     return Array.from({ length: count }, (_, index) => {
-      const day = new Date(todayUtc);
-      day.setUTCDate(day.getUTCDate() - (count - 1 - index));
-      const key = day.toISOString().slice(0, 10);
-      return actual.get(key) ?? { dateUtc: `${key}T00:00:00Z`, paidOrders: 0, ticketsSold: 0, grossRevenueMinor: 0 };
+      // Lùi theo ngày lịch (Date.UTC chỉ dùng làm bộ đếm ngày, không phải múi giờ hiển thị).
+      const key = new Date(Date.UTC(year, month - 1, date - (count - 1 - index))).toISOString().slice(0, 10);
+      return actual.get(key) ?? { dateUtc: `${key}T00:00:00Z`, dayKey: key, paidOrders: 0, ticketsSold: 0, grossRevenueMinor: 0 };
     });
-  }, [salesReport, salesRange]);
+  }, [salesReport, salesRange, salesZone]);
   const showDates = new Map(data?.byShow.map((show) => [show.showId, show.startAt]) ?? []);
   const salesPace = useMemo(
     () => estimateSalesPace(salesPoints, salesRange, liveAvailable),
@@ -750,11 +758,11 @@ export default function EventOverviewPage() {
                               const value = series.value(point);
                               const height = value === 0 ? 1 : Math.max(4, (value / series.max) * 100);
                               return (
-                                <div key={point.dateUtc} className="flex h-full w-8 flex-col items-center justify-end gap-1" title={`${formatUtcDay(point.dateUtc)}: ${series.key === 'revenue' ? formatOverviewMoney(value, currency) : formatCount(value)}`}>
+                                <div key={point.dateUtc} className="flex h-full w-8 flex-col items-center justify-end gap-1" title={`${formatDayKey(point.dayKey)}: ${series.key === 'revenue' ? formatOverviewMoney(value, currency) : formatCount(value)}`}>
                                   <div className="flex h-full w-full items-end justify-center">
                                     <span className="w-4 rounded-t bg-[var(--tbx-accent)]" style={{ height: `${height}%` }} />
                                   </div>
-                                  <span className="pb-1 text-[10px] text-[var(--tbx-text-secondary)]">{formatUtcDay(point.dateUtc)}</span>
+                                  <span className="pb-1 text-[10px] text-[var(--tbx-text-secondary)]">{formatDayKey(point.dayKey)}</span>
                                 </div>
                               );
                             })}
@@ -764,8 +772,8 @@ export default function EventOverviewPage() {
                     ))}
                     <table className="sr-only">
                       <caption>{t.trendHint}</caption>
-                      <thead><tr><th scope="col">{t.showDate}</th><th scope="col">{t.paidOrders}</th><th scope="col">{t.ticketsByDay}</th><th scope="col">{t.revenueByDay}</th></tr></thead>
-                      <tbody>{salesPoints.map((point) => <tr key={point.dateUtc}><th scope="row">{formatUtcDay(point.dateUtc)}</th><td>{point.paidOrders}</td><td>{point.ticketsSold}</td><td>{formatOverviewMoney(point.grossRevenueMinor, currency)}</td></tr>)}</tbody>
+                      <thead><tr><th scope="col">Ngày</th><th scope="col">{t.paidOrders}</th><th scope="col">{t.ticketsByDay}</th><th scope="col">{t.revenueByDay}</th></tr></thead>
+                      <tbody>{salesPoints.map((point) => <tr key={point.dateUtc}><th scope="row">{formatDayKey(point.dayKey)}</th><td>{point.paidOrders}</td><td>{point.ticketsSold}</td><td>{formatOverviewMoney(point.grossRevenueMinor, currency)}</td></tr>)}</tbody>
                     </table>
                   </div>
                 )}
@@ -789,7 +797,7 @@ export default function EventOverviewPage() {
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{order.buyerEmail ?? t.unknownBuyer}</p>
                               <p className="mt-1 text-xs text-[var(--tbx-text-secondary)]">
-                                {order.showStartAt ? formatDateTime(order.showStartAt, clockMode) : '—'} · {t.ticketCount(order.ticketQuantity)} · {order.paymentProvider ?? '—'}
+                                Đặt lúc {formatDateTime(order.createdAt, clockMode)}{order.showStartAt ? ` · Suất ${formatDateTime(order.showStartAt, clockMode)}` : ''} · {t.ticketCount(order.ticketQuantity)} · {order.paymentProvider ?? '—'}
                               </p>
                             </div>
                             <div className="flex shrink-0 items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1">

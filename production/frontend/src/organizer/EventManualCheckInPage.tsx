@@ -153,7 +153,7 @@ export default function EventManualCheckInPage() {
       const code = errorCode(err);
       const firstAt = err instanceof ApiError ? (err.problem as Record<string, unknown> | undefined)?.firstCheckedInAt : undefined;
       const text = code === 'TICKET_ALREADY_USED'
-        ? `Vé ${ticketCode(ticket.ticketId)} đã check-in${typeof firstAt === 'string' ? ` lúc ${formatInEventZone(firstAt, zone, { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}` : ''}. Không check-in lại.`
+        ? `Vé ${ticketCode(ticket.ticketId)} đã check-in${typeof firstAt === 'string' ? ` lúc ${formatInEventZone(firstAt, zone, { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}` : ''}. Không check-in lại.`
         : code === 'TICKET_REVOKED'
           ? `Vé ${ticketCode(ticket.ticketId)} đã bị thu hồi nên không check-in được.`
           : code === 'TICKET_NOT_FOUND'

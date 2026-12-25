@@ -54,7 +54,7 @@ const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label:
   { key: 'reports', group: 'results', icon: ChartColumn, label: 'Báo cáo', permission: 'catalog.events.reports.read' },
   { key: 'finance', group: 'results', icon: Wallet, label: 'Tài chính & đối soát', permission: 'catalog.events.reports.read' },
   { key: 'settings', group: 'setup', icon: Settings2, label: 'Thông tin sự kiện', permission: 'catalog.events.update' },
-  { key: 'team', group: 'setup', icon: IdCard, label: 'Nhân sự sự kiện', permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'] },
+  { key: 'team', group: 'setup', icon: IdCard, label: 'Thành viên tổ chức', permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'] },
 ];
 
 type EventGroup = 'main' | 'sales' | 'day' | 'results' | 'setup';

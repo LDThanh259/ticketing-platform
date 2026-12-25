@@ -646,7 +646,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderEditPage();
 
     // Status banner displays Published status
-    expect(await screen.findByText(/Trạng thái: Đã xuất bản \(Published\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Trạng thái: Đã xuất bản$/i)).toBeInTheDocument();
 
     // Title input in step 0 is disabled (via fieldset disabled)
     const titleInput = screen.getByDisplayValue('Hòa Nhạc Mùa Thu');

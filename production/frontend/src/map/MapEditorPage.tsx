@@ -4852,9 +4852,6 @@ export default function MapEditorPage() {
       <span className="min-w-0 font-semibold">
         {mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}
       </span>
-      {eventStatus !== null && (
-        <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>
-      )}
     </div>
   ) : null;
 

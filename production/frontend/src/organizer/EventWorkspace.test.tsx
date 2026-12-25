@@ -109,14 +109,14 @@ describe('EventWorkspace phân quyền mục', () => {
     'identity.roles.manage.org',
     'identity.organizations.read.global',
     'identity.organizations.manage.global',
-  ])('shows event staff for %s and keeps the event org in its link', async (permission) => {
+  ])('shows organization members for %s and keeps the event org in its link', async (permission) => {
     granted.clear();
     granted.add(permission);
     render(<MemoryRouter initialEntries={['/org/org-2/events/e-4']}><Routes>
       <Route path="/org/:orgId/events/:eventId" element={<EventWorkspace eventId="e-4" title="Event" activeTab="overview"><span>content</span></EventWorkspace>} />
     </Routes></MemoryRouter>);
 
-    const team = await screen.findByRole('link', { name: 'Nhân sự sự kiện' });
+    const team = await screen.findByRole('link', { name: 'Thành viên tổ chức' });
     expect(team).toHaveAttribute('href', '/org/org-2/events/e-4/team');
   });
 

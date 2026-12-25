@@ -118,9 +118,9 @@ export function SearchField({ label, className = '', ...props }: InputHTMLAttrib
 /** Native select with an inline prefix label ("Thời gian: Mọi thời điểm"). */
 export function PrefixSelect({ prefix, children, className = '', ...props }: SelectHTMLAttributes<HTMLSelectElement> & { prefix: string }) {
   return (
-    <label className={`relative inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] pl-3 pr-8 text-sm ${className}`}>
+    <label className={`relative inline-flex h-10 max-w-full items-center gap-1.5 rounded-[10px] border border-[var(--tbx-border)] bg-[var(--tbx-surface)] pl-3 pr-8 text-sm ${className}`}>
       <span className="shrink-0 text-[var(--tbx-muted)]">{prefix}:</span>
-      <select {...props} aria-label={props['aria-label'] ?? prefix} className="min-w-0 appearance-none bg-transparent text-[var(--tbx-ink)] outline-none [&>option]:bg-[var(--tbx-surface)]">
+      <select {...props} aria-label={props['aria-label'] ?? prefix} className="min-w-0 max-w-[14rem] truncate appearance-none bg-transparent text-[var(--tbx-ink)] outline-none [&>option]:bg-[var(--tbx-surface)]">
         {children}
       </select>
       <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-[var(--tbx-muted)]" aria-hidden="true" />

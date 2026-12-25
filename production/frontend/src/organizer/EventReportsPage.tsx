@@ -9,6 +9,7 @@ import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import type { OrganizerRevenueReport } from '../shared/organizerApi';
 import { formatMinor } from '../shared/money';
+import { orderStatusLabel, orderWasPaid } from '../shared/orderStatus';
 import { OcButton, SearchField, StateBlock, StatusBadge } from './ui';
 import type { BadgeTone } from '../components/arc/badge/badge';
 
@@ -36,7 +37,7 @@ function providerFeeStatusLabel(status: OrganizerRevenueReport['summary']['provi
 
 function payoutLabel(status: OrganizerRevenueReport['summary']['payoutStatus'] | OrganizerRevenueReport['orders']['items'][number]['payoutStatus']): string {
   if (status === 'PayoutConfirmed') return 'Đã thực nhận';
-  if (status === 'Mixed') return 'Trạng thái payout hỗn hợp';
+  if (status === 'Mixed') return 'Nhiều trạng thái chi trả';
   if (status === null || status === 'Unknown') return 'Chưa có dữ liệu';
   return `Phải trả theo chính sách · ${status === 'Calculated' ? 'Đã tính' : status === 'Reconciled' ? 'Đã đối soát' : 'Đã lên lịch chi'}`;
 }
@@ -189,7 +190,7 @@ export default function EventReportsPage() {
                       value={<span className="inline-flex items-center gap-2"><StatusBadge tone={providerFeeTone(summary.providerFeeStatus)}>{providerFeeStatusLabel(summary.providerFeeStatus)}</StatusBadge>{summary.providerFeeMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.providerFeeMinor, currency)}</span>}
                     />
                     <div className="flex items-end justify-between gap-4 border-t border-[var(--tbx-border)] pt-3">
-                      <dt className="min-w-0 text-[var(--tbx-text-secondary)]">{payoutLabel(summary.payoutStatus)}</dt>
+                      <dt className="min-w-0 text-[var(--tbx-text-secondary)]"><span className="block font-medium text-[var(--tbx-ink)]">Ban tổ chức nhận</span><span className="text-xs">{payoutLabel(summary.payoutStatus)}</span></dt>
                       <dd className="oc-mono shrink-0 text-xl font-bold text-[var(--tbx-ink)]">{summary.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(summary.organizerPayableMinor, currency)}</dd>
                     </div>
                   </dl>
@@ -285,7 +286,7 @@ export default function EventReportsPage() {
                           {data.orders.items.map((order) => (
                             <tr key={order.orderId}>
                               <th scope="row" className="oc-mono whitespace-nowrap text-xs font-normal">{formatDateTime(order.paidAt ?? order.createdAt, data?.event.timeZone)}</th>
-                              <td className="text-[var(--tbx-text-secondary)]">{order.status}</td>
+                              <td className="whitespace-nowrap text-[var(--tbx-text-secondary)]">{orderStatusLabel(order.status)}</td>
                               <td className="num">{order.ticketQuantity}</td>
                               <td className="num">{formatMinor(order.ticketSubtotalMinor, order.currency)}</td>
                               <td className="num">{formatMinor(order.buyerTotalMinor, order.currency)}</td>
@@ -296,8 +297,9 @@ export default function EventReportsPage() {
                               </td>
                               <td className="num">{order.refundedAmountMinor > 0 ? formatMinor(order.refundedAmountMinor, order.currency) : '—'}</td>
                               <td className="num text-[var(--tbx-muted)]">{formatMinor(order.platformFeeRefundedMinor, order.currency)}</td>
-                              <td className="num">{order.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.organizerPayableMinor, order.currency)}</td>
-                              <td className="text-[var(--tbx-text-secondary)]">{payoutLabel(order.payoutStatus)}</td>
+                              {/* Đơn chưa thu tiền (hết hạn, chờ thanh toán) không có phần BTC nhận — không hiện số dự tính. */}
+                              <td className="num">{!orderWasPaid(order.status) ? '—' : order.organizerPayableMinor === null ? 'Chưa có dữ liệu' : formatMinor(order.organizerPayableMinor, order.currency)}</td>
+                              <td className="text-[var(--tbx-text-secondary)]">{orderWasPaid(order.status) ? payoutLabel(order.payoutStatus) : 'Không áp dụng'}</td>
                             </tr>
                           ))}
                         </tbody>
