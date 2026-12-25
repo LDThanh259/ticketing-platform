@@ -132,6 +132,11 @@ public static class CatalogModuleExtensions
         // Background worker: Show/TicketType status transitions
         services.AddHostedService<ShowStatusWorker>();
 
+        // Nhân sự sự kiện: thu hồi khi rời BTC (outbox từ Identity) và đóng bản ghi quá hạn.
+        services.AddOutboxConsumer<Ticketing.Catalog.Application.EventMembers.OrganizationMemberLeftConsumer>(
+            Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft);
+        services.AddHostedService<Ticketing.Catalog.Infrastructure.Workers.EventMemberExpiryWorker>();
+
         return services;
     }
 }

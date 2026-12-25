@@ -236,8 +236,8 @@ public sealed class EventMembershipAccessTests
         await h.AssignAsync(staff, EventRoleCodes.Scanner);
         var leftAt = new DateTimeOffset(Now.AddMinutes(15));
 
-        Assert.Equal(1, await h.Service().RevokeForOrganizationLeftAsync(h.OrganizationId, staff, leftAt, default));
-        Assert.Equal(0, await h.Service().RevokeForOrganizationLeftAsync(h.OrganizationId, staff, leftAt, default));
+        Assert.Equal(1, await h.Service().RevokeForOrganizationLeftAsync(h.OrganizationId, staff, 1, leftAt, default));
+        Assert.Equal(0, await h.Service().RevokeForOrganizationLeftAsync(h.OrganizationId, staff, 1, leftAt, default));
         var row = await h.Db.EventMembers.AsNoTracking().SingleAsync(m => m.UserId == staff);
         Assert.Equal(EventMemberRevokeReasons.OrganizationLeft, row.RevokeReason);
         Assert.Equal(leftAt.UtcDateTime, row.RevokedAt);

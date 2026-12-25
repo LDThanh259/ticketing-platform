@@ -53,8 +53,9 @@ public sealed record AssignEventMemberRequest(Guid UserId, IReadOnlyList<string>
 
 public sealed record UpdateEventMemberRequest(IReadOnlyList<string>? Roles, DateTime? ExpiresAt, bool ClearExpiry, int RowVersion);
 
-/// <param name="AffectedAssignments">Số ca trực còn hiệu lực sẽ bị thu hồi; Admission trả qua contract.</param>
-public sealed record RevokeEventMemberResult(Guid EventMemberId, DateTime RevokedAt);
+/// <param name="RevokedAt">Null khi chỉ xem trước (<c>dryRun</c>).</param>
+/// <param name="AffectedShifts">Số ca trực còn hiệu lực của người này trên sự kiện, sẽ bị Admission thu hồi.</param>
+public sealed record RevokeEventMemberResult(Guid EventMemberId, DateTime? RevokedAt, int AffectedShifts);
 
 /// <summary>
 /// Vòng đời nhân sự sự kiện nội bộ: phân công, đổi vai trò và hạn, thu hồi. Mỗi thay đổi ghi
@@ -67,7 +68,8 @@ public sealed class EventMembershipService(
     IAuthorizationDecisionService decisions,
     IOutboxRepository outbox,
     IAuditLogWriter audit,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    ICheckInShiftDirectory? shifts = null)
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -194,10 +196,18 @@ public sealed class EventMembershipService(
         return ToDto(member, StatusOf(member, snapshot, now), await ProfileAsync(organizationId, member.UserId, ct));
     }
 
-    public async Task<RevokeEventMemberResult> RevokeAsync(Guid eventId, Guid memberId, int rowVersion, Guid actorId, CancellationToken ct)
+    public async Task<RevokeEventMemberResult> RevokeAsync(Guid eventId, Guid memberId, int rowVersion, Guid actorId, CancellationToken ct, bool dryRun = false)
     {
         var now = Now;
         await OrganizationOfAsync(eventId, ct);
+        if (dryRun)
+        {
+            var preview = await db.EventMembers.AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == memberId && m.EventId == eventId && m.RevokedAt == null, ct)
+                ?? throw new NotFoundException(BusinessErrorCodes.EventMemberNotFound, "Event staff member not found.");
+            return new RevokeEventMemberResult(preview.Id, null, await CountShiftsAsync(eventId, preview.UserId, now, ct));
+        }
+
         EventMember? member = null;
         await InTransactionAsync(async (connection, transaction) =>
         {
@@ -208,14 +218,16 @@ public sealed class EventMembershipService(
             await WriteAuditAsync(actorId, "event.member.revoke", member, connection, transaction, ct,
                 ("roles", string.Join(',', member.RoleCodes)));
         }, ct);
-        return new RevokeEventMemberResult(member!.Id, now);
+        return new RevokeEventMemberResult(member!.Id, now, await CountShiftsAsync(eventId, member.UserId, now, ct));
     }
 
     /// <summary>
     /// Kết thúc mọi phân công nội bộ của một người ở các sự kiện của tổ chức khi họ rời BTC.
     /// Idempotent: chạy lại không ghi thêm gì.
     /// </summary>
-    public async Task<int> RevokeForOrganizationLeftAsync(Guid organizationId, Guid userId, DateTimeOffset occurredAt, CancellationToken ct)
+    /// <param name="generation">Lần tham gia đã kết thúc. Bản ghi của lần tham gia sau (người đã
+    /// quay lại trước khi tin này được xử lý) không bị đụng tới.</param>
+    public async Task<int> RevokeForOrganizationLeftAsync(Guid organizationId, Guid userId, int generation, DateTimeOffset occurredAt, CancellationToken ct)
     {
         var revokedAt = occurredAt.UtcDateTime;
         var count = 0;
@@ -223,6 +235,7 @@ public sealed class EventMembershipService(
         {
             var rows = await db.EventMembers.Include(m => m.Roles)
                 .Where(m => m.UserId == userId && m.Source == EventMemberSources.Internal && m.RevokedAt == null
+                            && m.OrganizationMembershipGeneration <= generation
                             && m.Event.OrganizationId == organizationId)
                 .ToListAsync(ct);
             foreach (var row in rows)
@@ -263,6 +276,13 @@ public sealed class EventMembershipService(
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    private async Task<int> CountShiftsAsync(Guid eventId, Guid userId, DateTime now, CancellationToken ct)
+    {
+        if (shifts is null) return 0;
+        var showIds = await db.Shows.AsNoTracking().Where(s => s.EventId == eventId).Select(s => s.Id).ToListAsync(ct);
+        return await shifts.CountActiveAsync(userId, showIds, now, ct);
+    }
 
     private async Task<Guid> OrganizationOfAsync(Guid eventId, CancellationToken ct) =>
         await db.Events.AsNoTracking().Where(e => e.Id == eventId).Select(e => (Guid?)e.OrganizationId).FirstOrDefaultAsync(ct)

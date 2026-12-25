@@ -2867,6 +2867,165 @@ paths:
           description: Event not found
         '409':
           description: Preview changed or payout blocked; reload and verify totals before retrying.
+  /api/catalog/events/assigned:
+    servers: [{ url: / }]
+    get:
+      tags: [EventStaff]
+      operationId: listAssignedEvents
+      description: Sự kiện người dùng có quyền xem hoặc soát vé, theo mọi nguồn (tổ chức, người tạo, nhân sự). X-Organization-Id tùy chọn để lọc theo tổ chức.
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: X-Organization-Id, in: header, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventAccessListEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/catalog/events/{eventId}/access:
+    servers: [{ url: / }]
+    get:
+      tags: [EventStaff]
+      operationId: getEventAccess
+      description: Quyền của người dùng trên sự kiện. Thành viên BTC đang tạm ngưng nhận danh sách quyền rỗng và membershipSuspended = true.
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventAccessEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/catalog/events/{eventId}/members:
+    servers: [{ url: / }]
+    get:
+      tags: [EventStaff]
+      operationId: listEventMembers
+      description: "Cần event.staff.manage. Quyền xét ở cấp sự kiện (IEventAccessEvaluator), không qua quyền tổ chức. Không có quyền nào trên sự kiện trả 404; có quyền khác nhưng thiếu quyền cần trả 403. Flag EventMembershipV1 tắt trả 404 (code 3040). inheritedManagers là chủ/quản trị BTC có quyền trên mọi sự kiện, không thu hồi được ở đây."
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMemberListEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [EventStaff]
+      operationId: assignEventMember
+      description: "Cần event.staff.manage. Phân công thành viên BTC đang hoạt động. Vai trò Đợt 2 bị từ chối với code 3036 (ROLE_NOT_AVAILABLE). Đã có bản ghi còn hiệu lực trả 409 (code 3035)."
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignEventMemberRequest' }
+      responses:
+        '201':
+          description: Assigned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMemberEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/catalog/events/{eventId}/members/candidates:
+    servers: [{ url: / }]
+    get:
+      tags: [EventStaff]
+      operationId: listEventMemberCandidates
+      description: Cần event.staff.manage. Thành viên BTC đang hoạt động chưa có bản ghi còn hiệu lực trên sự kiện.
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMemberCandidateListEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/catalog/events/{eventId}/members/{memberId}:
+    servers: [{ url: / }]
+    patch:
+      tags: [EventStaff]
+      operationId: updateEventMember
+      description: "Cần event.staff.manage. Đổi vai trò và/hoặc hạn. rowVersion lệch trả 409 (code 3037). Gỡ event_scanner phát tin thu hồi ca trực."
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { name: memberId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEventMemberRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventMemberEnvelope' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [EventStaff]
+      operationId: revokeEventMember
+      description: "Cần event.staff.manage. Thu hồi bản ghi nhân sự; dryRun=true chỉ trả số ca trực sẽ bị ảnh hưởng."
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+        - { name: memberId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/CsrfToken' }
+        - { name: rowVersion, in: query, required: true, schema: { type: integer } }
+        - { name: dryRun, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevokeEventMemberEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/catalog/events/{eventId}/staff:
+    servers: [{ url: / }]
+    get:
+      tags: [EventStaff]
+      operationId: listEventScanners
+      description: Cần event.gates.manage. Nhân sự có vai trò soát vé đang hiệu lực, dùng cho chọn người khi xếp ca.
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventStaffListEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:
     bearerAuth:
@@ -5140,3 +5299,149 @@ components:
         revokedAt: { type: [string, 'null'], format: date-time }
         grantedBy: { type: string, format: uuid }
         revokedBy: { type: string, format: uuid }
+    EventAccess:
+      type: object
+      required: [eventId, organizationId, title, sources, roles, permissions, membershipSuspended]
+      properties:
+        eventId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        title: { type: string }
+        sources: { type: array, items: { type: string, enum: [organization, creator, event_member] } }
+        roles: { type: array, items: { type: string, enum: [event_manager, event_scanner, event_sales, event_accountant, event_gate_manager] } }
+        permissions: { type: array, items: { type: string }, description: 'Mã event.* (xem EventPermissions).' }
+        membershipId: { type: [string, 'null'], format: uuid }
+        membershipSource: { type: [string, 'null'], enum: [internal, external, null] }
+        membershipExpiresAt: { type: [string, 'null'], format: date-time }
+        membershipSuspended: { type: boolean }
+    EventMember:
+      type: object
+      required: [id, eventId, userId, source, roles, permissions, status, joinedAt, assignedBy, rowVersion]
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        email: { type: [string, 'null'] }
+        displayName: { type: [string, 'null'] }
+        source: { type: string, enum: [internal, external] }
+        roles: { type: array, items: { type: string, enum: [event_manager, event_scanner, event_sales, event_accountant, event_gate_manager] } }
+        permissions: { type: array, items: { type: string }, description: Rỗng khi status khác active. }
+        status: { type: string, enum: [active, suspended, expired, inactive] }
+        joinedAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        assignedBy: { type: string, format: uuid }
+        rowVersion: { type: integer }
+    InheritedEventManager:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: [string, 'null'] }
+        displayName: { type: [string, 'null'] }
+    EventMemberList:
+      type: object
+      required: [members, inheritedManagers]
+      properties:
+        members: { type: array, items: { $ref: '#/components/schemas/EventMember' } }
+        inheritedManagers: { type: array, items: { $ref: '#/components/schemas/InheritedEventManager' } }
+    EventMemberCandidate:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: [string, 'null'] }
+        displayName: { type: [string, 'null'] }
+    AssignEventMemberRequest:
+      type: object
+      required: [userId, roles]
+      properties:
+        userId: { type: string, format: uuid }
+        roles: { type: array, minItems: 1, items: { type: string, enum: [event_manager, event_scanner] }, description: Đợt 1 chỉ mở event_manager và event_scanner. }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    UpdateEventMemberRequest:
+      type: object
+      required: [rowVersion]
+      properties:
+        roles: { type: [array, 'null'], items: { type: string, enum: [event_manager, event_scanner] } }
+        expiresAt: { type: [string, 'null'], format: date-time, description: Null giữ hạn cũ trừ khi clearExpiry = true. }
+        clearExpiry: { type: boolean, default: false }
+        rowVersion: { type: integer }
+    RevokeEventMemberResult:
+      type: object
+      required: [eventMemberId, affectedShifts]
+      properties:
+        eventMemberId: { type: string, format: uuid }
+        revokedAt: { type: [string, 'null'], format: date-time, description: Null khi dryRun. }
+        affectedShifts: { type: integer }
+    EventStaffMember:
+      type: object
+      required: [eventMemberId, userId, source]
+      properties:
+        eventMemberId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        email: { type: [string, 'null'] }
+        displayName: { type: [string, 'null'] }
+        source: { type: string, enum: [internal, external] }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    EventAccessEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/EventAccess' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventAccessListEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/EventAccess' } }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventMemberEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/EventMember' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventMemberListEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/EventMemberList' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventMemberCandidateListEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/EventMemberCandidate' } }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    RevokeEventMemberEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/RevokeEventMemberResult' }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventStaffListEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/EventStaffMember' } }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }

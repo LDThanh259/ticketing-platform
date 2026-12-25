@@ -127,6 +127,30 @@ public sealed class EventMembershipFoundationTests
     }
 
     [Fact]
+    public async Task LeavingOrganization_PublishesMemberLeftWithGeneration()
+    {
+        var store = new InMemoryRbacStore();
+        var users = new InMemoryUserStore(store);
+        var userId = Guid.NewGuid();
+        users.Seed(userId, email: "member@example.test", displayName: "Member");
+        var orgId = Guid.NewGuid();
+        store.Organizations[orgId] = ("Test org", "test-org", "active");
+        var outbox = new Ticketing.Infrastructure.Outbox.InMemoryOutboxRepository();
+        var service = new InMemoryOrganizationMembershipService(store, users, new AllowAllDecisions(), outbox: outbox);
+        var actor = Guid.NewGuid();
+
+        var member = await service.AddMemberAsync(orgId, new AddOrganizationMemberRequest(userId), actor);
+        var suspended = await service.UpdateMemberAsync(orgId, userId, new UpdateOrganizationMemberRequest("suspended", member.RowVersion), actor);
+        Assert.Empty(await outbox.ClaimPendingAsync(10));
+        await service.UpdateMemberAsync(orgId, userId, new UpdateOrganizationMemberRequest("left", suspended.RowVersion), actor);
+
+        var message = Assert.Single(await outbox.ClaimPendingAsync(10));
+        Assert.Equal(Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft, message.EventType);
+        var payload = System.Text.Json.JsonSerializer.Deserialize<Ticketing.Core.Contracts.IntegrationEvents.OrganizationMemberLeftIntegrationEvent>(message.PayloadJson)!;
+        Assert.Equal((orgId, userId, 1), (payload.OrganizationId, payload.UserId, payload.MembershipGeneration));
+    }
+
+    [Fact]
     public async Task MembershipServiceBumpsGenerationOnEveryRejoinPath()
     {
         var store = new InMemoryRbacStore();

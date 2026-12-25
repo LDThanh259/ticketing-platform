@@ -52,6 +52,7 @@ public static class AdmissionModuleExtensions
         services.AddScoped<CheckInAssignmentStore>();
         services.AddScoped<CheckInIdempotencyStore>();
         services.AddScoped<StaffCheckInEligibility>();
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.ICheckInShiftDirectory, CheckInShiftDirectory>();
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();

@@ -20,7 +20,7 @@ public interface IOrganizationMembershipService
     Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 }
 
-public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore store, InMemoryUserStore users, IAuthorizationDecisionService decisions, IAuditLogService? audit = null) : IOrganizationMembershipService
+public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore store, InMemoryUserStore users, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null) : IOrganizationMembershipService
 {
     public Task<IReadOnlyList<OrganizationMemberDto>> ListMembersAsync(Guid orgId, CancellationToken cancellationToken = default, bool includeLeft = false)
     {
@@ -110,6 +110,7 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
         OrganizationMemberDto updated;
         (Guid RoleId, Guid? OrgId)[] rolesToRemove = [];
         InMemoryRbacStore.UserPermissionRow[] permissionsToRemove = [];
+        int? leftGeneration = null;
         lock (store)
         {
             EnsureOrganizationActive(orgId);
@@ -134,7 +135,12 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
                 }
             }
             updated = ToDto(updatedRow);
+            leftGeneration = request.Status == "left" ? updatedRow.MembershipGeneration : null;
         }
+        if (outbox is not null && leftGeneration is int generation)
+            await outbox.WriteAsync(OrganizationMemberLeftOutbox.AggregateType, $"{orgId:D}:{userId:D}",
+                Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft,
+                OrganizationMemberLeftOutbox.Payload(orgId, userId, generation, actorUserId), cancellationToken);
         if (audit is not null)
         {
             await audit.WriteAsync(AuditLogEntry.ForUser(actorUserId, "organization.member.status", userId,
@@ -197,7 +203,7 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
     private OrganizationMemberDto ToDto(InMemoryRbacStore.OrganizationMemberRow row) { var user = users.Get(row.UserId); return new(row.Id, row.OrgId, row.UserId, user?.Email, user?.DisplayName, row.Status, row.JoinedAt, row.UpdatedAt, row.RowVersion); }
 }
 
-public sealed class PostgresOrganizationMembershipService(IConfiguration configuration, IAuthorizationDecisionService decisions, IAuditLogService? audit = null) : IOrganizationMembershipService
+public sealed class PostgresOrganizationMembershipService(IConfiguration configuration, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null) : IOrganizationMembershipService
 {
     public async Task<IReadOnlyList<OrganizationMemberDto>> ListMembersAsync(Guid orgId, CancellationToken cancellationToken = default, bool includeLeft = false)
     {
@@ -307,6 +313,18 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         await updatedReader.CloseAsync();
         if (current.Status == "left" || request.Status == "left")
             await RemoveOrganizationAssignmentsAsync(c, tx, orgId, userId, actorUserId, cancellationToken);
+        if (request.Status == "left" && outbox is not null)
+        {
+            // Cùng giao dịch: Catalog chỉ thu hồi phân công nội bộ khi việc rời BTC đã commit.
+            await using var generationCommand = new NpgsqlCommand(
+                "SELECT membership_generation FROM organization_members WHERE org_id=@org AND user_id=@user", c, tx);
+            generationCommand.Parameters.AddWithValue("org", orgId);
+            generationCommand.Parameters.AddWithValue("user", userId);
+            var generation = Convert.ToInt32(await generationCommand.ExecuteScalarAsync(cancellationToken));
+            await outbox.WriteAsync(OrganizationMemberLeftOutbox.AggregateType, $"{orgId:D}:{userId:D}",
+                Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft,
+                OrganizationMemberLeftOutbox.Payload(orgId, userId, generation, actorUserId), c, tx, cancellationToken);
+        }
         if (audit is not null)
             await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorUserId, "organization.member.status", userId,
                 AuditLog.Metadata(("orgId", orgId), ("fromStatus", current.Status), ("toStatus", updated.Status))), c, tx, cancellationToken);
@@ -412,4 +430,14 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
     private static void ValidateStatus(string status) { if (status is not ("active" or "suspended" or "left")) throw new ValidationException(BusinessErrorCodes.ValidationError, "Status must be active, suspended or left."); }
     private static async Task<List<OrganizationMemberDto>> ReadManyAsync(NpgsqlCommand cmd, CancellationToken ct) { var result = new List<OrganizationMemberDto>(); await using var r = await cmd.ExecuteReaderAsync(ct); while (await r.ReadAsync(ct)) result.Add(Read(r)); return result; }
     private static OrganizationMemberDto Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5), RbacGuard.Utc(r.GetDateTime(6)), RbacGuard.Utc(r.GetDateTime(7)), r.GetInt32(8));
+}
+
+/// <summary>Tin outbox khi thành viên BTC chuyển sang <c>left</c>; Catalog kết thúc phân công nội bộ.</summary>
+internal static class OrganizationMemberLeftOutbox
+{
+    public const string AggregateType = "organization_member";
+
+    public static Ticketing.Core.Contracts.IntegrationEvents.OrganizationMemberLeftIntegrationEvent Payload(
+        Guid orgId, Guid userId, int generation, Guid actorUserId) =>
+        new(orgId, userId, generation, actorUserId, DateTimeOffset.UtcNow);
 }
