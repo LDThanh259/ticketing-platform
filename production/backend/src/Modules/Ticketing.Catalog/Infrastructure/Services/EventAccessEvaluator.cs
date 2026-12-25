@@ -36,23 +36,64 @@ public sealed class EventAccessEvaluator(
         return access?.Has(eventPermission) == true;
     }
 
-    public async Task<EventAccessDto?> GetAccessAsync(Guid userId, Guid eventId, CancellationToken cancellationToken = default)
+    public async Task<EventAccessDto?> GetAccessAsync(Guid userId, Guid eventId, CancellationToken cancellationToken = default) =>
+        (await GetAccessManyAsync(userId, [eventId], cancellationToken)).FirstOrDefault();
+
+    /// <summary>
+    /// Như <see cref="GetAccessAsync"/> cho nhiều sự kiện, với số truy vấn không tăng theo số sự
+    /// kiện: một lượt đọc sự kiện, một lượt đọc bản ghi nhân sự, mỗi tổ chức một lượt hỏi tư cách
+    /// thành viên và quyền. Bỏ qua sự kiện không tồn tại hoặc không có quyền nào; giữ thứ tự đầu vào.
+    /// </summary>
+    public async Task<IReadOnlyList<EventAccessDto>> GetAccessManyAsync(
+        Guid userId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default)
     {
-        var ev = await db.Events.AsNoTracking()
-            .Where(e => e.Id == eventId)
+        if (eventIds.Count == 0) return [];
+        var ids = eventIds.Distinct().ToArray();
+        var events = (await db.Events.AsNoTracking()
+            .Where(e => ids.Contains(e.Id))
             .Select(e => new { e.Id, e.OrganizationId, e.OrganizerId, e.Title })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (ev is null) return null;
+            .ToListAsync(cancellationToken)).ToDictionary(e => e.Id);
+        if (events.Count == 0) return [];
 
         var enabled = features.IsEnabled(FeatureNames.EventMembershipV1);
         var now = _time.GetUtcNow().UtcDateTime;
+        var members = enabled
+            ? (await db.EventMembers.AsNoTracking().Include(m => m.Roles)
+                .Where(m => ids.Contains(m.EventId) && m.UserId == userId && m.RevokedAt == null)
+                .ToListAsync(cancellationToken)).ToDictionary(m => m.EventId)
+            : [];
+
+        var organizations = new Dictionary<Guid, (OrganizationMembershipSnapshot? Membership, IReadOnlyDictionary<string, IReadOnlyList<string>>? Effects)>();
+        var result = new List<EventAccessDto>(events.Count);
+        foreach (var eventId in ids)
+        {
+            if (!events.TryGetValue(eventId, out var ev)) continue;
+            if (!organizations.TryGetValue(ev.OrganizationId, out var organization))
+            {
+                var snapshot = await memberships.GetMembershipAsync(ev.OrganizationId, userId, cancellationToken);
+                var effects = snapshot?.IsActive == true
+                    ? await decisions.CollectPermissionEffectsAsync(userId, ev.OrganizationId, cancellationToken)
+                    : null;
+                organizations[ev.OrganizationId] = organization = (snapshot, effects);
+            }
+            members.TryGetValue(eventId, out var member);
+            var dto = Compute(ev.Id, ev.OrganizationId, ev.OrganizerId, ev.Title, userId,
+                organization.Membership, organization.Effects, member, enabled, now);
+            if (dto is not null) result.Add(dto);
+        }
+        return result;
+    }
+
+    private static EventAccessDto? Compute(
+        Guid eventId, Guid organizationId, Guid organizerId, string title, Guid userId,
+        OrganizationMembershipSnapshot? membership, IReadOnlyDictionary<string, IReadOnlyList<string>>? effects,
+        EventMember? member, bool enabled, DateTime now)
+    {
         var permissions = new HashSet<string>(StringComparer.Ordinal);
         var sources = new List<string>();
 
-        var membership = await memberships.GetMembershipAsync(ev.OrganizationId, userId, cancellationToken);
-        if (membership?.IsActive == true)
+        if (membership?.IsActive == true && effects is not null)
         {
-            var effects = await decisions.CollectPermissionEffectsAsync(userId, ev.OrganizationId, cancellationToken);
             if (enabled)
             {
                 if (Allowed(effects, EventPermissionMatrix.OrganizationEventsManagePermission))
@@ -67,7 +108,7 @@ public sealed class EventAccessEvaluator(
                 }
             }
 
-            if (ev.OrganizerId == userId)
+            if (organizerId == userId)
             {
                 var creatorAny = false;
                 foreach (var (eventPermission, legacy) in EventPermissionMatrix.CreatorLegacyPermission)
@@ -80,33 +121,28 @@ public sealed class EventAccessEvaluator(
             }
         }
 
-        EventMember? member = null;
         var suspended = false;
-        if (enabled)
+        if (!enabled) member = null;
+        if (member is not null && !member.IsExpired(now))
         {
-            member = await db.EventMembers.AsNoTracking().Include(m => m.Roles)
-                .FirstOrDefaultAsync(m => m.EventId == ev.Id && m.UserId == userId && m.RevokedAt == null, cancellationToken);
-            if (member is not null && !member.IsExpired(now))
+            var valid = member.Source == EventMemberSources.External
+                || membership?.IsActiveGeneration(member.OrganizationMembershipGeneration) == true;
+            suspended = member.Source == EventMemberSources.Internal
+                && membership is { Status: "suspended" }
+                && membership.Generation == member.OrganizationMembershipGeneration;
+            if (valid)
             {
-                var valid = member.Source == EventMemberSources.External
-                    || membership?.IsActiveGeneration(member.OrganizationMembershipGeneration) == true;
-                suspended = member.Source == EventMemberSources.Internal
-                    && membership is { Status: "suspended" }
-                    && membership.Generation == member.OrganizationMembershipGeneration;
-                if (valid)
-                {
-                    permissions.UnionWith(EventPermissionMatrix.PermissionsForRoles(member.RoleCodes));
-                    sources.Add(EventAccessSources.EventMember);
-                }
+                permissions.UnionWith(EventPermissionMatrix.PermissionsForRoles(member.RoleCodes));
+                sources.Add(EventAccessSources.EventMember);
             }
         }
 
         if (permissions.Count == 0 && member is null) return null;
 
         return new EventAccessDto(
-            ev.Id,
-            ev.OrganizationId,
-            ev.Title,
+            eventId,
+            organizationId,
+            title,
             sources,
             member?.RoleCodes ?? [],
             EventPermissions.All.Where(permissions.Contains).ToArray(),

@@ -52,6 +52,19 @@ public interface IEventAccessEvaluator
     Task<EventAccessDto?> GetAccessAsync(Guid userId, Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Như <see cref="GetAccessAsync"/> cho nhiều sự kiện, giữ thứ tự đầu vào và bỏ sự kiện không
+    /// có quyền. Bản mặc định gọi lần lượt; implementation thật gom truy vấn.
+    /// </summary>
+    async Task<IReadOnlyList<EventAccessDto>> GetAccessManyAsync(
+        Guid userId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default)
+    {
+        var result = new List<EventAccessDto>(eventIds.Count);
+        foreach (var eventId in eventIds.Distinct())
+            if (await GetAccessAsync(userId, eventId, cancellationToken) is { } dto) result.Add(dto);
+        return result;
+    }
+
+    /// <summary>
     /// Sự kiện người dùng có <paramref name="eventPermission"/>, dùng để lọc TRƯỚC khi phân trang,
     /// đếm, tổng hợp hay xuất file. Trả danh sách id thay vì <c>IQueryable</c> vì mỗi module có
     /// <c>DbContext</c> riêng.

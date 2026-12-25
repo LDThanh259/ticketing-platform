@@ -2872,10 +2872,12 @@ paths:
     get:
       tags: [EventStaff]
       operationId: listAssignedEvents
-      description: Sự kiện người dùng có quyền xem hoặc soát vé, theo mọi nguồn (tổ chức, người tạo, nhân sự). X-Organization-Id tùy chọn để lọc theo tổ chức.
+      description: Sự kiện người dùng có quyền xem hoặc soát vé, theo mọi nguồn (tổ chức, người tạo, nhân sự), sắp theo tên, có phân trang. X-Organization-Id tùy chọn để lọc theo tổ chức.
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters:
         - { name: X-Organization-Id, in: header, required: false, schema: { type: string, format: uuid } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
         '200':
           description: OK
@@ -2890,10 +2892,17 @@ paths:
       operationId: updateEventPayout
       description: >-
         Sửa tài khoản nhận tiền của sự kiện Nháp, tách khỏi PUT sự kiện để cấp riêng quyền
-        event.payout.update. Bỏ trống một trường là xóa trường đó.
+        event.payout.update. Bỏ trống một trường là xóa trường đó. Khi EventMembershipV1 bật,
+        PUT sự kiện không ghi các trường ngân hàng nữa; đây là đường duy nhất để đổi chúng.
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters:
         - { $ref: '#/components/parameters/EventId' }
+        - name: X-Organization-Id
+          in: header
+          required: true
+          description: Tổ chức sở hữu sự kiện.
+          schema: { type: string, format: uuid }
+        - { $ref: '#/components/parameters/CsrfToken' }
       requestBody:
         required: true
         content:
@@ -2904,7 +2913,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/EventDto' }
+              schema: { $ref: '#/components/schemas/EventDtoEnvelope' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -2992,7 +3001,7 @@ paths:
     patch:
       tags: [EventStaff]
       operationId: updateEventMember
-      description: "Cần event.staff.manage. Đổi vai trò và/hoặc hạn. rowVersion lệch trả 409 (code 3037). Gỡ event_scanner phát tin thu hồi ca trực."
+      description: "Cần event.staff.manage. Đổi vai trò và/hoặc hạn. rowVersion lệch trả 409 (code 3037); bản ghi đã quá hạn trả 409 (code 3041), phải phân công lại. Gỡ event_scanner kết thúc bản ghi hiện tại và trả bản ghi mới (id mới), đồng thời phát tin thu hồi ca trực theo bản ghi cũ."
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters:
         - { $ref: '#/components/parameters/EventId' }
@@ -5431,7 +5440,26 @@ components:
       required: [success, data, timestamp]
       properties:
         success: { type: boolean }
-        data: { type: array, items: { $ref: '#/components/schemas/EventAccess' } }
+        data:
+          type: object
+          required: [items, totalCount, pageNumber, pageSize, totalPages, hasNext, hasPrevious]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/EventAccess' } }
+            totalCount: { type: integer, format: int64 }
+            pageNumber: { type: integer }
+            pageSize: { type: integer }
+            totalPages: { type: integer }
+            hasNext: { type: boolean }
+            hasPrevious: { type: boolean }
+        message: { type: [string, 'null'] }
+        errorCode: { type: [integer, 'null'] }
+        timestamp: { type: string, format: date-time }
+    EventDtoEnvelope:
+      type: object
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/EventDto' }
         message: { type: [string, 'null'] }
         errorCode: { type: [integer, 'null'] }
         timestamp: { type: string, format: date-time }

@@ -1,3 +1,6 @@
+using Ticketing.Core.Models.Paging;
+using Ticketing.Catalog.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -31,25 +34,38 @@ public sealed class EventStaffController(
     IEventAccessEvaluator access,
     IFeatureFlags features) : ControllerBase
 {
-    private const int AssignedLimit = 200;
+    private const int DefaultAssignedPageSize = 50;
+    private const int MaxAssignedPageSize = 100;
 
-    /// <summary>GET /api/catalog/events/assigned — sự kiện người dùng có quyền, theo mọi nguồn.</summary>
+    /// <summary>
+    /// GET /api/catalog/events/assigned — sự kiện người dùng có quyền, theo mọi nguồn. Sắp xếp theo
+    /// tên rồi id tại DB, phân trang trước khi tính quyền; quyền của cả trang tính một lượt.
+    /// </summary>
     [HttpGet("assigned")]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<EventAccessDto>>>> GetAssigned(CancellationToken ct)
+    public async Task<ActionResult<ApiResponse<PagedResult<EventAccessDto>>>> GetAssigned(
+        [FromServices] CatalogDbContext db, int page = 1, int pageSize = DefaultAssignedPageSize, CancellationToken ct = default)
     {
         var userId = RequireUser();
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxAssignedPageSize);
         var organizationId = OrganizationContext.TryRead(HttpContext);
         var ids = new HashSet<Guid>(await access.AccessibleEventIdsAsync(userId, organizationId, EventPermissions.Read, ct));
         ids.UnionWith(await access.AccessibleEventIdsAsync(userId, organizationId, EventPermissions.ScannerEligible, ct));
+        if (ids.Count == 0)
+            return Ok(ApiResponse<PagedResult<EventAccessDto>>.Ok(PagedResult<EventAccessDto>.Empty(page, pageSize)));
 
-        var items = new List<EventAccessDto>();
-        foreach (var eventId in ids.Take(AssignedLimit))
-        {
-            var dto = await access.GetAccessAsync(userId, eventId, ct);
-            if (dto is not null && dto.Permissions.Count > 0) items.Add(dto);
-        }
-        return Ok(ApiResponse<IReadOnlyList<EventAccessDto>>.Ok(
-            items.OrderBy(i => i.Title, StringComparer.CurrentCultureIgnoreCase).ToArray()));
+        var idList = ids.ToArray();
+        var pageIds = await db.Events.AsNoTracking()
+            .Where(e => idList.Contains(e.Id))
+            .OrderBy(e => e.Title).ThenBy(e => e.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(e => e.Id)
+            .ToListAsync(ct);
+        var items = (await access.GetAccessManyAsync(userId, pageIds, ct))
+            .Where(dto => dto.Permissions.Count > 0)
+            .ToArray();
+        return Ok(ApiResponse<PagedResult<EventAccessDto>>.Ok(
+            new PagedResult<EventAccessDto>(items, ids.Count, page, pageSize)));
     }
 
     /// <summary>GET /api/catalog/events/{eventId}/access — quyền của người dùng trên sự kiện.</summary>

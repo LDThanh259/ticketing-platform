@@ -1324,7 +1324,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Sự kiện người dùng có quyền xem hoặc soát vé, theo mọi nguồn (tổ chức, người tạo, nhân sự). X-Organization-Id tùy chọn để lọc theo tổ chức. */
+        /** @description Sự kiện người dùng có quyền xem hoặc soát vé, theo mọi nguồn (tổ chức, người tạo, nhân sự), sắp theo tên, có phân trang. X-Organization-Id tùy chọn để lọc theo tổ chức. */
         get: operations["listAssignedEvents"];
         put?: never;
         post?: never;
@@ -1342,7 +1342,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sửa tài khoản nhận tiền của sự kiện Nháp, tách khỏi PUT sự kiện để cấp riêng quyền event.payout.update. Bỏ trống một trường là xóa trường đó. */
+        /** @description Sửa tài khoản nhận tiền của sự kiện Nháp, tách khỏi PUT sự kiện để cấp riêng quyền event.payout.update. Bỏ trống một trường là xóa trường đó. Khi EventMembershipV1 bật, PUT sự kiện không ghi các trường ngân hàng nữa; đây là đường duy nhất để đổi chúng. */
         put: operations["updateEventPayout"];
         post?: never;
         delete?: never;
@@ -1417,7 +1417,7 @@ export interface paths {
         delete: operations["revokeEventMember"];
         options?: never;
         head?: never;
-        /** @description Cần event.staff.manage. Đổi vai trò và/hoặc hạn. rowVersion lệch trả 409 (code 3037). Gỡ event_scanner phát tin thu hồi ca trực. */
+        /** @description Cần event.staff.manage. Đổi vai trò và/hoặc hạn. rowVersion lệch trả 409 (code 3037); bản ghi đã quá hạn trả 409 (code 3041), phải phân công lại. Gỡ event_scanner kết thúc bản ghi hiện tại và trả bản ghi mới (id mới), đồng thời phát tin thu hồi ca trực theo bản ghi cũ. */
         patch: operations["updateEventMember"];
         trace?: never;
     };
@@ -3276,7 +3276,24 @@ export interface components {
         };
         EventAccessListEnvelope: {
             success: boolean;
-            data: components["schemas"]["EventAccess"][];
+            data: {
+                items: components["schemas"]["EventAccess"][];
+                /** Format: int64 */
+                totalCount: number;
+                pageNumber: number;
+                pageSize: number;
+                totalPages: number;
+                hasNext: boolean;
+                hasPrevious: boolean;
+            };
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventDtoEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventDto"];
             message?: string | null;
             errorCode?: number | null;
             /** Format: date-time */
@@ -6423,7 +6440,10 @@ export interface operations {
     };
     listAssignedEvents: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
             header?: {
                 "X-Organization-Id"?: string;
             };
@@ -6447,7 +6467,11 @@ export interface operations {
     updateEventPayout: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Tổ chức sở hữu sự kiện. */
+                "X-Organization-Id": string;
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
             path: {
                 eventId: components["parameters"]["EventId"];
             };
@@ -6465,7 +6489,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventDto"];
+                    "application/json": components["schemas"]["EventDtoEnvelope"];
                 };
             };
             400: components["responses"]["ValidationError"];

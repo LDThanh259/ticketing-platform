@@ -54,6 +54,9 @@ public sealed class EventStaffApiTests(WebApplicationFactory<Program> factory) :
 
         var updated = await Data(await client.PatchAsJsonAsync($"{members}/{memberId}", new { roles = new[] { EventRoleCodes.Manager }, rowVersion }));
         Assert.Equal([EventRoleCodes.Manager], updated.GetProperty("roles").EnumerateArray().Select(r => r.GetString()));
+        // Gỡ soát vé kết thúc bản ghi cũ và trả bản ghi mới; các thao tác sau dùng id mới.
+        Assert.NotEqual(memberId, updated.GetProperty("id").GetGuid());
+        memberId = updated.GetProperty("id").GetGuid();
         rowVersion = updated.GetProperty("rowVersion").GetInt32();
 
         var list = await Data(await client.GetAsync(members));
@@ -90,7 +93,7 @@ public sealed class EventStaffApiTests(WebApplicationFactory<Program> factory) :
         Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync($"/api/catalog/events/{other}/members")).StatusCode);
 
         var assigned = await Data(await staff.GetAsync("/api/catalog/events/assigned"));
-        Assert.Equal([eventId], assigned.EnumerateArray().Select(e => e.GetProperty("eventId").GetGuid()));
+        Assert.Equal([eventId], assigned.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("eventId").GetGuid()));
     }
 
     [Fact]
