@@ -49,6 +49,7 @@ public static class BookingModuleExtensions
         // Application — read-side của public Booking API
         services.AddScoped<BookingQueries>();
         services.AddScoped<PendingCheckoutQueries>();
+        services.AddScoped<OrderTransferInstructionsQuery>();
 
         // Organizer Center: đơn hàng theo show (scope do caller giới hạn, không tự quyết
         // quyền). Chỉ đọc bảng của Booking.

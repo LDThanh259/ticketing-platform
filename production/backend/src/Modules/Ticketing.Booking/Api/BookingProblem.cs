@@ -83,6 +83,15 @@ public static class BookingProblem
             "Resource not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal) { ["errorCode"] = "NOT_FOUND" });
 
+    /// <summary>Đơn đã thanh toán, đã hủy hoặc hết hạn giữ chỗ: không còn gì để chuyển khoản.</summary>
+    public static IResult OrderNotPayable(HttpContext http) =>
+        ApiProblem.Problem(
+            http,
+            StatusCodes.Status409Conflict,
+            BusinessErrorCodes.Conflict,
+            "Order is no longer awaiting payment.",
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["errorCode"] = "ORDER_NOT_PAYABLE" });
+
     public static (int Status, int Code, string Name) Map(BookingErrorCode code) => code switch
     {
         BookingErrorCode.InventoryUnavailable =>
