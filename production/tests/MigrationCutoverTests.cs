@@ -23,7 +23,7 @@ public class SeedCatalogTests
     public void Permissions_ContainExpectedKeys()
     {
         var keys = SeedCatalog.Permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(46, keys.Count); // 15 identity + 7 finance + 2 ticketing + 3 media + 13 catalog + 3 admission + 3 notification
+        Assert.Equal(47, keys.Count); // 15 identity + 7 finance + 2 ticketing + 3 media + 13 catalog + 4 admission + 3 notification
         foreach (var expected in new[]
                  {
                      "identity.users.read.global", "identity.users.read.org", "identity.users.create.global",
@@ -93,6 +93,7 @@ public class SeedCatalogTests
             new[] { "catalog.events.create", "catalog.events.update", "catalog.events.publish",
                     "catalog.events.cancel", "catalog.events.read.own",
                     "catalog.events.attendees.read", "catalog.events.reports.read",
+                    "admission.checkin.manual",
                     "financial.payments.confirm.manual.org", "financial.payments.review.org",
                     "ticketing.tickets.issue.org",
                     "catalog.shows.manage",
@@ -157,6 +158,7 @@ public class SeedCatalogTests
                     "identity.roles.manage.org", "identity.audit.read.org", "media.assets.read.org",
                     "admission.assignment.manage",
                     "admission.assignment.schedule.override",
+                    "admission.checkin.manual",
                     "media.assets.upload.org", NotificationPermissions.EventTemplates },
             SeedCatalog.PermissionKeysForRole("org_owner"));
         Assert.Equal(
