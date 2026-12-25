@@ -336858,6 +336858,2700 @@
           "fontWeight": "600"
         }
       ]
+    },
+    {
+      "type": "frame",
+      "id": "wzX6P",
+      "x": 9000,
+      "y": 47700,
+      "name": "16 · Checkout V6 · Không khung (đề xuất, chờ duyệt)",
+      "width": 3710,
+      "height": 2045,
+      "fill": "#0B0F0D",
+      "layout": "none",
+      "children": [
+        {
+          "type": "frame",
+          "id": "yfDXA",
+          "x": 0,
+          "y": 140,
+          "name": "Checkout V6 / Thông tin nhận vé / Desktop",
+          "clip": true,
+          "width": 1440,
+          "fill": "$tbx-bg",
+          "layout": "vertical",
+          "children": [
+            {
+              "id": "OkkOC",
+              "type": "ref",
+              "ref": "Yh9hP",
+              "name": "Shared site header / Checkout 01 / Thông tin / Desktop",
+              "width": "fill_container"
+            },
+            {
+              "type": "frame",
+              "id": "HVSwP",
+              "name": "Checkout V4 / Thông tin nhận vé / Main",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 24,
+              "padding": [
+                32,
+                136,
+                56,
+                136
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "t8SdX",
+                  "name": "Back navigation",
+                  "width": "fill_container",
+                  "height": 40,
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "pRF0l",
+                      "name": "Back icon",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "arrow-left",
+                      "library": "lucide",
+                      "fill": "#B4C0B8"
+                    },
+                    {
+                      "type": "text",
+                      "id": "V5f7sM",
+                      "name": "Back label",
+                      "fill": "#B4C0B8",
+                      "content": "Quay lại chọn vé",
+                      "lineHeight": 1.5,
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "oohUh",
+                  "name": "Checkout progress",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "padding": [
+                    4,
+                    0
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "BzMsu",
+                      "name": "Progress · Chọn vé",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "WN3Vk",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "zll5M",
+                              "name": "Completed step",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "check",
+                              "library": "lucide",
+                              "fill": "#06150C"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "XO11Z",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "content": "Chọn vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "THxZL",
+                      "name": "Progress connector",
+                      "fill": "$tbx-accent",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "JbKRR",
+                      "name": "Progress · Thông tin",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "c19wTS",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "MwZlr",
+                              "name": "Step number",
+                              "fill": "$tbx-accent",
+                              "content": "2",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "xcEfq",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "content": "Thông tin",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "k6A4I",
+                      "name": "Progress connector",
+                      "fill": "#414B45",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "S0Ec0v",
+                      "name": "Progress · Thanh toán",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Iyxo3",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "h4eYo",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "3",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "LjxS4",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "content": "Thanh toán",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "v8VhT2",
+                      "name": "Progress connector",
+                      "fill": "#414B45",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "jRZeg",
+                      "name": "Progress · Xác nhận",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "i81UX",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "uoANS",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "4",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "ObzZ2",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "content": "Xác nhận",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "jcNdO",
+                      "name": "Progress connector",
+                      "fill": "#414B45",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "GYMln",
+                      "name": "Progress · Nhận vé",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "bJKpj",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Weyxn",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "5",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "Hi4NI",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "content": "Nhận vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "l0lsyk",
+                  "name": "Page heading",
+                  "width": "fill_container",
+                  "gap": 16,
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "vKJih",
+                      "name": "Heading copy",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "JKfRG",
+                          "name": "Page title",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Thông tin nhận vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 32,
+                          "fontWeight": "700"
+                        },
+                        {
+                          "type": "text",
+                          "id": "nEqdu",
+                          "name": "Page description",
+                          "fill": "#B1BDB5",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Chỉ còn vài bước để đến với sự kiện bạn yêu thích.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 14,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "iZmXU",
+                      "name": "Hold countdown",
+                      "fill": "#00000000",
+                      "cornerRadius": 8,
+                      "gap": 10,
+                      "padding": [
+                        10,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "Lj6vn",
+                          "name": "Timer icon",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "clock-3",
+                          "library": "lucide",
+                          "fill": "$tbx-accent"
+                        },
+                        {
+                          "type": "text",
+                          "id": "xNVO4",
+                          "name": "Timer label",
+                          "fill": "#BCCDC2",
+                          "content": "Giữ vé còn",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "xwwOO",
+                          "name": "Timer value",
+                          "fill": "$tbx-accent",
+                          "content": "14:29",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 20,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "aNfe1",
+                  "name": "Checkout body",
+                  "width": "fill_container",
+                  "gap": 24,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "C86j8",
+                      "name": "Recipient form",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "cornerRadius": 12,
+                      "layout": "vertical",
+                      "gap": 22,
+                      "padding": 28,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "Tla3d",
+                          "name": "Form title",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Vé sẽ được gửi cho ai?",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 21,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "so1z8",
+                          "name": "Required field note",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Các trường có dấu * là bắt buộc.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "id": "jevWB",
+                          "type": "ref",
+                          "ref": "NSq4S",
+                          "name": "Field · Họ và tên *",
+                          "width": "fill_container",
+                          "descendants": {
+                            "W54TCa": {
+                              "content": "Họ và tên *"
+                            },
+                            "FLSNY": {
+                              "content": "Tên người nhận vé."
+                            },
+                            "U8EWGY": {
+                              "stroke": "#727E79",
+                              "strokeWidth": 1
+                            },
+                            "MS823": {
+                              "content": "Lê Đức Thành"
+                            }
+                          }
+                        },
+                        {
+                          "id": "qZSVe",
+                          "type": "ref",
+                          "ref": "NSq4S",
+                          "name": "Field · Email nhận vé *",
+                          "width": "fill_container",
+                          "descendants": {
+                            "W54TCa": {
+                              "content": "Email nhận vé *"
+                            },
+                            "FLSNY": {
+                              "content": "Vui lòng kiểm tra kỹ email để nhận vé điện tử."
+                            },
+                            "U8EWGY": {
+                              "stroke": "$tbx-accent",
+                              "strokeWidth": 2
+                            },
+                            "MS823": {
+                              "content": "le.thanh@example.com"
+                            }
+                          }
+                        },
+                        {
+                          "id": "ZFvbO",
+                          "type": "ref",
+                          "ref": "NSq4S",
+                          "name": "Field · Số điện thoại *",
+                          "width": "fill_container",
+                          "descendants": {
+                            "W54TCa": {
+                              "content": "Số điện thoại *"
+                            },
+                            "FLSNY": {
+                              "content": "Ban tổ chức dùng số này khi cần liên hệ."
+                            },
+                            "U8EWGY": {
+                              "stroke": "#727E79",
+                              "strokeWidth": 1
+                            },
+                            "MS823": {
+                              "content": "0901 234 567"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "TQphb",
+                          "name": "Terms consent",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            8,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "S9CG4",
+                              "name": "Checked checkbox",
+                              "width": 22,
+                              "height": 22,
+                              "fill": "$tbx-accent",
+                              "cornerRadius": 4,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "G1f5I",
+                                  "name": "Checkbox tick",
+                                  "width": 16,
+                                  "height": 16,
+                                  "icon": "check",
+                                  "library": "lucide",
+                                  "fill": "#06150C"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "XE31r",
+                              "name": "Consent text",
+                              "fill": "#CBD5CE",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Tôi đồng ý với Điều khoản mua vé và Chính sách bảo mật.",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "wbc8k",
+                          "name": "Action · Tiếp tục thanh toán · 9,20 US$",
+                          "width": "fill_container",
+                          "height": 52,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 8,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1,
+                          "gap": 10,
+                          "padding": [
+                            0,
+                            16
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "qOflC",
+                              "name": "Action icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "arrow-right",
+                              "library": "lucide",
+                              "fill": "$tbx-on-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "zNbhl",
+                              "name": "Action label",
+                              "fill": "$tbx-on-accent",
+                              "content": "Tiếp tục thanh toán · 9,20 US$",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "XSAtz",
+                          "name": "Reservation help",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Vé được giữ trong 15 phút. Hết thời gian, ghế sẽ được mở bán lại.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "xBlPi",
+                      "name": "Order summary",
+                      "width": 384,
+                      "fill": "#00000000",
+                      "stroke": "#00000000",
+                      "layout": "vertical",
+                      "gap": 18,
+                      "padding": [
+                        24,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "fvBF8",
+                          "name": "Summary eyebrow",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "ĐƠN HÀNG CỦA BẠN",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 11,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Ran8Z",
+                          "name": "Event identity",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "VIETNAM PRO-AM\nBASKETBALL CHAMPIONSHIP 2026",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 17,
+                          "fontWeight": "700"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "JRbIT",
+                          "name": "Event time",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "uUs7r",
+                              "name": "Date icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "calendar-days",
+                              "library": "lucide",
+                              "fill": "$tbx-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "bgGov",
+                              "name": "Date value",
+                              "fill": "$tbx-ink",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "14/12/2026 · 13:59 – 22:00",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "NllOI",
+                          "name": "Event location",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "pQeNa",
+                              "name": "Venue icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "map-pin",
+                              "library": "lucide",
+                              "fill": "$tbx-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "qHEH5",
+                              "name": "Venue value",
+                              "fill": "#C1CAC4",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Nhà Thi Đấu Thanh Trì\nNgõ 673, đường Ngọc Hồi, Hà Nội",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "Y2lqKD",
+                          "name": "Section divider",
+                          "fill": "#343B38",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "text",
+                          "id": "Lxb0w",
+                          "name": "Ticket category",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Combo vé Courtside D-01 → D-10",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 14,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "KUuEq",
+                          "name": "Ticket quantity and seat",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "justifyContent": "space_between",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Ruysp",
+                              "name": "Seat value",
+                              "fill": "#A9B7AD",
+                              "content": "1 vé · Ghế A-11",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Dz4hz",
+                              "name": "Ticket price",
+                              "fill": "$tbx-ink",
+                              "content": "9,20 US$",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "tLvQD",
+                          "name": "Section divider",
+                          "fill": "#343B38",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "frame",
+                          "id": "FhbGf",
+                          "name": "Order total",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Yqkoq",
+                              "name": "Total label",
+                              "fill": "$tbx-ink",
+                              "content": "Tổng thanh toán",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "cu1iq",
+                              "name": "Total value",
+                              "fill": "$tbx-ink",
+                              "content": "9,20 US$",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 26,
+                              "fontWeight": "700"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "WcDVm",
+                          "name": "Currency information",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Đơn hàng được thanh toán bằng USD.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "Kjd07",
+              "type": "ref",
+              "ref": "iRefU",
+              "name": "Shared site footer / Checkout 01 / Thông tin / Desktop",
+              "width": "fill_container",
+              "height": 178
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "E7OYv",
+          "x": 1600,
+          "y": 140,
+          "name": "Checkout V6 / Thanh toán / Desktop",
+          "clip": true,
+          "width": 1440,
+          "fill": "$tbx-bg",
+          "layout": "vertical",
+          "children": [
+            {
+              "id": "m3kUb",
+              "type": "ref",
+              "ref": "Yh9hP",
+              "name": "Shared site header / Checkout 02 / Thanh toán / Desktop",
+              "width": "fill_container"
+            },
+            {
+              "type": "frame",
+              "id": "oGj0s",
+              "name": "Checkout V4 / Thanh toán / Main",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 24,
+              "padding": [
+                32,
+                136,
+                56,
+                136
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "qPeSg",
+                  "name": "Back navigation",
+                  "width": "fill_container",
+                  "height": 40,
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "Bv2xZ",
+                      "name": "Back icon",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "arrow-left",
+                      "library": "lucide",
+                      "fill": "#B4C0B8"
+                    },
+                    {
+                      "type": "text",
+                      "id": "SHmzv",
+                      "name": "Back label",
+                      "fill": "#B4C0B8",
+                      "content": "Thông tin nhận vé",
+                      "lineHeight": 1.5,
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "reVgN",
+                  "name": "Checkout progress",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "padding": [
+                    4,
+                    0
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "V0lIh",
+                      "name": "Progress · Chọn vé",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "YqN45",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "H351sP",
+                              "name": "Completed step",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "check",
+                              "library": "lucide",
+                              "fill": "#06150C"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "MoMpR",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "content": "Chọn vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Jx9CN",
+                      "name": "Progress connector",
+                      "fill": "$tbx-accent",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "P9Y5Rc",
+                      "name": "Progress · Thông tin",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "gdP69",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "zjmIb",
+                              "name": "Completed step",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "check",
+                              "library": "lucide",
+                              "fill": "#06150C"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "BKt0m",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "content": "Thông tin",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "ktGK7",
+                      "name": "Progress connector",
+                      "fill": "$tbx-accent",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "cAVJt",
+                      "name": "Progress · Thanh toán",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Ahtha",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "a2L7s",
+                              "name": "Step number",
+                              "fill": "$tbx-accent",
+                              "content": "3",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "qZeqI",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "content": "Thanh toán",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "MZWh8",
+                      "name": "Progress connector",
+                      "fill": "#414B45",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "dapei",
+                      "name": "Progress · Xác nhận",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "D6engt",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "uN98g",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "4",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "MF4kV",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "content": "Xác nhận",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "AaPFr",
+                      "name": "Progress connector",
+                      "fill": "#414B45",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "KQ9L1",
+                      "name": "Progress · Nhận vé",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "BBA50",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "iqyMV",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "5",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "k09U2",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "content": "Nhận vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "J0bYV",
+                  "name": "Page heading",
+                  "width": "fill_container",
+                  "gap": 16,
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "TjCZY",
+                      "name": "Heading copy",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "n4T4G7",
+                          "name": "Page title",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Chọn cách thanh toán",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 32,
+                          "fontWeight": "700"
+                        },
+                        {
+                          "type": "text",
+                          "id": "tAbDS",
+                          "name": "Page description",
+                          "fill": "#B1BDB5",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Kiểm tra đơn hàng và chọn phương thức phù hợp.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 14,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VPDdN",
+                      "name": "Hold countdown",
+                      "fill": "#00000000",
+                      "cornerRadius": 8,
+                      "gap": 10,
+                      "padding": [
+                        10,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "S3BGYh",
+                          "name": "Timer icon",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "clock-3",
+                          "library": "lucide",
+                          "fill": "$tbx-accent"
+                        },
+                        {
+                          "type": "text",
+                          "id": "bADPd",
+                          "name": "Timer label",
+                          "fill": "#BCCDC2",
+                          "content": "Giữ vé còn",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "PZKdl",
+                          "name": "Timer value",
+                          "fill": "$tbx-accent",
+                          "content": "13:27",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 20,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "B6Cvi",
+                  "name": "Payment body",
+                  "width": "fill_container",
+                  "gap": 24,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "RIAwQ",
+                      "name": "Payment selection",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "cornerRadius": 12,
+                      "layout": "vertical",
+                      "gap": 20,
+                      "padding": 28,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "b1Sz4V",
+                          "name": "Order reference",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "vgPPG",
+                              "name": "Order number",
+                              "fill": "#B1BDB5",
+                              "content": "Đơn #BC0F52D1",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "text",
+                              "id": "C4CfG",
+                              "name": "Order status",
+                              "fill": "#FFD166",
+                              "content": "Chờ thanh toán",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "ebQmf",
+                          "name": "Section divider",
+                          "fill": "#343B38",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "text",
+                          "id": "YYgTw",
+                          "name": "Payment method legend",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Phương thức thanh toán",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 20,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "id": "AsfyC",
+                          "type": "ref",
+                          "ref": "mUa6U",
+                          "name": "Payment choice · VNPay",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "stroke": "#00000000",
+                          "strokeWidth": 0,
+                          "cornerRadius": 0,
+                          "padding": [
+                            14,
+                            0
+                          ],
+                          "descendants": {
+                            "QLNJq": {
+                              "stroke": "$tbx-accent"
+                            },
+                            "WlhNb": {
+                              "enabled": true
+                            },
+                            "xpVEn": {
+                              "content": "VNPay",
+                              "fontSize": 16
+                            },
+                            "kaTYS": {
+                              "content": "Quét QR, thẻ ATM hoặc Internet Banking"
+                            },
+                            "owM9U": {
+                              "fill": "$tbx-accent",
+                              "icon": "qr-code"
+                            }
+                          }
+                        },
+                        {
+                          "id": "Zcxzo",
+                          "type": "ref",
+                          "ref": "mUa6U",
+                          "name": "Payment choice · PayPal",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "stroke": "#00000000",
+                          "strokeWidth": 0,
+                          "cornerRadius": 0,
+                          "padding": [
+                            14,
+                            0
+                          ],
+                          "descendants": {
+                            "QLNJq": {
+                              "stroke": "#92A198"
+                            },
+                            "WlhNb": {
+                              "enabled": false
+                            },
+                            "xpVEn": {
+                              "content": "PayPal",
+                              "fontSize": 16
+                            },
+                            "kaTYS": {
+                              "content": "Tài khoản PayPal hoặc thẻ quốc tế"
+                            },
+                            "owM9U": {
+                              "fill": "#B6C3BB",
+                              "icon": "credit-card"
+                            }
+                          }
+                        },
+                        {
+                          "id": "T0o57",
+                          "type": "ref",
+                          "ref": "mUa6U",
+                          "name": "Payment choice · Thanh toán với ban tổ chức",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "stroke": "#00000000",
+                          "strokeWidth": 0,
+                          "cornerRadius": 0,
+                          "padding": [
+                            14,
+                            0
+                          ],
+                          "descendants": {
+                            "QLNJq": {
+                              "stroke": "#92A198"
+                            },
+                            "WlhNb": {
+                              "enabled": false
+                            },
+                            "xpVEn": {
+                              "content": "Thanh toán với ban tổ chức",
+                              "fontSize": 16
+                            },
+                            "kaTYS": {
+                              "content": "Tiền mặt hoặc chuyển khoản theo hướng dẫn"
+                            },
+                            "owM9U": {
+                              "fill": "#B6C3BB",
+                              "icon": "building-2"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "CdVek",
+                          "name": "Context notice",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "cornerRadius": 8,
+                          "gap": 10,
+                          "padding": [
+                            4,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "YyiKc",
+                              "name": "Notice icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "lock-keyhole",
+                              "library": "lucide",
+                              "fill": "#6EEDA6"
+                            },
+                            {
+                              "type": "text",
+                              "id": "LJqlH",
+                              "name": "Notice content",
+                              "fill": "#B9D9C6",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Bạn sẽ chuyển đến VNPay để thanh toán an toàn, sau đó quay lại đây để nhận vé.",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "C7ioa",
+                          "name": "Action · Thanh toán 9,20 US$ qua VNPay",
+                          "width": "fill_container",
+                          "height": 52,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 8,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1,
+                          "gap": 10,
+                          "padding": [
+                            0,
+                            16
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "X7gDd",
+                              "name": "Action icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "lock-keyhole",
+                              "library": "lucide",
+                              "fill": "$tbx-on-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "bQoqa",
+                              "name": "Action label",
+                              "fill": "$tbx-on-accent",
+                              "content": "Thanh toán 9,20 US$ qua VNPay",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "SlxPw",
+                          "name": "Payment safety information",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Chỉ thanh toán một lần. Kết quả được xác nhận tự động.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "H0Hqei",
+                          "name": "Cancel order action",
+                          "width": "fill_container",
+                          "height": 48,
+                          "gap": 6,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "mDGpZ",
+                              "name": "Cancel order label",
+                              "fill": "#FFA5A5",
+                              "content": "Hủy đơn hàng",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "gwKNJ",
+                      "name": "Order summary",
+                      "width": 384,
+                      "fill": "#00000000",
+                      "stroke": "#00000000",
+                      "layout": "vertical",
+                      "gap": 18,
+                      "padding": [
+                        24,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "jncYK",
+                          "name": "Summary eyebrow",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "ĐƠN HÀNG CỦA BẠN",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 11,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "abTLL",
+                          "name": "Event identity",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "VIETNAM PRO-AM\nBASKETBALL CHAMPIONSHIP 2026",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 17,
+                          "fontWeight": "700"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Z8P7g",
+                          "name": "Event time",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "MVejg",
+                              "name": "Date icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "calendar-days",
+                              "library": "lucide",
+                              "fill": "$tbx-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "S26q7",
+                              "name": "Date value",
+                              "fill": "$tbx-ink",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "14/12/2026 · 13:59 – 22:00",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ddvvO",
+                          "name": "Event location",
+                          "width": "fill_container",
+                          "gap": 10,
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "sW7X9",
+                              "name": "Venue icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "map-pin",
+                              "library": "lucide",
+                              "fill": "$tbx-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "k9M06",
+                              "name": "Venue value",
+                              "fill": "#C1CAC4",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Nhà Thi Đấu Thanh Trì\nNgõ 673, đường Ngọc Hồi, Hà Nội",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "wWzwj",
+                          "name": "Section divider",
+                          "fill": "#343B38",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "text",
+                          "id": "PQ7so",
+                          "name": "Ticket category",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Combo vé Courtside D-01 → D-10",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 14,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "wynZe",
+                          "name": "Ticket quantity and seat",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "justifyContent": "space_between",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "FHmhd",
+                              "name": "Seat value",
+                              "fill": "#A9B7AD",
+                              "content": "1 vé · Ghế A-11",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "normal"
+                            },
+                            {
+                              "type": "text",
+                              "id": "O8juEQ",
+                              "name": "Ticket price",
+                              "fill": "$tbx-ink",
+                              "content": "9,20 US$",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "Oc4uf",
+                          "name": "Section divider",
+                          "fill": "#343B38",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "frame",
+                          "id": "NYEv5",
+                          "name": "Order total",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "justifyContent": "space_between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "V2FcEP",
+                              "name": "Total label",
+                              "fill": "$tbx-ink",
+                              "content": "Tổng thanh toán",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "R0mp2",
+                              "name": "Total value",
+                              "fill": "$tbx-ink",
+                              "content": "9,20 US$",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 26,
+                              "fontWeight": "700"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "yCcCd",
+                          "name": "Currency information",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Đơn hàng được thanh toán bằng USD.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "y2DCY",
+                          "name": "Section divider",
+                          "fill": "#343B38",
+                          "width": "fill_container",
+                          "height": 1
+                        },
+                        {
+                          "type": "text",
+                          "id": "vcd5c",
+                          "name": "Recipient heading",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "NGƯỜI NHẬN VÉ",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 11,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "ZLrdR",
+                          "name": "Recipient identity",
+                          "fill": "#CED7D0",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Lê Đức Thành\nle.thanh@example.com\n0901 234 567",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "jt5vW",
+              "type": "ref",
+              "ref": "iRefU",
+              "name": "Shared site footer / Checkout 02 / Thanh toán / Desktop",
+              "width": "fill_container",
+              "height": 178
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "yJ8Dd",
+          "x": 3200,
+          "y": 140,
+          "name": "Checkout V6 / Thông tin nhận vé / Mobile",
+          "clip": true,
+          "width": 390,
+          "fill": "$tbx-bg",
+          "layout": "vertical",
+          "children": [
+            {
+              "id": "UvW3U",
+              "type": "ref",
+              "ref": "c25If",
+              "name": "Shared site header / Checkout 01 / Thông tin / Mobile",
+              "width": "fill_container"
+            },
+            {
+              "type": "frame",
+              "id": "ImPzR",
+              "name": "Checkout V4 / Thông tin nhận vé / Main",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 24,
+              "padding": [
+                24,
+                16,
+                40,
+                16
+              ],
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "EUsfq",
+                  "name": "Back navigation",
+                  "width": "fill_container",
+                  "height": 40,
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "Th3u1",
+                      "name": "Back icon",
+                      "width": 18,
+                      "height": 18,
+                      "icon": "arrow-left",
+                      "library": "lucide",
+                      "fill": "#B4C0B8"
+                    },
+                    {
+                      "type": "text",
+                      "id": "mxK7Z",
+                      "name": "Back label",
+                      "fill": "#B4C0B8",
+                      "content": "Quay lại chọn vé",
+                      "lineHeight": 1.5,
+                      "fontFamily": "Inter",
+                      "fontSize": 13,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "c76u3",
+                  "name": "Checkout progress",
+                  "width": "fill_container",
+                  "gap": 6,
+                  "padding": [
+                    4,
+                    0
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "yeOQs",
+                      "name": "Progress · Chọn vé",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "q4b5V",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "ZoWk8",
+                              "name": "Completed step",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "check",
+                              "library": "lucide",
+                              "fill": "#06150C"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "Qs1MT",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Chọn vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 10,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SVFWK",
+                      "name": "Progress · Thông tin",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "giDmL",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "rFJHK",
+                              "name": "Step number",
+                              "fill": "$tbx-accent",
+                              "content": "2",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "yYqqP",
+                          "name": "Step label",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Thông tin",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 10,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "qHw78",
+                      "name": "Progress · Thanh toán",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "yDPqt",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "v8r1yI",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "3",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "GND3i",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Thanh toán",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 10,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Zysw3",
+                      "name": "Progress · Xác nhận",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "D4yne9",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "e6wwLZ",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "4",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "FvwgP",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Xác nhận",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 10,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "HcriE",
+                      "name": "Progress · Nhận vé",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "WzRbo",
+                          "name": "Step indicator",
+                          "width": 28,
+                          "height": 28,
+                          "fill": "#151A17",
+                          "cornerRadius": 14,
+                          "stroke": "#56625B",
+                          "strokeWidth": 1.5,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "XCxyB",
+                              "name": "Step number",
+                              "fill": "#AAB4AE",
+                              "content": "5",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 12,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "aMLuF",
+                          "name": "Step label",
+                          "fill": "#9BA69F",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Nhận vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 10,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Irew1",
+                  "name": "Page heading",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 16,
+                  "justifyContent": "space_between",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "xhnTN",
+                      "name": "Heading copy",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 6,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "upuY1",
+                          "name": "Page title",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Thông tin nhận vé",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 27,
+                          "fontWeight": "700"
+                        },
+                        {
+                          "type": "text",
+                          "id": "b6iRy5",
+                          "name": "Page description",
+                          "fill": "#B1BDB5",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Chỉ còn vài bước để đến với sự kiện bạn yêu thích.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 14,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "jmjSi",
+                      "name": "Hold countdown",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "cornerRadius": 8,
+                      "gap": 10,
+                      "padding": [
+                        10,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "K76DK",
+                          "name": "Timer icon",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "clock-3",
+                          "library": "lucide",
+                          "fill": "$tbx-accent"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Pip0h",
+                          "name": "Timer label",
+                          "fill": "#BCCDC2",
+                          "content": "Giữ vé còn",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "RI4K9",
+                          "name": "Timer value",
+                          "fill": "$tbx-accent",
+                          "content": "14:29",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 20,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "uitLn",
+                  "name": "Collapsed mobile order",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "cornerRadius": 8,
+                  "gap": 12,
+                  "padding": 16,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "xKJCt",
+                      "name": "Ticket icon",
+                      "width": 20,
+                      "height": 20,
+                      "icon": "ticket",
+                      "library": "lucide",
+                      "fill": "$tbx-accent"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "n3dPi",
+                      "name": "Order overview",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 2,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "hHXCZ",
+                          "name": "Order preview",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "1 vé · Courtside · Ghế A-11",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "C4NHhT",
+                          "name": "Order amount",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "9,20 US$",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 19,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "n9CBBw",
+                      "name": "Expand order",
+                      "width": 20,
+                      "height": 20,
+                      "icon": "chevron-down",
+                      "library": "lucide",
+                      "fill": "#B8C7BD"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "pt97O",
+                  "name": "Checkout body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 24,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "l3Sd0B",
+                      "name": "Recipient form",
+                      "width": "fill_container",
+                      "fill": "$tbx-bg",
+                      "cornerRadius": 12,
+                      "layout": "vertical",
+                      "gap": 22,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "WBwPr",
+                          "name": "Form title",
+                          "fill": "$tbx-ink",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Vé sẽ được gửi cho ai?",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 21,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "R8d3Mp",
+                          "name": "Required field note",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Các trường có dấu * là bắt buộc.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "id": "K0wqKR",
+                          "type": "ref",
+                          "ref": "NSq4S",
+                          "name": "Field · Họ và tên *",
+                          "width": "fill_container",
+                          "descendants": {
+                            "W54TCa": {
+                              "content": "Họ và tên *"
+                            },
+                            "FLSNY": {
+                              "content": "Tên người nhận vé."
+                            },
+                            "U8EWGY": {
+                              "stroke": "#727E79",
+                              "strokeWidth": 1
+                            },
+                            "MS823": {
+                              "content": "Lê Đức Thành"
+                            }
+                          }
+                        },
+                        {
+                          "id": "mCriw",
+                          "type": "ref",
+                          "ref": "NSq4S",
+                          "name": "Field · Email nhận vé *",
+                          "width": "fill_container",
+                          "descendants": {
+                            "W54TCa": {
+                              "content": "Email nhận vé *"
+                            },
+                            "FLSNY": {
+                              "content": "Vui lòng kiểm tra kỹ email để nhận vé điện tử."
+                            },
+                            "U8EWGY": {
+                              "stroke": "$tbx-accent",
+                              "strokeWidth": 2
+                            },
+                            "MS823": {
+                              "content": "le.thanh@example.com"
+                            }
+                          }
+                        },
+                        {
+                          "id": "SxkDg",
+                          "type": "ref",
+                          "ref": "NSq4S",
+                          "name": "Field · Số điện thoại *",
+                          "width": "fill_container",
+                          "descendants": {
+                            "W54TCa": {
+                              "content": "Số điện thoại *"
+                            },
+                            "FLSNY": {
+                              "content": "Ban tổ chức dùng số này khi cần liên hệ."
+                            },
+                            "U8EWGY": {
+                              "stroke": "#727E79",
+                              "strokeWidth": 1
+                            },
+                            "MS823": {
+                              "content": "0901 234 567"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "XIr8F",
+                          "name": "Terms consent",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            8,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "o06gK",
+                              "name": "Checked checkbox",
+                              "width": 22,
+                              "height": 22,
+                              "fill": "$tbx-accent",
+                              "cornerRadius": 4,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "Xaz2P",
+                                  "name": "Checkbox tick",
+                                  "width": 16,
+                                  "height": 16,
+                                  "icon": "check",
+                                  "library": "lucide",
+                                  "fill": "#06150C"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "yDYeA",
+                              "name": "Consent text",
+                              "fill": "#CBD5CE",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Tôi đồng ý với Điều khoản mua vé và Chính sách bảo mật.",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 14,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ZxJnV",
+                          "name": "Action · Tiếp tục thanh toán · 9,20 US$",
+                          "width": "fill_container",
+                          "height": 52,
+                          "fill": "$tbx-accent",
+                          "cornerRadius": 8,
+                          "stroke": "$tbx-accent",
+                          "strokeWidth": 1,
+                          "gap": 10,
+                          "padding": [
+                            0,
+                            16
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "JvqRL",
+                              "name": "Action icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "arrow-right",
+                              "library": "lucide",
+                              "fill": "$tbx-on-accent"
+                            },
+                            {
+                              "type": "text",
+                              "id": "ywaTo",
+                              "name": "Action label",
+                              "fill": "$tbx-on-accent",
+                              "content": "Tiếp tục thanh toán · 9,20 US$",
+                              "lineHeight": 1.5,
+                              "fontFamily": "Inter",
+                              "fontSize": 15,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "jk2GG",
+                          "name": "Reservation help",
+                          "fill": "#A9B7AD",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Vé được giữ trong 15 phút. Hết thời gian, ghế sẽ được mở bán lại.",
+                          "lineHeight": 1.5,
+                          "fontFamily": "Inter",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "eLAsf",
+              "type": "ref",
+              "ref": "I6ByE",
+              "name": "Shared site footer / Checkout 01 / Thông tin / Mobile",
+              "width": "fill_container",
+              "height": 342
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "EozVJ",
+          "x": 0,
+          "y": 1560,
+          "name": "Ghi chú thay đổi Checkout V6",
+          "width": 1440,
+          "fill": "#18191B",
+          "cornerRadius": 12,
+          "layout": "vertical",
+          "gap": 14,
+          "padding": 40,
+          "children": [
+            {
+              "type": "text",
+              "id": "HsR3o",
+              "name": "Tiêu đề",
+              "fill": "$tbx-ink",
+              "content": "Checkout V6 thay đổi gì so với V4",
+              "fontFamily": "Inter",
+              "fontSize": 22,
+              "fontWeight": "700"
+            },
+            {
+              "type": "text",
+              "id": "sQvsR",
+              "name": "Dòng",
+              "fill": "#CBD5CE",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "•  Nền trang đúng nền Home ($tbx-bg #0D0F10). Bỏ panel nền #191E1B + viền #38423C quanh biểu mẫu, tóm tắt đơn và khối thanh toán; bỏ padding ngang của panel để nội dung thẳng lề với tiêu đề.",
+              "lineHeight": 1.5,
+              "fontFamily": "Inter",
+              "fontSize": 15,
+              "fontWeight": "normal"
+            },
+            {
+              "type": "text",
+              "id": "mVX25",
+              "name": "Dòng",
+              "fill": "#CBD5CE",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "•  Ô \"Giữ vé còn\" thành dòng chữ: biểu tượng đồng hồ + thời gian, không còn ô nền xanh. Khi sắp hết giờ vẫn đổi màu vàng/đỏ.",
+              "lineHeight": 1.5,
+              "fontFamily": "Inter",
+              "fontSize": 15,
+              "fontWeight": "normal"
+            },
+            {
+              "type": "text",
+              "id": "AIERm",
+              "name": "Dòng",
+              "fill": "#CBD5CE",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "•  Phương thức thanh toán thành danh sách: nút radio + tên + mô tả, không viền hộp. Lựa chọn hiện hành nhận biết bằng radio xanh.",
+              "lineHeight": 1.5,
+              "fontFamily": "Inter",
+              "fontSize": 15,
+              "fontWeight": "normal"
+            },
+            {
+              "type": "text",
+              "id": "tDyVS",
+              "name": "Dòng",
+              "fill": "#CBD5CE",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "•  Ghi chú chuyển hướng (VNPay/PayPal) thành dòng chữ có biểu tượng khoá, không hộp nền.",
+              "lineHeight": 1.5,
+              "fontFamily": "Inter",
+              "fontSize": 15,
+              "fontWeight": "normal"
+            },
+            {
+              "type": "text",
+              "id": "idD9t",
+              "name": "Dòng",
+              "fill": "#CBD5CE",
+              "textGrowth": "fixed-width",
+              "width": "fill_container",
+              "content": "•  Giữ nguyên: ô nhập (viền #727E79 để thấy vùng gõ), nút chính màu xanh, thanh bước, checkbox điều khoản.",
+              "lineHeight": 1.5,
+              "fontFamily": "Inter",
+              "fontSize": 15,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "J12iDg",
+          "x": 0,
+          "y": 80,
+          "name": "Nhãn cụm",
+          "fill": "#9FB0A6",
+          "content": "16 · Checkout V6 · Không khung, nền Home — đề xuất chờ duyệt",
+          "fontFamily": "Inter",
+          "fontSize": 20,
+          "fontWeight": "600"
+        }
+      ]
     }
   ],
   "variables": {
