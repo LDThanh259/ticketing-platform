@@ -699,6 +699,19 @@ public sealed class MediaService : IMediaService
     /// khỏi tổ chức giữa chừng vẫn đọc header của lần trước là xong. Ghép cả hai để việc
     /// thu hồi quyền có hiệu lực ngay, đúng SLA của <c>checkin.execute</c> ở Admission.
     /// </summary>
+    public async Task<bool> CanWriteUploadAsync(MediaAsset asset, CancellationToken ct = default)
+    {
+        try
+        {
+            await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct, asset.OwnerModule, asset.OwnerEntityId);
+            return true;
+        }
+        catch (ForbiddenException)
+        {
+            return false;
+        }
+    }
+
     private async Task EnsureUploadOwnerAsync(MediaAsset asset, CancellationToken ct)
     {
         await EnsureOwnerAsync(asset, ct);

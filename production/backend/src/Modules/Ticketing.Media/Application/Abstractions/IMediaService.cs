@@ -9,6 +9,12 @@ namespace Ticketing.Media.Application.Abstractions;
 /// </summary>
 public interface IMediaService
 {
+    /// <summary>
+    /// Người dùng hiện tại còn được ghi tiếp vào upload này không: cùng quy tắc lúc tạo intent
+    /// (quyền tải lên của tổ chức, hoặc <c>event.media.upload</c> trên sự kiện của ảnh).
+    /// </summary>
+    Task<bool> CanWriteUploadAsync(MediaAsset asset, CancellationToken ct = default);
+
     Task<MediaAsset> CreateDirectUploadAsync(
         DirectUploadCommand command,
         CancellationToken cancellationToken = default);

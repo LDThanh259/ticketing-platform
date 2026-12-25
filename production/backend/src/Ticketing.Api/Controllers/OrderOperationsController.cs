@@ -167,9 +167,12 @@ public sealed class OrderOperationsController(
             .ToListAsync(ct);
 
         // Như báo cáo người tham dự: quyền tổ chức, hoặc quyền cấp sự kiện trên sự kiện của đơn.
+        // Đơn lịch sử có thể chưa có EventId (migration chỉ điền ShowId): lấy sự kiện qua suất diễn.
         var canReadEmail = user.UserId is Guid actor && OrganizationContext.TryRead(HttpContext) is Guid organizationId
             && (await permissions.HasPermissionAsync(actor, "catalog.events.attendees.email.read", organizationId, ct)
-                || (MembershipEnabled && order.EventId is Guid orderEvent
+                || (MembershipEnabled
+                    && (order.EventId ?? await catalog.Shows.AsNoTracking().Where(s => s.Id == order.ShowId)
+                            .Select(s => (Guid?)s.EventId).FirstOrDefaultAsync(ct)) is Guid orderEvent
                     && await eventScope!.CanAsync(orderEvent, actor, EventPermissions.AttendeesEmailRead, ct)));
         var now = DateTime.UtcNow;
         var effective = OrderStatusRules.EffectiveStatus(order.Status, order.ExpiresAt, now);
