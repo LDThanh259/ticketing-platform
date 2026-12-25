@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Core.Contracts.MapDefinition;
 using Ticketing.Core.Exceptions;
@@ -10,8 +12,11 @@ public sealed record AssignMapVersionCommand(Guid ShowId, Guid OrganizerId, Guid
 public sealed class AssignMapVersionCommandHandler(
     ICatalogRepository repository,
     IMapVersionReader mapVersions,
-    ShowMapService? showMaps = null)
+    ShowMapService? showMaps = null,
+    EventScope? scope = null)
 {
+    private readonly EventScope _scope = scope ?? EventScope.Legacy(repository);
+
     public async Task<Domain.Entities.Show> HandleAsync(AssignMapVersionCommand command, CancellationToken ct = default)
     {
         // Production resolves ShowMapService so legacy callers use the same guards,
@@ -24,13 +29,13 @@ public sealed class AssignMapVersionCommandHandler(
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
         var aggregate = await repository.GetEventByShowIdAsync(command.ShowId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
-        if (aggregate.OrganizerId != command.OrganizerId || aggregate.OrganizationId != command.OrganizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
+        var grant = await _scope.AuthorizeAsync(
+            aggregate.Id, command.OrganizerId, command.OrganizationId, EventPermissions.MapsEdit, ct);
 
         await repository.CommitEventAsync(
             aggregate.Id,
             aggregate.VenueId,
-            current => AssignOnCurrentAsync(current, command, ct),
+            current => AssignOnCurrentAsync(current, grant, command, ct),
             (_, _, _) => Task.CompletedTask,
             ct);
 
@@ -42,13 +47,13 @@ public sealed class AssignMapVersionCommandHandler(
 
     private async Task AssignOnCurrentAsync(
         Domain.Entities.Event? aggregate,
+        EventGrant grant,
         AssignMapVersionCommand command,
         CancellationToken ct)
     {
         if (aggregate is null)
             throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
-        if (aggregate.OrganizerId != command.OrganizerId || aggregate.OrganizationId != command.OrganizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
+        grant.Ensure(aggregate);
         if (aggregate.Status != Domain.Enums.EventStatus.Draft)
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Map version can only be assigned before publish.");
         if (aggregate.VenueId is null)

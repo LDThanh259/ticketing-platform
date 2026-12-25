@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
@@ -16,13 +18,16 @@ public sealed class CloseTicketTypeCommandHandler
     private readonly ICatalogRepository _repository;
     private readonly IOutboxRepository _outbox;
     private readonly ILogger<CloseTicketTypeCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public CloseTicketTypeCommandHandler(
         ICatalogRepository repository,
         IOutboxRepository outbox,
-        ILogger<CloseTicketTypeCommandHandler> logger)
+        ILogger<CloseTicketTypeCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _outbox = outbox;
         _logger = logger;
     }
@@ -34,10 +39,8 @@ public sealed class CloseTicketTypeCommandHandler
         var eventAggregate = await _repository.GetEventByTicketTypeIdAsync(command.TicketTypeId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for ticket type {command.TicketTypeId} not found.");
 
-        if (eventAggregate.OrganizerId != command.OrganizerId || (command.OrganizationId != default && eventAggregate.OrganizationId != command.OrganizationId))
-        {
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
-        }
+        var grant = await _scope.AuthorizeAsync(
+            eventAggregate.Id, command.OrganizerId, command.OrganizationId, EventPermissions.TicketTypesManage, ct);
 
         var ticketTypeId = command.TicketTypeId;
         var showId = Guid.Empty;
@@ -46,11 +49,7 @@ public sealed class CloseTicketTypeCommandHandler
             eventAggregate.VenueId,
             current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
-                if (current.OrganizerId != command.OrganizerId
-                    || (command.OrganizationId != default && current.OrganizationId != command.OrganizationId))
-                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                grant.Ensure(current);
                 var target = current.Shows.SelectMany(s => s.TicketTypes)
                     .FirstOrDefault(t => t.Id == ticketTypeId)
                     ?? throw new NotFoundException(BusinessErrorCodes.TicketTypeNotFound, $"Ticket type {ticketTypeId} not found.");

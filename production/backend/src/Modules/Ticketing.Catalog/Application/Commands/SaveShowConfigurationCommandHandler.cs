@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Domain.Entities;
@@ -22,11 +24,13 @@ public sealed class SaveShowConfigurationCommandHandler
 {
     private readonly CatalogDbContext _db;
     private readonly ShowMapService _showMapService;
+    private readonly EventScope _scope;
 
-    public SaveShowConfigurationCommandHandler(CatalogDbContext db, ShowMapService showMapService)
+    public SaveShowConfigurationCommandHandler(CatalogDbContext db, ShowMapService showMapService, EventScope? scope = null)
     {
         _db = db;
         _showMapService = showMapService;
+        _scope = scope ?? EventScope.Legacy(new CatalogRepository(db));
     }
 
     public SaveShowConfigurationCommandHandler(
@@ -84,8 +88,7 @@ public sealed class SaveShowConfigurationCommandHandler
                 .FirstOrDefaultAsync(e => e.Id == showInfo.EventId, ct)
                 ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
-            if (ev.OrganizerId != command.ActorId || ev.OrganizationId != command.OrganizationId)
-                throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+            await _scope.EnsureAsync(ev, command.ActorId, command.OrganizationId, EventPermissions.ShowsManage, ct);
 
             if (ev.Status is EventStatus.Published or EventStatus.Completed or EventStatus.Cancelled or EventStatus.PendingReview)
             {

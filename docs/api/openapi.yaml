@@ -2883,6 +2883,33 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/EventAccessListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/catalog/events/{eventId}/payout:
+    servers: [{ url: / }]
+    put:
+      tags: [EventStaff]
+      operationId: updateEventPayout
+      description: >-
+        Sửa tài khoản nhận tiền của sự kiện Nháp, tách khỏi PUT sự kiện để cấp riêng quyền
+        event.payout.update. Bỏ trống một trường là xóa trường đó.
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/EventId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEventPayoutRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventDto' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/catalog/events/{eventId}/access:
     servers: [{ url: / }]
     get:
@@ -3985,6 +4012,14 @@ components:
         district: { type: [string, 'null'] }
         ward: { type: [string, 'null'] }
         addressDetail: { type: [string, 'null'] }
+    UpdateEventPayoutRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        bankName: { type: [string, 'null'], maxLength: 200 }
+        bankAccountNumber: { type: [string, 'null'], maxLength: 100 }
+        bankAccountHolder: { type: [string, 'null'], maxLength: 300 }
+        bankBranch: { type: [string, 'null'], maxLength: 300 }
     EventDto:
       type: object
       properties:

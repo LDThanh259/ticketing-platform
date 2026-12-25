@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Domain.Enums;
 using Ticketing.Catalog.Infrastructure.Persistence;
@@ -11,8 +13,10 @@ public sealed record DeleteShowCommand(
     Guid ActorId,
     Guid OrganizationId);
 
-public sealed class DeleteShowCommandHandler(CatalogDbContext db)
+public sealed class DeleteShowCommandHandler(CatalogDbContext db, EventScope? scope = null)
 {
+    private readonly EventScope _scope = scope ?? EventScope.Legacy(new CatalogRepository(db));
+
     public async Task HandleAsync(DeleteShowCommand command, CancellationToken ct = default)
     {
         if (command.OrganizationId == Guid.Empty)
@@ -43,8 +47,7 @@ public sealed class DeleteShowCommandHandler(CatalogDbContext db)
                 .FirstOrDefaultAsync(e => e.Id == eventId, ct)
                 ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
-            if (ev.OrganizerId != command.ActorId || ev.OrganizationId != command.OrganizationId)
-                throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+            await _scope.EnsureAsync(ev, command.ActorId, command.OrganizationId, EventPermissions.ShowsManage, ct);
 
             if (ev.Status != EventStatus.Draft)
             {

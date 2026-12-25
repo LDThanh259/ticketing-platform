@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -17,8 +19,10 @@ public sealed record SaveEventDraftCommand(
     Guid ActorId,
     Guid OrganizationId);
 
-public sealed class SaveEventDraftCommandHandler(CatalogDbContext db)
+public sealed class SaveEventDraftCommandHandler(CatalogDbContext db, EventScope? scope = null)
 {
+    private readonly EventScope _scope = scope ?? EventScope.Legacy(new CatalogRepository(db));
+
     public async Task<SaveEventDraftResponse> HandleAsync(SaveEventDraftCommand command, CancellationToken ct = default)
     {
         if (command.OrganizationId == Guid.Empty)
@@ -29,8 +33,7 @@ public sealed class SaveEventDraftCommandHandler(CatalogDbContext db)
             .FirstOrDefaultAsync(e => e.Id == command.EventId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
 
-        if (ev.OrganizerId != command.ActorId || ev.OrganizationId != command.OrganizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+        await _scope.EnsureAsync(ev, command.ActorId, command.OrganizationId, EventPermissions.MapsEdit, ct);
 
         if (string.IsNullOrWhiteSpace(command.DraftJson))
             throw new ValidationException(BusinessErrorCodes.ValidationError, "DraftJson cannot be empty.");
@@ -79,8 +82,7 @@ public sealed class SaveEventDraftCommandHandler(CatalogDbContext db)
             }
 
             var current = await db.Events.AsNoTracking().SingleAsync(e => e.Id == command.EventId, ct);
-            if (current.OrganizerId != command.ActorId || current.OrganizationId != command.OrganizationId)
-                throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+            await _scope.EnsureAsync(current, command.ActorId, command.OrganizationId, EventPermissions.MapsEdit, ct);
             if (current.Status != Domain.Enums.EventStatus.Draft)
                 throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Chỉ lưu bản nháp khi sự kiện còn Nháp.");
 

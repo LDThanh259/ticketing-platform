@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Admission.Application;
@@ -49,12 +51,14 @@ public sealed class OrganizerEventReportsController(
     OrganizerCheckInQueries checkIns,
     ICurrentUserContext currentUser,
     IOrgPermissionEvaluator permissions,
-    IAuditLogService auditLog) : ControllerBase
+    IAuditLogService auditLog,
+    EventScope? eventScope = null) : ControllerBase
 {
     /// <summary>Quyền mở màn hình người tham dự — cũng là quyền cho phép bộ lọc theo email.</summary>
     private const string AttendeeEmailReadPermission = "catalog.events.attendees.email.read";
 
     /// <summary>Tổng quan portfolio của tổ chức hiện tại; doanh thu được tách theo tiền tệ.</summary>
+    [EventPermission(EventPermissions.ReportsOperationsRead, "")]
     [HttpGet("~/api/catalog/events/mine/overview")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -66,7 +70,7 @@ public sealed class OrganizerEventReportsController(
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
+        var events = await LoadOwnedEventsAsync(userId, organizationId, EventPermissions.ReportsOperationsRead, ct);
         var metrics = await ComputeEventMetricsAsync(events, ct);
         var (ticketTotals, checkInTotals, currencyTotals, refundedByCurrency, portfolioEvents) =
             (metrics.Tickets, metrics.CheckIns, metrics.CurrencyTotals, metrics.RefundedByCurrency, metrics.Events);
@@ -93,6 +97,7 @@ public sealed class OrganizerEventReportsController(
     /// đơn đã trả và doanh thu thuần. Client gửi id của trang hiện tại (tối đa 100) thay vì đọc
     /// <c>/mine/overview</c> cho toàn bộ portfolio. Id không thuộc tổ chức hiện tại bị bỏ qua.
     /// </summary>
+    [EventPermission(EventPermissions.ReportsOperationsRead, "")]
     [HttpGet("~/api/catalog/events/mine/metrics")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -115,12 +120,15 @@ public sealed class OrganizerEventReportsController(
         if (eventIds.Count == 0)
             return Ok(ApiResponse<IReadOnlyList<OrganizerPortfolioEventDto>>.Ok([]));
 
-        var events = await eventQueries.GetMyEventsByIdsAsync(eventIds, userId, organizationId, ct);
+        var events = await FilterAsync(
+            await eventQueries.GetMyEventsByIdsAsync(eventIds, userId, organizationId, ct),
+            userId, organizationId, EventPermissions.ReportsOperationsRead, ct);
         var metrics = await ComputeEventMetricsAsync(events, ct);
         return Ok(ApiResponse<IReadOnlyList<OrganizerPortfolioEventDto>>.Ok(metrics.Events));
     }
 
     /// <summary>One server-paged ticket list spanning all of the organizer's events.</summary>
+    [EventPermission(EventPermissions.AttendeesRead, "")]
     [HttpGet("~/api/catalog/events/mine/attendees")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.attendees.read")]
@@ -138,7 +146,7 @@ public sealed class OrganizerEventReportsController(
         var requestedStatus = ParseTicketStatus(status);
         if (!string.IsNullOrWhiteSpace(status) && requestedStatus is null) return BadRequest();
 
-        var events = await LoadOwnedEventsAsync(userId, organizationId, ct);
+        var events = await LoadOwnedEventsAsync(userId, organizationId, EventPermissions.AttendeesRead, ct);
         var filterEvents = events.Where(e => eventId is null || e.Id == eventId).ToList();
         var showIds = filterEvents.SelectMany(e => e.Shows).Select(s => s.Id).Distinct().ToArray();
 
@@ -190,13 +198,14 @@ public sealed class OrganizerEventReportsController(
     /// (<see cref="OrganizerEventOverviewDto"/>); không có chỉ số nào suy từ capacity hay từ
     /// trạng thái client.
     /// </summary>
+    [EventPermission(EventPermissions.ReportsOperationsRead)]
     [HttpGet("overview")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
     public async Task<ActionResult<ApiResponse<OrganizerEventOverviewDto>>> GetOverview(
         Guid eventId, DateTime? from = null, DateTime? to = null, string? tz = null, CancellationToken ct = default)
     {
-        var scope = await ResolveAsync(eventId, ct);
+        var scope = await ResolveAsync(eventId, EventPermissions.ReportsOperationsRead, ct);
         var window = ResolveWindow(from, to, tz, scope.Event);
         var showIds = scope.ShowIds;
 
@@ -238,6 +247,7 @@ public sealed class OrganizerEventReportsController(
     /// Booking, lọc theo nó sẽ bắt buộc phân trang qua hai nguồn và <c>totalCount</c> không còn
     /// khớp với tập hàng trả về.</para>
     /// </summary>
+    [EventPermission(EventPermissions.AttendeesRead)]
     [HttpGet("attendees")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.attendees.read")]
@@ -247,12 +257,11 @@ public sealed class OrganizerEventReportsController(
         CancellationToken ct = default)
     {
         if (q?.Length > 100) return BadRequest();
-        var scope = await ResolveAsync(eventId, ct);
+        var scope = await ResolveAsync(eventId, EventPermissions.AttendeesRead, ct);
         if (showId is { } requestedShowId && !scope.ShowIds.Contains(requestedShowId))
             throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
 
-        if (includeEmail && !await permissions.HasPermissionAsync(
-                scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct))
+        if (includeEmail && !await CanReadEmailsAsync(scope, ct))
             throw new ForbiddenException(BusinessErrorCodes.Forbidden,
                 "Full buyer emails require catalog.events.attendees.email.read.");
 
@@ -326,6 +335,7 @@ public sealed class OrganizerEventReportsController(
     /// Báo cáo doanh thu/hiệu quả: summary + breakdown theo suất diễn + bảng đơn hàng phân trang.
     /// Dùng CHUNG nguồn số liệu với <c>/overview</c> nên hai màn hình không thể mâu thuẫn nhau.
     /// </summary>
+    [EventPermission(EventPermissions.FinanceRead)]
     [HttpGet("reports/revenue")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -333,7 +343,7 @@ public sealed class OrganizerEventReportsController(
         Guid eventId, DateTime? from = null, DateTime? to = null, string? q = null,
         int page = 1, int pageSize = 20, string? tz = null, CancellationToken ct = default)
     {
-        var scope = await ResolveAsync(eventId, ct);
+        var scope = await ResolveAsync(eventId, EventPermissions.FinanceRead, ct);
         var window = ResolveWindow(from, to, tz, scope.Event);
         var showIds = scope.ShowIds;
 
@@ -343,8 +353,7 @@ public sealed class OrganizerEventReportsController(
         // catalog.events.attendees.email.read mới cho dùng.
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var allowed = await permissions.HasPermissionAsync(
-                scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+            var allowed = await CanReadEmailsAsync(scope, ct);
             if (!allowed)
             {
                 throw new ForbiddenException(
@@ -481,7 +490,19 @@ public sealed class OrganizerEventReportsController(
         return new EventMetrics(ticketTotals, checkInTotals, currencyTotals, refundedByCurrency, portfolioEvents);
     }
 
-    private async Task<List<EventDto>> LoadOwnedEventsAsync(Guid userId, Guid organizationId, CancellationToken ct)
+    private async Task<List<EventDto>> LoadOwnedEventsAsync(Guid userId, Guid organizationId, string permission, CancellationToken ct)
+        => await FilterAsync(await LoadVisibleEventsAsync(userId, organizationId, ct), userId, organizationId, permission, ct);
+
+    /// <summary>Flag bật: chỉ giữ sự kiện người gọi có quyền <paramref name="permission"/>.</summary>
+    private async Task<List<EventDto>> FilterAsync(
+        List<EventDto> events, Guid userId, Guid organizationId, string permission, CancellationToken ct)
+    {
+        if (eventScope is null) return events;
+        var allowed = await eventScope.AccessibleEventIdsAsync(userId, organizationId, permission, ct);
+        return allowed is null ? events : events.Where(e => allowed.Contains(e.Id)).ToList();
+    }
+
+    private async Task<List<EventDto>> LoadVisibleEventsAsync(Guid userId, Guid organizationId, CancellationToken ct)
     {
         var events = new List<EventDto>();
         var page = 1;
@@ -564,13 +585,20 @@ public sealed class OrganizerEventReportsController(
     /// <c>OrganizerId</c> lẫn <c>OrganizationId</c> và ném 404 (không phải 403) để không rò ra sự
     /// tồn tại của sự kiện của tổ chức khác.
     /// </summary>
-    private async Task<Scope> ResolveAsync(Guid eventId, CancellationToken ct)
+    private async Task<bool> CanReadEmailsAsync(Scope scope, CancellationToken ct) =>
+        await permissions.HasPermissionAsync(scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct)
+        || (eventScope?.MembershipEnabled == true
+            && await eventScope.CanAsync(scope.Event.Id, scope.UserId, EventPermissions.AttendeesEmailRead, ct));
+
+    private async Task<Scope> ResolveAsync(Guid eventId, string permission, CancellationToken ct)
     {
         var userId = currentUser.UserId
             ?? throw new UnauthorizedException(BusinessErrorCodes.Unauthorized, "Authenticated user id is required.");
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
+        if (eventScope?.MembershipEnabled == true)
+            await eventScope.AuthorizeAsync(eventId, userId, organizationId, permission, ct);
         var eventDto = await eventQueries.GetMyEventAsync(eventId, userId, organizationId, ct);
         return new Scope(eventDto, [.. eventDto.Shows.Select(s => s.Id)], userId, organizationId);
     }

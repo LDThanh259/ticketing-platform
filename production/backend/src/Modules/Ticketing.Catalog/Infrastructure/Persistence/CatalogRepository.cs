@@ -39,6 +39,15 @@ public sealed class CatalogRepository : ICatalogRepository
     public async Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default)
         => await _db.Venues.FirstOrDefaultAsync(v => v.Id == id, ct);
 
+    public async Task<List<Venue>> GetVenuesInOrganizationAsync(Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return await _db.Venues.AsNoTracking()
+            .Where(v => v.OrganizationId == organizationId)
+            .OrderBy(v => v.Name)
+            .ToListAsync(ct);
+    }
+
     public async Task<List<Venue>> GetVenuesForOrganizerAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
         => await _db.Venues.AsNoTracking()
             .Where(v => v.OrganizerId == organizerId && v.OrganizationId == organizationId)
@@ -148,6 +157,46 @@ public sealed class CatalogRepository : ICatalogRepository
             .FirstOrDefaultAsync(e => e.Id == id && e.OrganizerId == organizerId && e.OrganizationId == organizationId, ct);
     }
 
+    public async Task<Event?> GetEventInOrganizationAsync(Guid id, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        return await _db.Events
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows)
+            .ThenInclude(s => s.TicketTypes)
+            .FirstOrDefaultAsync(e => e.Id == id && e.OrganizationId == organizationId, ct);
+    }
+
+    public Task<EventOwnership?> GetEventOwnershipAsync(Guid id, CancellationToken ct = default) =>
+        _db.Events.AsNoTracking().Where(e => e.Id == id)
+            .Select(e => new EventOwnership(e.Id, e.OrganizerId, e.OrganizationId))
+            .FirstOrDefaultAsync(ct);
+
+    public Task<Guid?> GetEventIdByShowIdAsync(Guid showId, CancellationToken ct = default) =>
+        _db.Shows.AsNoTracking().Where(s => s.Id == showId).Select(s => (Guid?)s.EventId).FirstOrDefaultAsync(ct);
+
+    public Task<Guid?> GetEventIdByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default) =>
+        (from ticketType in _db.TicketTypes.AsNoTracking()
+         join show in _db.Shows.AsNoTracking() on ticketType.ShowId equals show.Id
+         where ticketType.Id == ticketTypeId
+         select (Guid?)show.EventId).FirstOrDefaultAsync(ct);
+
+    public async Task<List<Event>> GetEventsInOrganizationByIdsAsync(
+        IReadOnlyCollection<Guid> eventIds, Guid organizationId, CancellationToken ct = default)
+    {
+        if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        if (eventIds.Count == 0) return [];
+        var ids = eventIds.Distinct().ToArray();
+        return await _db.Events
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(e => e.CategoryAssignments).ThenInclude(a => a.Category)
+            .Include(e => e.Shows).ThenInclude(s => s.TicketTypes)
+            .Where(e => ids.Contains(e.Id) && e.OrganizationId == organizationId)
+            .ToListAsync(ct);
+    }
+
     public async Task<List<Event>> GetEventsForOrganizerAsync(Guid organizerId, Guid organizationId = default, CancellationToken ct = default)
     {
         if (organizationId == Guid.Empty) throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
@@ -246,7 +295,15 @@ public sealed class CatalogRepository : ICatalogRepository
     private static IQueryable<Event> ApplyOrganizerScope(
         IQueryable<Event> query, Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId)
     {
-        query = query.Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
+        if (filter.VisibleEventIds is { } visible)
+        {
+            var ids = visible.ToArray();
+            query = query.Where(e => ids.Contains(e.Id) && e.OrganizationId == organizationId);
+        }
+        else
+        {
+            query = query.Where(e => e.OrganizerId == organizerId && e.OrganizationId == organizationId);
+        }
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var q = filter.Q.Trim().ToLowerInvariant();

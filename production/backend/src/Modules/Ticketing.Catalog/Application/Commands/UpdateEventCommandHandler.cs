@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain;
@@ -19,15 +21,18 @@ public sealed class UpdateEventCommandHandler
     private readonly IEventTransactionProbe _transactionProbe;
     private readonly ShowMapService? _showMaps;
     private readonly ILogger<UpdateEventCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public UpdateEventCommandHandler(
         ICatalogRepository repository,
         IMediaReader mediaReader,
         IEventTransactionProbe transactionProbe,
         ILogger<UpdateEventCommandHandler> logger,
-        ShowMapService? showMaps = null)
+        ShowMapService? showMaps = null,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _showMaps = showMaps;
         _mediaReader = mediaReader;
         _transactionProbe = transactionProbe;
@@ -54,8 +59,13 @@ public sealed class UpdateEventCommandHandler
         if (categories.Count != categorySlugs.Length)
             throw new ValidationException(BusinessErrorCodes.ValidationError, "One or more category slugs are inactive or unknown.");
 
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, organizerId, command.OrganizationId, ct)
-            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+        var (eventAggregate, grant) = await _scope.LoadAsync(
+            command.EventId, organizerId, command.OrganizationId, EventPermissions.Update, ct);
+        // H3: tài khoản nhận tiền chỉ đổi được khi có event.payout.update. Người không có quyền
+        // gửi kèm giá trị cũ (hoặc bỏ trống) thì giữ nguyên; gửi giá trị khác thì 403.
+        var canUpdatePayout = await _scope.CanAsync(eventAggregate.Id, organizerId, EventPermissions.PayoutUpdate, ct);
+        if (!canUpdatePayout && PayoutChanged(eventAggregate, command))
+            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Updating the payout account requires event.payout.update.");
 
         // Chặn đổi currency TRƯỚC khi đụng bất kỳ thứ gì khác: nếu không, một request
         // vừa đổi vừa sửa sẽ báo lỗi bên dưới sau khi đã lộ ra trạng thái khác.
@@ -117,7 +127,9 @@ public sealed class UpdateEventCommandHandler
         if (command.Mode == Domain.Enums.EventMode.Offline && command.VenueId is not null)
         {
             venue = await _repository.GetVenueByIdAsync(command.VenueId.Value, ct);
-            if (venue is null || venue.OrganizerId != organizerId || venue.OrganizationId != command.OrganizationId)
+            // Q10: flag bật thì mọi địa điểm của tổ chức sở hữu dùng được; tắt thì chỉ của người tạo như cũ.
+            if (venue is null || venue.OrganizationId != command.OrganizationId
+                || (!_scope.MembershipEnabled && venue.OrganizerId != organizerId))
             {
                 throw new ValidationException(
                     BusinessErrorCodes.VenueNotFound,
@@ -131,10 +143,9 @@ public sealed class UpdateEventCommandHandler
             eventAggregate.VenueId,
             async current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
-                if (current.OrganizerId != organizerId || current.OrganizationId != command.OrganizationId)
-                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                grant.Ensure(current);
+                if (!canUpdatePayout && PayoutChanged(current, command))
+                    throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Updating the payout account requires event.payout.update.");
                 if (current.Status != Domain.Enums.EventStatus.Draft)
                     throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Only draft events can be edited.");
                 try
@@ -146,8 +157,11 @@ public sealed class UpdateEventCommandHandler
                         command.Title, command.Description, categorySlugs.FirstOrDefault(), command.Mode,
                         command.VenueId, command.BannerMediaId, command.BannerMobileMediaId,
                         command.DeliveryMode, command.RefundPolicy, command.SupportContactName,
-                        command.SupportContactPhone, command.SeoKeywords, command.BankName,
-                        command.BankAccountNumber, command.BankAccountHolder, command.BankBranch,
+                        command.SupportContactPhone, command.SeoKeywords,
+                        canUpdatePayout ? command.BankName : current.BankName,
+                        canUpdatePayout ? command.BankAccountNumber : current.BankAccountNumber,
+                        canUpdatePayout ? command.BankAccountHolder : current.BankAccountHolder,
+                        canUpdatePayout ? command.BankBranch : current.BankBranch,
                         command.OrganizerName, command.OrganizerInfo, command.OrganizerLogoMediaId,
                         command.StartAt, command.EndAt,
                         isFeatured: command.IsFeatured ?? current.IsFeatured,
@@ -193,6 +207,16 @@ public sealed class UpdateEventCommandHandler
             eventAggregate.Id, organizerId);
         return eventAggregate;
     }
+
+    /// <summary>Giá trị gửi lên khác giá trị đang lưu; bỏ trống (null) nghĩa là giữ nguyên.</summary>
+    internal static bool PayoutChanged(Event current, UpdateEventCommand command) =>
+        Differs(command.BankName, current.BankName)
+        || Differs(command.BankAccountNumber, current.BankAccountNumber)
+        || Differs(command.BankAccountHolder, current.BankAccountHolder)
+        || Differs(command.BankBranch, current.BankBranch);
+
+    private static bool Differs(string? requested, string? stored) =>
+        requested is not null && !string.Equals(requested.Trim(), stored?.Trim() ?? string.Empty, StringComparison.Ordinal);
 
     /// <summary>
     /// Không cho đổi currency khi sự kiện đã có order/payment.

@@ -1,3 +1,4 @@
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Core.Abstractions;
@@ -57,6 +58,12 @@ public sealed record OrganizerEventFilter
     /// <summary>Chỉ lấy sự kiện tổ chức tại địa điểm này.</summary>
     public Guid? VenueId { get; init; }
 
+    /// <summary>
+    /// Null: chỉ sự kiện do chính người gọi tạo (quy tắc cũ). Có giá trị: các sự kiện này trong
+    /// tổ chức, theo mọi nguồn quyền (nhân sự sự kiện bật).
+    /// </summary>
+    public IReadOnlyCollection<Guid>? VisibleEventIds { get; init; }
+
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = 20;
 
@@ -90,11 +97,13 @@ public sealed class OrganizerEventQueries
 {
     private readonly ICatalogRepository _repository;
     private readonly IDateTimeProvider _clock;
+    private readonly EventScope _scope;
 
-    public OrganizerEventQueries(ICatalogRepository repository, IDateTimeProvider clock)
+    public OrganizerEventQueries(ICatalogRepository repository, IDateTimeProvider clock, EventScope? scope = null)
     {
         _repository = repository;
         _clock = clock;
+        _scope = scope ?? EventScope.Legacy(repository);
     }
 
     /// <summary>Giới hạn cứng bất kể client truyền gì — chống unbounded response.</summary>
@@ -104,14 +113,16 @@ public sealed class OrganizerEventQueries
     /// Danh sách có phân trang + lọc tại DB. Trả <see cref="PagedResult{T}"/> đúng
     /// convention của Catalog (xem <c>GET /api/catalog/events</c>).
     /// </summary>
-    public Task<PagedResult<EventDto>> SearchMyEventsAsync(
+    public async Task<PagedResult<EventDto>> SearchMyEventsAsync(
         OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default)
     {
         if (organizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        return _repository.SearchOrganizerEventsAsync(filter with
+        var visible = await _scope.VisibleEventIdsAsync(organizerId, organizationId, ct);
+        var page = await _repository.SearchOrganizerEventsAsync(filter with
         {
+            VisibleEventIds = visible,
             Page = Math.Max(1, filter.Page),
             PageSize = Math.Clamp(filter.PageSize, 1, MaxPageSize),
             Q = Normalize(filter.Q),
@@ -121,6 +132,7 @@ public sealed class OrganizerEventQueries
             Status = OrganizerEventStatus.IsKnown(filter.Status) ? filter.Status : OrganizerEventStatus.All,
             NowUtc = _clock.UtcNow
         }, organizerId, organizationId, ct);
+        return visible is null ? page : page with { Items = page.Items.Select(HidePayout).ToList() };
     }
 
     /// <summary>Danh sách + facet trạng thái. Facet chạy một truy vấn GROUP BY riêng trong DB.</summary>
@@ -131,6 +143,7 @@ public sealed class OrganizerEventQueries
         if (!includeFacets) return new OrganizerEventPage(page, null);
         var facets = await _repository.CountOrganizerEventFacetsAsync(filter with
         {
+            VisibleEventIds = await _scope.VisibleEventIdsAsync(organizerId, organizationId, ct),
             Q = Normalize(filter.Q),
             NowUtc = _clock.UtcNow
         }, organizerId, organizationId, ct);
@@ -143,23 +156,39 @@ public sealed class OrganizerEventQueries
     {
         if (eventIds.Count > MaxPageSize)
             throw new ValidationException(BusinessErrorCodes.ValidationError, $"At most {MaxPageSize} event ids per request.");
-        var events = await _repository.GetEventsForOrganizerByIdsAsync(eventIds, organizerId, organizationId, ct);
-        return events.Select(e => e.ToDto()).ToList();
+        var visible = await _scope.VisibleEventIdsAsync(organizerId, organizationId, ct);
+        if (visible is null)
+        {
+            var own = await _repository.GetEventsForOrganizerByIdsAsync(eventIds, organizerId, organizationId, ct);
+            return own.Select(e => e.ToDto()).ToList();
+        }
+        var allowed = eventIds.Where(visible.Contains).ToArray();
+        var events = await _repository.GetEventsInOrganizationByIdsAsync(allowed, organizationId, ct);
+        return events.Select(e => HidePayout(e.ToDto())).ToList();
     }
 
     public async Task<List<EventDto>> GetMyEventsAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
     {
-        var events = await _repository.GetEventsForOrganizerAsync(organizerId, organizationId, ct);
-        return events.Select(e => e.ToDto()).ToList();
+        var visible = await _scope.VisibleEventIdsAsync(organizerId, organizationId, ct);
+        if (visible is null)
+            return (await _repository.GetEventsForOrganizerAsync(organizerId, organizationId, ct)).Select(e => e.ToDto()).ToList();
+        var events = await _repository.GetEventsInOrganizationByIdsAsync(visible, organizationId, ct);
+        return events.OrderByDescending(e => e.CreatedAt).Select(e => HidePayout(e.ToDto())).ToList();
     }
 
     public async Task<EventDto> GetMyEventAsync(Guid eventId, Guid organizerId, Guid organizationId, CancellationToken ct = default)
     {
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(eventId, organizerId, organizationId, ct)
-            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventId} not found.");
-
-        return eventAggregate.ToDto();
+        var (eventAggregate, _) = await _scope.LoadAsync(eventId, organizerId, organizationId, Ticketing.Core.Contracts.EventAccess.EventPermissions.Read, ct);
+        var dto = eventAggregate.ToDto();
+        // Tài khoản nhận tiền chỉ trả cho người sửa được nó hoặc xem được tài chính.
+        var seesPayout = await _scope.CanAsync(eventId, organizerId, Ticketing.Core.Contracts.EventAccess.EventPermissions.PayoutUpdate, ct)
+            || await _scope.CanAsync(eventId, organizerId, Ticketing.Core.Contracts.EventAccess.EventPermissions.FinanceRead, ct);
+        return seesPayout ? dto : HidePayout(dto);
     }
+
+    /// <summary>Danh sách không cần tài khoản nhận tiền; flag bật thì luôn ẩn ở danh sách.</summary>
+    private static EventDto HidePayout(EventDto dto) =>
+        dto with { BankName = null, BankAccountNumber = null, BankAccountHolder = null, BankBranch = null };
 
     public async Task<List<EventDto>> GetAdminEventsAsync(CancellationToken ct = default)
     {

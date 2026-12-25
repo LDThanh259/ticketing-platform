@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
@@ -44,6 +45,7 @@ public class TicketTypesController : ControllerBase
     /// POST /api/catalog/shows/{showId}/ticket-types — tạo TicketType (GA hoặc Reserved).
     /// </summary>
     [RequirePermission("catalog.tickettypes.manage")]
+    [EventPermission(EventPermissions.TicketTypesManage, "showId", EventRouteKind.Show)]
     [HttpPost("shows/{showId:guid}/ticket-types")]
     public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CreateTicketType(
         Guid showId,
@@ -75,6 +77,7 @@ public class TicketTypesController : ControllerBase
     /// và/hoặc capacity khi sự kiện chưa xuất bản (dùng bởi Map Editor).
     /// </summary>
     [RequirePermission("catalog.tickettypes.manage")]
+    [EventPermission(EventPermissions.TicketTypesManage, "id", EventRouteKind.TicketType)]
     [HttpPut("ticket-types/{id:guid}")]
     public async Task<ActionResult<ApiResponse<TicketTypeDto>>> UpdateTicketType(
         Guid id,
@@ -115,6 +118,7 @@ public class TicketTypesController : ControllerBase
     /// POST /api/catalog/ticket-types/{id}/close — đóng bán sớm.
     /// </summary>
     [RequirePermission("catalog.tickettypes.manage")]
+    [EventPermission(EventPermissions.TicketTypesManage, "id", EventRouteKind.TicketType)]
     [HttpPost("ticket-types/{id:guid}/close")]
     public async Task<ActionResult<ApiResponse<TicketTypeDto>>> CloseTicketType(
         Guid id,
@@ -135,6 +139,7 @@ public class TicketTypesController : ControllerBase
     /// DELETE /api/catalog/ticket-types/{id} — Xóa một hạng vé nháp chưa phát sinh bán.
     /// </summary>
     [RequirePermission("catalog.tickettypes.manage")]
+    [EventPermission(EventPermissions.TicketTypesManage, "id", EventRouteKind.TicketType)]
     [HttpDelete("ticket-types/{id:guid}")]
     public async Task<ActionResult<ApiResponse<object?>>> DeleteTicketType(
         Guid id,

@@ -68,6 +68,7 @@ public static class CatalogModuleExtensions
         services.AddScoped<IObjectDuplicator, EventObjectDuplicator>();
         services.AddScoped<ReviewEventCommandHandler>();
         services.AddScoped<CancelEventCommandHandler>();
+        services.AddScoped<UpdateEventPayoutCommandHandler>();
         services.AddScoped<CreateShowCommandHandler>();
         services.AddScoped<CancelShowCommandHandler>();
         services.AddScoped<CreateTicketTypeCommandHandler>();
@@ -108,6 +109,8 @@ public static class CatalogModuleExtensions
         services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator, EventAccessEvaluator>();
         services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventStaffDirectory, EventStaffDirectory>();
         services.AddScoped<Ticketing.Catalog.Application.EventMembers.EventMembershipService>();
+        services.AddScoped<Ticketing.Catalog.Application.EventScope>();
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventRouteResolver, Ticketing.Catalog.Application.CatalogEventRouteResolver>();
 
         // Notification dựng nội dung thông báo sự kiện và kiểm tra phạm vi event theo
         // tổ chức sở hữu; nó không được tham chiếu Catalog nên đi qua contract.

@@ -438,6 +438,28 @@ public class Event
         UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
     }
 
+    /// <summary>Đổi riêng tài khoản nhận tiền (quyền event.payout.update); như UpdateDetails, chỉ khi còn Nháp.</summary>
+    public void UpdatePayoutAccount(
+        string? bankName, string? bankAccountNumber, string? bankAccountHolder, string? bankBranch, DateTime? now = null)
+    {
+        if (Status != EventStatus.Draft)
+            throw new InvalidOperationException("Only draft events can change the payout account.");
+        // Giới hạn trùng cột DB (CatalogDbContext) để lỗi là 400 thay vì lỗi lưu.
+        BankName = Normalize(bankName, 200, nameof(bankName));
+        BankAccountNumber = Normalize(bankAccountNumber, 100, nameof(bankAccountNumber));
+        BankAccountHolder = Normalize(bankAccountHolder, 300, nameof(bankAccountHolder));
+        BankBranch = Normalize(bankBranch, 300, nameof(bankBranch));
+        UpdatedAt = (now ?? DateTime.UtcNow).ToUniversalTime();
+
+        static string? Normalize(string? value, int max, string name)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            var trimmed = value.Trim();
+            if (trimmed.Length > max) throw new ArgumentException($"{name} must be at most {max} characters.", name);
+            return trimmed;
+        }
+    }
+
     /// <summary>
     /// Thêm Show — chỉ khi Event còn Draft, và thời gian phải nằm trong khoảng Event.
     /// </summary>

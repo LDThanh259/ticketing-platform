@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Infrastructure.Caching;
@@ -192,6 +193,7 @@ public class EventsController : ControllerBase
     /// </remarks>
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.read.own")]
+    [EventPermission(EventPermissions.Read, "")]
     [HttpGet("events/mine")]
     public async Task<ActionResult<ApiResponse<OrganizerEventPage>>> GetMyEvents(
         [FromServices] OrganizerEventQueries queries,
@@ -317,6 +319,7 @@ public class EventsController : ControllerBase
     /// </summary>
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.read.own")]
+    [EventPermission(EventPermissions.Read, "id")]
     [HttpGet("events/mine/{id:guid}")]
     public async Task<ActionResult<ApiResponse<EventDto>>> GetMyEvent(
         Guid id,
@@ -408,6 +411,7 @@ public class EventsController : ControllerBase
     /// </summary>
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.update")]
+    [EventPermission(EventPermissions.Update, "id")]
     [HttpPut("events/{id:guid}")]
     public async Task<ActionResult<ApiResponse<EventDto>>> UpdateEvent(
         Guid id,
@@ -439,6 +443,7 @@ public class EventsController : ControllerBase
     /// </summary>
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.publish")]
+    [EventPermission(EventPermissions.Submit, "id")]
     [HttpPost("events/{id:guid}/submit")]
     public async Task<ActionResult<ApiResponse<EventDto>>> SubmitEvent(
         Guid id,
@@ -472,10 +477,32 @@ public class EventsController : ControllerBase
     }
 
     /// <summary>
+    /// PUT /api/catalog/events/{eventId}/payout — Sửa tài khoản nhận tiền (chỉ khi còn Draft).
+    /// </summary>
+    [Authorize(Policy = "RequirePermission")]
+    [RequirePermission("catalog.events.update")]
+    [EventPermission(EventPermissions.PayoutUpdate)]
+    [HttpPut("events/{eventId:guid}/payout")]
+    public async Task<ActionResult<ApiResponse<EventDto>>> UpdateEventPayout(
+        Guid eventId,
+        [FromBody] UpdateEventPayoutRequest request,
+        [FromServices] UpdateEventPayoutCommandHandler handler,
+        CancellationToken ct)
+    {
+        if (_currentUser.UserId is not Guid userId) return Unauthorized();
+        if (OrganizationContext.TryRead(HttpContext) is not Guid organizationId) return Forbid();
+        var updated = await handler.HandleAsync(new UpdateEventPayoutCommand(
+            eventId, userId, organizationId,
+            request.BankName, request.BankAccountNumber, request.BankAccountHolder, request.BankBranch), ct);
+        return Ok(ApiResponse<EventDto>.Ok(updated.ToDto(), "Payout account updated."));
+    }
+
+    /// <summary>
     /// POST /api/catalog/events/{id}/cancel — Hủy Event.
     /// </summary>
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.cancel")]
+    [EventPermission(EventPermissions.Cancel, "id")]
     [HttpPost("events/{id:guid}/cancel")]
     public async Task<ActionResult<ApiResponse<EventDto>>> CancelEvent(
         Guid id,

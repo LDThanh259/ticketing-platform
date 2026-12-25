@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
@@ -19,14 +21,17 @@ public sealed class CreateTicketTypeCommandHandler
     private readonly IMapVersionReader _mapVersions;
     private readonly IMediaReader _mediaReader;
     private readonly ILogger<CreateTicketTypeCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public CreateTicketTypeCommandHandler(
         ICatalogRepository repository,
         IMapVersionReader mapVersions,
         IMediaReader mediaReader,
-        ILogger<CreateTicketTypeCommandHandler> logger)
+        ILogger<CreateTicketTypeCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _mapVersions = mapVersions;
         _mediaReader = mediaReader;
         _logger = logger;
@@ -42,7 +47,7 @@ public sealed class CreateTicketTypeCommandHandler
         // aggregate below, so a concurrent submit/assign cannot be bypassed.
         var initial = await _repository.GetEventByShowIdAsync(command.ShowId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for show {command.ShowId} not found.");
-        EnsureOwnership(initial, command.OrganizerId, command.OrganizationId);
+        var grant = await _scope.AuthorizeAsync(initial.Id, command.OrganizerId, command.OrganizationId, EventPermissions.TicketTypesManage, ct);
 
         var requestedTicketId = command.ClientId is { } requestedClientId && requestedClientId != Guid.Empty
             ? requestedClientId
@@ -67,9 +72,7 @@ public sealed class CreateTicketTypeCommandHandler
             initial.VenueId,
             async current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for show {command.ShowId} not found.");
-                EnsureOwnership(current, command.OrganizerId, command.OrganizationId);
+                grant.Ensure(current);
 
                 var show = current.Shows.FirstOrDefault(s => s.Id == command.ShowId)
                     ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
@@ -237,11 +240,6 @@ public sealed class CreateTicketTypeCommandHandler
         return result;
     }
 
-    private static void EnsureOwnership(Event aggregate, Guid organizerId, Guid organizationId)
-    {
-        if (aggregate.OrganizerId != organizerId || aggregate.OrganizationId != organizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
-    }
 
     private async Task<bool> MatchesCreateRequestAsync(
         TicketType existing,

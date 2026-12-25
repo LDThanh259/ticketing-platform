@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Dtos;
@@ -16,8 +17,10 @@ public sealed record UpdateShowScheduleCommand(
     Guid ActorId,
     Guid OrganizationId);
 
-public sealed class UpdateShowScheduleCommandHandler(CatalogDbContext db)
+public sealed class UpdateShowScheduleCommandHandler(CatalogDbContext db, EventScope? scope = null)
 {
+    private readonly EventScope _scope = scope ?? EventScope.Legacy(new CatalogRepository(db));
+
     public async Task<ShowDto> HandleAsync(UpdateShowScheduleCommand command, CancellationToken ct = default)
     {
         if (command.OrganizationId == Guid.Empty)
@@ -50,8 +53,7 @@ public sealed class UpdateShowScheduleCommandHandler(CatalogDbContext db)
                 .FirstOrDefaultAsync(e => e.Id == eventId, ct)
                 ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
 
-            if (ev.OrganizerId != command.ActorId || ev.OrganizationId != command.OrganizationId)
-                throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+            await _scope.EnsureAsync(ev, command.ActorId, command.OrganizationId, EventPermissions.ShowsManage, ct);
 
             // Chỉ cho phép sửa thời gian suất diễn khi sự kiện còn ở trạng thái nháp (Draft)
             if (ev.Status != EventStatus.Draft)

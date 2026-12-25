@@ -1,3 +1,4 @@
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain;
@@ -21,12 +22,16 @@ public sealed class CreateEventCommandHandler
     public CreateEventCommandHandler(
         ICatalogRepository repository,
         IMediaReader mediaReader,
-        ILogger<CreateEventCommandHandler> logger)
+        ILogger<CreateEventCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _mediaReader = mediaReader;
         _logger = logger;
     }
+
+    private readonly EventScope _scope;
 
     public async Task<Event> HandleAsync(CreateEventCommand command, CancellationToken ct = default)
     {
@@ -147,7 +152,9 @@ public sealed class CreateEventCommandHandler
                 BusinessErrorCodes.VenueNotFound,
                 $"Venue {command.VenueId} does not exist.");
         }
-        if (venue is not null && (venue.OrganizerId != command.OrganizerId || venue.OrganizationId != command.OrganizationId))
+        // Q10: flag bật thì dùng được mọi địa điểm của tổ chức (chỉ đọc); tắt thì chỉ địa điểm của mình.
+        if (venue is not null && (venue.OrganizationId != command.OrganizationId
+            || (!_scope.MembershipEnabled && venue.OrganizerId != command.OrganizerId)))
         {
             throw new NotFoundException(BusinessErrorCodes.VenueNotFound, $"Venue {command.VenueId} does not exist.");
         }

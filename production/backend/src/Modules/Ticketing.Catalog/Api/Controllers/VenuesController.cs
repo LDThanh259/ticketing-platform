@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
@@ -32,6 +33,7 @@ public class VenuesController : ControllerBase
 
     /// <summary>GET /api/catalog/venues/mine — venue của organizer trong organization hiện tại.</summary>
     [RequirePermission("catalog.events.read.own")]
+    [EventPermission(EventPermissions.Read, "")]
     [HttpGet("venues/mine")]
     public async Task<ActionResult<ApiResponse<List<VenueDto>>>> GetMyVenues(
         [FromServices] VenueQueries queries,

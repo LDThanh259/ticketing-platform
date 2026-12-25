@@ -30,6 +30,8 @@ public sealed class MediaService : IMediaService
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly IMediaReferenceReader? _mediaReferenceReader;
     private readonly IOrgPermissionEvaluator _permissions;
+    private readonly Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator? _eventAccess;
+    private readonly IFeatureFlags? _features;
 
     public MediaService(
         IStorageProvider storageProvider,
@@ -44,8 +46,12 @@ public sealed class MediaService : IMediaService
         ILogger<MediaService> logger,
         IOrgPermissionEvaluator permissions,
         IHttpContextAccessor? httpContextAccessor = null,
-        IMediaReferenceReader? mediaReferenceReader = null)
+        IMediaReferenceReader? mediaReferenceReader = null,
+        Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator? eventAccess = null,
+        IFeatureFlags? features = null)
     {
+        _eventAccess = eventAccess;
+        _features = features;
         _storageProvider = storageProvider;
         _imageProcessingService = imageProcessingService;
         _mediaRepository = mediaRepository;
@@ -65,7 +71,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
-        await EnsureUploadPermissionAsync(organizationId, ct);
+        await EnsureUploadPermissionAsync(organizationId, ct, command.OwnerModule, command.OwnerEntityId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -132,7 +138,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
-        await EnsureUploadPermissionAsync(organizationId, ct);
+        await EnsureUploadPermissionAsync(organizationId, ct, command.OwnerModule, command.OwnerEntityId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -384,7 +390,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
-        await EnsureUploadPermissionAsync(organizationId, ct);
+        await EnsureUploadPermissionAsync(organizationId, ct, command.OwnerModule, command.OwnerEntityId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -657,13 +663,33 @@ public sealed class MediaService : IMediaService
     /// <para>Thiếu user, thiếu dữ liệu tổ chức, hoặc không đủ quyền → cùng một 403,
     /// không lộ ra sự khác biệt cho người gọi dò.</para>
     /// </summary>
-    private async Task EnsureUploadPermissionAsync(Guid organizationId, CancellationToken ct)
+    private async Task EnsureUploadPermissionAsync(
+        Guid organizationId, CancellationToken ct, string? ownerModule = null, Guid? ownerEntityId = null)
     {
         if (_currentUser.UserId is not Guid actor || organizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        if (!await _permissions.HasPermissionAsync(actor, MediaPermissions.UploadOrg, organizationId, ct))
-            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Không có quyền tải lên trong tổ chức này.");
+        if (await _permissions.HasPermissionAsync(actor, MediaPermissions.UploadOrg, organizationId, ct))
+            return;
+        if (await CanUploadForEventAsync(actor, organizationId, ownerModule, ownerEntityId, ct))
+            return;
+        throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Không có quyền tải lên trong tổ chức này.");
+    }
+
+    /// <summary>
+    /// Nhân sự sự kiện không có quyền tải lên cấp tổ chức: chỉ cho tải ảnh gắn với đúng sự kiện
+    /// họ có <c>event.media.upload</c>, sự kiện thuộc tổ chức đang gửi. Flag tắt thì không áp dụng.
+    /// </summary>
+    private async Task<bool> CanUploadForEventAsync(
+        Guid actor, Guid organizationId, string? ownerModule, Guid? ownerEntityId, CancellationToken ct)
+    {
+        if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
+        if (ownerEntityId is not Guid eventId || !string.Equals(ownerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var access = await _eventAccess.GetAccessAsync(actor, eventId, ct);
+        return access is not null
+            && access.OrganizationId == organizationId
+            && access.Has(Ticketing.Core.Contracts.EventAccess.EventPermissions.MediaUpload);
     }
 
     /// <summary>
@@ -676,7 +702,7 @@ public sealed class MediaService : IMediaService
     private async Task EnsureUploadOwnerAsync(MediaAsset asset, CancellationToken ct)
     {
         await EnsureOwnerAsync(asset, ct);
-        await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct);
+        await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct, asset.OwnerModule, asset.OwnerEntityId);
     }
 
     private async Task EnsureOwnerAsync(MediaAsset asset, CancellationToken ct)

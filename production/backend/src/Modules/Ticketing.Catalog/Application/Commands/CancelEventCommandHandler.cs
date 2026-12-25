@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
@@ -15,13 +17,16 @@ public sealed class CancelEventCommandHandler
     private readonly ICatalogRepository _repository;
     private readonly IOutboxRepository _outbox;
     private readonly ILogger<CancelEventCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public CancelEventCommandHandler(
         ICatalogRepository repository,
         IOutboxRepository outbox,
-        ILogger<CancelEventCommandHandler> logger)
+        ILogger<CancelEventCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _outbox = outbox;
         _logger = logger;
     }
@@ -33,8 +38,8 @@ public sealed class CancelEventCommandHandler
         var reason = command.Reason?.Trim() ?? string.Empty;
         if (reason.Length is 0 or > 1000)
             throw new ValidationException(BusinessErrorCodes.ValidationError, "Cancellation reason is required and must be at most 1000 characters.");
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
-            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+        var (eventAggregate, grant) = await _scope.LoadAsync(
+            command.EventId, command.OrganizerId, command.OrganizationId, EventPermissions.Cancel, ct);
 
         Event? cancelled = null;
         await _repository.CommitEventAsync(
@@ -42,10 +47,7 @@ public sealed class CancelEventCommandHandler
             eventAggregate.VenueId,
             current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {eventAggregate.Id} not found.");
-                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
-                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Event is outside the actor scope.");
+                grant.Ensure(current);
                 // Kiểm tra trong khóa: sự kiện đổi sau khi người dùng xem trước (ví dụ vừa được duyệt)
                 // thì số đơn/tiền hoàn họ đã xác nhận không còn đúng.
                 if (command.ExpectedUpdatedAt is { } expected

@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Domain.Entities;
@@ -26,8 +27,11 @@ public sealed class ShowMapService(
     IEventTransactionProbe? transactions = null,
     IShowInventoryUsageProbe? inventory = null,
     IMediaReader? media = null,
-    IMapSnapshotCreator? snapshots = null)
+    IMapSnapshotCreator? snapshots = null,
+    EventScope? scope = null)
 {
+    private readonly EventScope _scope = scope ?? EventScope.Legacy(new CatalogRepository(db));
+
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task<ShowMapReadModel?> GetAsync(Guid showId, CancellationToken ct = default)
@@ -324,8 +328,7 @@ public sealed class ShowMapService(
         }
         // Read state under the lock even when this DbContext tracked a preflight aggregate.
         var current = await db.Events.AsNoTracking().SingleAsync(e => e.Id == info.Id, ct);
-        if (current.OrganizerId != actorId || current.OrganizationId != organizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+        await _scope.EnsureAsync(current, actorId, organizationId, EventPermissions.MapsEdit, ct);
         if (current.Status != EventStatus.Draft)
             throw new ConflictException(BusinessErrorCodes.ShowNotEditable, "Map show chỉ sửa được khi sự kiện còn Nháp.");
         if (current.VenueId != info.VenueId)

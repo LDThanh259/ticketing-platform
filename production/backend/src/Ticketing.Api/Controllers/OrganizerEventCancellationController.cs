@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -43,8 +45,10 @@ public sealed class OrganizerEventCancellationController(
     PaymentDbContext payment,
     TicketingDbContext ticketing,
     IBookingPaymentState bookingPayments,
-    ICurrentUserContext currentUser) : ControllerBase
+    ICurrentUserContext currentUser,
+    EventScope? eventScope = null) : ControllerBase
 {
+    [EventPermission(EventPermissions.Cancel)]
     [HttpGet("cancel-preview")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.cancel")]
@@ -54,8 +58,11 @@ public sealed class OrganizerEventCancellationController(
             return Forbid();
 
         // Sự kiện ngoài phạm vi trả 404 như không tồn tại, giống mọi endpoint /mine/{eventId}.
+        var membership = eventScope?.MembershipEnabled == true;
+        if (membership)
+            await eventScope!.AuthorizeAsync(eventId, actor, organizationId, EventPermissions.Cancel, ct);
         var ev = await catalog.Events.AsNoTracking()
-            .Where(e => e.Id == eventId && e.OrganizerId == actor && e.OrganizationId == organizationId)
+            .Where(e => e.Id == eventId && (membership || e.OrganizerId == actor) && e.OrganizationId == organizationId)
             .Select(e => new { e.Id, e.Status, e.UpdatedAt, e.Currency })
             .SingleOrDefaultAsync(ct);
         if (ev is null) return NotFound();

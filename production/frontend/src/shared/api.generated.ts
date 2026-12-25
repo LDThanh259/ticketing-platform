@@ -1334,6 +1334,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalog/events/{eventId}/payout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sửa tài khoản nhận tiền của sự kiện Nháp, tách khỏi PUT sự kiện để cấp riêng quyền event.payout.update. Bỏ trống một trường là xóa trường đó. */
+        put: operations["updateEventPayout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/catalog/events/{eventId}/access": {
         parameters: {
             query?: never;
@@ -1989,6 +2006,12 @@ export interface components {
             district?: string | null;
             ward?: string | null;
             addressDetail?: string | null;
+        };
+        UpdateEventPayoutRequest: {
+            bankName?: string | null;
+            bankAccountNumber?: string | null;
+            bankAccountHolder?: string | null;
+            bankBranch?: string | null;
         };
         EventDto: {
             /** Format: uuid */
@@ -6419,6 +6442,37 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateEventPayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEventPayoutRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDto"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getEventAccess: {

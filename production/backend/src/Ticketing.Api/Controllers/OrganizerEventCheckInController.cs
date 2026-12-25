@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Admission.Application;
@@ -72,7 +74,8 @@ public sealed class OrganizerEventCheckInController(
     ManualCheckInService manualCheckIn,
     ICurrentUserContext currentUser,
     IOrgPermissionEvaluator permissions,
-    IAuditLogService auditLog) : ControllerBase
+    IAuditLogService auditLog,
+    EventScope? eventScope = null) : ControllerBase
 {
     public const string ManualCheckInPermission = "admission.checkin.manual";
     private const string AttendeeEmailReadPermission = "catalog.events.attendees.email.read";
@@ -82,6 +85,7 @@ public sealed class OrganizerEventCheckInController(
     /// Tìm vé của một suất. <c>q</c> rỗng chỉ trả metadata sự kiện và danh sách suất. Không có
     /// <c>showId</c> thì dùng suất đầu tiên; suất ngoài sự kiện trả 404.
     /// </summary>
+    [EventPermission(EventPermissions.CheckInManual)]
     [HttpGet("tickets")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission(ManualCheckInPermission)]
@@ -128,6 +132,7 @@ public sealed class OrganizerEventCheckInController(
     /// (kèm <c>firstCheckedInAt</c>), 409 <c>TICKET_REVOKED</c>, 409 <c>SHOW_CANCELLED</c> hoặc
     /// 404 <c>TICKET_NOT_FOUND</c> khi vé không thuộc suất đã chọn.
     /// </summary>
+    [EventPermission(EventPermissions.CheckInManual)]
     [HttpPost("tickets/{ticketId:guid}")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission(ManualCheckInPermission)]
@@ -193,6 +198,8 @@ public sealed class OrganizerEventCheckInController(
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
+        if (eventScope?.MembershipEnabled == true)
+            await eventScope.AuthorizeAsync(eventId, userId, organizationId, EventPermissions.CheckInManual, ct);
         var eventDto = await eventQueries.GetMyEventAsync(eventId, userId, organizationId, ct);
         return new Scope(eventDto, [.. eventDto.Shows.Select(s => s.Id)], userId, organizationId);
     }
