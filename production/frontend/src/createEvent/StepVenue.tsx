@@ -22,6 +22,8 @@ interface StepSettingsProps {
   readOnly?: boolean;
   /** Không có event.payout.update: hiện tài khoản (nếu được xem) nhưng không cho sửa. */
   bankReadOnly?: boolean;
+  /** Thay lời nhắc mặc định khi khóa tài khoản vì lý do khác thiếu quyền. */
+  bankNotice?: string;
 }
 const choices = [
   {
@@ -49,6 +51,7 @@ export default function StepSettings({
   onChangeBank,
   readOnly,
   bankReadOnly,
+  bankNotice,
 }: StepSettingsProps) {
   return (
     <>
@@ -204,7 +207,7 @@ export default function StepSettings({
           <p className="ew-hint">
             <Info size={16} />
             {bankReadOnly
-              ? 'Bạn không có quyền sửa tài khoản nhận tiền của sự kiện này.'
+              ? bankNotice ?? 'Bạn không có quyền sửa tài khoản nhận tiền của sự kiện này.'
               : 'Bạn có thể lưu nháp và bổ sung tài khoản sau.'}
           </p>
         </fieldset>

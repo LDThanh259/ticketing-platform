@@ -71,13 +71,18 @@ function sameBank(saved: BankInfoData | null, current: BankInfoData): boolean {
   );
 }
 
-/** Có event.payout.update không. Endpoint quyền lỗi (flag tắt trả 404) thì giữ quy tắc cũ. */
-async function loadPayoutPermission(eventId: string): Promise<boolean> {
+type PayoutAccess = 'allowed' | 'denied' | 'unknown';
+
+/**
+ * Có event.payout.update không. /access tính cả quyền người tạo nên dùng được dù flag bật hay tắt.
+ * Gọi lỗi (mạng, 5xx) thì không đoán: khóa tài khoản nhận tiền thay vì để lưu rồi gặp 403.
+ */
+async function loadPayoutPermission(eventId: string): Promise<PayoutAccess> {
   try {
     const access = await catalogApi.getEventAccess(eventId);
-    return access.permissions.includes('event.payout.update');
+    return access.permissions.includes('event.payout.update') ? 'allowed' : 'denied';
   } catch {
-    return true;
+    return 'unknown';
   }
 }
 
@@ -90,7 +95,8 @@ export default function CreateEventPage() {
   // trị này, để người không có quyền sửa tài khoản vẫn lưu được phần còn lại của sự kiện.
   const savedBankRef = useRef<BankInfoData | null>(null);
   // event.payout.update trên sự kiện đang sửa. Sự kiện mới hoặc flag tắt: người tạo sửa được.
-  const [canEditPayout, setCanEditPayout] = useState(true);
+  const [payoutAccess, setPayoutAccess] = useState<PayoutAccess>('allowed');
+  const canEditPayout = payoutAccess === 'allowed';
   const createEventClientIdRef = useRef<string | undefined>(undefined);
   const persistedShowIdsByClientIdRef = useRef<Map<string, string>>(new Map());
   const persistedTicketIds = useRef(new Map<string, string>());
@@ -533,7 +539,7 @@ export default function CreateEventPage() {
     setConflictError(null);
     try {
       const dto = await catalogApi.getMyEvent(eventId);
-      setCanEditPayout(await loadPayoutPermission(eventId));
+      setPayoutAccess(await loadPayoutPermission(eventId));
 
       // Venue chi tiết (nếu có)
       let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
@@ -1861,6 +1867,11 @@ export default function CreateEventPage() {
                 }}
                 readOnly={!canEditEvent || savingDraft}
                 bankReadOnly={!canEditPayout}
+                bankNotice={
+                  payoutAccess === 'unknown'
+                    ? 'Không kiểm tra được quyền sửa tài khoản nhận tiền. Tải lại trang để thử lại.'
+                    : undefined
+                }
               />
             )}
             {step === 3 && (
