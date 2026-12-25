@@ -3,6 +3,9 @@ import {
   AlertCircle,
   AlertTriangle,
   Calendar,
+  Map as MapIcon,
+  Settings2,
+  ChevronDown,
   CheckCircle2,
   Clock,
   Edit2,
@@ -25,6 +28,7 @@ import {
   isUnconfiguredMode,
 } from '../shared/catalogApi';
 import type { MapSectionDto } from '../shared/mapApi';
+import { showDate, showTime, ticketCount } from './showMapLayout';
 import { zoneSeatCapacity, type EditorZone } from './mapModel';
 
 // ============================================================
@@ -97,119 +101,132 @@ export function ShowSelectorBar({
 }: ShowSelectorBarProps) {
   const currentShow = shows.find((s) => s.showId === selectedShowId);
 
+  const tiers = currentShow?.ticketTypes.filter((ticket) => ticket.status !== 3) ?? [];
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1f2937] bg-[#14181f] px-5 py-2.5">
-      {/* Mode Switcher */}
-      <div className="flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0c0f12] p-1">
+    <div className="sm-switch">
+      <nav aria-label="Các bước thiết lập sơ đồ">
         <button
           type="button"
+          aria-label="Thiết kế map"
+          title="Bố cục"
+          disabled={disabled}
+          aria-current={editorMode === 'design' ? 'step' : undefined}
           onClick={() => onChangeMode('design')}
-          disabled={disabled}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
-            editorMode === 'design'
-              ? 'bg-[#22c55e] text-black shadow-sm'
-              : 'text-[#9ca3af] hover:bg-[#1f2937] hover:text-white'
-          }`}
         >
-          <PenTool className="h-3.5 w-3.5" /> Thiết kế map
+          {editorMode !== 'design' && (currentShow?.mapVersionId || currentShow?.showMap) ? (
+            <CheckCircle2 />
+          ) : (
+            <MapIcon />
+          )}{' '}
+          Bố cục
         </button>
         <button
           type="button"
+          aria-label="Gắn hạng vé (Gắn vé)"
+          disabled={disabled}
+          aria-current={editorMode === 'tickets' ? 'step' : undefined}
           onClick={() => onChangeMode('tickets')}
-          disabled={disabled}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
-            editorMode === 'tickets'
-              ? 'bg-[#38bdf8] text-black shadow-sm'
-              : 'text-[#9ca3af] hover:bg-[#1f2937] hover:text-white'
-          }`}
         >
-          <Ticket className="h-3.5 w-3.5" /> Gắn vé
+          {editorMode === 'preview' && (currentShow?.mapVersionId || currentShow?.showMap) ? (
+            <CheckCircle2 />
+          ) : (
+            <Ticket />
+          )}{' '}
+          Gắn hạng vé
         </button>
         <button
           type="button"
-          onClick={() => onChangeMode('preview')}
           disabled={disabled}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
-            editorMode === 'preview'
-              ? 'bg-amber-400 text-black shadow-sm'
-              : 'text-[#9ca3af] hover:bg-[#1f2937] hover:text-white'
-          }`}
+          aria-current={editorMode === 'preview' ? 'step' : undefined}
+          onClick={() => onChangeMode('preview')}
         >
-          <Eye className="h-3.5 w-3.5" /> Xem trước
+          <Eye /> Xem trước
         </button>
-      </div>
-
-      {/* Show Selector & Actions */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1.5">
-          <Calendar className="h-4 w-4 text-[#6b7280]" />
-          <span className="text-xs font-bold text-[#9ca3af]">Suất diễn:</span>
-        </div>
-
-        {shows.length === 0 ? (
-          <span className="text-xs text-amber-400">Chưa có suất diễn nào</span>
+      </nav>
+      <div className="sm-shows">
+        <span className="sm-show-prefix">Suất diễn</span>
+        {!currentShow ? (
+          <span className="sm-warn">Chưa có suất diễn nào</span>
         ) : (
-          <div className="relative">
+          <label className="sm-show">
+            <Calendar />
+            <span>
+              {showDate(currentShow.startAt, true)} · {showTime(currentShow.startAt)}
+              <span className="sm-desktop">
+                {' '}
+                — {tiers.length} hạng, {ticketCount(tiers).toLocaleString('vi-VN')} vé
+              </span>
+              <span className="sm-mobile"> – {showTime(currentShow.endAt)}</span>
+            </span>
+            <ChevronDown />
             <select
               aria-label="Chọn suất diễn"
               value={selectedShowId ?? ''}
               onChange={(e) => onSelectShow(e.target.value)}
               disabled={disabled}
-              className="rounded-lg border border-[#1f2937] bg-[#0c0f12] px-3 py-1.5 text-xs font-semibold text-white outline-none transition focus:border-[#22c55e] [color-scheme:dark]"
             >
-              {shows.map((show, index) => {
-                const startStr = formatDateTime(show.startAt);
-                const hasMap = Boolean(show.mapVersionId);
-                const countTickets = show.ticketTypes?.length ?? 0;
-                return (
-                  <option key={show.showId} value={show.showId}>
-                    Suất {index + 1}: {startStr} · {countTickets} vé {hasMap ? '· [Đã có sơ đồ]' : '· [Chưa có sơ đồ]'}
-                  </option>
-                );
-              })}
+              {shows.map((show, index) => (
+                <option key={show.showId} value={show.showId}>
+                  Suất {index + 1}: {formatDateTime(show.startAt)} ·{' '}
+                  {show.ticketTypes.filter((t) => t.status !== 3).length} hạng,{' '}
+                  {ticketCount(show.ticketTypes)} vé ·{' '}
+                  {show.mapVersionId || show.showMap || show.showMapRevision
+                    ? 'Đã có sơ đồ'
+                    : 'Chưa có sơ đồ'}
+                  {hasUnsavedChanges && selectedShowId === show.showId ? ' · Chưa lưu' : ''}
+                </option>
+              ))}
             </select>
-            {hasUnsavedChanges && (
-              <span
-                title="Suất đang chọn có thay đổi chưa lưu"
-                className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-[#14181f]"
-              />
+          </label>
+        )}
+        <details
+          className="sm-menu sm-management"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') e.currentTarget.open = false;
+          }}
+        >
+          <summary className="sm-btn" title="Quản lý suất">
+            <Settings2 />
+            <span>Quản lý suất</span>
+          </summary>
+          <div
+            onClick={(e) => {
+              const details = e.currentTarget.closest('details');
+              if (details) details.open = false;
+            }}
+          >
+            <button type="button" disabled={disabled} onClick={onCreateShow}>
+              <Plus /> Tạo suất
+            </button>
+            {currentShow && (
+              <button type="button" disabled={disabled} onClick={onEditShow}>
+                <Clock /> Sửa suất
+              </button>
+            )}
+            {currentShow && onDeleteShow && (
+              <button
+                type="button"
+                disabled={disabled}
+                className="sm-danger"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Xóa suất ' +
+                        formatDateTime(currentShow.startAt) +
+                        ' và các hạng vé của suất này?'
+                    )
+                  )
+                    onDeleteShow();
+                }}
+              >
+                <Trash2 /> Xóa suất
+              </button>
             )}
           </div>
-        )}
-
-        <button
-          type="button"
-          onClick={onCreateShow}
-          disabled={disabled}
-          title="Tạo thêm suất diễn cho sự kiện"
-          className="inline-flex items-center gap-1 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2.5 py-1.5 text-xs font-semibold text-[#9ca3af] transition hover:border-[#22c55e]/50 hover:text-white"
-        >
-          <Plus className="h-3.5 w-3.5 text-[#22c55e]" /> Tạo suất
-        </button>
-
-        {currentShow && (
-          <button
-            type="button"
-            onClick={onEditShow}
-            disabled={disabled}
-            title="Sửa thời gian suất diễn đang chọn"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1f2937] bg-[#1c212b] px-2.5 py-1.5 text-xs font-semibold text-[#9ca3af] transition hover:border-[#38bdf8]/50 hover:text-white"
-          >
-            <Clock className="h-3.5 w-3.5 text-[#38bdf8]" /> Sửa suất
-          </button>
-        )}
-
-        {currentShow && onDeleteShow && (
-          <button
-            type="button"
-            onClick={onDeleteShow}
-            disabled={disabled}
-            title="Xóa suất diễn chưa phát sinh bán"
-            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-500/20"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        )}
+        </details>
       </div>
     </div>
   );
@@ -247,7 +264,7 @@ export function ShowTicketsPanel({
   const getZoneForTicket = (ticket: TicketTypeDto): EditorZone | undefined => {
     if (!ticket.seatMapSectionId) return undefined;
     return zones.find(
-      (z) => z.id === ticket.seatMapSectionId || z.clientId === ticket.seatMapSectionId,
+      (z) => z.id === ticket.seatMapSectionId || z.clientId === ticket.seatMapSectionId
     );
   };
 
@@ -282,9 +299,7 @@ export function ShowTicketsPanel({
       <div className="flex-1 space-y-2.5 overflow-y-auto pr-1">
         {tickets.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#1f2937] p-4 text-center">
-            <p className="text-xs text-[#6b7280]">
-              Suất diễn này chưa có loại vé nào.
-            </p>
+            <p className="text-xs text-[#6b7280]">Suất diễn này chưa có loại vé nào.</p>
             <button
               type="button"
               onClick={onCreateTicket}
@@ -300,7 +315,8 @@ export function ShowTicketsPanel({
             const isClosed = ticket.status === 3;
             const isMapped = isMappedMode(ticket.salesMode) && Boolean(mappedZone);
             const isGA = isGaMode(ticket.salesMode);
-            const isUnconfigured = !isClosed && (isUnconfiguredMode(ticket.salesMode) || (!isMapped && !isGA));
+            const isUnconfigured =
+              !isClosed && (isUnconfiguredMode(ticket.salesMode) || (!isMapped && !isGA));
 
             // Compute official vs planned capacity
             let officialCapacity = ticket.capacity;
@@ -322,8 +338,8 @@ export function ShowTicketsPanel({
                   isMapped
                     ? 'border-[#38bdf8]/40 bg-[#16202c]'
                     : isGA
-                    ? 'border-purple-500/30 bg-[#1e162a]'
-                    : 'border-amber-500/30 bg-[#231d17]'
+                      ? 'border-purple-500/30 bg-[#1e162a]'
+                      : 'border-amber-500/30 bg-[#231d17]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-1">
@@ -473,7 +489,7 @@ export function ZoneTicketPanel({
 
   // Find ticket currently linked to this zone
   const linkedTicket = tickets.find(
-    (t) => isMappedMode(t.salesMode) && t.seatMapSectionId === zoneKey,
+    (t) => isMappedMode(t.salesMode) && t.seatMapSectionId === zoneKey
   );
 
   // Tickets available to link: Active (not closed), belong to this show, and not mapped to ANY OTHER section
@@ -483,7 +499,7 @@ export function ZoneTicketPanel({
       (t.id === linkedTicket?.id ||
         !isMappedMode(t.salesMode) ||
         !t.seatMapSectionId ||
-        t.seatMapSectionId === zoneKey),
+        t.seatMapSectionId === zoneKey)
   );
 
   const activeSeats = zone.type === 1 ? zoneSeatCapacity(zone) : 0;
@@ -505,10 +521,7 @@ export function ZoneTicketPanel({
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
       <div className="mb-3 flex items-center justify-between border-b border-[#1f2937] pb-2">
         <div className="flex items-center gap-2">
-          <span
-            className="h-3 w-3 rounded-full"
-            style={{ backgroundColor: zone.color }}
-          />
+          <span className="h-3 w-3 rounded-full" style={{ backgroundColor: zone.color }} />
           <h2 className="text-xs font-bold text-white">{zone.name}</h2>
         </div>
         <span className="rounded bg-[#14181f] px-2 py-0.5 text-[10px] font-bold text-[#9ca3af]">
@@ -556,7 +569,8 @@ export function ZoneTicketPanel({
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
               <span>
-                Số lượng vé thực tế ({officialCapacity}) được chốt theo số ghế hoạt động của khu vực trên sơ đồ (dự kiến ban đầu: {linkedTicket.plannedCapacity}).
+                Số lượng vé thực tế ({officialCapacity}) được chốt theo số ghế hoạt động của khu vực
+                trên sơ đồ (dự kiến ban đầu: {linkedTicket.plannedCapacity}).
               </span>
             </div>
           )}
@@ -569,7 +583,8 @@ export function ZoneTicketPanel({
             >
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
               <span>
-                Số lượng vé GA ({linkedTicket.capacity}) vượt quá giới hạn an toàn vật lý của địa điểm ({venueGaLimit} chỗ)!
+                Số lượng vé GA ({linkedTicket.capacity}) vượt quá giới hạn an toàn vật lý của địa
+                điểm ({venueGaLimit} chỗ)!
               </span>
             </div>
           )}
@@ -597,12 +612,14 @@ export function ZoneTicketPanel({
       ) : (
         <div className="rounded-lg border border-dashed border-[#1f2937] p-3">
           <p className="text-xs text-[#9ca3af]">
-            Khu vực này <strong className="text-amber-400">chưa gắn loại vé</strong> trong suất diễn này (chưa mở bán).
+            Khu vực này <strong className="text-amber-400">chưa gắn loại vé</strong> trong suất diễn
+            này (chưa mở bán).
           </p>
 
           {zone.type === 1 && (
             <p className="mt-1 text-[11px] text-[#6b7280]">
-              Hiện có <strong className="text-white">{activeSeats}</strong> ghế hoạt động. Khi gắn vé, toàn bộ {activeSeats} ghế sẽ thuộc về loại vé đó.
+              Hiện có <strong className="text-white">{activeSeats}</strong> ghế hoạt động. Khi gắn
+              vé, toàn bộ {activeSeats} ghế sẽ thuộc về loại vé đó.
             </p>
           )}
 
@@ -624,17 +641,14 @@ export function ZoneTicketPanel({
                     ? allZones.find(
                         (z) =>
                           (z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId) &&
-                          z.clientId !== zone.clientId,
+                          z.clientId !== zone.clientId
                       )
                     : null;
                   const isBlockedByOther = Boolean(otherZone);
                   return (
-                    <option
-                      key={t.id}
-                      value={t.id}
-                      disabled={isBlockedByOther}
-                    >
-                      {t.name} · {t.capacity} vé {isBlockedByOther ? `(Đã gắn: ${otherZone?.name})` : ''}
+                    <option key={t.id} value={t.id} disabled={isBlockedByOther}>
+                      {t.name} · {t.capacity} vé{' '}
+                      {isBlockedByOther ? `(Đã gắn: ${otherZone?.name})` : ''}
                     </option>
                   );
                 })}
@@ -705,17 +719,16 @@ export function CreateShowModal({
       <div className="w-full max-w-md rounded-2xl border border-[#1f2937] bg-[#111419] p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-bold text-white">Thêm suất diễn mới</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[#6b7280] hover:text-white"
-          >
+          <button type="button" onClick={onClose} className="text-[#6b7280] hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {error && (
-          <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200">
+          <p
+            role="alert"
+            className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200"
+          >
             {error}
           </p>
         )}
@@ -820,17 +833,16 @@ export function EditShowModal({
       <div className="w-full max-w-md rounded-2xl border border-[#1f2937] bg-[#111419] p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-bold text-white">Chỉnh sửa lịch suất diễn</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[#6b7280] hover:text-white"
-          >
+          <button type="button" onClick={onClose} className="text-[#6b7280] hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {error && (
-          <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200">
+          <p
+            role="alert"
+            className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200"
+          >
             {error}
           </p>
         )}
@@ -936,26 +948,23 @@ export function CreateTicketModal({
       <div className="w-full max-w-md rounded-2xl border border-[#1f2937] bg-[#111419] p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-bold text-white">Thêm loại vé mới cho suất</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[#6b7280] hover:text-white"
-          >
+          <button type="button" onClick={onClose} className="text-[#6b7280] hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {error && (
-          <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200">
+          <p
+            role="alert"
+            className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200"
+          >
             {error}
           </p>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#9ca3af]">
-              Tên loại vé
-            </label>
+            <label className="mb-1 block text-xs font-semibold text-[#9ca3af]">Tên loại vé</label>
             <input
               type="text"
               placeholder="VD: VIP 1, Tiêu chuẩn, Khán đài A"
@@ -1064,11 +1073,7 @@ export function EditTicketModal({
   isOpen: boolean;
   ticket: TicketTypeDto | null;
   onClose: () => void;
-  onSubmit: (ticketData: {
-    name: string;
-    price: number;
-    capacity: number;
-  }) => Promise<void>;
+  onSubmit: (ticketData: { name: string; price: number; capacity: number }) => Promise<void>;
   loading?: boolean;
 }) {
   const [name, setName] = useState(() => ticket?.name ?? '');
@@ -1115,26 +1120,23 @@ export function EditTicketModal({
       <div className="w-full max-w-md rounded-2xl border border-[#1f2937] bg-[#111419] p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-bold text-white">Chỉnh sửa thông tin vé</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[#6b7280] hover:text-white"
-          >
+          <button type="button" onClick={onClose} className="text-[#6b7280] hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {error && (
-          <p role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200">
+          <p
+            role="alert"
+            className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-200"
+          >
             {error}
           </p>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[#9ca3af]">
-              Tên loại vé
-            </label>
+            <label className="mb-1 block text-xs font-semibold text-[#9ca3af]">Tên loại vé</label>
             <input
               type="text"
               value={name}
@@ -1160,9 +1162,7 @@ export function EditTicketModal({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#9ca3af]">
-                Số lượng
-              </label>
+              <label className="mb-1 block text-xs font-semibold text-[#9ca3af]">Số lượng</label>
               <input
                 type="number"
                 min={1}
@@ -1218,8 +1218,8 @@ export function ShowSwitchConfirmModal({
         </div>
 
         <p className="mt-3 text-xs leading-relaxed text-[#9ca3af]">
-          Suất diễn hiện tại có thay đổi về sơ đồ hoặc liên kết vé chưa được lưu.
-          Bạn muốn thực hiện thao tác nào trước khi chuyển sang suất khác?
+          Suất diễn hiện tại có thay đổi về sơ đồ hoặc liên kết vé chưa được lưu. Bạn muốn thực hiện
+          thao tác nào trước khi chuyển sang suất khác?
         </p>
 
         <div className="mt-6 flex flex-col gap-2">
@@ -1250,7 +1250,6 @@ export function ShowSwitchConfirmModal({
   );
 }
 
-
 import VenueSeatingMapView from './VenueSeatingMapView';
 import type { VenueMapDto } from '../shared/mapApi';
 
@@ -1275,7 +1274,7 @@ export function ShowPreviewView({
     );
   }
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-5">
+    <div className="mx-auto min-w-0 max-w-5xl space-y-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1f2937] pb-3">
         <div>
           <div className="flex items-center gap-2">
@@ -1302,7 +1301,8 @@ export function ShowPreviewView({
           </div>
           {preview && (
             <p className="mt-1 text-xs text-[#9ca3af]">
-              {formatDateTime(preview.startAt)} — {formatDateTime(preview.endAt)} · Revision cấu hình: #{preview.configRevision}
+              {formatDateTime(preview.startAt)} — {formatDateTime(preview.endAt)} · Revision cấu
+              hình: #{preview.configRevision}
             </p>
           )}
         </div>
@@ -1317,10 +1317,15 @@ export function ShowPreviewView({
       </div>
 
       {isDraftPreview && (
-        <div role="status" className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 text-xs text-sky-200">
+        <div
+          role="status"
+          className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-4 text-xs text-sky-200"
+        >
           <p className="font-bold text-sky-300">Xem trước bản nháp cục bộ (Chưa lưu cấu hình)</p>
           <p className="mt-1 text-sky-200/90">
-            Dữ liệu sơ đồ ghế và danh sách hạng vé đang phản ánh các thay đổi trong phiên chỉnh sửa hiện tại. Nhấn &quot;Lưu cấu hình&quot; trên thanh công cụ để cam kết cấu hình chính thức lên máy chủ.
+            Dữ liệu sơ đồ ghế và danh sách hạng vé đang phản ánh các thay đổi trong phiên chỉnh sửa
+            hiện tại. Nhấn &quot;Lưu cấu hình&quot; trên thanh công cụ để cam kết cấu hình chính
+            thức lên máy chủ.
           </p>
         </div>
       )}
@@ -1340,8 +1345,13 @@ export function ShowPreviewView({
 
       {/* Ticket summary table */}
       {preview && preview.tickets && preview.tickets.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-[#1f2937] bg-[#111419]">
-          <table className="w-full text-left text-xs">
+        <div
+          className="max-w-full overflow-x-auto"
+          role="region"
+          aria-label="Chi tiết vé theo khu vực"
+          tabIndex={0}
+        >
+          <table className="w-full min-w-[36rem] text-left text-xs">
             <thead className="border-b border-[#1f2937] bg-[#14181f] text-[11px] font-bold uppercase text-[#6b7280]">
               <tr>
                 <th className="px-4 py-2.5">Hạng vé</th>
@@ -1380,9 +1390,7 @@ export function ShowPreviewView({
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-2.5 text-white">
-                    {t.sectionName || '—'}
-                  </td>
+                  <td className="px-4 py-2.5 text-white">{t.sectionName || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -1393,12 +1401,7 @@ export function ShowPreviewView({
       {/* Map visualizer */}
       {map && (
         <div className="overflow-hidden rounded-xl border border-[#1f2937] bg-[#111419] p-3">
-          <VenueSeatingMapView
-            map={map}
-            ticketsBySection={{}}
-            height={480}
-            variant="booking"
-          />
+          <VenueSeatingMapView map={map} ticketsBySection={{}} height={480} variant="booking" />
         </div>
       )}
     </div>

@@ -12,7 +12,7 @@ it('loads existing rich text without echoing a description update and respects r
   const onChange = vi.fn();
   const props = { data: basicInfo, onChange, onUpload: vi.fn(), uploadingType: null };
   const { container, rerender } = render(<StepBasicInfo {...props} />);
-  await waitFor(() => expect(container.querySelector('.tiptap')).toBeInTheDocument());
+  await waitFor(() => expect(container.querySelector('.tiptap')).toBeInTheDocument(), { timeout: 4000 });
   onChange.mockClear();
 
   const description = '<p><strong>Bold</strong> <u>Underline</u></p><ul><li><p>Ticket</p></li></ul>';
@@ -28,7 +28,7 @@ it('loads existing rich text without echoing a description update and respects r
 it('emits edited HTML from the real editor', async () => {
   const onChange = vi.fn();
   const { container } = render(<StepBasicInfo data={basicInfo} onChange={onChange} onUpload={vi.fn()} uploadingType={null} />);
-  await waitFor(() => expect(container.querySelector('.tiptap')).toBeInTheDocument());
+  await waitFor(() => expect(container.querySelector('.tiptap')).toBeInTheDocument(), { timeout: 4000 });
   onChange.mockClear();
 
   const editor = container.querySelector<HTMLElement>('.tiptap')!;

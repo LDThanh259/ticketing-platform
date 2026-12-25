@@ -209,8 +209,8 @@ describe('CreateEventPage — currency', () => {
     expect(currencySelect().value).toBe('GBP');
 
     // Rời bước rồi quay lại: lựa chọn phải còn, không bị mất khi chuyển bước.
-    fireEvent.click(screen.getAllByRole('button', { name: /Tiếp theo →/i })[0]);
-    fireEvent.click(screen.getAllByRole('button', { name: /Quay lại bước trước/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Thông tin sự kiện$/i })[1]);
 
     await waitFor(() => expect(currencySelect().value).toBe('GBP'));
     expect(saves).toEqual([]);
@@ -236,7 +236,7 @@ describe('CreateEventPage — currency', () => {
     await waitFor(() => expect(currencySelect().value).toBe('VND'));
 
     fireEvent.change(currencySelect(), { target: { value: 'USD' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
 
     expect(await screen.findByText(/đã có đơn hàng nên không thể đổi tiền tệ/i)).toBeInTheDocument();
     expect(screen.queryByText(/Xung đột dữ liệu \(409 Conflict\)/i)).not.toBeInTheDocument();

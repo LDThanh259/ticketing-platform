@@ -1,4 +1,4 @@
-import { Mail, PhoneCall, Search, ShieldAlert, Ticket, Info } from 'lucide-react';
+import { Info, Landmark, Phone, User } from 'lucide-react';
 
 export interface SettingsData {
   deliveryMode: 'E-Ticket' | 'Paper-Ticket';
@@ -7,162 +7,199 @@ export interface SettingsData {
   supportContactPhone: string;
   seoKeywords: string;
 }
+export interface BankInfoData {
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+  bankBranch: string;
+}
 
 interface StepSettingsProps {
   data: SettingsData;
   onChange: (patch: Partial<SettingsData>) => void;
+  bank: BankInfoData;
+  onChangeBank: (patch: Partial<BankInfoData>) => void;
   readOnly?: boolean;
 }
+const choices = [
+  {
+    key: 'deliveryMode',
+    label: 'Hình thức nhận vé',
+    options: [
+      ['E-Ticket', 'Vé điện tử', 'Gửi mã QR qua email.'],
+      ['Paper-Ticket', 'Vé giấy', 'Giao đến địa chỉ người mua.'],
+    ],
+  },
+  {
+    key: 'refundPolicy',
+    label: 'Chính sách hoàn vé',
+    options: [
+      ['No-Refund', 'Không hoàn vé', 'Áp dụng sau khi thanh toán.'],
+      ['Refundable', 'Cho phép hoàn vé', 'Theo điều kiện hoàn vé của sự kiện.'],
+    ],
+  },
+] as const;
 
-export default function StepSettings({ data, onChange, readOnly = false }: StepSettingsProps) {
+export default function StepSettings({
+  data,
+  onChange,
+  bank,
+  onChangeBank,
+  readOnly,
+}: StepSettingsProps) {
   return (
-    <fieldset disabled={readOnly} className="space-y-6">
-      <div>
-        <h3 className="text-base font-bold text-ink flex items-center gap-2 border-b border-border pb-3">
-          <Ticket className="h-5 w-5 text-accent" />
-          Cài đặt sự kiện & Vé
-        </h3>
-        <p className="text-xs text-muted mt-0.5">Cấu hình các tùy chọn giao vé, chính sách hoàn trả và thông tin hỗ trợ kỹ thuật.</p>
-      </div>
-
-      {/* Delivery Mode Toggle */}
-      <div>
-        <label className="mb-2 block text-sm font-semibold text-ink">Hình thức nhận vé *</label>
-        <div className="grid grid-cols-2 gap-4">
-          <button
-            type="button"
-            onClick={() => onChange({ deliveryMode: 'E-Ticket' })}
-            className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
-              data.deliveryMode === 'E-Ticket'
-                ? 'border-accent bg-accent/5 shadow-glow'
-                : 'border-border bg-base hover:border-accent/40'
-            }`}
-          >
-            <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <Ticket className={`h-4 w-4 ${data.deliveryMode === 'E-Ticket' ? 'text-accent' : 'text-dim'}`} />
-              Vé điện tử (E-Ticket)
-            </span>
-            <span className="text-[10px] text-muted leading-relaxed">
-              Mã QR-code được gửi trực tiếp qua Email. Khách hàng quét mã tại cổng kiểm soát.
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChange({ deliveryMode: 'Paper-Ticket' })}
-            className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
-              data.deliveryMode === 'Paper-Ticket'
-                ? 'border-accent bg-accent/5 shadow-glow'
-                : 'border-border bg-base hover:border-accent/40'
-            }`}
-          >
-            <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <Mail className={`h-4 w-4 ${data.deliveryMode === 'Paper-Ticket' ? 'text-accent' : 'text-dim'}`} />
-              Vé giấy (Paper-Ticket)
-            </span>
-            <span className="text-[10px] text-muted leading-relaxed">
-              In vé giấy và chuyển phát nhanh tận nhà cho khách hàng (phù hợp với sự kiện lưu niệm).
-            </span>
-          </button>
+    <>
+      <div className="ew-heading">
+        <div>
+          <h1>Cài đặt &amp; nhận tiền</h1>
+          <p>Chọn cách giao vé, chính sách hoàn vé và thông tin hỗ trợ cho người mua.</p>
         </div>
       </div>
-
-      {/* Refund Policy */}
-      <div>
-        <label className="mb-2 block text-sm font-semibold text-ink">Chính sách hoàn trả vé *</label>
-        <div className="grid grid-cols-2 gap-4">
-          <button
-            type="button"
-            onClick={() => onChange({ refundPolicy: 'No-Refund' })}
-            className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
-              data.refundPolicy === 'No-Refund'
-                ? 'border-accent bg-accent/5 shadow-glow'
-                : 'border-border bg-base hover:border-accent/40'
-            }`}
-          >
-            <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <ShieldAlert className={`h-4 w-4 ${data.refundPolicy === 'No-Refund' ? 'text-accent' : 'text-dim'}`} />
-              Không hoàn trả vé
-            </span>
-            <span className="text-[10px] text-muted leading-relaxed">
-              Vé đã mua không được hoàn lại tiền hoặc quy đổi sang các hình thức khác trong mọi trường hợp.
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChange({ refundPolicy: 'Refundable' })}
-            className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition ${
-              data.refundPolicy === 'Refundable'
-                ? 'border-accent bg-accent/5 shadow-glow'
-                : 'border-border bg-base hover:border-accent/40'
-            }`}
-          >
-            <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <ShieldAlert className={`h-4 w-4 ${data.refundPolicy === 'Refundable' ? 'text-accent' : 'text-dim'}`} />
-              Cho phép hoàn tiền
-            </span>
-            <span className="text-[10px] text-muted leading-relaxed">
-              Được phép yêu cầu hoàn tiền trước khi sự kiện diễn ra tối thiểu 48 tiếng (áp dụng phí 10%).
-            </span>
-          </button>
+      <fieldset disabled={readOnly} className="ew-columns ew-settings">
+        <legend className="sr-only">Cài đặt và nhận tiền</legend>
+        <div>
+          {choices.map(({ key, label, options }) => (
+            <fieldset className="ew-choice-set" key={key}>
+              <legend>{label}</legend>
+              <div className="ew-pair">
+                {options.map(([value, title, detail]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name={key}
+                      value={value}
+                      checked={data[key] === value}
+                      onChange={() => onChange({ [key]: value })}
+                    />
+                    <span>
+                      {title}
+                      <small>{detail}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+          <section className="ew-stack">
+            <h2>Liên hệ hỗ trợ</h2>
+            <p>Người mua có thể liên hệ khi gặp vấn đề về vé hoặc lịch diễn.</p>
+            <div className="ew-pair">
+              <label className="ew-field">
+                Tên người liên hệ
+                <span className="ew-input-icon">
+                  <User size={17} />
+                  <input
+                    id="support-name"
+                    name="supportContactName"
+                    autoComplete="name"
+                    value={data.supportContactName}
+                    onChange={(e) => onChange({ supportContactName: e.target.value })}
+                    placeholder="Nhập họ tên"
+                  />
+                </span>
+              </label>
+              <label className="ew-field">
+                Điện thoại
+                <span className="ew-input-icon">
+                  <Phone size={17} />
+                  <input
+                    id="support-phone"
+                    name="supportContactPhone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={data.supportContactPhone}
+                    onChange={(e) => onChange({ supportContactPhone: e.target.value })}
+                    placeholder="Nhập số điện thoại"
+                  />
+                </span>
+              </label>
+            </div>
+            <p className="ew-hint">
+              <Info size={16} />
+              Có thể để trống khi lưu nháp.
+            </p>
+            <details>
+              <summary>Từ khóa tìm kiếm</summary>
+              <label className="ew-field">
+                Từ khóa cho sự kiện
+                <input
+                  name="seoKeywords"
+                  value={data.seoKeywords}
+                  onChange={(e) => onChange({ seoKeywords: e.target.value })}
+                  placeholder="Phân cách bằng dấu phẩy"
+                />
+              </label>
+            </details>
+          </section>
         </div>
-      </div>
-
-      {/* Support Contact */}
-      <div className="rounded-xl border border-border bg-base-light/30 p-4 space-y-3">
-        <label className="text-xs font-bold text-ink flex items-center gap-1.5">
-          <PhoneCall className="h-4 w-4 text-accent" />
-          THÔNG TIN LIÊN HỆ HỖ TRỢ
-        </label>
-        
-        <div className="grid gap-4 md:grid-cols-2">
-          <div>
-            <label htmlFor="ct-name" className="mb-1 block text-[10px] font-semibold text-ink">Tên người liên hệ *</label>
+        <section className="ew-stack ew-bank">
+          <h2>
+            <Landmark size={21} /> Tài khoản nhận tiền
+          </h2>
+          <p>Dùng để đối soát và nhận doanh thu bán vé của ban tổ chức.</p>
+          <label className="ew-field">
+            Ngân hàng
             <input
-              id="ct-name"
-              type="text"
-              value={data.supportContactName}
-              onChange={(e) => onChange({ supportContactName: e.target.value })}
-              placeholder="VD: Bộ phận CSKH Ticketbox"
-              className="w-full rounded-lg border border-border bg-base px-3 py-2 text-xs text-ink outline-none transition focus:border-accent"
+              name="bankName"
+              id="bk-name"
+              list="ew-banks"
+              placeholder="Nhập tên ngân hàng"
+              value={bank.bankName}
+              onChange={(e) => onChangeBank({ bankName: e.target.value })}
             />
-          </div>
-          <div>
-            <label htmlFor="ct-phone" className="mb-1 block text-[10px] font-semibold text-ink">Số điện thoại liên hệ *</label>
+            <datalist id="ew-banks">
+              {[
+                'ACB',
+                'BIDV',
+                'MB Bank',
+                'Sacombank',
+                'Techcombank',
+                'Vietcombank',
+                'VietinBank',
+                'VPBank',
+              ].map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </label>
+          <label className="ew-field">
+            Chi nhánh
             <input
-              id="ct-phone"
-              type="text"
-              value={data.supportContactPhone}
-              onChange={(e) => onChange({ supportContactPhone: e.target.value })}
-              placeholder="VD: 1900 6408"
-              className="w-full rounded-lg border border-border bg-base px-3 py-2 text-xs text-ink outline-none transition focus:border-accent"
+              name="bankBranch"
+              id="bk-branch"
+              placeholder="Nhập tên chi nhánh"
+              value={bank.bankBranch}
+              onChange={(e) => onChangeBank({ bankBranch: e.target.value })}
             />
-          </div>
-        </div>
-      </div>
-
-      {/* SEO keywords */}
-      <div>
-        <label htmlFor="seo" className="mb-1.5 block text-sm font-semibold text-ink flex items-center gap-2">
-          <Search className="h-4 w-4 text-accent" />
-          Từ khóa tìm kiếm (SEO Keywords)
-        </label>
-        <input
-          id="seo"
-          type="text"
-          value={data.seoKeywords}
-          onChange={(e) => onChange({ seoKeywords: e.target.value })}
-          placeholder="VD: ca nhac, live concert, acoustic, sai gon (ngăn cách bởi dấu phẩy)"
-          className="w-full rounded-xl border border-border bg-base px-4 py-3 text-sm text-ink outline-none transition focus:border-accent"
-        />
-        <p className="mt-1 text-[10px] text-dim">Giúp khách hàng dễ dàng tìm kiếm sự kiện của bạn trên công cụ tìm kiếm của Ticketbox & Google.</p>
-      </div>
-
-      <div className="flex items-start gap-2.5 rounded-xl border border-accent/20 bg-accent-soft/30 px-4 py-3 text-xs text-muted">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-        <span>
-          Cài đặt nhận vé và chính sách hoàn trả sẽ được hiển thị công khai trên trang sự kiện của bạn.
-        </span>
-      </div>
-    </fieldset>
+          </label>
+          <label className="ew-field">
+            Số tài khoản
+            <input
+              name="accountNumber"
+              id="bk-acc"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Nhập số tài khoản"
+              value={bank.accountNumber}
+              onChange={(e) => onChangeBank({ accountNumber: e.target.value })}
+            />
+          </label>
+          <label className="ew-field">
+            Chủ tài khoản
+            <input
+              name="accountHolder"
+              id="bk-holder"
+              placeholder="Họ tên theo tài khoản ngân hàng"
+              value={bank.accountHolder}
+              onChange={(e) => onChangeBank({ accountHolder: e.target.value.toUpperCase() })}
+            />
+          </label>
+          <p className="ew-hint">
+            <Info size={16} />
+            Bạn có thể lưu nháp và bổ sung tài khoản sau.
+          </p>
+        </section>
+      </fieldset>
+    </>
   );
 }

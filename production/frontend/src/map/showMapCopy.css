@@ -1,0 +1,238 @@
+.copy-map {
+  --copy-accent: #00e676;
+  --copy-line: #303336;
+  width: min(676px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0 28px;
+  color: #f3f4f5;
+  background: #1a1c1e;
+  border: 1px solid #393d40;
+  border-radius: 20px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.copy-map[open] {
+  display: flex;
+  flex-direction: column;
+}
+.copy-map::backdrop {
+  background: rgb(8 11 12 / 80%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.copy-map :is(h1, h2, p) {
+  margin: 0;
+}
+.copy-map h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.copy-map h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.copy-map
+  :is(
+    header,
+    footer,
+    .copy-title,
+    .copy-source,
+    .copy-mode,
+    .copy-note,
+    button,
+    .copy-ok,
+    span.copy-warn
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.copy-map :is(header, footer, .copy-title) {
+  justify-content: space-between;
+  flex: none;
+}
+.copy-map header {
+  padding: 20px 0 12px;
+}
+.copy-map footer {
+  padding: 16px 0 24px;
+  border-top: 1px solid var(--copy-line);
+}
+.copy-map button {
+  min-height: 48px;
+  justify-content: center;
+  font-weight: 600;
+  color: #c8cfd6;
+  border-radius: 8px;
+}
+.copy-map header button {
+  min-width: 48px;
+  margin-right: -12px;
+}
+.copy-map footer button:first-child {
+  padding-inline: 12px;
+  margin-left: -12px;
+}
+.copy-map button:hover:enabled {
+  background: #2c3032;
+}
+.copy-map .copy-submit {
+  padding: 8px 20px;
+  color: #07140f;
+  background: var(--copy-accent);
+}
+.copy-map .copy-submit:hover:enabled {
+  background: #35f394;
+}
+.copy-map :is(button, input):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.copy-map :focus-visible {
+  outline: 2px solid #f3f4f5;
+  outline-offset: 2px;
+}
+.copy-map svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.copy-map .copy-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #c8cfd6;
+  overflow-wrap: anywhere;
+  padding: 4px;
+  margin-inline: -4px;
+}
+.copy-map .copy-source {
+  gap: 16px;
+  margin: 28px 0 20px;
+}
+.copy-source > span:first-child {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-width: 54px;
+  min-height: 58px;
+  border-radius: 8px;
+  background: #164032;
+  color: #52e49f;
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+.copy-source > span:first-child small {
+  font-size: 0.6875rem;
+  line-height: 1;
+  color: inherit;
+  margin: 0 0 4px;
+}
+.copy-source > .copy-ok {
+  margin-left: auto;
+}
+.copy-map strong,
+.copy-map .copy-mode,
+.copy-map h2 {
+  color: #f3f4f5;
+  font-weight: 600;
+}
+.copy-map small {
+  display: block;
+  color: #adb5bf;
+  font-size: 0.875rem;
+  margin-top: 4px;
+}
+.copy-map .copy-title {
+  padding: 16px 0 12px;
+  border-top: 1px solid var(--copy-line);
+  font-size: 0.875rem;
+}
+.copy-map input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--copy-accent);
+}
+.copy-map .copy-mode {
+  min-height: 48px;
+  margin-bottom: 12px;
+}
+.copy-map label:has(input:enabled) {
+  cursor: pointer;
+}
+.copy-map label:has(input:enabled):hover strong {
+  color: var(--copy-accent);
+}
+.copy-map .copy-target {
+  display: grid;
+  min-height: 88px;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding-block: 12px;
+  gap: 4px 14px;
+}
+.copy-target + .copy-target {
+  border-top: 1px solid var(--copy-line);
+}
+.copy-target small.copy-warn {
+  grid-column: 2/-1;
+}
+.copy-map .copy-ok,
+.copy-map span.copy-warn {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.copy-map .copy-ok {
+  color: #52e49f;
+}
+.copy-map .copy-warn {
+  color: #ffd075;
+}
+.copy-map .copy-note {
+  color: #adb5bf;
+  font-size: 0.8125rem;
+  padding: 12px 0;
+}
+@media (max-width: 36rem) {
+  .copy-map {
+    padding-inline: 16px;
+    border-radius: 16px;
+  }
+  .copy-map h1 {
+    font-size: 1.25rem;
+  }
+  .copy-map header {
+    padding: 8px 0;
+  }
+  .copy-map footer {
+    padding: 12px 0;
+  }
+  .copy-map .copy-source {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    margin: 16px 0 8px;
+    gap: 4px 12px;
+  }
+  .copy-source > .copy-ok {
+    grid-column: 2;
+    margin: 0;
+  }
+  .copy-map .copy-target {
+    grid-template-columns: auto 1fr;
+  }
+  .copy-target :is(.copy-ok, .copy-warn) {
+    grid-column: 2;
+  }
+  .copy-map .copy-submit {
+    padding: 8px 12px;
+    font-size: 0.875rem;
+  }
+}
