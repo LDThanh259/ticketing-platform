@@ -76,8 +76,38 @@ it('finds issued tickets beyond the first wallet page and uses the order venue s
   expect(await screen.findByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' })).toBeInTheDocument();
   expect(list).toHaveBeenCalledWith(expect.any(AbortSignal), 'next-page', 100);
   expect(screen.getByText('Địa chỉ đã lưu khi đặt vé')).toBeInTheDocument();
+  // QR che mặc định sau nút con mắt; bấm để hiện, "Ẩn mã" để che lại.
+  expect(screen.queryByRole('img', { name: /Mã QR/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
   expect(screen.getByRole('img', { name: /Mã QR/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Ẩn mã' }));
+  expect(screen.queryByRole('img', { name: /Mã QR/ })).not.toBeInTheDocument();
+  expect(screen.getByText('A-11')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Tải vé PDF' })).toBeEnabled();
+});
+
+it('lists the organizer transfer details, then waits for the organizer after the buyer reports the transfer', async () => {
+  fetchMock.mockImplementation(withOrderLookup({ ...HOLD, status: 'Converted', effectiveStatus: 'Converted' }, ORDER));
+  const transfer = vi.spyOn(bookingApi, 'getTransferInstructions').mockResolvedValue({
+    available: true, reference: 'ORDER-1', amountMinor: ORDER.buyerTotalMinor, currency: ORDER.currency,
+    expiresAt: ORDER.expiresAt, bankName: 'Vietcombank', bankBranch: 'CN Hà Nội',
+    accountNumber: '0011004267890', accountHolder: 'CONG TY TNHH SU KIEN',
+  });
+  checkoutStorage.rememberOrder({ orderId: 'order-1', holdId: 'hold-1' });
+  open();
+  fireEvent.click(await screen.findByRole('radio', { name: /Thanh toán với ban tổ chức/ }));
+  expect(await screen.findByText('0011004267890')).toBeInTheDocument();
+  expect(transfer).toHaveBeenCalledWith('order-1', expect.any(AbortSignal));
+  expect(screen.getByText('Vietcombank · CN Hà Nội')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sao chép nội dung' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tôi đã chuyển khoản' }));
+  expect(await screen.findByRole('heading', { name: 'Đang chờ ban tổ chức xác nhận' })).toBeInTheDocument();
+  expect(screen.queryByText(/cổng thanh toán/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Bạn không cần thanh toán lại trong lúc chờ xác nhận.')).not.toBeInTheDocument();
+  expect(screen.getByText('Ban tổ chức xác nhận tiền đến')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Xem lại thông tin chuyển khoản/ }));
+  expect(await screen.findByText('0011004267890')).toBeInTheDocument();
 });
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
@@ -180,6 +210,11 @@ it('validates incomplete buyer fields on submit and focuses the first error befo
   await waitForPrice();
 
   const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
+  // Chưa đồng ý điều khoản thì nút bị khoá và có dòng gợi ý gắn với ô đồng ý.
+  expect(submit).toBeDisabled();
+  expect(screen.getByRole('checkbox')).toHaveAttribute('aria-describedby', 'checkout-terms-help');
+  expect(screen.getByText('Đánh dấu đồng ý điều khoản để tiếp tục thanh toán.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox'));
   expect(submit).toBeEnabled();
   fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
@@ -189,8 +224,20 @@ it('validates incomplete buyer fields on submit and focuses the first error befo
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0987654321' } });
   fireEvent.change(screen.getByLabelText(/Email nhận vé/), { target: { value: 'khong-hop-le' } });
   fireEvent.blur(screen.getByLabelText(/Email nhận vé/));
-  fireEvent.click(screen.getByRole('checkbox'));
   expect(await screen.findByText('Email không hợp lệ.')).toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(orderCalls()).toHaveLength(0);
+});
+
+it('disables continue again when the buyer unticks the terms', async () => {
+  fetchMock.mockImplementation(defaultRoutes());
+  open();
+  await waitForPrice();
+  fillBuyer();
+  const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
+  expect(submit).toBeEnabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(submit).toBeDisabled();
   fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
 });

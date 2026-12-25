@@ -1,7 +1,8 @@
 .checkout-page {
   --checkout-panel: #191e1b;
   --checkout-inset: #121814;
-  --checkout-line: #38423c;
+  /* V6 không khung: --checkout-line chỉ còn dùng cho đường chia và thanh bước. */
+  --checkout-line: #2a2c2e;
   --checkout-control: #727e79;
   --checkout-soft: #152b1e;
   --checkout-neutral: #25362c;

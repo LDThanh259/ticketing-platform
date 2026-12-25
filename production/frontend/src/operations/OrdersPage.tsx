@@ -276,7 +276,10 @@ export function OrdersPage({
     setParams(next);
   };
   const select = (row: OrderRow, action: Action) => {
-    setDetail(null);
+    // Organizer: thao tác bấm từ ngăn chi tiết mở biểu mẫu ngay trong ngăn đó. Đóng ngăn ở đây
+    // làm Radix trả focus về dòng đơn, trang cuộn khỏi biểu mẫu ở đầu danh sách và người dùng
+    // tưởng nút không làm gì.
+    if (isAdmin || detail?.orderId !== row.orderId) setDetail(null);
     setSelection({ row, action });
     setReference('');
     setReason('');
@@ -332,6 +335,7 @@ export function OrdersPage({
         ),
       });
       setSelection(null);
+      if (!isAdmin) setDetail(null);
       setNotice(
         action === 'issue-tickets'
           ? `Đã phát hành ${result.created ?? 0} vé mới; ${result.alreadyIssued ?? 0} vé đã có trước đó.`
@@ -653,7 +657,7 @@ export function OrdersPage({
           >
             {actionForm}
           </Modal>
-        ) : (
+        ) : detail?.orderId === selected.orderId ? null : (
           actionForm
         ))}
       {!data && loading && <DataState tone="loading" title="Đang tải đơn hàng…" />}
@@ -735,7 +739,14 @@ export function OrdersPage({
       )}
       {!isAdmin && (
         // Organizer: chi tiết mở thành ngăn bên phải, danh sách vẫn nhìn thấy phía sau.
-        <DialogPrimitive.Root open={detail !== null} onOpenChange={(open) => { if (!open) setDetail(null); }}>
+        <DialogPrimitive.Root
+          open={detail !== null}
+          onOpenChange={(open) => {
+            if (open || busy) return;
+            if (selection && selection.row.orderId === detail?.orderId) setSelection(null);
+            setDetail(null);
+          }}
+        >
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/50" />
             <DialogPrimitive.Content className="oc fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-[var(--tbx-border)] bg-[var(--tbx-surface)] text-[var(--tbx-ink)] shadow-[0_8px_32px_rgba(0,0,0,0.5)] focus:outline-none">
@@ -781,8 +792,12 @@ export function OrdersPage({
                       </p>
                     )}
                   </div>
-                  {eventId ? (
-                    <div className="flex flex-wrap gap-2 border-t border-[var(--tbx-border)] p-5" onClickCapture={() => setDetail(null)}>
+                  {eventId && selection && selection.row.orderId === detail.orderId ? (
+                    <div className="max-h-[70vh] overflow-y-auto border-t border-[var(--tbx-border)] p-5">
+                      {actionForm}
+                    </div>
+                  ) : eventId ? (
+                    <div className="flex flex-wrap gap-2 border-t border-[var(--tbx-border)] p-5">
                       {renderActions(detail)}
                     </div>
                   ) : (

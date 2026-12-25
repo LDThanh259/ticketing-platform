@@ -107,6 +107,8 @@ public static class CatalogModuleExtensions
         // Notification dựng nội dung thông báo sự kiện và kiểm tra phạm vi event theo
         // tổ chức sở hữu; nó không được tham chiếu Catalog nên đi qua contract.
         services.AddScoped<ICatalogEventReader, CatalogEventReader>();
+        // Booking → Catalog: tài khoản nhận chuyển khoản, chỉ trả cho chủ đơn đang chờ thanh toán.
+        services.AddScoped<ICatalogEventPayeeReader, CatalogEventPayeeReader>();
 
         // Lifecycle events without a cross-module reaction get an ack so they are not
         // retried forever. Cancellation refund consumers are registered by Payment.

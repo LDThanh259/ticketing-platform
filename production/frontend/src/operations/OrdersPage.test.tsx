@@ -228,6 +228,52 @@ describe('Organizer portfolio orders', () => {
 });
 
 describe('Orders inside one event', () => {
+  it('confirms a manual payment from the order drawer and calls the scoped endpoint', async () => {
+    permissions.add('financial.payments.confirm.manual.org');
+    permissions.add('catalog.events.reports.read');
+    setCurrentOrganizationId('org-a');
+    const row = order({ status: 'PendingPayment', hasPaymentAttempt: false, amountMinor: 20, currency: 'USD' });
+    apiFetch.mockImplementation((url: string, init?: { method?: string }) =>
+      Promise.resolve(
+        init?.method === 'POST'
+          ? { outcome: 'confirmed' }
+          : /\/orders\/order-1$/.test(String(url))
+            ? { ...row, buyer: { fullName: 'Khách', email: 'k***@example.com', emailMasked: true }, items: [], timeline: [] }
+            : { items: [row], total: 1 }
+      )
+    );
+    render(<MemoryRouter><OrdersPage eventId="event-1" /></MemoryRouter>);
+    const table = await screen.findByRole('table', { name: 'Danh sách đơn hàng' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Chi tiết đơn order-1' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Xác nhận tiền đã nhận' }));
+
+    // Biểu mẫu mở ngay trong ngăn chi tiết, ngăn vẫn mở.
+    const form = within(screen.getByRole('dialog')).getByRole('form', { name: 'Xác nhận thao tác đơn hàng' });
+    expect(within(form).getByRole('heading', { name: 'Xác nhận biên nhận thanh toán' })).toHaveFocus();
+    fireEvent.change(within(form).getByLabelText('Mã giao dịch / phiếu thu'), { target: { value: 'CK-001' } });
+    fireEvent.change(within(form).getByLabelText('Lý do / bằng chứng đã kiểm tra'), { target: { value: 'Đã đối chiếu sao kê' } });
+    fireEvent.click(within(form).getByRole('checkbox'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Xác nhận thực hiện' }));
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        '/api/catalog/events/mine/event-1/orders/order-1/manual-payment',
+        expect.objectContaining({ method: 'POST' })
+      )
+    );
+    const call = apiFetch.mock.calls.find(([url]) => String(url).endsWith('/manual-payment'))!;
+    expect(JSON.parse(call[1].body)).toEqual({
+      method: 'BankTransfer',
+      reference: 'CK-001',
+      amountMinor: 20,
+      currency: 'USD',
+      reason: 'Đã đối chiếu sao kê',
+    });
+    expect(await screen.findByText(/Đã xác nhận biên nhận/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('shows the show time instead of repeating the event name', async () => {
     permissions.add('catalog.events.reports.read');
     open([order({ showStartAt: '2026-12-31T15:00:00Z' })], { eventId: 'event-1', eventTimeZone: 'Asia/Ho_Chi_Minh' });

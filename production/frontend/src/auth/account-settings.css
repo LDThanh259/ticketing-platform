@@ -538,3 +538,82 @@
   .account-password-meter span { transition: none; }
   .account-dialog--drawer { animation: none; }
 }
+
+/* ---- V6 · không khung (ticketing.pen, cụm 15) ----
+   Bỏ panel viền + nền phụ. Phân tách bằng khoảng trắng và đường chia #2a2c2e trên nền Home (--tbx-bg).
+   Chỉ giữ khung ở ô nhập, nút secondary và nền trắng sau mã QR. */
+.account-settings-shell { --acct-divider: #2a2c2e; --acct-muted: #8e9a93; }
+.account-settings-grid { grid-template-columns: 264px minmax(0, 1fr); gap: 40px; }
+.account-settings-sidebar { gap: 28px; border: 0; border-radius: 0; padding: 4px 0 0; background: transparent; }
+.account-settings-identity { padding-bottom: 0; border-bottom: 0; }
+.account-settings-avatar { width: 40px; height: 40px; background: #1c211e; font-size: 14px; }
+.account-settings-nav { gap: 24px; }
+.account-settings-nav-group { gap: 2px; }
+.account-settings-nav-heading { padding: 0 0 6px 14px; color: #727e79; letter-spacing: .08em; }
+.account-settings-nav-link,
+.account-settings-signout { position: relative; min-height: 40px; padding: 0 0 0 14px; border-radius: 6px; color: #b1bdb5; }
+.account-settings-nav-link .account-settings-nav-icon,
+.account-settings-signout .account-settings-nav-icon { color: var(--acct-muted); }
+.account-settings-nav-link:hover,
+.account-settings-signout:hover { background: transparent; color: var(--tbx-ink); }
+.account-settings-nav-link.is-active { background: transparent; color: var(--tbx-ink); }
+.account-settings-nav-link.is-active::before { position: absolute; top: 10px; bottom: 10px; left: 0; width: 2px; border-radius: 1px; background: var(--tbx-accent); content: ''; }
+.account-settings-nav-meta { padding: 0; background: transparent; color: #727e79; font-size: 12px; }
+.account-settings-signout { margin-top: 0; }
+.account-settings-signout::before { display: none; }
+
+.account-surface,
+.account-profile-identity,
+.account-profile-form,
+.account-settings-group { border: 0; border-radius: 0; background: transparent; }
+.account-page-heading { margin-bottom: 32px; }
+
+.account-profile-card { gap: 0; }
+.account-profile-identity { padding: 0 0 28px; border-bottom: 1px solid var(--acct-divider); }
+.account-avatar { background: #1c211e; }
+.account-profile-form { padding: 28px 0 0; }
+.account-section-heading { margin: 0; padding: 0; border-bottom: 0; }
+.account-section-heading h2,
+.account-group-heading h2 { font-size: 16px; }
+.account-form-field input { min-height: 48px; }
+.account-form-field input[readonly] { border-color: var(--acct-divider); background: transparent; }
+.account-save-bar { padding-top: 24px; border-top: 1px solid var(--acct-divider); }
+.account-save-bar .account-button { min-height: 44px; }
+.account-save-bar .account-button--ghost { border-color: transparent; color: #b1bdb5; }
+
+.account-settings-list { gap: 0; }
+.account-settings-group + .account-settings-group,
+.account-settings-list > .account-surface + .account-surface { border-top: 1px solid var(--acct-divider); }
+.account-group-heading { padding: 0 0 8px; border-bottom: 0; }
+.account-setting-row { padding: 20px 0; }
+.account-settings-group .account-setting-row,
+.account-settings-group .account-setting-row + .account-setting-row { border-top: 1px solid var(--acct-divider); }
+.account-setting-icon { width: 24px; height: 24px; background: transparent; color: var(--acct-muted); }
+.account-setting-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.account-status-badge,
+.account-status-badge.is-enabled { min-height: 0; padding: 0; background: transparent; }
+.account-status-badge.is-enabled .account-status-dot { background: var(--tbx-accent); }
+.account-setting-link:hover { border-color: transparent; background: transparent; }
+.account-setting-link:hover h3,
+.account-setting-link:hover h2 { color: var(--tbx-accent); }
+
+.account-coming-soon { padding: 0; background: transparent; }
+.account-coming-soon h2 { color: var(--tbx-ink); }
+.account-coming-soon p { color: #b1bdb5; }
+
+@media (max-width: 1023px) {
+  .account-settings-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .account-settings-sidebar { gap: 12px; border-bottom: 1px solid var(--acct-divider); padding: 16px 20px 0; background: var(--tbx-bg); }
+  .account-settings-nav { gap: 20px; }
+  .account-settings-nav-link { min-height: 40px; border: 0; border-radius: 0; padding: 0; background: transparent; color: #8e9a93; }
+  .account-settings-nav-link.is-active { border: 0; background: transparent; color: var(--tbx-ink); }
+  .account-settings-nav-link.is-active::before { top: auto; right: auto; bottom: 0; left: 0; width: 28px; height: 2px; }
+  .account-settings-nav-meta { color: var(--tbx-accent); }
+}
+
+@media (max-width: 600px) {
+  .account-settings-sidebar { padding: 14px 16px 0; }
+  .account-profile-identity { padding: 0 0 20px; }
+  .account-profile-form { padding: 20px 0 0; }
+  .account-setting-row { grid-template-columns: 24px minmax(0, 1fr) auto; padding: 18px 0; }
+}

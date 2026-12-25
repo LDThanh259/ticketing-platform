@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Armchair, ArrowLeft, ArrowRight, CalendarDays, Clock3, Copy, Info, MapPin, QrCode, Receipt, Sun, Ticket as TicketIcon, X } from 'lucide-react';
+import { Armchair, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Copy, Eye, EyeOff, MapPin, Maximize2, Receipt, Sun, X } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Link, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { LoadingState } from '../components/ui/LoadingState';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAccountLanguage } from '../auth/AccountSettingsContext';
@@ -10,10 +9,12 @@ import { ApiError } from '../shared/apiTypes';
 import { bookingApi, type OrderView } from '../shared/bookingApi';
 import { ticketApi, ticketQrErrorCode, type TicketQr, type TicketView } from '../shared/ticketApi';
 import { ErrorState } from '../shared/ErrorState';
+import { QrReveal } from './QrReveal';
+import { TicketPaperCard } from './TicketPaperCard';
 import './ticketWallet.css';
 
 type LoadPhase = 'loading' | 'ready' | 'error';
-type QrPhase = 'loading' | 'ready' | 'error' | 'hidden';
+type QrPhase = 'loading' | 'ready' | 'error';
 type TicketTab = 'all' | 'upcoming' | 'past' | 'cancelled';
 
 interface TicketWalletContext {
@@ -244,7 +245,29 @@ export function TicketWalletListPage() {
   const selectTab = (value: TicketTab) => {
     const next = new URLSearchParams(searchParams);
     next.set('tab', value);
+    next.delete('qr');
     setSearchParams(next);
+  };
+
+  // Suất đang mở và vé đang hiện QR nằm trên URL (chỉ id, không có token) để quay lại vẫn giữ nguyên.
+  // Chưa chọn gì thì mở sẵn suất đầu tiên (gần nhất).
+  const openParam = searchParams.get('open');
+  const openGroups = new Set(openParam === null ? groups.slice(0, 1).map((group) => group.showId) : openParam.split(',').filter(Boolean));
+  const openQr = searchParams.get('qr');
+  const toggleGroup = (showId: string) => {
+    const nextOpen = new Set(openGroups);
+    if (nextOpen.has(showId)) nextOpen.delete(showId);
+    else nextOpen.add(showId);
+    const next = new URLSearchParams(searchParams);
+    next.set('open', [...nextOpen].join(','));
+    if (openQr && !nextOpen.has(wallet.tickets.find((ticket) => ticket.ticketId === openQr)?.showId ?? '')) next.delete('qr');
+    setSearchParams(next, { replace: true });
+  };
+  const toggleQr = (ticketId: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (openQr === ticketId) next.delete('qr');
+    else next.set('qr', ticketId);
+    setSearchParams(next, { replace: true });
   };
 
   if (wallet.phase === 'loading') return <LoadingState label={messages.common.loading} />;
@@ -319,35 +342,52 @@ export function TicketWalletListPage() {
         </section>
       ) : (
         <div className="ticket-wallet-groups">
-          {groups.map((group) => (
-            <section className="ticket-wallet-group" key={group.showId} aria-labelledby={`show-${group.showId}`}>
-              <header className="ticket-wallet-group-heading">
-                <DateTile value={group.showStartAt} locale={locale} />
-                <div className="ticket-wallet-group-title">
-                  <h2 id={`show-${group.showId}`}>{group.eventName || messages.tickets.unknownEvent}</h2>
-                  <div className="ticket-wallet-group-meta">
-                    <span><Clock3 aria-hidden="true" />{group.showStartAt ? formatShowTime(group.showStartAt, locale) : messages.tickets.dateUnavailable}</span>
-                    {group.venueName ? <span><MapPin aria-hidden="true" />{group.venueName}</span> : null}
-                  </div>
-                </div>
-                <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(group.tickets.length)}</span>
-              </header>
+          {groups.map((group) => {
+            const expanded = openGroups.has(group.showId);
+            const panelId = `show-panel-${group.showId}`;
+            return (
+              <section className={`ticket-wallet-group${expanded ? ' is-open' : ''}`} key={group.showId} aria-labelledby={`show-${group.showId}`}>
+                <h2 className="ticket-wallet-group-heading">
+                  <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => toggleGroup(group.showId)}>
+                    <DateTile value={group.showStartAt} locale={locale} />
+                    <span className="ticket-wallet-group-title">
+                      <span id={`show-${group.showId}`} className="ticket-wallet-group-name">{group.eventName || messages.tickets.unknownEvent}</span>
+                      <span className="ticket-wallet-group-meta">
+                        <span><Clock3 aria-hidden="true" />{group.showStartAt ? formatShowTime(group.showStartAt, locale) : messages.tickets.dateUnavailable}</span>
+                        {group.venueName ? <span><MapPin aria-hidden="true" />{group.venueName}</span> : null}
+                      </span>
+                    </span>
+                    <span className="ticket-wallet-group-count">{messages.tickets.ticketCount(group.tickets.length)}</span>
+                    <ChevronDown className="ticket-wallet-group-chevron" aria-hidden="true" />
+                  </button>
+                </h2>
 
-              {group.orders.map((order) => (
-                <div className="ticket-wallet-order" key={order.orderId}>
-                  <p className="ticket-wallet-order-bar">
-                    <Receipt aria-hidden="true" />
-                    <span>{messages.tickets.orderLabel} …{order.orderId.slice(-4).toUpperCase()}</span>
-                  </p>
-                  <ul className="ticket-wallet-ticket-list">
-                    {order.tickets.map((ticket) => (
-                      <TicketRow key={ticket.ticketId} ticket={ticket} searchParams={searchParams} />
+                {expanded && (
+                  <div id={panelId}>
+                    {group.orders.map((order) => (
+                      <div className="ticket-wallet-order" key={order.orderId}>
+                        <p className="ticket-wallet-order-bar">
+                          <Receipt aria-hidden="true" />
+                          <span>{messages.tickets.orderLabel} …{order.orderId.slice(-4).toUpperCase()}</span>
+                        </p>
+                        <ul className="ticket-wallet-ticket-list">
+                          {order.tickets.map((ticket) => (
+                            <TicketRow
+                              key={ticket.ticketId}
+                              ticket={ticket}
+                              searchParams={searchParams}
+                              qrOpen={openQr === ticket.ticketId}
+                              onToggleQr={() => toggleQr(ticket.ticketId)}
+                            />
+                          ))}
+                        </ul>
+                      </div>
                     ))}
-                  </ul>
-                </div>
-              ))}
-            </section>
-          ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 
@@ -361,37 +401,54 @@ export function TicketWalletListPage() {
   );
 }
 
-function TicketRow({ ticket, searchParams }: { ticket: TicketView; searchParams: URLSearchParams }) {
+function TicketRow({ ticket, searchParams, qrOpen, onToggleQr }: {
+  ticket: TicketView;
+  searchParams: URLSearchParams;
+  qrOpen: boolean;
+  onToggleQr: () => void;
+}) {
   const { messages } = useAccountLanguage();
   const issued = ticket.status === 'Issued';
   const ticketLabel = messages.tickets.ticketNumber(ticket.ordinal);
-  const query = searchParams.toString();
-  const ticketPath = `/account/tickets/${encodeURIComponent(ticket.ticketId)}`;
-  const detailUrl = `${ticketPath}${query ? `?${query}` : ''}`;
-  const qrUrl = `${ticketPath}/qr${query ? `?${query}` : ''}`;
+  const detailParams = new URLSearchParams(searchParams);
+  detailParams.delete('qr');
+  const query = detailParams.toString();
+  const detailUrl = `/account/tickets/${encodeURIComponent(ticket.ticketId)}${query ? `?${query}` : ''}`;
+  const qrPanelId = `ticket-qr-${ticket.ticketId}`;
   return (
-    <li className={`ticket-wallet-row${issued ? '' : ' is-revoked'}`}>
-      <span className="ticket-wallet-row-icon" aria-hidden="true"><TicketIcon /></span>
-      <div className="ticket-wallet-row-main">
-        <div className="ticket-wallet-row-title">
+    <li className={`ticket-wallet-row${issued ? '' : ' is-revoked'}${qrOpen ? ' is-qr-open' : ''}`}>
+      <div className="ticket-wallet-row-line">
+        <div className="ticket-wallet-row-main">
           <strong>{ticketLabel}</strong>
+          <span className="ticket-wallet-row-seat">
+            <Armchair aria-hidden="true" />
+            <span>{ticket.seatLabel || messages.tickets.seatUnavailable}</span>
+          </span>
           <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
         </div>
-        <div className="ticket-wallet-row-seat">
-          <Armchair aria-hidden="true" />
-          <span>{ticket.seatLabel || messages.tickets.seatUnavailable}</span>
+        <div className="ticket-wallet-row-actions">
+          <Link className="ticket-wallet-text-link" to={detailUrl} aria-label={`${messages.tickets.details}: ${ticketLabel}`}>
+            {messages.tickets.details}
+          </Link>
+          {issued && (
+            <button
+              type="button"
+              className={qrOpen ? 'ticket-wallet-secondary-action' : 'ticket-wallet-qr-link'}
+              aria-expanded={qrOpen}
+              aria-controls={qrPanelId}
+              onClick={onToggleQr}
+            >
+              {qrOpen ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              {qrOpen ? messages.tickets.hideQr : messages.tickets.openQr}
+            </button>
+          )}
         </div>
       </div>
-      <div className="ticket-wallet-row-actions">
-        <Link to={detailUrl} aria-label={`${messages.tickets.details}: ${ticketLabel}`}>
-          {messages.tickets.details}
-        </Link>
-        {issued && (
-          <Link className="ticket-wallet-qr-link" to={qrUrl}>
-            <QrCode aria-hidden="true" />{messages.tickets.openQr}
-          </Link>
-        )}
-      </div>
+      {issued && qrOpen && (
+        <div className="ticket-wallet-row-qr" id={qrPanelId}>
+          <TicketQrBlock ticket={ticket} initiallyRevealed />
+        </div>
+      )}
     </li>
   );
 }
@@ -436,9 +493,6 @@ export function TicketDetailPage() {
   const backParams = new URLSearchParams(searchParams);
   backParams.set('tab', ticketTabFor(ticket, Date.now()) ?? 'all');
   const back = `/account/tickets?${backParams.toString()}`;
-  const ticketPath = `/account/tickets/${encodeURIComponent(ticket.ticketId)}`;
-  const query = searchParams.toString();
-  const qrUrl = `${ticketPath}/qr${query ? `?${query}` : ''}`;
 
   return (
     <>
@@ -446,53 +500,34 @@ export function TicketDetailPage() {
         <ArrowLeft aria-hidden="true" />{messages.tickets.backToTickets}
       </button>
       <div className="ticket-wallet-detail">
-        <section className="ticket-wallet-detail-card" aria-labelledby="ticket-detail-title">
-          <header className="ticket-wallet-detail-heading">
-            <DateTile value={ticket.showStartAt} locale={locale} />
-            <div>
-              <h2 id="ticket-detail-title">{ticket.eventName || messages.tickets.unknownEvent}</h2>
-              <p>
-                <span className="ticket-wallet-detail-number">{ticketLabel}</span>
-                <span className={`ticket-wallet-status${issued ? '' : ' is-revoked'}`}>{issued ? messages.tickets.issued : messages.tickets.revoked}</span>
-              </p>
-            </div>
-          </header>
-          <dl className="ticket-wallet-detail-grid">
-            <DetailValue label={messages.tickets.showDate} value={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : messages.tickets.dateUnavailable} icon={<Clock3 aria-hidden="true" />} />
-            <DetailValue label={messages.tickets.venue} value={ticket.venueName || messages.tickets.venueUnavailable} icon={<MapPin aria-hidden="true" />} />
-            <DetailValue label={messages.tickets.seat} value={ticket.seatLabel || messages.tickets.seatUnavailable} icon={<Armchair aria-hidden="true" />} />
-            <DetailValue label={messages.tickets.createdAt} value={formatDateTime(ticket.createdAt, locale)} icon={<TicketIcon aria-hidden="true" />} />
-          </dl>
-          <div className="ticket-wallet-id-row">
-            <div><span>{messages.tickets.ticketId}</span><code>{ticket.ticketId}</code></div>
-            <button type="button" onClick={() => void copyTicketId()} aria-label={copied ? messages.tickets.copied : messages.tickets.copyTicketId}>
-              <Copy aria-hidden="true" />{copied ? messages.tickets.copied : messages.tickets.copyTicketId}
-            </button>
-          </div>
-        </section>
-        <aside className="ticket-wallet-pass" aria-labelledby="ticket-pass-title">
-          <h2 id="ticket-pass-title">{messages.tickets.qrEyebrowTitle}</h2>
-          <div className="ticket-wallet-pass-preview" aria-hidden="true">
-            <span><QrCode /></span>
-            <p>{issued ? messages.tickets.passPreview : messages.tickets.revoked}</p>
-          </div>
-          {issued ? (
-            <Link className="ticket-wallet-primary-link" to={qrUrl}>
-              <QrCode aria-hidden="true" />{messages.tickets.openQr}
-            </Link>
-          ) : <p className="ticket-wallet-revoked-note">{messages.tickets.revokedNote}</p>}
-          {issued && (
-            <p className="ticket-wallet-pass-note"><Info aria-hidden="true" />{messages.tickets.passNote}</p>
-          )}
-        </aside>
+        <TicketPaperCard
+          className={issued ? undefined : 'is-revoked'}
+          eyebrow={messages.tickets.qrEyebrow}
+          indexLabel={ticketLabel}
+          title={ticket.eventName || messages.tickets.unknownEvent}
+          titleId="ticket-detail-title"
+          showTime={ticket.showStartAt ? formatDateTime(ticket.showStartAt, locale) : messages.tickets.dateUnavailable}
+          venueName={ticket.venueName || messages.tickets.venueUnavailable}
+          facts={[
+            { label: messages.tickets.seat, value: ticket.seatLabel || messages.tickets.seatUnavailable, large: Boolean(ticket.seatLabel) },
+            { label: messages.tickets.statusLabel, value: issued ? messages.tickets.issued : messages.tickets.revoked },
+          ]}
+          qr={issued
+            ? <TicketQrBlock ticket={ticket} allowFullscreen variant="paper" />
+            : <p className="ticket-wallet-revoked-note">{messages.tickets.revokedNote}</p>}
+          footer={`${messages.tickets.createdAt}: ${formatDateTime(ticket.createdAt, locale)}`}
+        />
+        <div className="ticket-wallet-detail-actions">
+          <button type="button" className="ticket-wallet-text-action" onClick={() => void copyTicketId()}>
+            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            {copied ? messages.tickets.copied : messages.tickets.copyTicketId}
+          </button>
+          <code className="ticket-wallet-detail-id">{ticket.ticketId}</code>
+        </div>
       </div>
       <Outlet context={wallet} />
     </>
   );
-}
-
-function DetailValue({ label, value, icon }: { label: string; value: string; icon: ReactNode }) {
-  return <div className="ticket-wallet-detail-value"><dt>{icon}{label}</dt><dd>{value}</dd></div>;
 }
 
 /** Ô ngày diễn — "TH 12 / 27", dùng chung cho danh sách, chi tiết và hộp mã QR. */
@@ -510,64 +545,60 @@ function DateTile({ value, locale }: { value: string | null | undefined; locale:
   );
 }
 
+/** Đường dẫn cũ /account/tickets/:id/qr: trang chi tiết đã hiện mã sẵn nên chỉ cần quay về đó. */
 export function TicketQrPage() {
-  const wallet = useTicketWallet();
-  const { messages, locale } = useAccountLanguage();
   const { ticketId = '' } = useParams();
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const ticket = wallet.tickets.find((item) => item.ticketId === ticketId);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const query = searchParams.toString();
+  return <Navigate to={`/account/tickets/${encodeURIComponent(ticketId)}${query ? `?${query}` : ''}`} replace />;
+}
+
+/**
+ * Mã QR tại chỗ (dòng vé hoặc tấm vé ở trang chi tiết). Ẩn mặc định sau nút con mắt; chỉ tải
+ * token khi người dùng bấm hiện, tự che lại khi rời tab/ứng dụng, giữ màn hình sáng khi có thể
+ * và không đưa token lên URL.
+ */
+export function TicketQrBlock({ ticket, allowFullscreen = false, initiallyRevealed = false, variant = 'inline' }: {
+  ticket: TicketView;
+  allowFullscreen?: boolean;
+  /** Dòng vé đã có nút "Hiện mã QR" riêng nên mở thẳng; tấm vé ở trang chi tiết thì ẩn trước. */
+  initiallyRevealed?: boolean;
+  /** inline: nền tối của danh sách; paper: nằm trong tấm vé nền trắng. */
+  variant?: 'inline' | 'paper';
+}) {
+  const { messages } = useAccountLanguage();
+  const container = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
+  const [revealed, setRevealed] = useState(initiallyRevealed);
   const [qr, setQr] = useState<TicketQr | null>(null);
   const [phase, setPhase] = useState<QrPhase>('loading');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-
-  const close = useCallback(() => {
-    const query = searchParams.toString();
-    navigate(`/account/tickets/${encodeURIComponent(ticketId)}${query ? `?${query}` : ''}`, { replace: true });
-  }, [navigate, searchParams, ticketId]);
+  const ticketId = ticket.ticketId;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
 
   useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) {
-      if (typeof element.showModal === 'function') element.showModal();
-      else element.setAttribute('open', '');
-    }
-    return () => {
-      if (!element?.open) return;
-      if (typeof element.close === 'function') element.close();
-      else element.removeAttribute('open');
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!ticket || ticket.status !== 'Issued') {
-      setQr(null);
-      setPhase('error');
-      setError(messages.tickets.revokedNote);
-      return;
-    }
+    if (!revealed) return;
     const controller = new AbortController();
     request.current?.abort();
     request.current = controller;
     setPhase('loading');
     setError('');
     setQr(null);
-    ticketApi.qr(ticket.ticketId, controller.signal)
+    ticketApi.qr(ticketId, controller.signal)
       .then((result) => {
-        if (controller.signal.aborted || result.ticketId !== ticket.ticketId) return;
+        if (controller.signal.aborted || result.ticketId !== ticketId) return;
         setQr(result);
         setPhase('ready');
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
-        setError(qrErrorMessage(cause, messages));
+        setError(qrErrorMessage(cause, messagesRef.current));
         setPhase('error');
       });
     return () => controller.abort();
-  }, [ticket, attempt, messages]);
+  }, [ticketId, attempt, revealed]);
 
   useEffect(() => {
     const hideQr = () => {
@@ -575,19 +606,20 @@ export function TicketQrPage() {
       request.current?.abort();
       request.current = null;
       setQr(null);
-      setPhase('hidden');
+      setRevealed(false);
     };
     document.addEventListener('visibilitychange', hideQr);
     return () => document.removeEventListener('visibilitychange', hideQr);
   }, []);
 
   useEffect(() => {
+    if (!revealed) return;
     type WakeLockHandle = { release: () => Promise<void> };
     type WakeLockNavigator = Navigator & { wakeLock?: { request: (type: 'screen') => Promise<WakeLockHandle> } };
     let lock: WakeLockHandle | null = null;
     let active = true;
     const wakeLock = (navigator as WakeLockNavigator).wakeLock;
-    if (ticket?.status === 'Issued' && wakeLock) void wakeLock.request('screen').then((value) => {
+    if (wakeLock) void wakeLock.request('screen').then((value) => {
       if (active) lock = value;
       else void value.release();
     }).catch(() => { /* Wake lock is optional; the QR remains available. */ });
@@ -595,52 +627,53 @@ export function TicketQrPage() {
       active = false;
       if (lock) void lock.release();
     };
-  }, [ticket?.status]);
+  }, [revealed]);
 
   useEffect(() => () => {
     request.current?.abort();
     request.current = null;
   }, []);
 
-  if (wallet.phase === 'loading' || !ticket) return null;
   const title = ticket.eventName || messages.tickets.unknownEvent;
   const seat = ticket.seatLabel || messages.tickets.seatUnavailable;
+  const canFullscreen = allowFullscreen && typeof document !== 'undefined' && typeof document.documentElement.requestFullscreen === 'function';
+  const openFullscreen = () => { void container.current?.requestFullscreen?.().catch(() => { /* optional */ }); };
+  const hide = () => {
+    request.current?.abort();
+    request.current = null;
+    setQr(null);
+    setRevealed(false);
+  };
 
   return (
-    <dialog
-      ref={dialog}
-      className="ticket-wallet-qr-dialog"
-      aria-labelledby="ticket-qr-title"
-      onCancel={(event) => { event.preventDefault(); close(); }}
-      onClick={(event) => { if (event.target === dialog.current) close(); }}
-    >
-      <div className="ticket-wallet-qr-panel">
-        <header className="ticket-wallet-qr-heading">
-          <h2 id="ticket-qr-title">{messages.tickets.qrTitle}</h2>
-          <button className="ticket-wallet-qr-close" type="button" onClick={close} aria-label={messages.common.close}><X aria-hidden="true" /></button>
-        </header>
-        <div className="ticket-wallet-qr-event">
-          <DateTile value={ticket.showStartAt} locale={locale} />
-          <p>{title}<span>{messages.tickets.ticketNumber(ticket.ordinal)} · {seat}</span></p>
-        </div>
-        {phase === 'loading' && <div className="ticket-wallet-qr-message" role="status"><LoadingState label={messages.tickets.qrLoading} /></div>}
-        {phase === 'error' && <div className="ticket-wallet-qr-message" role="alert"><p>{error}</p></div>}
-        {phase === 'hidden' && <div className="ticket-wallet-qr-message" role="status"><p>{messages.tickets.qrHidden}</p></div>}
-        {phase === 'ready' && qr && (
-          <>
-            <div className="ticket-wallet-qr-code" role="img" aria-label={messages.tickets.qrAlt(title, seat)}>
-              <QRCodeCanvas value={qr.token} size={256} marginSize={1} />
-            </div>
-            <p className="ticket-wallet-qr-hint"><Sun aria-hidden="true" />{messages.tickets.qrInstruction}</p>
-          </>
-        )}
-        {(phase === 'error' || phase === 'hidden') && ticket.status === 'Issued' && (
-          <button className="ticket-wallet-primary-link" type="button" onClick={() => setAttempt((value) => value + 1)}>
+    <div className={`ticket-wallet-qr is-${variant}`} ref={container}>
+      <QrReveal
+        revealed={revealed}
+        onReveal={() => setRevealed(true)}
+        onHide={hide}
+        labels={{ reveal: messages.tickets.qrReveal, hide: messages.tickets.qrHideShort }}
+        actions={phase === 'ready' && canFullscreen ? (
+          <button className="qr-reveal-action" type="button" onClick={openFullscreen}>
+            <Maximize2 aria-hidden="true" />{messages.tickets.qrFullscreenShort}
+          </button>
+        ) : phase === 'error' ? (
+          <button className="qr-reveal-action" type="button" onClick={() => setAttempt((value) => value + 1)}>
             {messages.tickets.qrRetry}
           </button>
+        ) : undefined}
+      >
+        {phase === 'loading' && <div className="ticket-wallet-qr-message" role="status"><LoadingState label={messages.tickets.qrLoading} /></div>}
+        {phase === 'error' && <div className="ticket-wallet-qr-message" role="alert"><p>{error}</p></div>}
+        {phase === 'ready' && qr && (
+          <div className="ticket-wallet-qr-code" role="img" aria-label={messages.tickets.qrAlt(title, seat)}>
+            <QRCodeCanvas value={qr.token} size={256} marginSize={1} />
+          </div>
         )}
-      </div>
-    </dialog>
+      </QrReveal>
+      <p className="ticket-wallet-qr-hint">
+        <Sun aria-hidden="true" />{revealed ? messages.tickets.qrInstruction : messages.tickets.qrHiddenNote}
+      </p>
+    </div>
   );
 }
 

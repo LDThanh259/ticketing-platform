@@ -167,6 +167,21 @@ export interface OrderReceiptView {
   buyerPhone: string | null;
 }
 
+/** Thông tin chuyển khoản cho "Thanh toán với ban tổ chức"; chỉ chủ đơn đang chờ thanh toán đọc được. */
+export interface OrderTransferInstructions {
+  /** false: sự kiện chưa khai báo số tài khoản nhận tiền. */
+  available: boolean;
+  /** Nội dung chuyển khoản = mã đơn ngắn mà ban tổ chức dùng để đối chiếu. */
+  reference: string;
+  amountMinor: number;
+  currency: string;
+  expiresAt: string;
+  bankName: string | null;
+  bankBranch: string | null;
+  accountNumber: string | null;
+  accountHolder: string | null;
+}
+
 export interface OrderPage {
   items: OrderView[];
   totalCount: number;
@@ -464,6 +479,10 @@ export const bookingApi = {
 
   getOrderCheckout(orderId: string, signal?: AbortSignal) {
     return apiFetch<OrderReceiptView>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/checkout`, { signal, cache: 'no-store' });
+  },
+
+  getTransferInstructions(orderId: string, signal?: AbortSignal) {
+    return apiFetch<OrderTransferInstructions>(`${BOOKING}/orders/${encodeURIComponent(orderId)}/transfer-instructions`, { signal, cache: 'no-store' });
   },
 
   getOrderReceipt(orderId: string, signal?: AbortSignal) {

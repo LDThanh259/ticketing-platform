@@ -492,6 +492,8 @@ public sealed class BookingPublicApiFixture : IAsyncLifetime
                     services.AddScoped<FeePolicyService>();
                     services.AddScoped<BookingQueries>();
                     services.AddScoped<PendingCheckoutQueries>();
+                    services.AddScoped<ICatalogEventPayeeReader, NoPayeeReader>();
+                    services.AddScoped<OrderTransferInstructionsQuery>();
                 })
                 .Configure(app =>
                 {
@@ -625,3 +627,10 @@ internal sealed class FixtureCatalogShowMapReader(BookingPublicApiFixture fixtur
 public sealed record BuyerConsentRow(
     string? FullName, string? Email, string? Phone,
     bool? TermsAccepted, string? TermsVersion, DateTime? TermsAcceptedAt);
+
+/// <summary>Fixture không có tài khoản nhận tiền: đủ để route transfer-instructions khởi tạo được.</summary>
+internal sealed class NoPayeeReader : ICatalogEventPayeeReader
+{
+    public Task<CatalogEventPayeeDto?> GetPayeeAsync(Guid eventId, CancellationToken ct = default) =>
+        Task.FromResult<CatalogEventPayeeDto?>(null);
+}

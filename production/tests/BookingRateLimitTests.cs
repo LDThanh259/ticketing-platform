@@ -405,6 +405,7 @@ public class BookingRateLimitTests : IClassFixture<WebApplicationFactory<Program
             "GET:/api/booking/orders/{id:guid}",
             "GET:/api/booking/orders/{id:guid}/checkout",
             "GET:/api/booking/orders/{id:guid}/receipt",
+            "GET:/api/booking/orders/{id:guid}/transfer-instructions",
             "GET:/api/booking/pending-checkouts"
         };
 
