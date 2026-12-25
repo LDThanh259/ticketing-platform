@@ -171,7 +171,8 @@ public sealed class EventMembershipService(
                 var expired = existing.IsExpired(now);
                 var endedAt = expired ? existing.ExpiresAt!.Value : now;
                 existing.Revoke(expired ? EventMemberRevokeReasons.Expired : EventMemberRevokeReasons.Replaced, actorId, endedAt);
-                await db.SaveChangesAsync(ct);
+                // Worker hết hạn có thể vừa đóng cùng bản ghi: 409 để người dùng tải lại, không 500.
+                await SaveWithConcurrencyAsync(ct);
                 replaced = existing.Id;
                 await WriteScannerChangeAsync(existing, false, null, existing.RevokeReason!, endedAt, connection, transaction, ct);
             }
@@ -281,20 +282,28 @@ public sealed class EventMembershipService(
         var count = 0;
         await InTransactionAsync(async (connection, transaction) =>
         {
+            // Gồm cả bản ghi của lần tham gia đó đã kết thúc muộn hơn lúc rời (người rời rồi quay lại
+            // và được phân công lại trước khi tin này được xử lý): lịch sử phải giữ mốc rời thật.
             var rows = await db.EventMembers.Include(m => m.Roles)
-                .Where(m => m.UserId == userId && m.Source == EventMemberSources.Internal && m.RevokedAt == null
+                .Where(m => m.UserId == userId && m.Source == EventMemberSources.Internal
+                            && (m.RevokedAt == null || m.RevokedAt > revokedAt)
                             && m.OrganizationMembershipGeneration <= generation
                             && m.Event.OrganizationId == organizationId)
                 .ToListAsync(ct);
+            var now = Now;
+            count = 0;
             foreach (var row in rows)
             {
-                row.Revoke(EventMemberRevokeReasons.OrganizationLeft, null, revokedAt);
+                if (row.RevokedAt is null)
+                    row.Revoke(EventMemberRevokeReasons.OrganizationLeft, null, revokedAt);
+                else if (!row.EndNoLaterThan(revokedAt, now))
+                    continue;
                 await WriteScannerChangeAsync(row, false, null, EventMemberRevokeReasons.OrganizationLeft, revokedAt, connection, transaction, ct);
                 await WriteAuditAsync(null, "event.member.revoke", row, connection, transaction, ct,
                     ("reason", EventMemberRevokeReasons.OrganizationLeft));
+                count++;
             }
-            await db.SaveChangesAsync(ct);
-            count = rows.Count;
+            await SaveWithConcurrencyAsync(ct);
         }, ct);
         return count;
     }

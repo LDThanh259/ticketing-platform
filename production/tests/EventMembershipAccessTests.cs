@@ -440,6 +440,30 @@ public sealed class EventMembershipAccessTests
         Assert.Equal(leftAt.UtcDateTime, row.RevokedAt);
     }
 
+    /// <summary>
+    /// Rời BTC rồi quay lại và được phân công lại trước khi tin rời được xử lý: bản ghi cũ (đã bị
+    /// thay lúc phân công lại) lùi về đúng lúc rời; bản ghi của lần tham gia mới không bị đụng.
+    /// </summary>
+    [Fact]
+    public async Task RevokeForOrganizationLeft_MovesRecordClosedLaterBackToLeaveTime()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var old = await h.AssignAsync(staff, EventRoleCodes.Scanner);
+        var leftAt = new DateTimeOffset(Now.AddMinutes(10));
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff) with { Generation = 2 };
+        var current = await h.AssignAsync(staff, EventRoleCodes.Scanner);
+
+        Assert.Equal(1, await h.Service().RevokeForOrganizationLeftAsync(h.OrganizationId, staff, 1, leftAt, default));
+        Assert.Equal(0, await h.Service().RevokeForOrganizationLeftAsync(h.OrganizationId, staff, 1, leftAt, default));
+        var oldRow = await h.Db.EventMembers.AsNoTracking().SingleAsync(m => m.Id == old.Id);
+        Assert.Equal(leftAt.UtcDateTime, oldRow.RevokedAt);
+        Assert.Equal(EventMemberRevokeReasons.Replaced, oldRow.RevokeReason);
+        Assert.Null((await h.Db.EventMembers.AsNoTracking().SingleAsync(m => m.Id == current.Id)).RevokedAt);
+    }
+
     [Fact]
     public async Task CloseExpired_RevokesAtTheConfiguredExpiry()
     {

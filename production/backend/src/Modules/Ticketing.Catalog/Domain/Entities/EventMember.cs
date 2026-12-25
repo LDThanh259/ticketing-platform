@@ -160,6 +160,19 @@ public sealed class EventMember
         Touch(now);
     }
 
+    /// <summary>
+    /// Bản ghi đã kết thúc muộn hơn <paramref name="at"/> (ví dụ bị thay khi phân công lại trước khi
+    /// tin rời BTC được xử lý): lùi mốc kết thúc về <paramref name="at"/>, giữ lý do cũ.
+    /// </summary>
+    /// <returns>True khi mốc thay đổi.</returns>
+    public bool EndNoLaterThan(DateTime at, DateTime now)
+    {
+        if (RevokedAt is not DateTime ended || ended <= at) return false;
+        RevokedAt = at;
+        Touch(now);
+        return true;
+    }
+
     /// <summary>Đánh dấu đã đổi; tăng <see cref="RowVersion"/> để phát hiện cập nhật đồng thời.</summary>
     public void Touch(DateTime now)
     {
