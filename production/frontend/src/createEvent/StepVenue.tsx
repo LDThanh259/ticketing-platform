@@ -20,6 +20,8 @@ interface StepSettingsProps {
   bank: BankInfoData;
   onChangeBank: (patch: Partial<BankInfoData>) => void;
   readOnly?: boolean;
+  /** Không có event.payout.update: hiện tài khoản (nếu được xem) nhưng không cho sửa. */
+  bankReadOnly?: boolean;
 }
 const choices = [
   {
@@ -46,6 +48,7 @@ export default function StepSettings({
   bank,
   onChangeBank,
   readOnly,
+  bankReadOnly,
 }: StepSettingsProps) {
   return (
     <>
@@ -132,7 +135,11 @@ export default function StepSettings({
             </details>
           </section>
         </div>
-        <section className="ew-stack ew-bank">
+        <fieldset
+          disabled={bankReadOnly}
+          className="ew-stack ew-bank"
+          style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+        >
           <h2>
             <Landmark size={21} /> Tài khoản nhận tiền
           </h2>
@@ -196,9 +203,11 @@ export default function StepSettings({
           </label>
           <p className="ew-hint">
             <Info size={16} />
-            Bạn có thể lưu nháp và bổ sung tài khoản sau.
+            {bankReadOnly
+              ? 'Bạn không có quyền sửa tài khoản nhận tiền của sự kiện này.'
+              : 'Bạn có thể lưu nháp và bổ sung tài khoản sau.'}
           </p>
-        </section>
+        </fieldset>
       </fieldset>
     </>
   );

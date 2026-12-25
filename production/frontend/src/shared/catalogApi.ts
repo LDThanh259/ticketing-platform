@@ -545,6 +545,17 @@ export const catalogApi = {
     });
   },
 
+  /**
+   * Quyền của người dùng trên một sự kiện (EventMembershipV1). Flag tắt thì endpoint trả 404:
+   * người gọi coi như quy tắc cũ (người tạo có toàn quyền phía BTC).
+   */
+  getEventAccess(id: string, signal?: AbortSignal): Promise<{ permissions: string[] }> {
+    return apiFetch<{ permissions: string[] }>(`${BASE}/events/${id}/access`, {
+      signal,
+      headers: requireOrganizationHeaders(),
+    });
+  },
+
   /** Public: chi tiết event */
   getPublicEvent(id: string, signal?: AbortSignal): Promise<PublicEventDto> {
     return apiFetch<PublicEventDto>(`${BASE}/events/${encodeURIComponent(id)}`, { signal });

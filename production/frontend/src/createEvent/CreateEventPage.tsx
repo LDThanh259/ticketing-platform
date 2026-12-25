@@ -71,6 +71,16 @@ function sameBank(saved: BankInfoData | null, current: BankInfoData): boolean {
   );
 }
 
+/** Có event.payout.update không. Endpoint quyền lỗi (flag tắt trả 404) thì giữ quy tắc cũ. */
+async function loadPayoutPermission(eventId: string): Promise<boolean> {
+  try {
+    const access = await catalogApi.getEventAccess(eventId);
+    return access.permissions.includes('event.payout.update');
+  } catch {
+    return true;
+  }
+}
+
 export default function CreateEventPage() {
   const { id } = useParams<{ id: string }>();
   const routeEventId = id ?? undefined;
@@ -79,6 +89,8 @@ export default function CreateEventPage() {
   // Tài khoản nhận tiền như server đang lưu (hoặc đang ẩn). Chỉ gọi PUT .../payout khi khác giá
   // trị này, để người không có quyền sửa tài khoản vẫn lưu được phần còn lại của sự kiện.
   const savedBankRef = useRef<BankInfoData | null>(null);
+  // event.payout.update trên sự kiện đang sửa. Sự kiện mới hoặc flag tắt: người tạo sửa được.
+  const [canEditPayout, setCanEditPayout] = useState(true);
   const createEventClientIdRef = useRef<string | undefined>(undefined);
   const persistedShowIdsByClientIdRef = useRef<Map<string, string>>(new Map());
   const persistedTicketIds = useRef(new Map<string, string>());
@@ -521,6 +533,7 @@ export default function CreateEventPage() {
     setConflictError(null);
     try {
       const dto = await catalogApi.getMyEvent(eventId);
+      setCanEditPayout(await loadPayoutPermission(eventId));
 
       // Venue chi tiết (nếu có)
       let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
@@ -1002,10 +1015,14 @@ export default function CreateEventPage() {
           supportContactName: settings.supportContactName.trim() || undefined,
           supportContactPhone: settings.supportContactPhone.trim() || undefined,
           seoKeywords: settings.seoKeywords.trim() || undefined,
-          bankName: bank.bankName.trim() || undefined,
-          bankAccountNumber: bank.accountNumber.trim() || undefined,
-          bankAccountHolder: bank.accountHolder.trim() || undefined,
-          bankBranch: bank.bankBranch.trim() || undefined,
+          ...(canEditPayout
+            ? {
+                bankName: bank.bankName.trim() || undefined,
+                bankAccountNumber: bank.accountNumber.trim() || undefined,
+                bankAccountHolder: bank.accountHolder.trim() || undefined,
+                bankBranch: bank.bankBranch.trim() || undefined,
+              }
+            : {}),
           organizerName: basic.organizerName.trim() || undefined,
           organizerInfo: basic.organizerInfo.trim() || undefined,
           organizerLogoMediaId: basic.organizerLogoMediaId,
@@ -1028,7 +1045,7 @@ export default function CreateEventPage() {
             accountHolder: bank.accountHolder.trim(),
             bankBranch: bank.bankBranch.trim(),
           };
-          if (isUpdate && !sameBank(savedBankRef.current, currentBank)) {
+          if (isUpdate && canEditPayout && !sameBank(savedBankRef.current, currentBank)) {
             await catalogApi.updateEventPayout(eventId, {
               bankName: currentBank.bankName || undefined,
               bankAccountNumber: currentBank.accountNumber || undefined,
@@ -1368,13 +1385,14 @@ export default function CreateEventPage() {
       existingVenueId,
       canEditEvent,
       canEditTicketLinks,
+      canEditPayout,
       onCreated,
       getCreateEventClientId,
       toast,
     ]
   );
 
-  const data = { basic, shows, settings, bank };
+  const data = { basic, shows, settings, bank, canEditPayout };
   const summary = summarize(data, mapSectionsByShowId);
   const busy = savingDraft || submitting || checking || !!uploadingType || uploadingTicket;
   const draftIssue = canEditEvent ? basicIssue(basic, existingVenueId) : undefined;
@@ -1842,6 +1860,7 @@ export default function CreateEventPage() {
                   setBank((s) => ({ ...s, ...patch }));
                 }}
                 readOnly={!canEditEvent || savingDraft}
+                bankReadOnly={!canEditPayout}
               />
             )}
             {step === 3 && (
