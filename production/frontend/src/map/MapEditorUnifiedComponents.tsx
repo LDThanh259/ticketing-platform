@@ -28,6 +28,7 @@ import {
   isUnconfiguredMode,
 } from '../shared/catalogApi';
 import type { MapSectionDto } from '../shared/mapApi';
+import { formatAmount } from '../shared/money';
 import { showDate, showTime, ticketCount } from './showMapLayout';
 import { zoneSeatCapacity, type EditorZone } from './mapModel';
 
@@ -51,12 +52,9 @@ export function formatDateTime(iso: string | undefined): string {
   }
 }
 
+/** Cùng định dạng tiền với mọi trang (shared/money): "350.000 ₫", "16,72 US$". */
 export function formatCurrency(amount: number | undefined, currency = 'VND'): string {
-  if (amount == null) return '0 ₫';
-  if (currency === 'VND') {
-    return `${amount.toLocaleString('vi-VN')} ₫`;
-  }
-  return `${amount.toLocaleString('en-US')} ${currency}`;
+  return formatAmount(amount ?? 0, currency);
 }
 
 export function toInputDateTime(iso: string | undefined): string {

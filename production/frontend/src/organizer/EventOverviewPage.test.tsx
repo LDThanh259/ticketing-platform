@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EventOverviewPage from './EventOverviewPage';
+import { calendarDateInZone } from '../shared/eventTime';
 
 const {
   getEventOverview,
@@ -249,5 +250,21 @@ describe('EventOverviewPage', () => {
     expect(screen.getByText(/VNPay/)).toBeInTheDocument();
     expect(screen.getAllByText('2').length).toBeGreaterThan(0);
     expect(screen.queryByText(/order-[0-9a-f-]+/i)).toBeNull();
+  });
+  it('đặt điểm doanh thu vào đúng ngày theo múi giờ của timeseries', async () => {
+    // Backend trả nửa đêm giờ VN quy về UTC: hôm nay giờ VN là 17:00Z của hôm trước theo UTC.
+    const todayKey = calendarDateInZone(new Date(), 'Asia/Ho_Chi_Minh');
+    const [year, month, day] = todayKey.split('-').map(Number);
+    const midnightVnUtc = new Date(Date.UTC(year, month - 1, day) - 7 * 3_600_000).toISOString();
+    getEventSalesTimeseries.mockResolvedValue({
+      window: { from: null, toExclusive: null, timeZone: 'Asia/Ho_Chi_Minh' }, currency: 'VND', bucket: 'day',
+      days: [{ dateUtc: midnightVnUtc, paidOrders: 3, ticketsSold: 5, grossRevenueMinor: 0 }],
+    });
+    renderPage();
+
+    const label = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}`;
+    const headers = await screen.findAllByRole('rowheader', { name: label });
+    const row = headers[headers.length - 1].closest('tr')!;
+    expect(row).toHaveTextContent(`${label}35`);
   });
 });

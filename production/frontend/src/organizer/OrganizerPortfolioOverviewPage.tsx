@@ -16,13 +16,14 @@ import type { BadgeTone } from '../components/arc/badge/badge';
  * design/ticketing.pen → "OC V2 / Tổng quan tổ chức" and "OC V3 / Tổ chức / Tra cứu vé".
  */
 
-type PortfolioStatus = 'all' | 'upcoming' | 'past' | 'pending' | 'draft' | 'cancelled';
+type PortfolioStatus = 'all' | 'upcoming' | 'live' | 'past' | 'pending' | 'draft' | 'cancelled';
 const PAGE_SIZE = 20;
 const TICKET_PAGE_SIZE = 25;
 
 const FILTERS: { key: PortfolioStatus; label: string }[] = [
   { key: 'all', label: 'Tất cả' },
-  { key: 'upcoming', label: 'Sắp tới' },
+  { key: 'upcoming', label: 'Đang mở bán' },
+  { key: 'live', label: 'Đang diễn' },
   { key: 'past', label: 'Đã qua' },
   { key: 'pending', label: 'Chờ duyệt' },
   { key: 'draft', label: 'Nháp' },
@@ -30,7 +31,9 @@ const FILTERS: { key: PortfolioStatus; label: string }[] = [
 ];
 
 const STATUS_BADGE: Record<Exclude<PortfolioStatus, 'all'>, { label: string; tone: BadgeTone }> = {
-  upcoming: { label: 'Sắp tới', tone: 'success' },
+  // Cùng nhãn và quy tắc với danh sách Sự kiện (useOrganizerEvents.mapStatus).
+  upcoming: { label: 'Đang mở bán', tone: 'success' },
+  live: { label: 'Đang diễn', tone: 'info' },
   past: { label: 'Đã qua', tone: 'neutral' },
   pending: { label: 'Chờ duyệt', tone: 'warning' },
   draft: { label: 'Nháp', tone: 'neutral' },
@@ -42,21 +45,22 @@ function getStatus(event: OrganizerPortfolioEvent): Exclude<PortfolioStatus, 'al
   if (event.status === 1) return 'pending';
   if (event.status === 4) return 'cancelled';
   if (event.status === 3 || Date.parse(event.endAt) < Date.now()) return 'past';
-  return 'upcoming';
+  return Date.parse(event.startAt) <= Date.now() ? 'live' : 'upcoming';
 }
 
-function formatDateTime(iso: string, timeZone?: string, withYear = true): string {
+// Luôn có năm: vi-VN bỏ năm sẽ ra "25-12", lệch với "25/12/2026" ở các trang khác.
+function formatDateTime(iso: string, timeZone?: string): string {
   return formatInEventZone(iso, timeZone, {
-    day: '2-digit', month: '2-digit', ...(withYear ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
 }
 
 function formatMoney(amount: number, currency: string): string {
-  return formatMinor(amount, currency, currency === 'VND' ? 'vi-VN' : 'en-US');
+  return formatMinor(amount, currency);
 }
 
 function compactMoney(amount: number, currency: string): string {
-  return formatCompactAmount(fromMinor(amount, currency), currency, currency === 'VND' ? 'vi-VN' : 'en-US');
+  return formatCompactAmount(fromMinor(amount, currency), currency);
 }
 
 const n = (value: number) => value.toLocaleString('vi-VN');
@@ -125,7 +129,7 @@ function OrganizerPortfolioOverview() {
   const events = useMemo(() => data?.events ?? [], [data]);
   const statuses = useMemo(() => new Map(events.map((event) => [event.eventId, getStatus(event)] as const)), [events]);
   const counts = useMemo(() => {
-    const result: Record<PortfolioStatus, number> = { all: events.length, upcoming: 0, past: 0, pending: 0, draft: 0, cancelled: 0 };
+    const result: Record<PortfolioStatus, number> = { all: events.length, upcoming: 0, live: 0, past: 0, pending: 0, draft: 0, cancelled: 0 };
     for (const value of statuses.values()) result[value]++;
     return result;
   }, [events, statuses]);
@@ -161,7 +165,8 @@ function OrganizerPortfolioOverview() {
                 <MetricTile label="Đã check-in" value={n(totals.checkedIn)} hint={`${totals.checkInRate}% vé hiệu lực`} progress={totals.checkInRate} />
                 <MetricTile
                   label="Doanh thu sau hoàn"
-                  value={totals.revenue.length === 0 ? '—' : totals.revenue.map(([currency, amount]) => (
+                  // Bỏ các loại tiền bằng 0 (sự kiện chưa bán) để ô không hiện "0 ₫" cạnh số thật; hết thì hiện 0 của loại đầu.
+                  value={totals.revenue.length === 0 ? '—' : (totals.revenue.some(([, amount]) => amount !== 0) ? totals.revenue.filter(([, amount]) => amount !== 0) : totals.revenue.slice(0, 1)).map(([currency, amount]) => (
                     <span key={currency} className="block truncate" title={formatMoney(amount, currency)}>{compactMoney(amount, currency)}</span>
                   ))}
                   hint={`${n(totals.paidOrders)} đơn · sau hoàn, chưa trừ phí`}
@@ -257,7 +262,7 @@ function TicketDrawer({ ticket, timeZone, onClose }: { ticket: OrganizerPortfoli
     ['Suất', `${formatDateTime(ticket.showStartAt, timeZone)} ${zoneLabel(timeZone, ticket.showStartAt)}`],
     ['Ghế', ticket.seatLabel || '—'],
     ['Đơn hàng', ticket.orderId ? `#${ticket.orderId.slice(0, 8)}` : '—'],
-    ['Phát hành', formatDateTime(ticket.issuedAt, timeZone, false)],
+    ['Phát hành', formatDateTime(ticket.issuedAt, timeZone)],
     ['Check-in', ticket.checkedIn ? 'Đã vào cổng' : 'Chưa vào cổng'],
   ];
   return (
@@ -443,7 +448,7 @@ function OrganizerPortfolioTicketsPage() {
                           <span className="oc-mono mt-0.5 block text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.showStartAt, eventZones.get(ticket.eventId))} {zoneLabel(eventZones.get(ticket.eventId), ticket.showStartAt)}</span>
                         </th>
                         <td className="oc-mono text-xs">{ticket.seatLabel || '—'}</td>
-                        <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.issuedAt, eventZones.get(ticket.eventId), false)}</td>
+                        <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDateTime(ticket.issuedAt, eventZones.get(ticket.eventId))}</td>
                         <td><StatusBadge tone={ticket.status === 0 ? 'success' : 'neutral'}>{ticket.status === 0 ? 'Còn hiệu lực' : 'Đã thu hồi'}</StatusBadge></td>
                         <td>{ticket.checkedIn
                           ? <span className="inline-flex items-center gap-1.5 text-[var(--tbx-ink)]"><CheckCircle2 className="h-3.5 w-3.5 text-[var(--tbx-accent)]" aria-hidden="true" />Đã vào</span>

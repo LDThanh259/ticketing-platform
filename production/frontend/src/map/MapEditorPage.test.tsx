@@ -201,7 +201,8 @@ describe('MapEditorPage relink state', () => {
     vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('Published') as never);
     renderEditor();
     expect(await screen.findByText(/trạng thái chỉ xem/)).toBeInTheDocument();
-    expect(screen.getByText(/Trạng thái event: 2/)).toBeInTheDocument();
+    // Mã trạng thái thô là chữ debug, không hiện cho người dùng.
+    expect(screen.queryByText(/Trạng thái event/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Lưu cấu hình suất' })).toBeDisabled();
   });
 

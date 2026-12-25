@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import EventWorkspace, { WorkspaceState } from './EventWorkspace';
 import { organizerApi, type OrganizerRevenueReport } from '../shared/organizerApi';
 import { formatMinor } from '../shared/money';
+import { orderStatusLabel, orderWasPaid } from '../shared/orderStatus';
 import { operationError } from '../shared/operationErrors';
 
 const payoutLabels: Record<string, string> = {
@@ -59,8 +60,8 @@ export default function EventFinancePage() {
           <section className="space-y-5 text-ink">
             <header className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h1 className="text-2xl font-bold">Tài chính sự kiện</h1>
-                <p className="mt-2 text-sm text-muted">
+                {/* Tiêu đề trang đã do EventWorkspace hiển thị ("Tài chính & đối soát"); không lặp lại. */}
+                <p className="text-sm text-muted">
                   Doanh thu, phí và khoản phải trả từ các đơn hàng thực tế. Khoản phải trả chỉ là
                   thực nhận khi đã xác nhận chi trả.
                 </p>
@@ -113,7 +114,11 @@ export default function EventFinancePage() {
                     className="rounded-xl border border-border bg-surface p-4"
                     key={row.orderId}
                   >
-                    <p className="break-all text-sm font-semibold">{row.orderId}</p>
+                    {/* Cùng dạng mã ngắn "#5ca3f59e" với trang Đơn hàng; mã đầy đủ để ở title. */}
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="oc-mono font-semibold" title={row.orderId}>#{row.orderId.slice(0, 8)}</span>
+                      <span className="text-muted">· {orderStatusLabel(row.status)}</span>
+                    </p>
                     <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
                       <div>
                         <dt className="text-muted">Khách thanh toán</dt>
@@ -122,15 +127,19 @@ export default function EventFinancePage() {
                       <div>
                         <dt className="text-muted">Khoản phải trả BTC</dt>
                         <dd>
-                          {row.organizerPayableMinor === null
-                            ? 'Chưa xác định'
-                            : formatMinor(row.organizerPayableMinor, row.currency)}
+                          {!orderWasPaid(row.status)
+                            ? '—'
+                            : row.organizerPayableMinor === null
+                              ? 'Chưa xác định'
+                              : formatMinor(row.organizerPayableMinor, row.currency)}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-muted">Chi trả</dt>
                         <dd>
-                          {row.payoutStatus ? payoutLabels[row.payoutStatus] : 'Chưa xác định'}
+                          {!orderWasPaid(row.status)
+                            ? 'Không áp dụng'
+                            : row.payoutStatus ? (payoutLabels[row.payoutStatus] ?? 'Chưa xác định') : 'Chưa xác định'}
                         </dd>
                       </div>
                     </dl>
@@ -138,7 +147,7 @@ export default function EventFinancePage() {
                 ))
               )}
             </div>
-            <nav className="flex gap-3" aria-label="Phân trang tài chính">
+            {data.orders.totalCount > 25 && <nav className="flex gap-3" aria-label="Phân trang tài chính">
               <button
                 className={button}
                 disabled={page <= 1 || loading}
@@ -153,7 +162,7 @@ export default function EventFinancePage() {
               >
                 Trang sau
               </button>
-            </nav>
+            </nav>}
           </section>
         )}
       </WorkspaceState>

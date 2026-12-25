@@ -254,20 +254,20 @@ export default function OrganizerMembersPage() {
                         </div>
                       </td>
                       {canManage && (
-                        <td>
+                        <td className="min-w-[12rem]">
                           <div className="flex flex-wrap gap-1">
                             {memberRoleList.length === 0
-                              ? <span className="text-xs text-[var(--tbx-muted)]">{member.status === 'left' ? '—' : 'Chưa có vai trò'}</span>
+                              ? <span className="whitespace-nowrap text-xs text-[var(--tbx-muted)]">{member.status === 'left' ? '—' : 'Chưa có vai trò'}</span>
                               : memberRoleList.map((role) => (
-                                <span key={role.roleId} className="inline-flex h-6 items-center rounded-md bg-[var(--tbx-surface-muted)] px-2 text-xs text-[var(--tbx-text-secondary)]">{roleLabel(role.roleName)}</span>
+                                <span key={role.roleId} className="inline-flex h-6 items-center whitespace-nowrap rounded-md bg-[var(--tbx-surface-muted)] px-2 text-xs text-[var(--tbx-text-secondary)]">{roleLabel(role.roleName)}</span>
                               ))}
                           </div>
                         </td>
                       )}
                       <td><StatusBadge tone={STATUS[member.status].tone}>{STATUS[member.status].label}</StatusBadge></td>
-                      <td className="oc-mono text-xs text-[var(--tbx-muted)]">{formatDate(member.joinedAt)}</td>
+                      <td className="oc-mono whitespace-nowrap text-xs text-[var(--tbx-muted)]">{formatDate(member.joinedAt)}</td>
                       {canManage && (
-                        <td className="text-right">
+                        <td className="whitespace-nowrap text-right">
                           {member.status === 'active' && (
                             <OcButton size="sm" onClick={() => openPanel(member)} aria-label={`Phân quyền cho ${name}`}>
                               Phân quyền
