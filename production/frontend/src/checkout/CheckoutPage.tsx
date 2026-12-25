@@ -1101,6 +1101,11 @@ export function CheckoutPage() {
                     .
                   </span>
                 </label>
+                {!termsAccepted && !errors.terms && !order && (
+                  <p id="checkout-terms-help" className="text-sm text-muted">
+                    Đánh dấu đồng ý điều khoản để tiếp tục thanh toán.
+                  </p>
+                )}
                 {errors.terms && (
                   <p id="checkout-terms-error" role="alert" className="text-sm text-red-400">
                     {errors.terms}
@@ -1136,7 +1141,7 @@ export function CheckoutPage() {
 
                 <button
                   type="submit"
-                  disabled={order ? expired : submitting || expired || !shownQuote}
+                  disabled={order ? expired : submitting || expired || !shownQuote || !termsAccepted}
                   className="min-h-[52px] w-full rounded-lg bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-[#1b2026] disabled:text-[#7d8793] disabled:opacity-100"
                 >
                   {order

@@ -180,6 +180,11 @@ it('validates incomplete buyer fields on submit and focuses the first error befo
   await waitForPrice();
 
   const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
+  // Chưa đồng ý điều khoản thì nút bị khoá và có dòng gợi ý gắn với ô đồng ý.
+  expect(submit).toBeDisabled();
+  expect(screen.getByRole('checkbox')).toHaveAttribute('aria-describedby', 'checkout-terms-help');
+  expect(screen.getByText('Đánh dấu đồng ý điều khoản để tiếp tục thanh toán.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox'));
   expect(submit).toBeEnabled();
   fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
@@ -189,8 +194,20 @@ it('validates incomplete buyer fields on submit and focuses the first error befo
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0987654321' } });
   fireEvent.change(screen.getByLabelText(/Email nhận vé/), { target: { value: 'khong-hop-le' } });
   fireEvent.blur(screen.getByLabelText(/Email nhận vé/));
-  fireEvent.click(screen.getByRole('checkbox'));
   expect(await screen.findByText('Email không hợp lệ.')).toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(orderCalls()).toHaveLength(0);
+});
+
+it('disables continue again when the buyer unticks the terms', async () => {
+  fetchMock.mockImplementation(defaultRoutes());
+  open();
+  await waitForPrice();
+  fillBuyer();
+  const submit = screen.getByRole('button', { name: /Tiếp tục thanh toán/ });
+  expect(submit).toBeEnabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(submit).toBeDisabled();
   fireEvent.click(submit);
   expect(orderCalls()).toHaveLength(0);
 });
