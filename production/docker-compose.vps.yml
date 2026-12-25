@@ -154,6 +154,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       Deployment__Tier: ${DEPLOYMENT_TIER:-production}
+      # Event staff permissions (docs/module-catalog/04-ke-hoach-nhan-su-su-kien.md, 7.2). Off unless
+      # .env.vps sets it; enable only after migrations, seed, backend and frontend are released.
+      Features__EventMembershipV1: "${FEATURES_EVENT_MEMBERSHIP_V1:-false}"
       # Opt-in only. Empty URL disables the Seq sink and preserves Console/File.
       Seq__ServerUrl: "${SEQ_SERVER_URL:-}"
       Seq__ApiKey: "${SEQ_API_KEY:-}"
