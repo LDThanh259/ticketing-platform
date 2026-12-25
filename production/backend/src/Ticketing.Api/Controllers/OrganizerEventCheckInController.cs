@@ -107,8 +107,7 @@ public sealed class OrganizerEventCheckInController(
             return Ok(ApiResponse<OrganizerCheckInSearchDto>.Ok(
                 new OrganizerCheckInSearchDto(Header(scope.Event), shows, selectedShowId, [], false)));
 
-        var fullEmail = await permissions.HasPermissionAsync(
-            scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+        var fullEmail = await CanReadEmailsAsync(eventId, scope.UserId, scope.OrganizationId, ct);
 
         // Tìm kiếm trả PII người mua: ghi audit như màn người tham dự, không ghi chuỗi tìm kiếm.
         await auditLog.WriteAsync(new AuditLogEntry(
@@ -156,8 +155,7 @@ public sealed class OrganizerEventCheckInController(
         if (result.Code != CheckInResultCode.Accepted)
             return StatusCode(result.Status, result.Body);
 
-        var fullEmail = await permissions.HasPermissionAsync(
-            scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+        var fullEmail = await CanReadEmailsAsync(eventId, scope.UserId, scope.OrganizationId, ct);
         var row = (await tickets.SearchShowTicketsAsync(request.ShowId, ticketId.ToString("D"), [], 1, ct))
             .SingleOrDefault(r => r.TicketId == ticketId);
         var items = row is null ? [] : await BuildItemsAsync([row], fullEmail, ct);
@@ -206,6 +204,12 @@ public sealed class OrganizerEventCheckInController(
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
         e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
+
+    /// <summary>Như báo cáo người tham dự: quyền tổ chức, hoặc quyền cấp sự kiện khi flag bật.</summary>
+    private async Task<bool> CanReadEmailsAsync(Guid eventId, Guid userId, Guid organizationId, CancellationToken ct) =>
+        await permissions.HasPermissionAsync(userId, AttendeeEmailReadPermission, organizationId, ct)
+        || (eventScope?.MembershipEnabled == true
+            && await eventScope.CanAsync(eventId, userId, EventPermissions.AttendeesEmailRead, ct));
 
     internal static string? MaskEmail(string? email)
     {

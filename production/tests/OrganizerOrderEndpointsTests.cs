@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -30,6 +31,33 @@ public sealed class OrganizerOrderEndpointsTests
     private static readonly Guid Organizer = Guid.NewGuid();
     private static readonly Guid Organization = Guid.NewGuid();
     private static readonly DateTime Base = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// Vai trò "organizer" (có quyền tổ chức xem đơn) được giao làm quản lý trên sự kiện của người
+    /// khác: qua được kiểm quyền tổ chức, nhưng quản lý sự kiện Đợt 1 không có quyền xem đơn, nên
+    /// danh sách đơn của sự kiện đó phải rỗng; sự kiện mình tạo vẫn xem được.
+    /// </summary>
+    [Fact]
+    public async Task EventRoute_RequiresEventPermission_NotJustOrganizationPermission()
+    {
+        await using var h = await Harness.CreateAsync();
+        var (assigned, assignedShow, _) = h.AddEvent("Được giao", Guid.NewGuid(), Organization);
+        var (own, ownShow, _) = h.AddEvent("Của mình", Organizer, Organization);
+        await h.Catalog.SaveChangesAsync();
+        h.AddOrder(assignedShow, Base.AddDays(1));
+        h.AddOrder(ownShow, Base.AddDays(1));
+        await h.Booking.SaveChangesAsync();
+        var evaluator = new GrantedEvents(new()
+        {
+            [assigned] = [.. EventPermissionMatrix.RolePermissions[EventRoleCodes.Manager]],
+            [own] = [EventPermissions.Read, EventPermissions.OrdersRead]
+        });
+
+        var controller = h.Controller(eventScope: new global::Ticketing.Catalog.Application.EventScope(null!, evaluator, new FlagOn()));
+
+        Assert.Equal(0, Json(await controller.List(assigned, null, null)).GetProperty("total").GetInt64());
+        Assert.Equal(1, Json(await controller.List(own, null, null)).GetProperty("total").GetInt64());
+    }
 
     [Fact]
     public async Task List_FiltersByEventShowAndCreatedWindow_WithinOwnScopeOnly()
@@ -237,10 +265,10 @@ public sealed class OrganizerOrderEndpointsTests
             return order.Id;
         }
 
-        public OrderOperationsController Controller(bool allowEmail = false)
+        public OrderOperationsController Controller(bool allowEmail = false, global::Ticketing.Catalog.Application.EventScope? eventScope = null)
         {
             var controller = new OrderOperationsController(Booking, Payment, Ticketing, Catalog,
-                new User(Organizer), new Decisions(allowEmail), scopeFactory: null!, Audit)
+                new User(Organizer), new Decisions(allowEmail), scopeFactory: null!, Audit, eventScope)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -255,6 +283,24 @@ public sealed class OrganizerOrderEndpointsTests
             await Payment.DisposeAsync();
             await Ticketing.DisposeAsync();
         }
+    }
+
+    private sealed class FlagOn : IFeatureFlags
+    {
+        public bool IsEnabled(string feature) => true;
+    }
+
+    private sealed class GrantedEvents(Dictionary<Guid, string[]> grants) : IEventAccessEvaluator
+    {
+        public Task<bool> CanAsync(Guid userId, Guid eventId, string eventPermission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(grants.TryGetValue(eventId, out var granted) && granted.Contains(eventPermission));
+
+        public Task<EventAccessDto?> GetAccessAsync(Guid userId, Guid eventId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<EventAccessDto?>(null);
+
+        public Task<IReadOnlyCollection<Guid>> AccessibleEventIdsAsync(
+            Guid userId, Guid? organizationId, string eventPermission, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<Guid>>(grants.Where(g => g.Value.Contains(eventPermission)).Select(g => g.Key).ToArray());
     }
 
     private sealed class User(Guid id) : ICurrentUserContext

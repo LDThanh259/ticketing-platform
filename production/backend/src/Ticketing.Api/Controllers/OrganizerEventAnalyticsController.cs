@@ -123,8 +123,7 @@ public sealed class OrganizerEventAnalyticsController(
         Guid eventId, int limit = 5, bool includeBuyerEmail = false, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
-        var includeFullEmail = includeBuyerEmail && await permissions.HasPermissionAsync(
-            scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+        var includeFullEmail = includeBuyerEmail && await CanReadEmailsAsync(scope.Event.Id, scope.UserId, scope.OrganizationId, ct);
         if (includeBuyerEmail && !includeFullEmail)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden,
                 $"Full buyer emails require {AttendeeEmailReadPermission}.");
@@ -278,6 +277,12 @@ public sealed class OrganizerEventAnalyticsController(
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
         e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
+
+    /// <summary>Như báo cáo người tham dự: quyền tổ chức, hoặc quyền cấp sự kiện khi flag bật.</summary>
+    private async Task<bool> CanReadEmailsAsync(Guid eventId, Guid userId, Guid organizationId, CancellationToken ct) =>
+        await permissions.HasPermissionAsync(userId, AttendeeEmailReadPermission, organizationId, ct)
+        || (eventScope?.MembershipEnabled == true
+            && await eventScope.CanAsync(eventId, userId, EventPermissions.AttendeesEmailRead, ct));
 
     private static string? MaskEmail(string? email)
     {

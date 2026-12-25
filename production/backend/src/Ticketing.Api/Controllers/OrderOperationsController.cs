@@ -43,7 +43,7 @@ public sealed class OrderOperationsController(
         var query = booking.Orders.AsNoTracking().Where(o => o.Hold != null);
         if (eventId is Guid id)
         {
-            var shows = await ShowIdsAsync(id, ct);
+            var shows = await ShowIdsAsync(id, EventPermissions.OrdersRead, ct);
             query = query.Where(o => shows.Contains(o.Hold!.ShowId));
         }
         return await ListRowsAsync(query, q, status, page, pageSize, IncludesFacets(include), ct);
@@ -335,7 +335,7 @@ public sealed class OrderOperationsController(
     public async Task<IActionResult> Confirm(Guid? eventId, Guid orderId, ConfirmManualPaymentRequest request, CancellationToken ct)
     {
         if (!await AllowedAsync(eventId, "financial.payments.confirm.manual.global", "financial.payments.confirm.manual.org", ct, EventPermissions.PaymentsConfirm)) return Forbid();
-        var scope = await ResolveOrderScopeAsync(eventId, orderId, ct);
+        var scope = await ResolveOrderScopeAsync(eventId, orderId, EventPermissions.PaymentsConfirm, ct);
         if (scope is null) return NotFound();
         await using var services = scopeFactory.CreateAsyncScope();
         try
@@ -363,7 +363,7 @@ public sealed class OrderOperationsController(
     {
         if (!await AllowedAsync(eventId, "ticketing.tickets.issue.global", "ticketing.tickets.issue.org", ct, EventPermissions.TicketsReissue)) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500) return BadRequest();
-        if (await ResolveOrderScopeAsync(eventId, orderId, ct) is null) return NotFound();
+        if (await ResolveOrderScopeAsync(eventId, orderId, EventPermissions.TicketsReissue, ct) is null) return NotFound();
         // Record intent before the side effect; the normal issuer locks and rechecks Paid.
         await audit.WriteAsync(new(Guid.NewGuid(), user.UserId, "ticket.manual_issue.requested", "order", orderId.ToString(),
             AuditMetadata.From(("reason", request.Reason.Trim())), HttpContext.Connection.RemoteIpAddress?.ToString(),
@@ -382,7 +382,7 @@ public sealed class OrderOperationsController(
         [FromServices] IPaymentProvider provider, [FromServices] IPaymentSettlementService settlement, CancellationToken ct)
     {
         if (!await AllowedAsync(eventId, "financial.payments.review.global", "financial.payments.review.org", ct, EventPermissions.PaymentsConfirm)) return Forbid();
-        if (await ResolveOrderScopeAsync(eventId, orderId, ct) is null) return NotFound();
+        if (await ResolveOrderScopeAsync(eventId, orderId, EventPermissions.PaymentsConfirm, ct) is null) return NotFound();
         var attempt = await payment.PaymentAttempts.AsNoTracking().Where(p => p.OrderId == orderId)
             .OrderByDescending(p => p.CreatedAt).FirstOrDefaultAsync(ct);
         if (attempt is null || attempt.Provider != provider.ProviderName)
@@ -423,23 +423,29 @@ public sealed class OrderOperationsController(
             && await eventScope!.CanAsync(id, actor, eventPermission, ct);
     }
 
-    private async Task<Guid[]> ShowIdsAsync(Guid eventId, CancellationToken ct)
+    /// <summary>
+    /// Suất diễn của sự kiện trên route, khi người gọi có <paramref name="eventPermission"/> trên
+    /// chính sự kiện đó. Qua được kiểm quyền tổ chức chưa đủ: vai trò "organizer" chỉ có quyền trên
+    /// sự kiện mình tạo, còn trên sự kiện được giao làm quản lý thì chỉ có quyền của vai trò đó.
+    /// </summary>
+    private async Task<Guid[]> ShowIdsAsync(Guid eventId, string eventPermission, CancellationToken ct)
     {
         var organization = OrganizationContext.TryRead(HttpContext);
         var owns = MembershipEnabled
             ? user.UserId is Guid actor
                 && await catalog.Events.AnyAsync(e => e.Id == eventId && e.OrganizationId == organization, ct)
-                && await eventScope!.CanAsync(eventId, actor, EventPermissions.Read, ct)
+                && await eventScope!.CanAsync(eventId, actor, eventPermission, ct)
             : await catalog.Events.AnyAsync(e => e.Id == eventId && e.OrganizerId == user.UserId && e.OrganizationId == organization, ct);
         return owns ? await catalog.Shows.Where(s => s.EventId == eventId).Select(s => s.Id).ToArrayAsync(ct) : [];
     }
 
-    private async Task<(Guid OrganizationId, Guid[] ShowIds)?> ResolveOrderScopeAsync(Guid? eventId, Guid orderId, CancellationToken ct)
+    private async Task<(Guid OrganizationId, Guid[] ShowIds)?> ResolveOrderScopeAsync(
+        Guid? eventId, Guid orderId, string eventPermission, CancellationToken ct)
     {
         var show = await booking.Orders.Where(o => o.Id == orderId && o.Hold != null)
             .Select(o => (Guid?)o.Hold!.ShowId).SingleOrDefaultAsync(ct);
         if (show is null) return null;
-        if (eventId is Guid id && !(await ShowIdsAsync(id, ct)).Contains(show.Value)) return null;
+        if (eventId is Guid id && !(await ShowIdsAsync(id, eventPermission, ct)).Contains(show.Value)) return null;
         var organization = await (from s in catalog.Shows join e in catalog.Events on s.EventId equals e.Id
             where s.Id == show select (Guid?)e.OrganizationId).SingleOrDefaultAsync(ct);
         return organization is Guid org ? (org, [show.Value]) : null;
