@@ -21,6 +21,7 @@ import { AccountLanguageProvider } from './auth/AccountSettingsContext';
 import { POST_LOGIN_PATH, safeLocalPath } from './auth/accountApi';
 import { useAuth } from './shared/auth';
 import { ProtectedRoute } from './shared/ProtectedRoute';
+import { EventPermissionGate, EventRoute } from './shared/eventAccess';
 import { RouteErrorBoundary } from './shared/ErrorBoundary';
 import { ForbiddenPage, NotFoundPage } from './shared/RouteStates';
 
@@ -29,6 +30,7 @@ const EventDetailPage = lazy(() => import('./catalog/EventDetailPage'));
 const EventBookingPage = lazy(() => import('./catalog/EventDetailPage').then((module) => ({ default: module.EventBookingPage })));
 const CreateEventPage = lazy(() => import('./createEvent/CreateEventPage'));
 const MyEventsPage = lazy(() => import('./organizer/MyEventsPage'));
+const AssignedEventsPage = lazy(() => import('./organizer/AssignedEventsPage'));
 const VenuesPage = lazy(() => import('./organizer/VenuesPage'));
 const VenueDetailPage = lazy(() => import('./organizer/VenueDetailPage'));
 const OrganizerPortfolioOverviewPage = lazy(() => import('./organizer/OrganizerPortfolioOverviewPage'));
@@ -68,6 +70,11 @@ const TicketQrPage = lazy(() => import('./tickets/TicketWalletPage').then((modul
 const TicketWalletListPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketWalletListPage })));
 const TicketWalletPage = lazy(() => import('./tickets/TicketWalletPage').then((module) => ({ default: module.TicketWalletPage })));
 const LegacyOrganizerEventRedirect = lazy(() => import('./organizer/LegacyOrganizerEventRedirect'));
+
+function MyEventsEntry() {
+  const { hasPermission } = useAuth();
+  return hasPermission('catalog.events.read.own') ? <MyEventsPage /> : <AssignedEventsPage />;
+}
 
 function EventSettingsRedirect() {
   const { eventId = '' } = useParams();
@@ -213,8 +220,14 @@ export function App() {
 
           <Route element={<Outlet />}>
             {/* Organizer pages keep existing list/edit URLs. */}
+            {/* Không có quyền tổ chức thì /my-events là danh sách sự kiện được phân công. */}
+            <Route element={<ProtectedRoute area="my-events" />}>
+              <Route path="/my-events" element={<MyEventsEntry />} />
+              <Route path="/my-events/assigned" element={<AssignedEventsPage />} />
+              <Route path="/edit/:id" element={<EventRoute orgPermission="catalog.events.update" eventPermission="event.update"><CreateEventPage /></EventRoute>} />
+              <Route path="/my-events/:eventId/map" element={<EventRoute param="eventId" orgPermission="catalog.events.update" eventPermission="event.maps.edit"><MapEditorPage /></EventRoute>} />
+            </Route>
             <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.read.own" />}>
-              <Route path="/my-events" element={<MyEventsPage />} />
               <Route path="/my-events/venues" element={<VenuesPage />} />
               <Route path="/my-events/venues/:venueId" element={<VenueDetailPage />} />
             </Route>
@@ -222,8 +235,6 @@ export function App() {
               <Route path="/create" element={<CreateEventPage />} />
             </Route>
             <Route element={<ProtectedRoute area="my-events" permissionKey="catalog.events.update" />}>
-              <Route path="/edit/:id" element={<CreateEventPage />} />
-              <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
               <Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} />
             </Route>
             {/* Organizer Center — route scope keeps organization identity explicit. */}
@@ -241,10 +252,10 @@ export function App() {
                 <Route path="tickets" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventTicketsPage /></ProtectedRoute>} />
                 <Route path="promotions" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventComingSoonPage section="promotions" /></ProtectedRoute>} />
                 <Route path="finance" element={<ProtectedRoute permissionKey="catalog.events.reports.read"><EventFinancePage /></ProtectedRoute>} />
-                <Route path="checkin" element={<ProtectedRoute permissionKey="admission.assignment.manage" requirePrivilegedMfa><OrganizerGatesPage /></ProtectedRoute>} />
+                <Route path="checkin" element={<ProtectedRoute requirePrivilegedMfa><EventPermissionGate orgPermission="admission.assignment.manage" eventPermission="event.gates.manage"><OrganizerGatesPage /></EventPermissionGate></ProtectedRoute>} />
                 <Route path="manual-checkin" element={<ProtectedRoute permissionKey="admission.checkin.manual"><EventManualCheckInPage /></ProtectedRoute>} />
-                <Route path="team" element={<ProtectedRoute permissionKeys={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']}><EventTeamPage /></ProtectedRoute>} />
-                <Route path="settings" element={<ProtectedRoute permissionKey="catalog.events.update"><EventSettingsRedirect /></ProtectedRoute>} />
+                <Route path="team" element={<EventPermissionGate orgPermission={['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global']} eventPermission="event.staff.manage"><EventTeamPage /></EventPermissionGate>} />
+                <Route path="settings" element={<EventPermissionGate orgPermission="catalog.events.update" eventPermission="event.update"><EventSettingsRedirect /></EventPermissionGate>} />
                 <Route path="gates" element={<Navigate to="../checkin" relative="path" replace />} />
               </Route>
             </Route>

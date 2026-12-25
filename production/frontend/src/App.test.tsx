@@ -53,6 +53,12 @@ vi.mock('./catalog/EventDetailPage', () => ({
 }));
 vi.mock('./createEvent/CreateEventPage', () => ({ default: () => <h1>Event editor</h1> }));
 vi.mock('./organizer/MyEventsPage', () => ({ default: () => <h1>My events</h1> }));
+vi.mock('./organizer/AssignedEventsPage', () => ({ default: () => <h1>Assigned events</h1> }));
+// Không có quyền nào trên sự kiện (hoặc flag tắt): route chỉ xét quyền tổ chức.
+vi.mock('./shared/eventStaffApi', async () => {
+  const { ApiError } = await import('./shared/apiTypes');
+  return { eventStaffApi: { getAccess: () => Promise.reject(new ApiError(404, 'disabled')) } };
+});
 vi.mock('./organizer/EventOverviewPage', () => ({ default: () => <h1>Event overview page</h1> }));
 vi.mock('./organizer/EventAttendeesPage', () => ({ default: () => <h1>Event attendees page</h1> }));
 vi.mock('./organizer/EventReportsPage', () => ({ default: () => <h1>Event reports page</h1> }));
@@ -412,8 +418,17 @@ describe('real application route matching', () => {
     expect(state.logout).toHaveBeenCalledOnce();
   });
 
+  it('shows assigned events at /my-events to a user without the organization events permission', async () => {
+    signIn();
+    const assigned = await open('/my-events');
+    expect(await screen.findByRole('heading', { name: 'Assigned events' })).toBeInTheDocument();
+    assigned.unmount();
+    signIn(['catalog.events.read.own']);
+    await open('/my-events');
+    expect(await screen.findByRole('heading', { name: 'My events' })).toBeInTheDocument();
+  });
+
   it.each([
-    ['/my-events', 'catalog.events.read.own', 'My events'],
     ['/create', 'catalog.events.create', 'Event editor'],
     ['/edit/abc', 'catalog.events.update', 'Event editor'],
     ['/my-events/abc/map', 'catalog.events.update', 'Map editor'],
