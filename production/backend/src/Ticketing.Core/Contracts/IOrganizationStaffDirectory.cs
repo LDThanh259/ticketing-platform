@@ -30,6 +30,20 @@ public interface IOrganizationStaffDirectory
     /// <returns>Null khi người dùng chưa từng là thành viên, hoặc tổ chức không còn hoạt động.</returns>
     Task<OrganizationMembershipSnapshot?> GetMembershipAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Như <see cref="GetMembershipAsync"/> cho nhiều người của cùng một tổ chức, trong một lượt
+    /// đọc. Người chưa từng là thành viên không có trong kết quả. Bản mặc định gọi lần lượt.
+    /// </summary>
+    async Task<IReadOnlyDictionary<Guid, OrganizationMembershipSnapshot>> GetMembershipsAsync(
+        Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<Guid, OrganizationMembershipSnapshot>();
+        foreach (var userId in userIds.Distinct())
+            if (await GetMembershipAsync(organizationId, userId, cancellationToken) is { } snapshot)
+                result[userId] = snapshot;
+        return result;
+    }
+
     /// <summary>Mọi tư cách thành viên chưa rời của một người, ở các tổ chức đang hoạt động.</summary>
     Task<IReadOnlyList<OrganizationMembershipSnapshot>> ListMembershipsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 }

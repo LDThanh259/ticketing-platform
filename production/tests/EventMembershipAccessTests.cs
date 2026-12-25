@@ -284,6 +284,48 @@ public sealed class EventMembershipAccessTests
         Assert.True(await eligibility.IsEligibleAsync(staff, h.OrganizationId, h.ShowId, at, null, default));
     }
 
+    /// <summary>Thêm soát vé vào bản ghi có sẵn: lượt quét trước lúc thêm không hợp lệ.</summary>
+    [Fact]
+    public async Task ScannerAddedLater_IsNotEligibleBeforeRoleWasAssigned()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var member = await h.AssignAsync(staff, EventRoleCodes.Manager);
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        await h.Service().UpdateAsync(h.EventId, member.Id,
+            new UpdateEventMemberRequest([EventRoleCodes.Manager, EventRoleCodes.Scanner], null, false, member.RowVersion), h.Owner, default);
+
+        var directory = new EventStaffDirectory(h.Db, h.Directory, h.Clock);
+        Assert.False((await directory.GetScannerEligibilityAsync(staff, h.ShowId, Now.AddMinutes(30))).Eligible);
+        Assert.True((await directory.GetScannerEligibilityAsync(staff, h.ShowId, Now.AddMinutes(61))).Eligible);
+    }
+
+    /// <summary>Bản ghi quá hạn hoặc thuộc lần tham gia BTC trước không còn quyền: /access trả 404.</summary>
+    [Fact]
+    public async Task Access_IsNull_WhenOnlyAnInactiveRecordRemains()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        await h.AssignAsync(staff, EventRoleCodes.Manager, expiresAt: Now.AddMinutes(5));
+        Assert.NotNull(await h.Evaluator().GetAccessAsync(staff, h.EventId));
+
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.Null(await h.Evaluator().GetAccessAsync(staff, h.EventId));
+
+        var other = Guid.NewGuid();
+        h.Members[(h.OrganizationId, other)] = Active(h.OrganizationId, other);
+        await h.AssignAsync(other, EventRoleCodes.Manager);
+        h.Members[(h.OrganizationId, other)] = Active(h.OrganizationId, other) with { Generation = 2 };
+        Assert.Null(await h.Evaluator().GetAccessAsync(other, h.EventId));
+
+        h.Members[(h.OrganizationId, other)] = Active(h.OrganizationId, other) with { Status = "suspended", SuspendedAt = Now };
+        var suspended = await h.Evaluator().GetAccessAsync(other, h.EventId);
+        Assert.True(suspended!.MembershipSuspended);
+        Assert.Empty(suspended.Permissions);
+    }
+
     [Fact]
     public async Task Update_RejectsExpiredRecord_BeforeWorkerClosesIt()
     {

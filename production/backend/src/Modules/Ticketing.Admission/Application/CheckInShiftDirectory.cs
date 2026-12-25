@@ -6,13 +6,10 @@ namespace Ticketing.Admission.Application;
 
 public sealed class CheckInShiftDirectory(AdmissionDbContext db) : ICheckInShiftDirectory
 {
-    public async Task<int> CountActiveAsync(
-        Guid staffUserId, IReadOnlyCollection<Guid> showIds, DateTime at, CancellationToken cancellationToken = default)
+    public async Task<int> CountActiveAsync(Guid eventMemberId, DateTime at, CancellationToken cancellationToken = default)
     {
-        if (showIds.Count == 0) return 0;
         return await db.Assignments.AsNoTracking().CountAsync(a =>
-            a.StaffUserId == staffUserId
-            && showIds.Contains(a.ShowId)
+            a.EventMemberId == eventMemberId
             && a.RevokedAt == null
             && (a.ValidUntil == null || a.ValidUntil > at), cancellationToken);
     }

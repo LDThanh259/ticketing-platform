@@ -23,6 +23,10 @@ public sealed class OrganizationStaffDirectory(IOrganizationMembershipService me
         Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
         memberships.GetSnapshotAsync(organizationId, userId, cancellationToken);
 
+    public async Task<IReadOnlyDictionary<Guid, OrganizationMembershipSnapshot>> GetMembershipsAsync(
+        Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+        (await memberships.ListSnapshotsAsync(organizationId, userIds, cancellationToken)).ToDictionary(s => s.UserId);
+
     public Task<IReadOnlyList<OrganizationMembershipSnapshot>> ListMembershipsForUserAsync(
         Guid userId, CancellationToken cancellationToken = default) =>
         memberships.ListSnapshotsForUserAsync(userId, cancellationToken);

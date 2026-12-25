@@ -333,6 +333,44 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Cấp lại cùng cổng theo bản ghi nhân sự mới: ca cũ được đóng (giữ lịch sử cho đồng bộ offline),
+    /// ca mới là dòng riêng; tin kẹp hạn phát trước lúc cấp ca mới không cắt ca mới; đếm ca theo
+    /// đúng bản ghi nhân sự.
+    /// </summary>
+    [Fact]
+    public async Task Regrant_ForNewEventMember_KeepsOldShift_AndIgnoresStaleClamp()
+    {
+        using var factory = CreateFactory(OrganizationA);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AdmissionDbContext>();
+        var store = new CheckInAssignmentStore(db);
+        var (staff, show) = (Guid.NewGuid(), Guid.NewGuid());
+        var gate = await SeedGateAsync(factory, show);
+        var t0 = DateTime.UtcNow;
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        AssignmentGrantRequest Request(Guid member, DateTime until) => new(staff, show, gate, OrganizationA, Guid.NewGuid(),
+            AdmissionPermissions.CheckInExecute, t0.AddMinutes(-5), until, EventMemberId: member);
+
+        var original = await store.GrantAsync(Request(first, t0.AddDays(2)), t0, CancellationToken.None);
+        Assert.Equal(original!.Id, (await store.GrantAsync(Request(first, t0.AddDays(2)), t0, CancellationToken.None))!.Id);
+        var regranted = await store.GrantAsync(Request(second, t0.AddDays(1)), t0.AddMinutes(1), CancellationToken.None);
+
+        Assert.NotEqual(original.Id, regranted!.Id);
+        var old = await db.Assignments.AsNoTracking().SingleAsync(a => a.Id == original.Id);
+        Assert.Equal(t0.AddMinutes(1), old.RevokedAt);
+        Assert.Equal(first, old.EventMemberId);
+        Assert.Equal(t0.AddDays(2), old.ValidUntil);
+
+        Assert.Equal(0, await store.ApplyEventMemberChangeAsync(second, true, t0.AddHours(1), t0, t0.AddMinutes(3), CancellationToken.None));
+        Assert.Equal(t0.AddDays(1), (await db.Assignments.AsNoTracking().SingleAsync(a => a.Id == regranted.Id)).ValidUntil);
+        Assert.Equal(1, await store.ApplyEventMemberChangeAsync(second, true, t0.AddHours(1), t0.AddMinutes(2), t0.AddMinutes(3), CancellationToken.None));
+
+        var shifts = new CheckInShiftDirectory(db);
+        Assert.Equal(1, await shifts.CountActiveAsync(second, t0.AddMinutes(2)));
+        Assert.Equal(0, await shifts.CountActiveAsync(first, t0.AddMinutes(2)));
+    }
+
     private static async Task ConsumeAsync(WebApplicationFactory<Program> factory, EventMemberScannerAccessChangedIntegrationEvent evt)
     {
         await using var scope = factory.Services.CreateAsyncScope();

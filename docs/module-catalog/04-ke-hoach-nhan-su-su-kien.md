@@ -252,6 +252,7 @@ quyền chung của session:
 | `event.finance.read` | Doanh thu, phí, thực nhận, đối soát |
 | `event.finance.export` | Xuất dữ liệu tài chính |
 | `event.payments.confirm` | Xác nhận đã thu tiền |
+| `event.payments.review` | Đối soát đơn với nhà cung cấp thanh toán (người tạo: `financial.payments.review.org`) |
 | `event.staff.manage` | Quản lý nhân sự sự kiện |
 | `event.gates.manage` | Quản lý cổng và ca trực |
 | `event.checkin.manual` | Check-in thủ công |
@@ -280,6 +281,7 @@ Ký hiệu: ✓ có quyền. **L** là quyền người tạo, chỉ có nếu n
 | `event.finance.read` | ✓ | L | — | — | ✓ | — | — |
 | `event.finance.export` | ✓ | L | — | — | ✓ | — | — |
 | `event.payments.confirm` | ✓ | L | — | — | — | — | — |
+| `event.payments.review` | ✓ | L | — | — | — | — | — |
 | `event.staff.manage` | ✓ | — | — | — | — | — | — |
 | `event.gates.manage` | ✓ | L | — | — | — | ✓ | — |
 | `event.checkin.manual` | ✓ | L | — | — | — | ✓ | — |
@@ -495,6 +497,10 @@ Thiết bị mất mạng không nhận được thu hồi ngay, nên backend ki
 - Chấp nhận nếu tại thời điểm quét, ca và bản ghi nhân sự đều còn hiệu lực. Ca có `EventMemberId` thì bản ghi còn hiệu
   lực tại thời điểm quét phải đúng là bản ghi đó: người bị thu hồi rồi được phân công lại không làm ca cũ sống lại trước
   khi Admission xử lý tin thu hồi. Ca cũ chưa gắn `EventMemberId` chỉ xét theo người và thời điểm.
+- Vai trò `event_scanner` phải được gán (`assigned_at`) từ trước thời điểm quét.
+- Cấp lại cùng (nhân viên, suất, cổng) mà khác bản ghi nhân sự, hiệu lực hoặc quyền thì ca cũ được đóng từ lúc cấp lại
+  và tạo ca mới, không sửa tại chỗ. Tin kẹp hạn chỉ áp lên ca cấp trước thời điểm của tin, để tin cũ đến muộn không cắt
+  ca vừa cấp theo hạn mới.
 - Từ chối nếu thời điểm quét sau `revoked_at` của ca hoặc bản ghi nhân sự, sau `expires_at`, hoặc sau `suspended_at` khi
   người đó vẫn đang bị tạm ngưng.
 - Giới hạn đã biết: một chu kỳ tạm ngưng rồi khôi phục xảy ra trọn trong lúc thiết bị mất mạng sẽ không bị phát hiện, vì

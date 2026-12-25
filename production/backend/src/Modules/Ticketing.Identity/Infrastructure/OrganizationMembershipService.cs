@@ -18,6 +18,8 @@ public interface IOrganizationMembershipService
     Task<Ticketing.Core.Contracts.OrganizationMembershipSnapshot?> GetSnapshotAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default);
     /// <summary>Mọi tư cách chưa rời của một người ở các tổ chức đang hoạt động.</summary>
     Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
+    /// <summary>Snapshot của nhiều người trong một tổ chức đang hoạt động, một lượt đọc.</summary>
+    Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
 }
 
 public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore store, InMemoryUserStore users, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null) : IOrganizationMembershipService
@@ -194,6 +196,13 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
             .Where(row => row.UserId == userId && row.Status != "left"
                 && store.Organizations.TryGetValue(row.OrgId, out var org) && org.Status == "active")
             .Select(Snapshot).ToList());
+
+    public Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>>(
+            store.Organizations.TryGetValue(orgId, out var org) && org.Status == "active"
+                ? userIds.Distinct().Select(userId => store.OrgMembers.TryGetValue((orgId, userId), out var row) ? Snapshot(row) : null)
+                    .OfType<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>().ToList()
+                : []);
 
     private static Ticketing.Core.Contracts.OrganizationMembershipSnapshot Snapshot(InMemoryRbacStore.OrganizationMemberRow row)
         => new(row.OrgId, row.UserId, row.Status, row.MembershipGeneration, row.SuspendedAt);
@@ -381,6 +390,19 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
         await using var cmd = new NpgsqlCommand("SELECT m.org_id,m.user_id,m.status,m.membership_generation,m.suspended_at FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.user_id=@user AND m.status <> 'left' AND o.status='active'", c);
         cmd.Parameters.AddWithValue("user", userId);
+        var result = new List<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(ReadSnapshot(reader));
+        return result;
+    }
+
+    public async Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0) return [];
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT m.org_id,m.user_id,m.status,m.membership_generation,m.suspended_at FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.org_id=@org AND m.user_id = ANY(@users) AND o.status='active'", c);
+        cmd.Parameters.AddWithValue("org", orgId);
+        cmd.Parameters.AddWithValue("users", userIds.Distinct().ToArray());
         var result = new List<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) result.Add(ReadSnapshot(reader));

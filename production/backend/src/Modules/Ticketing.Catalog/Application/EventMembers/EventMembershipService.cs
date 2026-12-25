@@ -81,12 +81,14 @@ public sealed class EventMembershipService(
             .Where(m => m.EventId == eventId && m.RevokedAt == null)
             .ToListAsync(ct);
         var profiles = (await organizations.ListActiveAsync(organizationId, ct)).ToDictionary(p => p.UserId);
+        var snapshots = await organizations.GetMembershipsAsync(organizationId,
+            rows.Where(r => r.Source == EventMemberSources.Internal).Select(r => r.UserId).ToArray(), ct);
 
         var members = new List<EventMemberDto>();
         foreach (var row in rows)
         {
             var snapshot = row.Source == EventMemberSources.Internal
-                ? await organizations.GetMembershipAsync(organizationId, row.UserId, ct)
+                ? snapshots.GetValueOrDefault(row.UserId)
                 : null;
             profiles.TryGetValue(row.UserId, out var profile);
             members.Add(ToDto(row, StatusOf(row, snapshot, now), profile));
@@ -118,13 +120,13 @@ public sealed class EventMembershipService(
             .Where(m => m.EventId == eventId && m.RevokedAt == null && (m.ExpiresAt == null || m.ExpiresAt > now))
             .Select(m => new { m.UserId, m.Source, m.OrganizationMembershipGeneration })
             .ToListAsync(ct);
-        var taken = new HashSet<Guid>();
-        foreach (var row in open)
-        {
-            if (row.Source == EventMemberSources.External) { taken.Add(row.UserId); continue; }
-            var snapshot = await organizations.GetMembershipAsync(organizationId, row.UserId, ct);
-            if (snapshot?.IsActiveGeneration(row.OrganizationMembershipGeneration) == true) taken.Add(row.UserId);
-        }
+        var snapshots = await organizations.GetMembershipsAsync(organizationId,
+            open.Where(r => r.Source == EventMemberSources.Internal).Select(r => r.UserId).ToArray(), ct);
+        var taken = open
+            .Where(row => row.Source == EventMemberSources.External
+                || snapshots.GetValueOrDefault(row.UserId)?.IsActiveGeneration(row.OrganizationMembershipGeneration) == true)
+            .Select(row => row.UserId)
+            .ToHashSet();
         return (await organizations.ListActiveAsync(organizationId, ct))
             .Where(p => !taken.Contains(p.UserId))
             .Select(p => new EventMemberCandidateDto(p.UserId, p.Email, p.DisplayName))
@@ -238,9 +240,11 @@ public sealed class EventMembershipService(
             var preview = await db.EventMembers.AsNoTracking()
                 .FirstOrDefaultAsync(m => m.Id == memberId && m.EventId == eventId && m.RevokedAt == null, ct)
                 ?? throw new NotFoundException(BusinessErrorCodes.EventMemberNotFound, "Event staff member not found.");
-            return new RevokeEventMemberResult(preview.Id, null, await CountShiftsAsync(eventId, preview.UserId, now, ct));
+            return new RevokeEventMemberResult(preview.Id, null, await CountShiftsAsync(preview.Id, now, ct));
         }
 
+        // Đếm trước khi thu hồi, theo đúng bản ghi này: đó là các ca sẽ bị Admission thu hồi.
+        var affected = await CountShiftsAsync(memberId, now, ct);
         EventMember? member = null;
         await InTransactionAsync(async (connection, transaction) =>
         {
@@ -251,7 +255,7 @@ public sealed class EventMembershipService(
             await WriteAuditAsync(actorId, "event.member.revoke", member, connection, transaction, ct,
                 ("roles", string.Join(',', member.RoleCodes)));
         }, ct);
-        return new RevokeEventMemberResult(member!.Id, now, await CountShiftsAsync(eventId, member.UserId, now, ct));
+        return new RevokeEventMemberResult(member!.Id, now, affected);
     }
 
     /// <summary>
@@ -310,12 +314,8 @@ public sealed class EventMembershipService(
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
-    private async Task<int> CountShiftsAsync(Guid eventId, Guid userId, DateTime now, CancellationToken ct)
-    {
-        if (shifts is null) return 0;
-        var showIds = await db.Shows.AsNoTracking().Where(s => s.EventId == eventId).Select(s => s.Id).ToListAsync(ct);
-        return await shifts.CountActiveAsync(userId, showIds, now, ct);
-    }
+    private Task<int> CountShiftsAsync(Guid eventMemberId, DateTime now, CancellationToken ct) =>
+        shifts is null ? Task.FromResult(0) : shifts.CountActiveAsync(eventMemberId, now, ct);
 
     private async Task<Guid> OrganizationOfAsync(Guid eventId, CancellationToken ct) =>
         await db.Events.AsNoTracking().Where(e => e.Id == eventId).Select(e => (Guid?)e.OrganizationId).FirstOrDefaultAsync(ct)

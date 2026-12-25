@@ -137,7 +137,10 @@ public sealed class EventAccessEvaluator(
             }
         }
 
-        if (permissions.Count == 0 && member is null) return null;
+        // Không còn quyền nào thì coi như không có quyền (404 ở /access), kể cả khi còn bản ghi
+        // nhân sự quá hạn hoặc thuộc lần tham gia BTC trước. Riêng thành viên đang tạm ngưng vẫn
+        // nhận kết quả rỗng có cờ membershipSuspended để giao diện giải thích.
+        if (permissions.Count == 0 && !suspended) return null;
 
         return new EventAccessDto(
             eventId,

@@ -32,7 +32,8 @@ public sealed class EventStaffDirectory(
             .Where(m => m.EventId == show.EventId && m.UserId == userId && m.JoinedAt <= at
                         && (m.RevokedAt == null || m.RevokedAt > at)
                         && (m.ExpiresAt == null || m.ExpiresAt > at)
-                        && m.Roles.Any(r => r.RoleCode == EventRoleCodes.Scanner))
+                        // Vai trò phải có từ trước lúc quét: thêm soát vé lúc 10h không hợp lệ hóa lượt quét lúc 9h.
+                        && m.Roles.Any(r => r.RoleCode == EventRoleCodes.Scanner && r.AssignedAt <= at))
             .OrderByDescending(m => m.JoinedAt)
             .ToListAsync(cancellationToken);
         if (members.Count == 0) return ScannerEligibility.Denied("not_event_scanner", show.EventId, show.OrganizationId);
@@ -85,6 +86,8 @@ public sealed class EventStaffDirectory(
 
         var staff = (await organizations.ListActiveAsync(organizationId.Value, cancellationToken))
             .ToDictionary(s => s.UserId);
+        var snapshots = await organizations.GetMembershipsAsync(organizationId.Value,
+            members.Where(m => m.Source == EventMemberSources.Internal).Select(m => m.UserId).ToArray(), cancellationToken);
         var result = new List<EventStaffMemberDto>();
         foreach (var member in members)
         {
@@ -92,7 +95,7 @@ public sealed class EventStaffDirectory(
             if (member.Source == EventMemberSources.Internal)
             {
                 if (person is null) continue;
-                var snapshot = await organizations.GetMembershipAsync(organizationId.Value, member.UserId, cancellationToken);
+                snapshots.TryGetValue(member.UserId, out var snapshot);
                 if (snapshot?.IsActiveGeneration(member.OrganizationMembershipGeneration) != true) continue;
             }
             result.Add(new EventStaffMemberDto(member.Id, member.UserId, person?.Email, person?.DisplayName, member.Source, member.ExpiresAt));

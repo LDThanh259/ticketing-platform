@@ -113,8 +113,8 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
             .ToListAsync(ct);
 
     /// <summary>
-    /// Cấp phân công. Nếu đã có phân công còn hiệu lực cho đúng (staff, show, gate) thì cập
-    /// nhật dòng đó — cấp lại là thao tác idempotent, không nhân bản quyền.
+    /// Cấp phân công. Mỗi (staff, show, gate) chỉ có một dòng còn mở: cấp lại y hệt trả dòng đó
+    /// (idempotent); cấp lại khác đi thì đóng dòng cũ và tạo dòng mới để giữ lịch sử ca trực.
     ///
     /// <para><b>Không lọc theo tổ chức khi tìm dòng hiện có, mà từ chối nếu lệch.</b> Nếu lọc
     /// theo tổ chức thì hai tổ chức cùng cấp cho một (staff, show, gate) sẽ tạo ra hai dòng,
@@ -138,14 +138,19 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
         {
             if (existing.OrganizationId != request.OrganizationId) return null;
 
-            existing.Permission = request.Permission;
-            existing.ValidFrom = request.ValidFrom;
-            existing.ValidUntil = request.ValidUntil;
-            existing.GrantedBy = request.GrantedBy;
-            existing.EventMemberId = request.EventMemberId;
+            // Cấp lại y hệt: idempotent, trả dòng hiện có.
+            if (existing.Permission == request.Permission
+                && existing.ValidFrom == request.ValidFrom
+                && existing.ValidUntil == request.ValidUntil
+                && existing.EventMemberId == request.EventMemberId)
+                return existing;
+
+            // Đổi bản ghi nhân sự, hiệu lực hay quyền: đóng ca cũ từ bây giờ và tạo ca mới, không
+            // sửa tại chỗ. Lượt quét offline trước lúc cấp lại vẫn đối chiếu được với ca cũ, và
+            // tin thay đổi quyền soát vé đến muộn (đã phát trước lúc cấp lại) không áp lên ca mới.
+            existing.RevokedAt = now;
             existing.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
-            return existing;
         }
 
         var assignment = new CheckInAssignment
@@ -179,6 +184,10 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     /// <summary>
     /// Áp thay đổi quyền soát vé của một lần tham gia sự kiện lên các ca còn mở trỏ tới nó: thu hồi
     /// từ <paramref name="occurredAt"/> hoặc kẹp hạn. Chạy lại không đổi thêm gì.
+    ///
+    /// <para>Kẹp hạn chỉ áp lên ca cấp trước <paramref name="occurredAt"/>. Ca cấp sau đó đã được kẹp
+    /// theo hạn mới nhất lúc cấp; tin cũ đến muộn (ví dụ rút hạn rồi gia hạn) không được cắt nó.
+    /// Thu hồi thì áp lên mọi ca của bản ghi: bản ghi đã thu hồi không cấp được ca mới.</para>
     /// </summary>
     public async Task<int> ApplyEventMemberChangeAsync(
         Guid eventMemberId, bool scannerActive, DateTime? validUntil, DateTime occurredAt, DateTime now, CancellationToken ct)
@@ -191,7 +200,8 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
         {
             if (!scannerActive)
                 assignment.RevokedAt = occurredAt;
-            else if (validUntil is DateTime until && (assignment.ValidUntil is null || assignment.ValidUntil > until))
+            else if (validUntil is DateTime until && assignment.CreatedAt <= occurredAt
+                     && (assignment.ValidUntil is null || assignment.ValidUntil > until))
                 assignment.ValidUntil = until;
             else
                 continue;
