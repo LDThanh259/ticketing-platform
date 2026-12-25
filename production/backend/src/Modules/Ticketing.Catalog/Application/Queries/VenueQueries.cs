@@ -29,7 +29,7 @@ public sealed class VenueQueries
         => (_scope.MembershipEnabled
                 ? await _repository.GetVenuesInOrganizationAsync(organizationId, ct)
                 : await _repository.GetVenuesForOrganizerAsync(organizerId, organizationId, ct))
-            .Select(venue => venue.ToDto())
+            .Select(venue => venue.ToDto() with { CanEdit = venue.OrganizerId == organizerId })
             .ToList();
 
     public async Task<VenueDto> GetVenueAsync(Guid venueId, CancellationToken ct = default)

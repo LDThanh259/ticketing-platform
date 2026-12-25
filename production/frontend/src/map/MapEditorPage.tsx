@@ -1211,7 +1211,8 @@ export default function MapEditorPage() {
             return;
           }
           if (cancelled) return;
-          const currentVenue = myVenues.find((v) => v.id === vid);
+          // Địa điểm của người khác trong tổ chức chỉ để sao chép sơ đồ, không sửa sơ đồ mẫu.
+          const currentVenue = myVenues.find((v) => v.id === vid && v.canEdit !== false);
           if (!currentVenue) {
             setLoadError('Bạn không có quyền quản lý địa điểm này.');
             return;

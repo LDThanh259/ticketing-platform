@@ -176,6 +176,12 @@ public sealed record VenueDto
 
     /// <summary>Múi giờ IANA; null trong snapshot cũ của sự kiện (dùng EventDto.TimeZone).</summary>
     public string? TimeZone { get; init; }
+
+    /// <summary>
+    /// Chỉ ở /venues/mine: người gọi sửa được địa điểm này (người tạo). Flag bật thì danh sách gồm
+    /// mọi địa điểm của tổ chức để sao chép sơ đồ, nên cần phân biệt. Null ở các API khác.
+    /// </summary>
+    public bool? CanEdit { get; init; }
 }
 
 /// <summary>Id sự kiện public kèm id các show — dùng để chấm điểm trending trước khi nạp trang.</summary>
