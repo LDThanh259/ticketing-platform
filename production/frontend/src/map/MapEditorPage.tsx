@@ -1907,7 +1907,7 @@ export default function MapEditorPage() {
   }, [bgImageObj, bgRotation]);
 
   const fitCanvas = useCallback(
-    (reserveSpace: boolean) => {
+    (_reserveSpace: boolean) => {
       const cw = containerSize.width;
       const ch = containerSize.height;
       if (cw <= 0 || ch <= 0) return;
