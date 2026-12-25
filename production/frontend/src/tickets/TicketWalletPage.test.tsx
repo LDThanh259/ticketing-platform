@@ -100,7 +100,7 @@ describe('TicketWalletPage', () => {
     await screen.findByText('ticket-1');
     expect(screen.getByTestId('location').textContent).toContain(`from=${dateValue}`);
     // Trang chi tiết che mã QR sau nút con mắt; bấm để hiện tại chỗ, không popup.
-    fireEvent.click(await screen.findByRole('button', { name: 'Chạm để hiện mã QR' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hiện mã QR' }));
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toContain(`/ticket-1?tab=all&from=${dateValue}&to=${dateValue}`);
   });
@@ -242,7 +242,7 @@ describe('TicketWalletPage', () => {
 
   it('shows the QR on the detail page with no-store and keeps its token out of URLs and storage', async () => {
     renderWallet('/account/tickets/ticket-1');
-    const reveal = await screen.findByRole('button', { name: 'Chạm để hiện mã QR' });
+    const reveal = await screen.findByRole('button', { name: 'Hiện mã QR' });
     // Chưa bấm hiện thì chưa xin token.
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/qr'))).toBe(false);
     fireEvent.click(reveal);
@@ -273,7 +273,7 @@ describe('TicketWalletPage', () => {
       return raw({});
     });
     renderWallet('/account/tickets/ticket-1/qr');
-    fireEvent.click(await screen.findByRole('button', { name: 'Chạm để hiện mã QR' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hiện mã QR' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Tải mã QR mới' }));
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
@@ -282,7 +282,7 @@ describe('TicketWalletPage', () => {
 
   it('hides the QR in the background and requires a fresh code on return', async () => {
     renderWallet('/account/tickets/ticket-1/qr');
-    fireEvent.click(await screen.findByRole('button', { name: 'Chạm để hiện mã QR' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hiện mã QR' }));
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
     const qrCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/qr')).length;
     expect(qrCalls()).toBe(1);
@@ -291,18 +291,18 @@ describe('TicketWalletPage', () => {
     fireEvent(document, new Event('visibilitychange'));
     expect(screen.queryByTestId('qr-value')).toBeNull();
     hidden.mockRestore();
-    fireEvent.click(screen.getByRole('button', { name: 'Chạm để hiện mã QR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
     expect(qrCalls()).toBe(2);
   });
 
   it('hides the QR again with the eye-off button', async () => {
     renderWallet('/account/tickets/ticket-1');
-    fireEvent.click(await screen.findByRole('button', { name: 'Chạm để hiện mã QR' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hiện mã QR' }));
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ẩn mã' }));
     expect(screen.queryByTestId('qr-value')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Chạm để hiện mã QR' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hiện mã QR' })).toBeTruthy();
   });
 
   it('does not offer QR for a revoked ticket', async () => {
@@ -324,7 +324,7 @@ describe('TicketWalletPage', () => {
   it('sends the old QR route to the ticket detail page, which shows the code', async () => {
     renderWallet('/account/tickets/ticket-1/qr?tab=all');
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/account/tickets/ticket-1?tab=all'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Chạm để hiện mã QR' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hiện mã QR' }));
     expect(await screen.findByTestId('qr-value')).toBeTruthy();
   });
 });

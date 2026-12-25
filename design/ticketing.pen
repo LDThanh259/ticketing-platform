@@ -345709,6 +345709,398 @@
           ]
         }
       ]
+    },
+    {
+      "type": "frame",
+      "id": "zTC3d",
+      "x": 9000,
+      "y": 53505,
+      "name": "17b · QR ẩn · 3 phương án thay ô con mắt (chờ chọn)",
+      "width": 1100,
+      "fill": "#0D0F10",
+      "layout": "vertical",
+      "gap": 32,
+      "padding": 48,
+      "children": [
+        {
+          "type": "text",
+          "id": "a3dhaj",
+          "name": "Title",
+          "fill": "#E6ECE8",
+          "content": "Ô QR ẩn — chọn 1 phương án",
+          "fontFamily": "Inter",
+          "fontSize": 22,
+          "fontWeight": "700"
+        },
+        {
+          "type": "frame",
+          "id": "KqPOA",
+          "name": "Options",
+          "width": "fill_container",
+          "gap": 32,
+          "children": [
+            {
+              "type": "frame",
+              "id": "O2MhZ8",
+              "name": "A · Mã mờ + nút",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 14,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "pU1oq",
+                  "name": "Paper",
+                  "width": "fill_container",
+                  "height": 300,
+                  "fill": "#FFFFFF",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": 28,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "MevUx",
+                      "name": "QR box",
+                      "width": 216,
+                      "height": 216,
+                      "fill": "#FFFFFF",
+                      "cornerRadius": 10,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "M6ABp",
+                          "x": 16,
+                          "y": 16,
+                          "name": "Demo QR vector",
+                          "opacity": 0.14,
+                          "geometry": "M4 4h7v1h-7z m12 0h1v1h-1z m2 0h7v1h-7z m-14 1h1v1h-1z m6 0h1v1h-1z m2 0h1v1h-1z m3 0h2v1h-2z m3 0h1v1h-1z m6 0h1v1h-1z m-20 1h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m2 0h2v1h-2z m4 0h1v1h-1z m2 0h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m-20 1h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m4 0h3v1h-3z m4 0h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m-20 1h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m4 0h2v1h-2z m4 0h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m-20 1h1v1h-1z m6 0h1v1h-1z m6 0h1v1h-1z m2 0h1v1h-1z m6 0h1v1h-1z m-20 1h7v1h-7z m8 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h7v1h-7z m-5 1h1v1h-1z m3 0h1v1h-1z m-11 1h3v1h-3z m4 0h2v1h-2z m4 0h1v1h-1z m2 0h1v1h-1z m7 0h2v1h-2z m-18 1h3v1h-3z m8 0h2v1h-2z m4 0h1v1h-1z m2 0h7v1h-7z m-14 1h1v1h-1z m4 0h3v1h-3z m4 0h1v1h-1z m4 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h3v1h-3z m-18 1h2v1h-2z m3 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m6 0h2v1h-2z m-15 1h5v1h-5z m7 0h2v1h-2z m6 0h1v1h-1z m4 0h1v1h-1z m-11 1h4v1h-4z m6 0h2v1h-2z m4 0h1v1h-1z m-18 1h7v1h-7z m10 0h1v1h-1z m2 0h2v1h-2z m5 0h1v1h-1z m2 0h2v1h-2z m-19 1h1v1h-1z m6 0h1v1h-1z m2 0h1v1h-1z m4 0h1v1h-1z m4 0h2v1h-2z m3 0h2v1h-2z m-19 1h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m3 0h1v1h-1z m3 0h1v1h-1z m2 0h1v1h-1z m5 0h2v1h-2z m-19 1h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m2 0h3v1h-3z m5 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m2 0h1v1h-1z m-19 1h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m2 0h3v1h-3z m4 0h1v1h-1z m3 0h2v1h-2z m3 0h1v1h-1z m-18 1h1v1h-1z m6 0h1v1h-1z m2 0h1v1h-1z m3 0h1v1h-1z m3 0h2v1h-2z m3 0h2v1h-2z m-17 1h7v1h-7z m17 0h1v1h-1z m2 0h1v1h-1z",
+                          "viewBox": [
+                            0,
+                            0,
+                            29,
+                            29
+                          ],
+                          "fill": "#000000",
+                          "width": 184,
+                          "height": 184
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Fhy0b",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Center",
+                          "width": 216,
+                          "height": 216,
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Xdh2F",
+                              "name": "Show button",
+                              "fill": "#132C1D",
+                              "cornerRadius": 999,
+                              "gap": 8,
+                              "padding": [
+                                10,
+                                16
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "ckjN5",
+                                  "name": "Eye",
+                                  "width": 16,
+                                  "height": 16,
+                                  "icon": "eye",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFF"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ud85o",
+                                  "name": "Hiện mã QR",
+                                  "fill": "#FFFFFF",
+                                  "content": "Hiện mã QR",
+                                  "fontFamily": "Inter",
+                                  "fontSize": 13,
+                                  "fontWeight": "600"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "htEkY",
+                      "name": "Mã tự ẩn khi bạn rời tra",
+                      "fill": "#526159",
+                      "content": "Mã tự ẩn khi bạn rời trang",
+                      "fontFamily": "Inter",
+                      "fontSize": 12
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "tfSsO",
+                  "name": "A · Mã mờ + nút",
+                  "fill": "#E6ECE8",
+                  "content": "A · Mã mờ + nút",
+                  "fontFamily": "Inter",
+                  "fontSize": 15,
+                  "fontWeight": "700"
+                },
+                {
+                  "type": "text",
+                  "id": "h7gFHv",
+                  "name": "Thấy ngay đây là mã QR, ",
+                  "fill": "#9AA69F",
+                  "textGrowth": "fixed-width",
+                  "width": "fill_container",
+                  "content": "Thấy ngay đây là mã QR, nhưng không quét được. Nút đặc nằm giữa — kiểu ứng dụng ngân hàng.",
+                  "lineHeight": 1.5,
+                  "fontFamily": "Inter",
+                  "fontSize": 13
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "P70PST",
+              "name": "B · Biểu tượng QR + nút viền",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 14,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ZDAnN",
+                  "name": "Paper",
+                  "width": "fill_container",
+                  "height": 300,
+                  "fill": "#FFFFFF",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": 28,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "goNrE",
+                      "name": "QR box",
+                      "width": 216,
+                      "height": 216,
+                      "fill": "#F3F6F4",
+                      "cornerRadius": 10,
+                      "layout": "vertical",
+                      "gap": 16,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "UC3Nq",
+                          "name": "QR icon",
+                          "width": 56,
+                          "height": 56,
+                          "icon": "qr-code",
+                          "library": "lucide",
+                          "fill": "#A8B3AC"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "XwTh3",
+                          "name": "Show button",
+                          "fill": "#FFFFFF",
+                          "cornerRadius": 999,
+                          "stroke": "#C9D3CD",
+                          "strokeWidth": 1,
+                          "gap": 8,
+                          "padding": [
+                            10,
+                            16
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "JJduI",
+                              "name": "Eye",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "eye",
+                              "library": "lucide",
+                              "fill": "#132C1D"
+                            },
+                            {
+                              "type": "text",
+                              "id": "rV9f6",
+                              "name": "Hiện mã QR",
+                              "fill": "#132C1D",
+                              "content": "Hiện mã QR",
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "psf1j",
+                      "name": "Mã tự ẩn khi bạn rời tra",
+                      "fill": "#526159",
+                      "content": "Mã tự ẩn khi bạn rời trang",
+                      "fontFamily": "Inter",
+                      "fontSize": 12
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "DR6eT",
+                  "name": "B · Biểu tượng QR + nút ",
+                  "fill": "#E6ECE8",
+                  "content": "B · Biểu tượng QR + nút viền",
+                  "fontFamily": "Inter",
+                  "fontSize": 15,
+                  "fontWeight": "700"
+                },
+                {
+                  "type": "text",
+                  "id": "R4Nft2",
+                  "name": "Ô nền nhạt, biểu tượng Q",
+                  "fill": "#9AA69F",
+                  "textGrowth": "fixed-width",
+                  "width": "fill_container",
+                  "content": "Ô nền nhạt, biểu tượng QR xám thay con mắt to; nút viền nhỏ bên dưới.",
+                  "lineHeight": 1.5,
+                  "fontFamily": "Inter",
+                  "fontSize": 13
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "EfpRn",
+              "name": "C · Gọn, không ô vuông",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 14,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "QT3tu",
+                  "name": "Paper",
+                  "width": "fill_container",
+                  "height": 300,
+                  "fill": "#FFFFFF",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "gap": 10,
+                  "padding": 28,
+                  "justifyContent": "center",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "VzQSG",
+                      "name": "Compact",
+                      "width": 216,
+                      "height": 216,
+                      "layout": "vertical",
+                      "gap": 12,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "yetJn",
+                          "name": "Show button",
+                          "fill": "#132C1D",
+                          "cornerRadius": 999,
+                          "gap": 8,
+                          "padding": [
+                            14,
+                            22
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "wF7JZ",
+                              "name": "Eye",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "eye",
+                              "library": "lucide",
+                              "fill": "#FFFFFF"
+                            },
+                            {
+                              "type": "text",
+                              "id": "yS6mv",
+                              "name": "Hiện mã QR",
+                              "fill": "#FFFFFF",
+                              "content": "Hiện mã QR",
+                              "fontFamily": "Inter",
+                              "fontSize": 13,
+                              "fontWeight": "600"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "HGc2p",
+                          "name": "Mở khi đến cổng soát vé",
+                          "fill": "#526159",
+                          "content": "Mở khi đến cổng soát vé",
+                          "fontFamily": "Inter",
+                          "fontSize": 12
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "XvVTy",
+                  "name": "C · Gọn, không ô vuông",
+                  "fill": "#E6ECE8",
+                  "content": "C · Gọn, không ô vuông",
+                  "fontFamily": "Inter",
+                  "fontSize": 15,
+                  "fontWeight": "700"
+                },
+                {
+                  "type": "text",
+                  "id": "IbHVT",
+                  "name": "Chỉ một nút đặc kèm dòng",
+                  "fill": "#9AA69F",
+                  "textGrowth": "fixed-width",
+                  "width": "fill_container",
+                  "content": "Chỉ một nút đặc kèm dòng giải thích; tấm vé ngắn hơn khi chưa cần mã.",
+                  "lineHeight": 1.5,
+                  "fontFamily": "Inter",
+                  "fontSize": 13
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "variables": {

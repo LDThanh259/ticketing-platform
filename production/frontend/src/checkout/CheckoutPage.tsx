@@ -1556,7 +1556,7 @@ function PaidTicketReceipt({
                     revealed={qrRevealed}
                     onReveal={() => setQrRevealed(true)}
                     onHide={() => setQrRevealed(false)}
-                    labels={{ reveal: 'Chạm để hiện mã QR', hide: 'Ẩn mã' }}
+                    labels={{ reveal: 'Hiện mã QR', hide: 'Ẩn mã' }}
                   >
                     <div className="bg-white p-4" role="img" aria-label={`Mã QR vé ${eventTitle}`}>
                       <QRCodeCanvas value={qr.token} size={184} marginSize={1} />

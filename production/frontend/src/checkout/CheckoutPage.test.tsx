@@ -78,7 +78,7 @@ it('finds issued tickets beyond the first wallet page and uses the order venue s
   expect(screen.getByText('Địa chỉ đã lưu khi đặt vé')).toBeInTheDocument();
   // QR che mặc định sau nút con mắt; bấm để hiện, "Ẩn mã" để che lại.
   expect(screen.queryByRole('img', { name: /Mã QR/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Chạm để hiện mã QR' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hiện mã QR' }));
   expect(screen.getByRole('img', { name: /Mã QR/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Ẩn mã' }));
   expect(screen.queryByRole('img', { name: /Mã QR/ })).not.toBeInTheDocument();
