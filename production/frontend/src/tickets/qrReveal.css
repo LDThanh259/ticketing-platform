@@ -1,0 +1,54 @@
+/* Ô QR ẩn/hiện dùng chung cho bước Nhận vé và Vé của tôi. Màu theo nền giấy trắng của tấm vé
+   (--paper-*) khi nằm trong .ticket-paper, còn lại theo nền tối của trang. */
+.qr-reveal-cover {
+  display: flex;
+  width: 216px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px dashed var(--paper-line, #3a4440);
+  border-radius: 10px;
+  background: var(--paper-soft, #121614);
+  color: var(--paper-ink, #e6ece8);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qr-reveal-cover:hover { border-style: solid; }
+.qr-reveal-cover:focus-visible,
+.qr-reveal-action:focus-visible { outline: 2px solid var(--tbx-accent, #00e676); outline-offset: 3px; }
+.qr-reveal-eye {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  border: 1px solid var(--paper-line, #3a4440);
+  border-radius: 50%;
+  background: var(--paper-bg, #0d0f10);
+}
+.qr-reveal-eye svg { width: 24px; height: 24px; }
+.qr-reveal { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 12px; }
+.qr-reveal-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.qr-reveal-action {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--paper-line, #3a4440);
+  border-radius: 8px;
+  background: transparent;
+  padding: 0 14px;
+  color: var(--paper-ink, #e6ece8);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qr-reveal-action svg { width: 16px; height: 16px; }
+@media print {
+  .qr-reveal-actions { display: none; }
+}

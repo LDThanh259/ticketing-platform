@@ -1,0 +1,35 @@
+.ticket-paper {
+  --paper-bg: #ffffff;
+  --paper-ink: #132c1d;
+  --paper-muted: #526159;
+  --paper-soft: #ecf7ef;
+  --paper-line: #c9d3cd;
+  display: grid;
+  gap: 20px;
+  border-radius: 14px;
+  background: var(--paper-bg);
+  padding: 20px;
+  color: var(--paper-ink);
+}
+@media (min-width: 640px) { .ticket-paper { padding: 28px; } }
+.ticket-paper-top { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+.ticket-paper-title { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.5; }
+@media (min-width: 640px) { .ticket-paper-title { font-size: 24px; } }
+.ticket-paper-body { display: grid; gap: 24px; }
+@media (min-width: 768px) { .ticket-paper-body { grid-template-columns: minmax(0, 1fr) 224px; } }
+/* Trên điện thoại, mã QR là thứ cần nhất ở cổng: đưa lên ngay dưới tên sự kiện. */
+@media (max-width: 767px) { .ticket-paper-qr { order: -1; } }
+.ticket-paper-info { display: grid; min-width: 0; align-content: start; gap: 18px; }
+.ticket-paper-line { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 14px; }
+.ticket-paper-line svg { width: 20px; height: 20px; flex: 0 0 auto; }
+.ticket-paper-muted { display: block; color: var(--paper-muted); }
+.ticket-paper-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; border-radius: 8px; background: var(--paper-soft); padding: 16px; }
+.ticket-paper-facts dt { color: var(--paper-muted); font-size: 11px; text-transform: uppercase; }
+.ticket-paper-facts dd { margin: 4px 0 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ticket-paper-facts dd.is-large { margin-top: 0; font-size: 28px; font-weight: 700; }
+.ticket-paper-holder { font-size: 13px; }
+.ticket-paper-holder p { margin: 0; }
+.ticket-paper-holder p:first-child { color: var(--paper-muted); font-size: 11px; text-transform: uppercase; }
+.ticket-paper-holder p + p { margin-top: 4px; font-weight: 500; }
+.ticket-paper-qr { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.ticket-paper-footer { border-top: 1px solid var(--paper-line); padding-top: 20px; color: var(--paper-muted); font-size: 13px; }

@@ -459,3 +459,29 @@
   .ticket-wallet-load-more,
   .ticket-wallet-secondary-button { transition: none; }
 }
+
+/* ---- Tấm vé dùng chung với bước Nhận vé + QR ẩn/hiện ---- */
+.ticket-wallet-detail { display: grid; max-width: 880px; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ticket-wallet-detail .ticket-paper.is-revoked { opacity: 0.85; }
+.ticket-wallet-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.ticket-wallet-text-action {
+  display: inline-flex; min-height: 44px; align-items: center; gap: 8px;
+  border: 0; background: transparent; padding: 0; color: var(--wallet-label); font: inherit; font-size: 14px; cursor: pointer;
+}
+.ticket-wallet-text-action svg { width: 16px; height: 16px; }
+.ticket-wallet-text-action:hover { color: var(--tbx-ink); }
+.ticket-wallet-text-action:focus-visible { outline: 2px solid var(--tbx-accent); outline-offset: 3px; }
+.ticket-wallet-detail-id { overflow-wrap: anywhere; color: var(--wallet-muted); font-family: var(--tbx-font-mono); font-size: 12px; }
+
+.ticket-wallet-qr.is-inline { flex-wrap: wrap; }
+.ticket-wallet-qr.is-paper { flex-direction: column; align-items: center; gap: 12px; }
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-code { padding: 8px; }
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-code canvas { width: 184px !important; height: 184px !important; }
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-message { width: 216px; min-height: 216px; border-color: var(--paper-line); }
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-message p,
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-hint,
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-hint svg { color: var(--paper-muted); }
+.ticket-wallet-qr.is-paper .ticket-wallet-qr-hint { max-width: 224px; font-size: 12px; text-align: left; }
+.ticket-wallet-qr:fullscreen .qr-reveal-action { border-color: var(--wallet-divider); color: var(--tbx-ink); }
+.ticket-wallet-qr.is-paper:fullscreen .ticket-wallet-qr-code canvas { width: min(72vmin, 520px) !important; height: min(72vmin, 520px) !important; }
+.ticket-paper .ticket-wallet-revoked-note { color: #b42318; border-left-color: #b42318; }

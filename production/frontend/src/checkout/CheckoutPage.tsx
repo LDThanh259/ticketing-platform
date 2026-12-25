@@ -18,6 +18,9 @@ import { ApiError } from '../shared/apiTypes';
 import { catalogApi, type PublicTicketTypeDto } from '../shared/catalogApi';
 import { inventoryApi } from '../shared/inventoryApi';
 import { ticketApi, type TicketQr, type TicketView } from '../shared/ticketApi';
+import { OrganizerTransfer } from './OrganizerTransfer';
+import { QrReveal } from '../tickets/QrReveal';
+import { TicketPaperCard } from '../tickets/TicketPaperCard';
 import { LoadingState } from '../components/ui/LoadingState';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { formatDateOnly, formatTimeOnly, mediaUrl } from '../catalog/catalogUtils';
@@ -119,7 +122,9 @@ export function CheckoutPage() {
   const [feeQuoteLoading, setFeeQuoteLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [payingWith, setPayingWith] = useState<'vnpay' | 'paypal' | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'paypal' | 'organizer'>('vnpay');
+  const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'paypal' | 'organizer'>(() =>
+    new URLSearchParams(location.search).get('method') === 'organizer' ? 'organizer' : 'vnpay'
+  );
   const [buyer, setBuyer] = useState({ fullName: '', email: '', phone: '' });
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [errors, setErrors] = useState<BuyerErrors>({});
@@ -772,7 +777,9 @@ export function CheckoutPage() {
               />
             </div>
             <p className="text-sm leading-[1.5] text-muted">
-              Hệ thống đang chờ kết quả từ cổng thanh toán. Vé sẽ được cấp khi giao dịch được xác nhận.
+              {checkoutQuery.get('method') === 'organizer'
+                ? 'Đang tải trạng thái xác nhận của ban tổ chức…'
+                : 'Hệ thống đang chờ kết quả từ cổng thanh toán. Vé sẽ được cấp khi giao dịch được xác nhận.'}
             </p>
           </section>
         </div>
@@ -873,7 +880,9 @@ export function CheckoutPage() {
       ? 'PayPal'
       : paymentReturnProvider === 'vnpay'
         ? 'VNPay'
-        : undefined;
+        : checkoutQuery.get('method') === 'organizer'
+          ? 'Chuyển khoản cho ban tổ chức'
+          : undefined;
 
   return (
     <main className="checkout-page mx-auto w-full max-w-page px-4 pb-14 pt-6 text-ink sm:pt-8">
@@ -970,6 +979,17 @@ export function CheckoutPage() {
               automatic={!automaticCheckEnded}
               onRefresh={() => void refreshPaymentStatus()}
               notice={notice}
+              organizer={
+                order && (paymentMethod === 'organizer' || checkoutQuery.get('method') === 'organizer')
+                  ? {
+                      orderId: order.orderId,
+                      reference: order.orderId.slice(0, 8).toUpperCase(),
+                      deadline: formatDeadline(order.expiresAt),
+                      remaining: expired ? '00:00' : formatRemaining(remainingMs),
+                      amount: formatMinor(order.buyerTotalMinor, order.currency),
+                    }
+                  : undefined
+              }
             />
           ) : !order || showInformationStep ? (
             <section className="py-1">
@@ -1250,17 +1270,18 @@ export function CheckoutPage() {
                   onSelect={setPaymentMethod}
                   icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
                   title="Thanh toán với ban tổ chức"
-                  description="Tiền mặt hoặc chuyển khoản theo hướng dẫn của ban tổ chức."
+                  description="Chuyển khoản trực tiếp cho ban tổ chức; vé phát hành khi họ xác nhận tiền đến."
                 />
               </fieldset>
 
-              {canPay && (
+              {canPay && paymentMethod === 'organizer' && (
+                <OrganizerTransfer orderId={order.orderId} deadline={formatDeadline(order.expiresAt)} />
+              )}
+              {canPay && paymentMethod !== 'organizer' && (
                 <p className="mt-5 flex items-start gap-3 text-[13px] leading-5 text-[var(--checkout-supporting)]">
                   <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <span>
-                    {paymentMethod === 'organizer'
-                      ? 'Vé được cấp khi ban tổ chức xác nhận khoản thanh toán.'
-                      : `Bạn sẽ chuyển đến ${paymentMethod === 'paypal' ? 'PayPal' : 'VNPay'} để thanh toán an toàn, sau đó quay lại đây để nhận vé.`}
+                    {`Bạn sẽ chuyển đến ${paymentMethod === 'paypal' ? 'PayPal' : 'VNPay'} để thanh toán an toàn, sau đó quay lại đây để nhận vé.`}
                   </span>
                 </p>
               )}
@@ -1272,16 +1293,19 @@ export function CheckoutPage() {
                     if (paymentMethod === 'vnpay' || paymentMethod === 'paypal')
                       void startPayment(paymentMethod);
                     else {
-                      setNotice(
-                        'Đang theo dõi xác nhận thanh toán cho đơn hàng. Vé chỉ được phát hành sau khi ban tổ chức xác nhận tiền thực nhận.'
-                      );
+                      setNotice('');
+                      // Giữ lựa chọn trên URL để tải lại trang vẫn hiện đúng màn chờ ban tổ chức.
+                      const next = new URLSearchParams(location.search);
+                      next.set('step', '4');
+                      next.set('method', 'organizer');
+                      navigate({ search: `?${next.toString()}` }, { replace: true });
                       setPollingPaymentStatus(true);
                     }
                   }}
                   className="mt-5 inline-flex min-h-[52px] w-full items-center justify-center gap-3 rounded-lg bg-accent px-5 text-base font-extrabold text-black transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {paymentMethod === 'organizer' ? (
-                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                    <Check className="h-5 w-5" aria-hidden="true" />
                   ) : (
                     <LockKeyhole className="h-5 w-5" aria-hidden="true" />
                   )}
@@ -1290,25 +1314,29 @@ export function CheckoutPage() {
                     : payingWith === 'paypal'
                       ? 'Đang chuyển tới PayPal...'
                       : paymentMethod === 'organizer'
-                        ? pollingPaymentStatus
-                          ? 'Đang chờ xác nhận thanh toán…'
-                          : 'Theo dõi xác nhận thanh toán'
+                        ? 'Tôi đã chuyển khoản'
                         : `Thanh toán ${formatMinor(order.buyerTotalMinor, order.currency)} qua ${paymentMethod === 'vnpay' ? 'VNPay' : 'PayPal'}`}
                 </button>
               )}
-              {order.status === 'PendingPayment' && (
-                <button
-                  type="button"
-                  disabled={cancelling || payingWith !== null || pollingPaymentStatus}
-                  onClick={() => void requestCancelOrder()}
-                  className="mt-3 min-h-12 w-full rounded-lg px-5 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-                >
-                  {cancelling ? 'Đang hủy đơn…' : 'Hủy đơn hàng'}
-                </button>
-              )}
               <p className="mt-4 text-center text-sm text-muted">
-                Chỉ thanh toán một lần. Kết quả được xác nhận tự động.
+                {paymentMethod === 'organizer'
+                  ? 'Bấm sau khi chuyển xong. Vé phát hành ngay khi ban tổ chức xác nhận tiền đến.'
+                  : 'Chỉ thanh toán một lần. Kết quả được xác nhận tự động.'}
               </p>
+              {order.status === 'PendingPayment' && (
+                // Tách khỏi nút thanh toán bằng đường chia để không bấm nhầm.
+                <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--checkout-line)] pt-5">
+                  <p className="text-[13px] text-muted">Đổi ý? Hủy đơn để trả chỗ cho người khác.</p>
+                  <button
+                    type="button"
+                    disabled={cancelling || payingWith !== null || pollingPaymentStatus}
+                    onClick={() => void requestCancelOrder()}
+                    className="min-h-11 rounded-lg px-3 text-sm font-semibold text-red-300 transition-colors hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+                  >
+                    {cancelling ? 'Đang hủy đơn…' : 'Hủy đơn hàng'}
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -1364,6 +1392,8 @@ function PaidTicketReceipt({
   const [phase, setPhase] = useState<'loading' | 'ready' | 'pending' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const [selectedTicket, setSelectedTicket] = useState(0);
+  // QR che mặc định; tự che lại khi rời trang để không bị chụp lén lúc để máy trên bàn.
+  const [qrRevealed, setQrRevealed] = useState(false);
   const expectedTicketCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
 
   useEffect(() => {
@@ -1441,6 +1471,12 @@ function PaidTicketReceipt({
     return () => window.clearTimeout(timer);
   }, [qr]);
 
+  useEffect(() => {
+    const hide = () => { if (document.hidden) setQrRevealed(false); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+
   const ticket = tickets[Math.min(selectedTicket, tickets.length - 1)];
   useEffect(() => { onReady(phase === 'ready' && tickets.length >= expectedTicketCount); }, [phase, tickets.length, expectedTicketCount, onReady]);
   const email = receipt?.buyerEmail || 'email nhận vé đã cung cấp';
@@ -1494,72 +1530,46 @@ function PaidTicketReceipt({
               </select>
             </div>
           )}
-          <div className="checkout-ticket-paper space-y-5 rounded-[14px] border border-[var(--checkout-line)] bg-[var(--checkout-paper)] p-5 text-[var(--checkout-paper-ink)] sm:p-7">
-            <div className="flex items-center justify-between gap-3 text-[11px] font-semibold">
-              <span>VÉ ĐIỆN TỬ</span>
-              <span>
-                {String(selectedTicket + 1).padStart(2, '0')} /{' '}
-                {String(
-                  tickets.length || order.items.reduce((sum, item) => sum + item.quantity, 0)
-                ).padStart(2, '0')}
-              </span>
-            </div>
-            <h2 className="text-[19px] font-bold leading-[1.5] sm:text-2xl">{eventTitle}</h2>
-            <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_224px]">
-              <div className="space-y-[18px]">
-                <p className="flex items-start gap-2.5 text-sm">
-                  <CalendarDays className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{showTime || 'Thời gian đang cập nhật'}</span>
-                </p>
-                <p className="flex items-start gap-2.5 text-sm">
-                  <MapPin className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {locationName}
-                    {locationAddress && (
-                      <span className="block text-[var(--checkout-paper-muted)]">
-                        {locationAddress}
-                      </span>
-                    )}
-                  </span>
-                </p>
-                <div className="grid grid-cols-2 gap-4 rounded-lg bg-[var(--checkout-paper-soft)] p-4">
-                  <div>
-                    <p className="text-[11px] text-[var(--checkout-paper-muted)]">GHẾ</p>
-                    <p className="text-[28px] font-bold">{ticket?.seatLabel || '—'}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] text-[var(--checkout-paper-muted)]">HẠNG VÉ</p>
-                    <p className="mt-1 text-[13px] font-semibold">
-                      {order.items.find((item) => item.orderItemId === ticket?.orderItemId)?.ticketTypeName
-                        || (order.items.length === 1 ? ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử' : 'Thông tin hạng vé chưa khả dụng')}
-                    </p>
-                  </div>
-                </div>
-                <div className="text-[13px]">
-                  <p className="text-[11px] text-[var(--checkout-paper-muted)]">NGƯỜI NHẬN VÉ</p>
-                  <p className="mt-1 font-medium">{receipt?.buyerFullName || 'Người mua vé'}</p>
-                </div>
-              </div>
-              <div className="flex flex-col items-center gap-2.5 text-center">
+          <TicketPaperCard
+            className="checkout-ticket-paper"
+            eyebrow="VÉ ĐIỆN TỬ"
+            indexLabel={`${String(selectedTicket + 1).padStart(2, '0')} / ${String(tickets.length || expectedTicketCount).padStart(2, '0')}`}
+            title={eventTitle}
+            showTime={showTime || 'Thời gian đang cập nhật'}
+            venueName={locationName}
+            venueAddress={locationAddress || undefined}
+            facts={[
+              // seatLabel null nghĩa là vé không có snapshot ghế: không vẽ ô "Ghế —" vô nghĩa.
+              ...(ticket?.seatLabel ? [{ label: 'Ghế', value: ticket.seatLabel, large: true }] : []),
+              {
+                label: 'Hạng vé',
+                value:
+                  order.items.find((item) => item.orderItemId === ticket?.orderItemId)?.ticketTypeName
+                || (order.items.length === 1 ? ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử' : 'Thông tin hạng vé chưa khả dụng'),
+              },
+            ]}
+            holder={{ label: 'Người nhận vé', value: receipt?.buyerFullName || 'Người mua vé' }}
+            qr={
+              <>
                 {phase === 'ready' && qr ? (
-                  <div className="bg-white p-4" role="img" aria-label={`Mã QR vé ${eventTitle}`}>
-                    <QRCodeCanvas value={qr.token} size={184} marginSize={1} />
-                  </div>
-                ) : phase === 'loading' ? (
-                  <p
-                    role="status"
-                    className="grid h-[216px] place-items-center text-sm text-[var(--checkout-paper-muted)]"
+                  <QrReveal
+                    revealed={qrRevealed}
+                    onReveal={() => setQrRevealed(true)}
+                    onHide={() => setQrRevealed(false)}
+                    labels={{ reveal: 'Chạm để hiện mã QR', hide: 'Ẩn mã' }}
                   >
+                    <div className="bg-white p-4" role="img" aria-label={`Mã QR vé ${eventTitle}`}>
+                      <QRCodeCanvas value={qr.token} size={184} marginSize={1} />
+                    </div>
+                  </QrReveal>
+                ) : phase === 'loading' ? (
+                  <p role="status" className="grid h-[216px] place-items-center text-sm text-[var(--paper-muted)]">
                     Đang tải vé…
                   </p>
                 ) : (
                   <div className="flex min-h-[216px] flex-col items-center justify-center gap-3 text-sm">
                     <QrCode className="h-8 w-8" aria-hidden="true" />
-                    <p>
-                      {phase === 'pending'
-                        ? 'Đã thanh toán, đang chuẩn bị vé'
-                        : 'Chưa tải được mã QR'}
-                    </p>
+                    <p>{phase === 'pending' ? 'Đã thanh toán, đang chuẩn bị vé' : 'Chưa tải được mã QR'}</p>
                     <button
                       type="button"
                       onClick={() => setAttempt((value) => value + 1)}
@@ -1570,26 +1580,27 @@ function PaidTicketReceipt({
                   </div>
                 )}
                 {ticket && (
-                  <p className="font-mono text-xs text-[var(--checkout-paper-muted)]">
+                  <p className="font-mono text-xs text-[var(--paper-muted)]">
                     {orderCode} · {ticket.seatLabel || 'Vé điện tử'}
                   </p>
                 )}
                 <p className="text-[13px] font-semibold">Quét mã tại cổng soát vé</p>
-                <p className="text-xs text-[var(--checkout-paper-muted)]">Giữ mã QR riêng tư.</p>
-              </div>
-            </div>
-            <p className="border-t border-[var(--checkout-line)] pt-5 text-[13px] text-[var(--checkout-paper-muted)]">
-              {order.items.length === 1
-                ? ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử'
-                : 'Vé điện tử'}{' '}
-              · {order.items.reduce((sum, item) => sum + item.quantity, 0)} vé trong đơn
-            </p>
-          </div>
+                <p className="text-xs text-[var(--paper-muted)]">
+                  {qrRevealed ? 'Mã tự ẩn khi bạn rời trang.' : 'Mã QR được ẩn để tránh bị chụp lén.'}
+                </p>
+              </>
+            }
+            footer={`${order.items.length === 1 ? ticketName || order.items[0]?.ticketTypeName || 'Vé điện tử' : 'Vé điện tử'} · ${expectedTicketCount} vé trong đơn`}
+          />
           <div className="checkout-no-print grid gap-3 sm:grid-cols-2">
             <button
               type="button"
               disabled={phase !== 'ready'}
-              onClick={() => window.print()}
+              onClick={() => {
+                // Bản in/PDF cần mã QR: hiện mã rồi mới mở hộp thoại in.
+                setQrRevealed(true);
+                window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.print()));
+              }}
               title="Chọn Lưu thành PDF trong hộp thoại in; mã QR có thời hạn"
               className="inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-lg bg-accent px-4 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1641,11 +1652,9 @@ function PaidTicketReceipt({
         >
           <h2 className="text-xl font-semibold">Chi tiết thanh toán</h2>
           <dl className="space-y-4 text-sm">
-            <ReceiptRow label="Mã đơn hàng" value={order.orderId} />
+            <ReceiptRow label="Mã đơn hàng" value={`#${orderCode}`} />
             <ReceiptRow label="Trạng thái" value="Đã thanh toán" />
-            <ReceiptRow label="Phương thức" value={confirmedProvider || 'Chưa có thông tin'} />
-            <ReceiptRow label="Người nhận" value={receipt?.buyerFullName || 'Đang cập nhật'} />
-            {receipt?.buyerPhone && <ReceiptRow label="Số điện thoại" value={receipt.buyerPhone} />}
+            <ReceiptRow label="Phương thức" value={paymentProviderLabel(confirmedProvider)} />
           </dl>
           <div className="border-t border-[var(--checkout-line)] pt-[18px]">
             <p className="text-[13px] text-muted">Tổng đã thanh toán</p>
@@ -1669,6 +1678,30 @@ function PaidTicketReceipt({
       </Link>
     </section>
   );
+}
+
+/** Tên phương thức theo provider của lần thanh toán đã xác nhận. */
+function paymentProviderLabel(provider: string | null): string {
+  switch (provider) {
+    case 'BankTransfer':
+      return 'Chuyển khoản · ban tổ chức xác nhận';
+    case 'Cash':
+      return 'Tiền mặt · ban tổ chức xác nhận';
+    case null:
+    case '':
+      return 'Chưa có thông tin';
+    default:
+      return provider;
+  }
+}
+
+/** Giờ hết hạn giữ chỗ theo giờ máy người mua, kèm ngày nếu không phải hôm nay. */
+function formatDeadline(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return 'hạn giữ chỗ';
+  const time = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit' }).format(date);
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return sameDay ? `${time} hôm nay` : `${time} ngày ${new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit' }).format(date)}`;
 }
 
 function ReceiptRow({ label, value }: { label: string; value: string }) {
@@ -1857,17 +1890,51 @@ function CheckoutProgress({
   );
 }
 
+type OrganizerWait = {
+  orderId: string;
+  reference: string;
+  deadline: string;
+  remaining: string;
+  amount: string;
+};
+
 function PendingPayment({
   refreshing,
   automatic,
   onRefresh,
   notice,
+  organizer,
 }: {
   refreshing: boolean;
   automatic: boolean;
   onRefresh: () => void;
   notice: string;
+  /** Có giá trị khi buyer chọn "Thanh toán với ban tổ chức": chờ người, không chờ cổng thanh toán. */
+  organizer?: OrganizerWait;
 }) {
+  const [showTransfer, setShowTransfer] = useState(false);
+  const steps: { title: string; description: string; Icon: typeof Check; state: 'done' | 'current' | 'future' }[] =
+    organizer
+      ? [
+          { title: 'Đơn hàng đã tạo', description: 'Đã giữ vé cho bạn', Icon: Check, state: 'done' },
+          {
+            title: 'Bạn báo đã chuyển khoản',
+            description: `${organizer.amount} · nội dung ${organizer.reference}`,
+            Icon: Check,
+            state: 'done',
+          },
+          {
+            title: 'Ban tổ chức xác nhận tiền đến',
+            description: 'Đang chờ · vé được phát hành ngay sau đó',
+            Icon: Clock3,
+            state: 'current',
+          },
+        ]
+      : [
+          { title: 'Đơn hàng đã tạo', description: 'Đã ghi nhận thông tin đặt vé', Icon: Check, state: 'done' },
+          { title: 'Xác nhận thanh toán', description: 'Đang chờ kết quả giao dịch', Icon: Clock3, state: 'current' },
+          { title: 'Phát hành vé điện tử', description: 'Sau khi thanh toán được xác nhận', Icon: Ticket, state: 'future' },
+        ];
   return (
     <section
       aria-labelledby="pending-title"
@@ -1875,57 +1942,52 @@ function PendingPayment({
     >
       <div className="relative grid h-20 w-20 place-items-center">
         <progress
-          aria-label="Đang xác nhận thanh toán"
+          aria-label={organizer ? 'Đang chờ ban tổ chức xác nhận' : 'Đang xác nhận thanh toán'}
           className="checkout-spinner absolute h-[72px] w-[72px]"
         />
-        <CreditCard
-          className="h-[26px] w-[26px] text-[var(--checkout-supporting)]"
-          aria-hidden="true"
-        />
+        {organizer ? (
+          <Building2 className="h-[26px] w-[26px] text-[var(--checkout-supporting)]" aria-hidden="true" />
+        ) : (
+          <CreditCard className="h-[26px] w-[26px] text-[var(--checkout-supporting)]" aria-hidden="true" />
+        )}
       </div>
       <div className="space-y-2 text-center">
-        <p className="text-[11px] font-semibold tracking-wide text-[var(--checkout-green)]">
-          ĐANG XỬ LÝ
+        <p
+          className={`text-[11px] font-semibold tracking-wide ${organizer ? 'text-amber-300' : 'text-[var(--checkout-green)]'}`}
+        >
+          {organizer ? 'CHỜ BAN TỔ CHỨC XÁC NHẬN' : 'ĐANG XỬ LÝ'}
         </p>
         <h1 id="pending-title" className="text-[26px] font-bold leading-normal sm:text-[30px]">
-          Đang xác nhận thanh toán
+          {organizer ? 'Đang chờ ban tổ chức xác nhận' : 'Đang xác nhận thanh toán'}
         </h1>
         <p className="text-sm leading-[1.5] text-muted">
-          Hệ thống đang chờ kết quả từ cổng thanh toán. Vé sẽ được cấp khi giao dịch được xác nhận.
+          {organizer
+            ? 'Bạn đã báo chuyển khoản. Vé phát hành ngay khi ban tổ chức thấy tiền đến tài khoản.'
+            : 'Hệ thống đang chờ kết quả từ cổng thanh toán. Vé sẽ được cấp khi giao dịch được xác nhận.'}
         </p>
       </div>
-      <p className="flex items-center justify-center gap-2 text-xs text-[var(--checkout-supporting)]">
+      <p className="flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--checkout-supporting)]">
         <RefreshCw className="h-3.5 w-3.5 text-[var(--checkout-green)]" aria-hidden="true" />
         {automatic ? 'Tự động cập nhật kết quả' : 'Chưa có xác nhận · Hãy kiểm tra lại trạng thái'}
+        {organizer && (
+          <span>
+            · giữ chỗ đến {organizer.deadline} (còn{' '}
+            <span role="timer" aria-live="off" className="tabular-nums">
+              {organizer.remaining}
+            </span>
+            )
+          </span>
+        )}
       </p>
       <ol className="w-full space-y-4 border-y border-[var(--checkout-line)] py-4 sm:py-5">
-        {[
-          {
-            title: 'Đơn hàng đã tạo',
-            description: 'Đã ghi nhận thông tin đặt vé',
-            Icon: Check,
-            state: 'done',
-          },
-          {
-            title: 'Xác nhận thanh toán',
-            description: 'Đang chờ kết quả giao dịch',
-            Icon: Clock3,
-            state: 'current',
-          },
-          {
-            title: 'Phát hành vé điện tử',
-            description: 'Sau khi thanh toán được xác nhận',
-            Icon: Ticket,
-            state: 'future',
-          },
-        ].map(({ title, description, Icon, state }) => (
+        {steps.map(({ title, description, Icon, state }) => (
           <li
             key={title}
             aria-current={state === 'current' ? 'step' : undefined}
             className="flex items-start gap-3"
           >
             <span
-              className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${state === 'future' ? 'bg-[var(--checkout-neutral)] text-muted' : 'bg-[var(--checkout-soft)] text-[var(--checkout-green)]'} ${state === 'current' ? 'ring-1 ring-[var(--checkout-green)]' : ''}`}
+              className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${state === 'future' ? 'bg-[var(--checkout-neutral)] text-muted' : organizer && state === 'current' ? 'text-amber-300 ring-1 ring-amber-300' : 'bg-[var(--checkout-soft)] text-[var(--checkout-green)]'} ${!organizer && state === 'current' ? 'ring-1 ring-[var(--checkout-green)]' : ''}`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
             </span>
@@ -1940,10 +2002,27 @@ function PendingPayment({
           </li>
         ))}
       </ol>
-      <p className="flex w-full items-start gap-2.5 text-[13px] leading-5 text-muted">
-        <Info className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-        Bạn không cần thanh toán lại trong lúc chờ xác nhận.
-      </p>
+      {organizer ? (
+        <div className="w-full">
+          <button
+            type="button"
+            aria-expanded={showTransfer}
+            onClick={() => setShowTransfer((value) => !value)}
+            className="inline-flex min-h-11 items-start gap-2.5 text-left text-[13px] leading-5 text-[var(--checkout-supporting)] underline-offset-2 hover:underline"
+          >
+            <Info className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+            {showTransfer
+              ? 'Ẩn thông tin chuyển khoản'
+              : 'Chưa chuyển hoặc chuyển sai nội dung? Xem lại thông tin chuyển khoản.'}
+          </button>
+          {showTransfer && <OrganizerTransfer orderId={organizer.orderId} deadline={organizer.deadline} />}
+        </div>
+      ) : (
+        <p className="flex w-full items-start gap-2.5 text-[13px] leading-5 text-muted">
+          <Info className="mt-0.5 h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+          Bạn không cần thanh toán lại trong lúc chờ xác nhận.
+        </p>
+      )}
       <div className="w-full space-y-3">
         <button
           type="button"
@@ -1965,6 +2044,12 @@ function PendingPayment({
           Về ví vé
         </Link>
       </div>
+      {organizer && (
+        <p className="w-full text-[13px] leading-5 text-muted">
+          Quá {organizer.deadline} chưa được xác nhận thì đơn tự hủy. Cần hỗ trợ, hãy gửi ban tổ chức mã đơn #
+          {organizer.reference} kèm ảnh biên lai chuyển khoản.
+        </p>
+      )}
       {notice && (
         <p role="status" className="w-full text-sm text-muted">
           {notice}
