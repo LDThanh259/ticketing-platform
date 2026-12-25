@@ -3098,7 +3098,7 @@ export interface components {
             outcome: "Accepted" | "Conflict" | "Rejected";
             /** Format: date-time */
             checkedInAt?: string | null;
-            /** @description SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections; those scans are not recorded or considered when resolving a ticket winner. */
+            /** @description SCAN_TIME_OUTSIDE_BUNDLE, SCAN_TIME_OUTSIDE_ASSIGNMENT and STAFF_ACCESS_REVOKED (the staff member's event scanner access was revoked before the scan time) are terminal rejections; those scans are not recorded or considered when resolving a ticket winner, and the device should drop them from its queue. */
             errorCode?: string | null;
             /** Format: uuid */
             gateId?: string | null;

@@ -5272,8 +5272,10 @@ components:
         errorCode:
           type: [string, 'null']
           description: >-
-            SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections;
-            those scans are not recorded or considered when resolving a ticket winner.
+            SCAN_TIME_OUTSIDE_BUNDLE, SCAN_TIME_OUTSIDE_ASSIGNMENT and STAFF_ACCESS_REVOKED
+            (the staff member's event scanner access was revoked before the scan time) are terminal
+            rejections; those scans are not recorded or considered when resolving a ticket winner,
+            and the device should drop them from its queue.
         gateId: { type: [string, 'null'], format: uuid }
         warnings:
           type: [array, 'null']

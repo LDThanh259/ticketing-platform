@@ -354,6 +354,9 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
 
         var original = await store.GrantAsync(Request(first, t0.AddDays(2)), t0, CancellationToken.None);
         Assert.Equal(original!.Id, (await store.GrantAsync(Request(first, t0.AddDays(2)), t0, CancellationToken.None))!.Id);
+        // Gọi lại không gửi validFrom (máy chủ đặt "bây giờ", muộn hơn lần đầu): vẫn là ca cũ.
+        var repeated = Request(first, t0.AddDays(2)) with { ValidFrom = t0.AddSeconds(30), ValidFromDefaulted = true };
+        Assert.Equal(original.Id, (await store.GrantAsync(repeated, t0.AddSeconds(30), CancellationToken.None))!.Id);
         var regranted = await store.GrantAsync(Request(second, t0.AddDays(1)), t0.AddMinutes(1), CancellationToken.None);
 
         Assert.NotEqual(original.Id, regranted!.Id);
@@ -369,6 +372,12 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         var shifts = new CheckInShiftDirectory(db);
         Assert.Equal(1, await shifts.CountActiveAsync(second, t0.AddMinutes(2)));
         Assert.Equal(0, await shifts.CountActiveAsync(first, t0.AddMinutes(2)));
+
+        // Tin thu hồi bản ghi cũ (phát lúc t0+30s) đến sau khi ca cũ đã đóng lúc cấp lại (t0+1m):
+        // giữ mốc sớm hơn; tin muộn hơn không lùi mốc về sau.
+        Assert.Equal(1, await store.ApplyEventMemberChangeAsync(first, false, null, t0.AddSeconds(30), t0.AddMinutes(4), CancellationToken.None));
+        Assert.Equal(0, await store.ApplyEventMemberChangeAsync(first, false, null, t0.AddMinutes(3), t0.AddMinutes(4), CancellationToken.None));
+        Assert.Equal(t0.AddSeconds(30), (await db.Assignments.AsNoTracking().SingleAsync(a => a.Id == original.Id)).RevokedAt);
     }
 
     private static async Task ConsumeAsync(WebApplicationFactory<Program> factory, EventMemberScannerAccessChangedIntegrationEvent evt)

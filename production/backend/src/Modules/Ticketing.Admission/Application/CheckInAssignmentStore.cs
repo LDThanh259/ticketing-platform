@@ -15,7 +15,9 @@ public sealed record AssignmentGrantRequest(
     DateTime ValidFrom,
     DateTime? ValidUntil,
     string? OverrideReason = null,
-    Guid? EventMemberId = null);
+    Guid? EventMemberId = null,
+    // Máy chủ tự đặt: người gọi không gửi validFrom, nên ValidFrom là "bây giờ". Không nhận từ JSON.
+    [property: System.Text.Json.Serialization.JsonIgnore] bool ValidFromDefaulted = false);
 
 public sealed record ActiveCheckInScope(
     Guid AssignmentId,
@@ -138,9 +140,12 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
         {
             if (existing.OrganizationId != request.OrganizationId) return null;
 
-            // Cấp lại y hệt: idempotent, trả dòng hiện có.
+            // Cấp lại y hệt: idempotent, trả dòng hiện có. Không gửi validFrom thì giờ bắt đầu là lúc
+            // gọi, khác nhau giữa hai lần gọi: ca đang mở đã bắt đầu từ trước được coi là cùng giờ.
+            var sameStart = existing.ValidFrom == request.ValidFrom
+                || (request.ValidFromDefaulted && existing.ValidFrom <= request.ValidFrom);
             if (existing.Permission == request.Permission
-                && existing.ValidFrom == request.ValidFrom
+                && sameStart
                 && existing.ValidUntil == request.ValidUntil
                 && existing.EventMemberId == request.EventMemberId)
                 return existing;
@@ -188,12 +193,16 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     /// <para>Kẹp hạn chỉ áp lên ca cấp trước <paramref name="occurredAt"/>. Ca cấp sau đó đã được kẹp
     /// theo hạn mới nhất lúc cấp; tin cũ đến muộn (ví dụ rút hạn rồi gia hạn) không được cắt nó.
     /// Thu hồi thì áp lên mọi ca của bản ghi: bản ghi đã thu hồi không cấp được ca mới.</para>
+    ///
+    /// <para>Thu hồi giữ mốc sớm nhất, kể cả trên ca đã đóng vì lý do khác (ví dụ cấp lại lúc 11h
+    /// trước khi tin thu hồi lúc 10h được xử lý): lượt quét offline lúc 10h30 phải bị từ chối.</para>
     /// </summary>
     public async Task<int> ApplyEventMemberChangeAsync(
         Guid eventMemberId, bool scannerActive, DateTime? validUntil, DateTime occurredAt, DateTime now, CancellationToken ct)
     {
         var open = await db.Assignments
-            .Where(a => a.EventMemberId == eventMemberId && a.RevokedAt == null)
+            .Where(a => a.EventMemberId == eventMemberId
+                        && (a.RevokedAt == null || (!scannerActive && a.RevokedAt > occurredAt)))
             .ToListAsync(ct);
         var changed = 0;
         foreach (var assignment in open)

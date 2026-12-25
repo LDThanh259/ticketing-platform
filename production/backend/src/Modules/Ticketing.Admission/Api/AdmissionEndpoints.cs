@@ -411,7 +411,8 @@ public static class AdmissionEndpoints
                     Permission = AdmissionPermissions.CheckInExecute,
                     ValidFrom = validFrom,
                     ValidUntil = validUntil,
-                    EventMemberId = scanner?.EventMemberId
+                    EventMemberId = scanner?.EventMemberId,
+                    ValidFromDefaulted = request.ValidFrom == default
                 },
                 now, ct);
 
