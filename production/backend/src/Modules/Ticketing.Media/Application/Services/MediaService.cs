@@ -720,11 +720,20 @@ public sealed class MediaService : IMediaService
     private async Task<bool> CanReadThroughEventAsync(MediaAsset asset, CancellationToken ct)
     {
         if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
-        if (_currentUser.UserId is not Guid actor || asset.OwnerEntityId is not Guid eventId
-            || !string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
-            return false;
+        if (_currentUser.UserId is not Guid actor) return false;
         var organizationId = ReadOrganizationId();
         if (organizationId is null || asset.CreatedOrganizationId != organizationId) return false;
+
+        // Ảnh nền sơ đồ (MapDefinition, gắn với địa điểm): người sửa sơ đồ của một sự kiện trong
+        // tổ chức được sao chép sơ đồ từ địa điểm của tổ chức (event.maps.edit), nên phải đọc được
+        // ảnh nền của sơ đồ nguồn dù chưa công khai. Chỉ ảnh do chính tổ chức này tải lên.
+        if (string.Equals(asset.OwnerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase))
+            return (await _eventAccess.AccessibleEventIdsAsync(
+                actor, organizationId, Ticketing.Core.Contracts.EventAccess.EventPermissions.MapsEdit, ct)).Count > 0;
+
+        if (asset.OwnerEntityId is not Guid eventId
+            || !string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
+            return false;
         var access = await _eventAccess.GetAccessAsync(actor, eventId, ct);
         return access is not null
             && access.OrganizationId == organizationId
