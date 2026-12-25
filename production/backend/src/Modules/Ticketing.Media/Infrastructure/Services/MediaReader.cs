@@ -44,6 +44,9 @@ public sealed class MediaReader : IMediaReader
     {
         var asset = await _repository.GetByIdAsync(mediaId, cancellationToken)
             ?? throw new NotFoundException(BusinessErrorCodes.NotFound, $"Media asset {mediaId} not found.");
+        if (asset.OwnerEntityId == ownerEntityId && asset.CreatedOrganizationId == organizationId
+            && string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase))
+            return;
         EnsureActorScope(asset, ownerModule, actorId, organizationId);
         if (asset.OwnerEntityId == ownerEntityId) return;
         if (asset.OwnerEntityId.HasValue)
@@ -101,6 +104,12 @@ public sealed class MediaReader : IMediaReader
     {
         if (!string.Equals(asset.OwnerModule, ownerModule, StringComparison.OrdinalIgnoreCase))
             return false;
+        // Ảnh đã gắn với đúng entity này (ví dụ banner của sự kiện) dùng lại được bởi người khác
+        // trong cùng tổ chức: người gọi đã kiểm quyền trên entity. Nhân sự sự kiện sửa sự kiện
+        // không phải là người đã tải banner lên.
+        if (ownerEntityId is { } attached && asset.OwnerEntityId == attached
+            && asset.CreatedOrganizationId == organizationId)
+            return true;
         if (asset.CreatedBy.HasValue && asset.CreatedBy.Value != actorId)
             return false;
         if (asset.CreatedOrganizationId.HasValue && asset.CreatedOrganizationId.Value != organizationId)

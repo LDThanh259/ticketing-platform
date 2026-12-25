@@ -30,6 +30,8 @@ public sealed class MediaService : IMediaService
     private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly IMediaReferenceReader? _mediaReferenceReader;
     private readonly IOrgPermissionEvaluator _permissions;
+    private readonly Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator? _eventAccess;
+    private readonly IFeatureFlags? _features;
 
     public MediaService(
         IStorageProvider storageProvider,
@@ -44,8 +46,12 @@ public sealed class MediaService : IMediaService
         ILogger<MediaService> logger,
         IOrgPermissionEvaluator permissions,
         IHttpContextAccessor? httpContextAccessor = null,
-        IMediaReferenceReader? mediaReferenceReader = null)
+        IMediaReferenceReader? mediaReferenceReader = null,
+        Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator? eventAccess = null,
+        IFeatureFlags? features = null)
     {
+        _eventAccess = eventAccess;
+        _features = features;
         _storageProvider = storageProvider;
         _imageProcessingService = imageProcessingService;
         _mediaRepository = mediaRepository;
@@ -65,7 +71,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
-        await EnsureUploadPermissionAsync(organizationId, ct);
+        await EnsureUploadPermissionAsync(organizationId, ct, command.OwnerModule, command.OwnerEntityId, command.ContextEventId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -132,7 +138,9 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
-        await EnsureUploadPermissionAsync(organizationId, ct);
+        // Không nhận ngữ cảnh sự kiện ở đây: các bước sau (confirm, ghi part) kiểm lại quyền theo
+        // ảnh, không còn sự kiện đi kèm. Ảnh nền sơ đồ suất diễn đi đường tải trực tiếp.
+        await EnsureUploadPermissionAsync(organizationId, ct, command.OwnerModule, command.OwnerEntityId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -215,7 +223,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(id, ct);
-        if (asset is not null) await EnsureOwnerAsync(asset, ct);
+        if (asset is not null) await EnsureReadableAsync(asset, ct);
         return asset;
     }
 
@@ -234,7 +242,7 @@ public sealed class MediaService : IMediaService
             return await OpenStoredAssetAsync(asset, ct);
         }
         EnsureAuthenticated();
-        await EnsureOwnerAsync(asset, ct);
+        await EnsureReadableAsync(asset, ct);
 
         return await OpenStoredAssetAsync(asset, ct);
     }
@@ -318,7 +326,8 @@ public sealed class MediaService : IMediaService
         {
             return await _storageProvider.GetAsync(storageKey, ct);
         }
-        catch (Minio.Exceptions.ObjectNotFoundException ex)
+        // MinIO và Local storage báo thiếu object khác nhau; cả hai đều là 404, không phải 500.
+        catch (Exception ex) when (ex is Minio.Exceptions.ObjectNotFoundException or FileNotFoundException)
         {
             _logger.LogWarning(ex, "Media object is missing from storage. AssetId={AssetId} StorageKey={StorageKey}", assetId, storageKey);
             return null;
@@ -384,7 +393,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var organizationId = RequireOrganization(command.OrganizationId);
-        await EnsureUploadPermissionAsync(organizationId, ct);
+        await EnsureUploadPermissionAsync(organizationId, ct, command.OwnerModule, command.OwnerEntityId);
         ValidateAllowedContentType(command.ContentType);
         ValidateSize(command.SizeBytes);
         ValidateUploadMetadata(command.OwnerModule, command.FileName);
@@ -657,13 +666,57 @@ public sealed class MediaService : IMediaService
     /// <para>Thiếu user, thiếu dữ liệu tổ chức, hoặc không đủ quyền → cùng một 403,
     /// không lộ ra sự khác biệt cho người gọi dò.</para>
     /// </summary>
-    private async Task EnsureUploadPermissionAsync(Guid organizationId, CancellationToken ct)
+    private async Task EnsureUploadPermissionAsync(
+        Guid organizationId, CancellationToken ct, string? ownerModule = null, Guid? ownerEntityId = null,
+        Guid? contextEventId = null)
     {
         if (_currentUser.UserId is not Guid actor || organizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
-        if (!await _permissions.HasPermissionAsync(actor, MediaPermissions.UploadOrg, organizationId, ct))
-            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Không có quyền tải lên trong tổ chức này.");
+        if (await _permissions.HasPermissionAsync(actor, MediaPermissions.UploadOrg, organizationId, ct))
+            return;
+        if (await CanUploadForEventAsync(actor, organizationId, ownerModule, ownerEntityId, ct))
+            return;
+        if (await CanUploadMapBackgroundAsync(actor, organizationId, ownerModule, ownerEntityId, contextEventId, ct))
+            return;
+        throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Không có quyền tải lên trong tổ chức này.");
+    }
+
+    /// <summary>
+    /// Nhân sự sự kiện không có quyền tải lên cấp tổ chức: chỉ cho tải ảnh gắn với đúng sự kiện
+    /// họ có <c>event.media.upload</c>, sự kiện thuộc tổ chức đang gửi. Flag tắt thì không áp dụng.
+    /// </summary>
+    private async Task<bool> CanUploadForEventAsync(
+        Guid actor, Guid organizationId, string? ownerModule, Guid? ownerEntityId, CancellationToken ct)
+    {
+        if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
+        if (ownerEntityId is not Guid eventId || !string.Equals(ownerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var access = await _eventAccess.GetAccessAsync(actor, eventId, ct);
+        return access is not null
+            && access.OrganizationId == organizationId
+            && access.Has(Ticketing.Core.Contracts.EventAccess.EventPermissions.MediaUpload);
+    }
+
+    /// <summary>
+    /// Ảnh nền sơ đồ suất diễn: tải dưới MapDefinition gắn với địa điểm (để gắn được vào sơ đồ),
+    /// kèm sự kiện đang sửa. Cho phép khi người dùng có <c>event.maps.edit</c> và
+    /// <c>event.media.upload</c> trên sự kiện đó trong tổ chức đang gửi, và địa điểm là địa điểm
+    /// của sự kiện. Flag tắt thì không áp dụng.
+    /// </summary>
+    private async Task<bool> CanUploadMapBackgroundAsync(
+        Guid actor, Guid organizationId, string? ownerModule, Guid? venueId, Guid? contextEventId, CancellationToken ct)
+    {
+        if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
+        if (contextEventId is not Guid eventId || venueId is not Guid venue
+            || !string.Equals(ownerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var access = await _eventAccess.GetAccessAsync(actor, eventId, ct);
+        return access is not null
+            && access.OrganizationId == organizationId
+            && access.Has(Ticketing.Core.Contracts.EventAccess.EventPermissions.MapsEdit)
+            && access.Has(Ticketing.Core.Contracts.EventAccess.EventPermissions.MediaUpload)
+            && await _eventAccess.GetVenueIdAsync(eventId, ct) == venue;
     }
 
     /// <summary>
@@ -673,10 +726,61 @@ public sealed class MediaService : IMediaService
     /// khỏi tổ chức giữa chừng vẫn đọc header của lần trước là xong. Ghép cả hai để việc
     /// thu hồi quyền có hiệu lực ngay, đúng SLA của <c>checkin.execute</c> ở Admission.
     /// </summary>
+    public async Task<bool> CanWriteUploadAsync(MediaAsset asset, CancellationToken ct = default)
+    {
+        try
+        {
+            await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct, asset.OwnerModule, asset.OwnerEntityId);
+            return true;
+        }
+        catch (ForbiddenException)
+        {
+            return false;
+        }
+    }
+
     private async Task EnsureUploadOwnerAsync(MediaAsset asset, CancellationToken ct)
     {
         await EnsureOwnerAsync(asset, ct);
-        await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct);
+        await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct, asset.OwnerModule, asset.OwnerEntityId);
+    }
+
+    /// <summary>
+    /// Đọc (metadata, nội dung): như <see cref="EnsureOwnerAsync"/>, thêm nhánh nhân sự sự kiện.
+    /// Ảnh đã gắn với một sự kiện (banner, logo của bản nháp) đọc được bởi người có
+    /// <c>event.read</c> trên sự kiện đó trong tổ chức đang gửi, dù không phải người tải lên.
+    /// Xóa và các bước ghi vẫn chỉ dành cho người tải lên.
+    /// </summary>
+    private async Task EnsureReadableAsync(MediaAsset asset, CancellationToken ct)
+    {
+        if (await CanReadThroughEventAsync(asset, ct)) return;
+        await EnsureOwnerAsync(asset, ct);
+    }
+
+    private async Task<bool> CanReadThroughEventAsync(MediaAsset asset, CancellationToken ct)
+    {
+        if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
+        if (_currentUser.UserId is not Guid actor) return false;
+        var organizationId = ReadOrganizationId();
+        if (organizationId is null) return false;
+        // Ảnh tải lên từ tổ chức khác thì không đọc qua nhánh này. Ảnh cũ hoặc ảnh seed chưa ghi
+        // tổ chức tải lên (null) dựa vào tổ chức của sự kiện được gắn, kiểm tra ở dưới.
+        if (asset.CreatedOrganizationId is Guid createdOrganizationId && createdOrganizationId != organizationId) return false;
+
+        // Ảnh nền sơ đồ (MapDefinition, gắn với địa điểm): người sửa sơ đồ của một sự kiện trong
+        // tổ chức được sao chép sơ đồ từ địa điểm của tổ chức (event.maps.edit), nên phải đọc được
+        // ảnh nền của sơ đồ nguồn dù chưa công khai. Chỉ ảnh do chính tổ chức này tải lên.
+        if (string.Equals(asset.OwnerModule, "MapDefinition", StringComparison.OrdinalIgnoreCase))
+            return asset.CreatedOrganizationId == organizationId && (await _eventAccess.AccessibleEventIdsAsync(
+                actor, organizationId, Ticketing.Core.Contracts.EventAccess.EventPermissions.MapsEdit, ct)).Count > 0;
+
+        if (asset.OwnerEntityId is not Guid eventId
+            || !string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var access = await _eventAccess.GetAccessAsync(actor, eventId, ct);
+        return access is not null
+            && access.OrganizationId == organizationId
+            && access.Has(Ticketing.Core.Contracts.EventAccess.EventPermissions.Read);
     }
 
     private async Task EnsureOwnerAsync(MediaAsset asset, CancellationToken ct)

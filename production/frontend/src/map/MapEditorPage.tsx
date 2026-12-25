@@ -1211,7 +1211,8 @@ export default function MapEditorPage() {
             return;
           }
           if (cancelled) return;
-          const currentVenue = myVenues.find((v) => v.id === vid);
+          // Địa điểm của người khác trong tổ chức chỉ để sao chép sơ đồ, không sửa sơ đồ mẫu.
+          const currentVenue = myVenues.find((v) => v.id === vid && v.canEdit !== false);
           if (!currentVenue) {
             setLoadError('Bạn không có quyền quản lý địa điểm này.');
             return;
@@ -2302,7 +2303,7 @@ export default function MapEditorPage() {
       setUploadingBg(true);
       setBackgroundError(null);
       try {
-        const asset = await uploadMediaFile(file, 'MapDefinition', venueId ?? undefined);
+        const asset = await uploadMediaFile(file, 'MapDefinition', venueId ?? undefined, eventId);
         setBgImageObj(null);
         setBgImageUrl(`/api/media/${asset.id}/download`);
         markDirty();
@@ -2315,7 +2316,7 @@ export default function MapEditorPage() {
         setUploadingBg(false);
       }
     },
-    [mapLocked, mapLockReason, saving, toast, markDirty, venueId]
+    [mapLocked, mapLockReason, saving, toast, markDirty, venueId, eventId]
   );
 
   // ============================================================

@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using Ticketing.Infrastructure.Auth;
 
@@ -47,7 +49,44 @@ public sealed class PermissionAuthorizationHandler(IAuthorizationDecisionService
         if (await decisions.HasPermissionAsync(userId, permission, orgId))
         {
             context.Succeed(requirement);
+            return;
         }
+
+        if (await HasEventPermissionAsync(httpContext, userId))
+        {
+            context.Succeed(requirement);
+        }
+    }
+
+    /// <summary>
+    /// Nhân sự sự kiện không có quyền tổ chức cũ: cho qua khi endpoint khai
+    /// <see cref="Ticketing.Core.Contracts.EventAccess.EventPermissionAttribute"/>, flag bật và người
+    /// dùng có quyền đó trên đúng sự kiện của route. Flag tắt thì không đổi gì.
+    /// </summary>
+    private static async Task<bool> HasEventPermissionAsync(HttpContext httpContext, Guid userId)
+    {
+        var metadata = httpContext.GetEndpoint()?.Metadata
+            .GetMetadata<Ticketing.Core.Contracts.EventAccess.EventPermissionAttribute>();
+        if (metadata is null) return false;
+        var services = httpContext.RequestServices;
+        if (services.GetService<Ticketing.Core.Abstractions.IFeatureFlags>()?.IsEnabled(Ticketing.Core.Abstractions.FeatureNames.EventMembershipV1) != true)
+            return false;
+        var evaluator = services.GetService<Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator>();
+        if (evaluator is null) return false;
+        if (string.IsNullOrEmpty(metadata.RouteKey))
+        {
+            return OrganizationContext.TryRead(httpContext) is Guid organizationId
+                && (await evaluator.AccessibleEventIdsAsync(userId, organizationId, metadata.Permission, httpContext.RequestAborted)).Count > 0;
+        }
+        if (!Guid.TryParse(httpContext.GetRouteValue(metadata.RouteKey)?.ToString(), out var routeId)) return false;
+
+        Guid? eventId = routeId;
+        if (metadata.Kind != Ticketing.Core.Contracts.EventAccess.EventRouteKind.Event)
+        {
+            var resolver = services.GetService<Ticketing.Core.Contracts.EventAccess.IEventRouteResolver>();
+            eventId = resolver is null ? null : await resolver.ResolveEventIdAsync(metadata.Kind, routeId, httpContext.RequestAborted);
+        }
+        return eventId is Guid id && await evaluator.CanAsync(userId, id, metadata.Permission, httpContext.RequestAborted);
     }
 
 }

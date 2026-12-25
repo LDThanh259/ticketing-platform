@@ -14,9 +14,21 @@ public interface IOrganizationMembershipService
     Task<IReadOnlyList<OrganizationSummaryDto>> ListManageableOrganizationsAsync(Guid actorUserId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OrganizationSummaryDto>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OrganizationUserCandidateDto>> ListUserCandidatesAsync(Guid orgId, CancellationToken cancellationToken = default);
+    /// <summary>Trạng thái và lần tham gia hiện tại; null khi chưa từng là thành viên hoặc tổ chức không hoạt động.</summary>
+    Task<Ticketing.Core.Contracts.OrganizationMembershipSnapshot?> GetSnapshotAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default);
+    /// <summary>Mọi tư cách chưa rời của một người ở các tổ chức đang hoạt động.</summary>
+    Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
+    /// <summary>Snapshot của nhiều người trong một tổ chức đang hoạt động, một lượt đọc.</summary>
+    Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Thành viên đang hoạt động có quyền <paramref name="permissionKey"/> ở tổ chức, cùng kết quả
+    /// với <see cref="IAuthorizationDecisionService.HasPermissionAsync"/> cho từng người.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListActiveUserIdsWithPermissionAsync(Guid orgId, string permissionKey, CancellationToken cancellationToken = default);
 }
 
-public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore store, InMemoryUserStore users, IAuthorizationDecisionService decisions, IAuditLogService? audit = null) : IOrganizationMembershipService
+public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore store, InMemoryUserStore users, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null) : IOrganizationMembershipService
 {
     public Task<IReadOnlyList<OrganizationMemberDto>> ListMembersAsync(Guid orgId, CancellationToken cancellationToken = default, bool includeLeft = false)
     {
@@ -51,13 +63,13 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
                 if (current.Status != "left") throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
                 previousStatus = current.Status;
                 var now = DateTime.UtcNow;
-                var reactivated = current with { Status = request.Status, JoinedAt = now, UpdatedAt = now, RowVersion = current.RowVersion + 1 };
+                var reactivated = OrganizationMemberTransition.Apply(current, request.Status, now) with { JoinedAt = now };
                 if (!store.OrgMembers.TryUpdate(key, reactivated, current)) throw new ConflictException(BusinessErrorCodes.Conflict, "Membership was modified by another request.");
                 added = ToDto(reactivated);
             }
             else
             {
-                var newMember = new InMemoryRbacStore.OrganizationMemberRow(Guid.NewGuid(), orgId, request.UserId, request.Status, DateTime.UtcNow, DateTime.UtcNow, 1);
+                var newMember = OrganizationMemberTransition.New(orgId, request.UserId, request.Status, DateTime.UtcNow);
                 if (!store.OrgMembers.TryAdd(key, newMember)) throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
                 added = ToDto(newMember);
             }
@@ -106,6 +118,7 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
         OrganizationMemberDto updated;
         (Guid RoleId, Guid? OrgId)[] rolesToRemove = [];
         InMemoryRbacStore.UserPermissionRow[] permissionsToRemove = [];
+        int? leftGeneration = null;
         lock (store)
         {
             EnsureOrganizationActive(orgId);
@@ -114,7 +127,7 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
             if (latest.Status == request.Status) return ToDto(latest);
             if (latest.Status == "active" && request.Status != "active" && OrganizationOwnerGuard.IsActiveOwner(store, orgId, userId, users))
                 OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwner(store, orgId, userId, users);
-            var updatedRow = latest with { Status = request.Status, UpdatedAt = DateTime.UtcNow, RowVersion = latest.RowVersion + 1 };
+            var updatedRow = OrganizationMemberTransition.Apply(latest, request.Status, DateTime.UtcNow);
             if (!store.OrgMembers.TryUpdate((orgId, userId), updatedRow, latest)) throw new ConflictException(BusinessErrorCodes.MembershipVersionConflict, "Membership was modified by another request.");
             if (latest.Status == "left" || request.Status == "left")
             {
@@ -130,7 +143,12 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
                 }
             }
             updated = ToDto(updatedRow);
+            leftGeneration = request.Status == "left" ? updatedRow.MembershipGeneration : null;
         }
+        if (outbox is not null && leftGeneration is int generation)
+            await outbox.WriteAsync(OrganizationMemberLeftOutbox.AggregateType, $"{orgId:D}:{userId:D}",
+                Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft,
+                OrganizationMemberLeftOutbox.Payload(orgId, userId, generation, actorUserId), cancellationToken);
         if (audit is not null)
         {
             await audit.WriteAsync(AuditLogEntry.ForUser(actorUserId, "organization.member.status", userId,
@@ -175,13 +193,92 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
         return Task.FromResult<IReadOnlyList<OrganizationUserCandidateDto>>(result);
     }
 
+    public Task<Ticketing.Core.Contracts.OrganizationMembershipSnapshot?> GetSnapshotAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult(store.Organizations.TryGetValue(orgId, out var org) && org.Status == "active"
+            && store.OrgMembers.TryGetValue((orgId, userId), out var row) ? Snapshot(row) : null);
+
+    public Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsForUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>>(store.OrgMembers.Values
+            .Where(row => row.UserId == userId && row.Status != "left"
+                && store.Organizations.TryGetValue(row.OrgId, out var org) && org.Status == "active")
+            .Select(Snapshot).ToList());
+
+    public Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>>(
+            store.Organizations.TryGetValue(orgId, out var org) && org.Status == "active"
+                ? userIds.Distinct().Select(userId => store.OrgMembers.TryGetValue((orgId, userId), out var row) ? Snapshot(row) : null)
+                    .OfType<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>().ToList()
+                : []);
+
+    public async Task<IReadOnlyList<Guid>> ListActiveUserIdsWithPermissionAsync(Guid orgId, string permissionKey, CancellationToken cancellationToken = default)
+    {
+        if (!store.Organizations.TryGetValue(orgId, out var org) || org.Status != "active") return [];
+        var result = new List<Guid>();
+        foreach (var userId in store.OrgMembers.Where(x => x.Key.OrgId == orgId && x.Value.Status == "active").Select(x => x.Key.UserId).ToArray())
+            if (await decisions.HasPermissionAsync(userId, permissionKey, orgId, cancellationToken))
+                result.Add(userId);
+        return result;
+    }
+
+    private static Ticketing.Core.Contracts.OrganizationMembershipSnapshot Snapshot(InMemoryRbacStore.OrganizationMemberRow row)
+        => new(row.OrgId, row.UserId, row.Status, row.MembershipGeneration, row.SuspendedAt);
+
     private void EnsureOrganizationActive(Guid orgId) { if (!store.Organizations.TryGetValue(orgId, out var org)) throw new NotFoundException(BusinessErrorCodes.NotFound, "Organization not found."); if (org.Status != "active") throw new ConflictException(BusinessErrorCodes.Conflict, "Organization is disabled."); }
     private static ValidationException InvalidStatus() => new(BusinessErrorCodes.ValidationError, "Status must be active, suspended or left.");
     private OrganizationMemberDto ToDto(InMemoryRbacStore.OrganizationMemberRow row) { var user = users.Get(row.UserId); return new(row.Id, row.OrgId, row.UserId, user?.Email, user?.DisplayName, row.Status, row.JoinedAt, row.UpdatedAt, row.RowVersion); }
 }
 
-public sealed class PostgresOrganizationMembershipService(IConfiguration configuration, IAuthorizationDecisionService decisions, IAuditLogService? audit = null) : IOrganizationMembershipService
+public sealed class PostgresOrganizationMembershipService(IConfiguration configuration, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null, TicketingIdentityOptions? identityOptions = null) : IOrganizationMembershipService
 {
+    /// <summary>
+    /// Một truy vấn cho cả tổ chức thay vì hỏi quyền từng người. Cùng quy tắc với
+    /// <see cref="AuthorizationDecisionService.HasPermissionAsync"/>: thành viên active của tổ chức
+    /// active; quyền phạm vi tổ chức; có allow từ vai trò tổ chức hoặc gán trực tiếp ở tổ chức đó
+    /// và không có deny trực tiếp. Quyền toàn cục được phép dùng ở tổ chức (GlobalPermissionOverrides)
+    /// còn tính cả vai trò toàn cục: trường hợp hiếm đó hỏi lần lượt để khỏi lặp lại quy tắc.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> ListActiveUserIdsWithPermissionAsync(Guid orgId, string permissionKey, CancellationToken cancellationToken = default)
+    {
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        if (identityOptions?.GlobalPermissionOverrides.Contains(permissionKey, StringComparer.Ordinal) != false)
+        {
+            await using var members = new NpgsqlCommand("SELECT m.user_id FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.org_id=@org AND m.status='active' AND o.status='active'", c);
+            members.Parameters.AddWithValue("org", orgId);
+            var candidates = new List<Guid>();
+            await using (var reader = await members.ExecuteReaderAsync(cancellationToken))
+                while (await reader.ReadAsync(cancellationToken)) candidates.Add(reader.GetGuid(0));
+            var allowed = new List<Guid>();
+            foreach (var userId in candidates)
+                if (await decisions.HasPermissionAsync(userId, permissionKey, orgId, cancellationToken)) allowed.Add(userId);
+            return allowed;
+        }
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT m.user_id
+            FROM organization_members m
+            JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
+            JOIN permissions p ON p.key = @key AND p.scope IN ('organization', 'both')
+            WHERE m.org_id = @org AND m.status = 'active'
+              AND (EXISTS (SELECT 1 FROM user_roles ur
+                           JOIN roles r ON r.id = ur.role_id AND r.scope = 'organization'
+                           JOIN role_permissions rp ON rp.role_id = r.id AND rp.permission_id = p.id
+                           WHERE ur.user_id = m.user_id AND ur.org_id = m.org_id)
+                   OR EXISTS (SELECT 1 FROM user_permissions up
+                              WHERE up.user_id = m.user_id AND up.org_id = m.org_id
+                                AND up.permission_id = p.id AND up.effect = 'allow'))
+              AND NOT EXISTS (SELECT 1 FROM user_permissions up
+                              WHERE up.user_id = m.user_id AND up.org_id = m.org_id
+                                AND up.permission_id = p.id AND up.effect = 'deny');
+            """, c);
+        cmd.Parameters.AddWithValue("org", orgId);
+        cmd.Parameters.AddWithValue("key", permissionKey);
+        var result = new List<Guid>();
+        await using var rows = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await rows.ReadAsync(cancellationToken)) result.Add(rows.GetGuid(0));
+        return result;
+    }
+
     public async Task<IReadOnlyList<OrganizationMemberDto>> ListMembersAsync(Guid orgId, CancellationToken cancellationToken = default, bool includeLeft = false)
     {
         await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
@@ -221,7 +318,7 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         }
         if (currentStatus is not null && currentStatus != "left")
             throw new ConflictException(BusinessErrorCodes.Conflict, "User is already a member of this organization.");
-        await using var cmd = new NpgsqlCommand("INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version) VALUES(@id,@org,@user,@status,now(),now(),1) ON CONFLICT (org_id,user_id) DO UPDATE SET status=EXCLUDED.status,joined_at=now(),updated_at=now(),row_version=organization_members.row_version+1 WHERE organization_members.status='left' RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version", c, tx);
+        await using var cmd = new NpgsqlCommand($"INSERT INTO organization_members(id,org_id,user_id,status,joined_at,updated_at,row_version,suspended_at) VALUES(@id,@org,@user,@status,now(),now(),1,{OrganizationMemberTransition.InsertSuspendedAtSql("@status")}) ON CONFLICT (org_id,user_id) DO UPDATE SET {OrganizationMemberTransition.SetClause("EXCLUDED.status")},joined_at=now() WHERE organization_members.status='left' RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version", c, tx);
         cmd.Parameters.AddWithValue("id", Guid.NewGuid()); cmd.Parameters.AddWithValue("org", orgId); cmd.Parameters.AddWithValue("user", request.UserId); cmd.Parameters.AddWithValue("status", request.Status);
         try
         {
@@ -281,7 +378,7 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
             await OrganizationOwnerGuard.EnsureOrganizationKeepsActiveOwnerAsync(c, tx, orgId, userId, cancellationToken);
 
         await using var cmd = new NpgsqlCommand(
-            "UPDATE organization_members SET status=@status,updated_at=now(),row_version=row_version+1 WHERE org_id=@org AND user_id=@user AND row_version=@version RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version",
+            $"UPDATE organization_members SET {OrganizationMemberTransition.SetClause("@status")} WHERE org_id=@org AND user_id=@user AND row_version=@version RETURNING id,org_id,user_id,(SELECT email FROM users WHERE id=@user),(SELECT display_name FROM users WHERE id=@user),status,joined_at,updated_at,row_version",
             c, tx);
         cmd.Parameters.AddWithValue("org", orgId); cmd.Parameters.AddWithValue("user", userId); cmd.Parameters.AddWithValue("status", request.Status); cmd.Parameters.AddWithValue("version", request.ExpectedRowVersion);
         await using var updatedReader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -290,6 +387,18 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         await updatedReader.CloseAsync();
         if (current.Status == "left" || request.Status == "left")
             await RemoveOrganizationAssignmentsAsync(c, tx, orgId, userId, actorUserId, cancellationToken);
+        if (request.Status == "left" && outbox is not null)
+        {
+            // Cùng giao dịch: Catalog chỉ thu hồi phân công nội bộ khi việc rời BTC đã commit.
+            await using var generationCommand = new NpgsqlCommand(
+                "SELECT membership_generation FROM organization_members WHERE org_id=@org AND user_id=@user", c, tx);
+            generationCommand.Parameters.AddWithValue("org", orgId);
+            generationCommand.Parameters.AddWithValue("user", userId);
+            var generation = Convert.ToInt32(await generationCommand.ExecuteScalarAsync(cancellationToken));
+            await outbox.WriteAsync(OrganizationMemberLeftOutbox.AggregateType, $"{orgId:D}:{userId:D}",
+                Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft,
+                OrganizationMemberLeftOutbox.Payload(orgId, userId, generation, actorUserId), c, tx, cancellationToken);
+        }
         if (audit is not null)
             await audit.WriteInTransactionAsync(AuditLogEntry.ForUser(actorUserId, "organization.member.status", userId,
                 AuditLog.Metadata(("orgId", orgId), ("fromStatus", current.Status), ("toStatus", updated.Status))), c, tx, cancellationToken);
@@ -331,6 +440,43 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
         return result;
     }
 
+    public async Task<Ticketing.Core.Contracts.OrganizationMembershipSnapshot?> GetSnapshotAsync(Guid orgId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT m.org_id,m.user_id,m.status,m.membership_generation,m.suspended_at FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.org_id=@org AND m.user_id=@user AND o.status='active'", c);
+        cmd.Parameters.AddWithValue("org", orgId);
+        cmd.Parameters.AddWithValue("user", userId);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadSnapshot(reader) : null;
+    }
+
+    public async Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsForUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT m.org_id,m.user_id,m.status,m.membership_generation,m.suspended_at FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.user_id=@user AND m.status <> 'left' AND o.status='active'", c);
+        cmd.Parameters.AddWithValue("user", userId);
+        var result = new List<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(ReadSnapshot(reader));
+        return result;
+    }
+
+    public async Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0) return [];
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        await using var cmd = new NpgsqlCommand("SELECT m.org_id,m.user_id,m.status,m.membership_generation,m.suspended_at FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.org_id=@org AND m.user_id = ANY(@users) AND o.status='active'", c);
+        cmd.Parameters.AddWithValue("org", orgId);
+        cmd.Parameters.AddWithValue("users", userIds.Distinct().ToArray());
+        var result = new List<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) result.Add(ReadSnapshot(reader));
+        return result;
+    }
+
+    private static Ticketing.Core.Contracts.OrganizationMembershipSnapshot ReadSnapshot(NpgsqlDataReader r)
+        => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.IsDBNull(4) ? null : RbacGuard.Utc(r.GetDateTime(4)));
+
     private static async Task EnsureUserAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid id, CancellationToken ct) { await using var cmd = new NpgsqlCommand("SELECT 1 FROM users WHERE id=@id", c, tx); cmd.Parameters.AddWithValue("id", id); if (await cmd.ExecuteScalarAsync(ct) is null) throw new NotFoundException(BusinessErrorCodes.UserNotFound); }
     private async Task RemoveOrganizationAssignmentsAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid orgId, Guid userId, Guid actorId, CancellationToken ct)
     {
@@ -371,4 +517,14 @@ public sealed class PostgresOrganizationMembershipService(IConfiguration configu
     private static void ValidateStatus(string status) { if (status is not ("active" or "suspended" or "left")) throw new ValidationException(BusinessErrorCodes.ValidationError, "Status must be active, suspended or left."); }
     private static async Task<List<OrganizationMemberDto>> ReadManyAsync(NpgsqlCommand cmd, CancellationToken ct) { var result = new List<OrganizationMemberDto>(); await using var r = await cmd.ExecuteReaderAsync(ct); while (await r.ReadAsync(ct)) result.Add(Read(r)); return result; }
     private static OrganizationMemberDto Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetGuid(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5), RbacGuard.Utc(r.GetDateTime(6)), RbacGuard.Utc(r.GetDateTime(7)), r.GetInt32(8));
+}
+
+/// <summary>Tin outbox khi thành viên BTC chuyển sang <c>left</c>; Catalog kết thúc phân công nội bộ.</summary>
+internal static class OrganizationMemberLeftOutbox
+{
+    public const string AggregateType = "organization_member";
+
+    public static Ticketing.Core.Contracts.IntegrationEvents.OrganizationMemberLeftIntegrationEvent Payload(
+        Guid orgId, Guid userId, int generation, Guid actorUserId) =>
+        new(orgId, userId, generation, actorUserId, DateTimeOffset.UtcNow);
 }

@@ -358,6 +358,135 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("event_drafts", (string)null);
                 });
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid?>("InvitationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invitation_id");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("joined_at");
+
+                    b.Property<int?>("OrganizationMembershipGeneration")
+                        .HasColumnType("integer")
+                        .HasColumnName("organization_membership_generation");
+
+                    b.Property<string>("RevokeReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("revoke_reason");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RevokedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revoked_by");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("event_members_pkey");
+
+                    b.HasIndex("EventId")
+                        .HasDatabaseName("event_members_event_active_idx")
+                        .HasFilter("revoked_at IS NULL");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("event_members_expires_active_idx")
+                        .HasFilter("revoked_at IS NULL AND expires_at IS NOT NULL");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("event_members_user_active_idx")
+                        .HasFilter("revoked_at IS NULL");
+
+                    b.HasIndex("EventId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("event_members_event_user_active_uq")
+                        .HasFilter("revoked_at IS NULL");
+
+                    b.ToTable("event_members", null, t =>
+                        {
+                            t.HasCheckConstraint("event_members_generation_chk", "(source = 'internal' AND organization_membership_generation IS NOT NULL AND organization_membership_generation >= 1) OR (source = 'external' AND organization_membership_generation IS NULL)");
+
+                            t.HasCheckConstraint("event_members_revoke_chk", "(revoked_at IS NULL) = (revoke_reason IS NULL)");
+
+                            t.HasCheckConstraint("event_members_revoke_reason_chk", "revoke_reason IS NULL OR revoke_reason IN ('manual', 'expired', 'org_left', 'replaced', 'role_removed')");
+
+                            t.HasCheckConstraint("event_members_source_chk", "source IN ('internal', 'external')");
+                        });
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventMemberRole", b =>
+                {
+                    b.Property<Guid>("EventMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_member_id");
+
+                    b.Property<string>("RoleCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("role_code");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.HasKey("EventMemberId", "RoleCode")
+                        .HasName("event_member_roles_pkey");
+
+                    b.HasIndex("RoleCode")
+                        .HasDatabaseName("event_member_roles_role_idx");
+
+                    b.ToTable("event_member_roles", null, t =>
+                        {
+                            t.HasCheckConstraint("event_member_roles_role_chk", "role_code IN ('event_manager', 'event_sales', 'event_accountant', 'event_gate_manager', 'event_scanner')");
+                        });
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
                 {
                     b.Property<Guid>("Id")
@@ -730,6 +859,28 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventMember", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.Event", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("event_members_event_id_fkey");
+
+                    b.Navigation("Event");
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventMemberRole", b =>
+                {
+                    b.HasOne("Ticketing.Catalog.Domain.Entities.EventMember", null)
+                        .WithMany("Roles")
+                        .HasForeignKey("EventMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("event_member_roles_event_member_id_fkey");
+                });
+
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>
                 {
                     b.HasOne("Ticketing.Catalog.Domain.Entities.Event", null)
@@ -817,6 +968,11 @@ namespace Ticketing.Catalog.Infrastructure.Persistence.Migrations
                     b.Navigation("CategoryAssignments");
 
                     b.Navigation("Shows");
+                });
+
+            modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.EventMember", b =>
+                {
+                    b.Navigation("Roles");
                 });
 
             modelBuilder.Entity("Ticketing.Catalog.Domain.Entities.Show", b =>

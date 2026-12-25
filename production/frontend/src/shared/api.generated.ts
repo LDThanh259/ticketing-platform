@@ -1317,6 +1317,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalog/events/assigned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Sự kiện người dùng có quyền xem hoặc soát vé, theo mọi nguồn (tổ chức, người tạo, nhân sự), sắp theo tên, có phân trang. X-Organization-Id tùy chọn để lọc theo tổ chức. */
+        get: operations["listAssignedEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/{eventId}/payout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sửa tài khoản nhận tiền của sự kiện Nháp, tách khỏi PUT sự kiện để cấp riêng quyền event.payout.update. Bỏ trống một trường là xóa trường đó. Khi EventMembershipV1 bật, PUT sự kiện không ghi các trường ngân hàng nữa; đây là đường duy nhất để đổi chúng. */
+        put: operations["updateEventPayout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/{eventId}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Quyền của người dùng trên sự kiện. Thành viên BTC đang tạm ngưng nhận danh sách quyền rỗng và membershipSuspended = true. */
+        get: operations["getEventAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/{eventId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Cần event.staff.manage. Quyền xét ở cấp sự kiện (IEventAccessEvaluator), không qua quyền tổ chức. Không có quyền nào trên sự kiện trả 404; có quyền khác nhưng thiếu quyền cần trả 403. Flag EventMembershipV1 tắt trả 404 (code 3040). inheritedManagers là chủ/quản trị BTC có quyền trên mọi sự kiện, không thu hồi được ở đây. */
+        get: operations["listEventMembers"];
+        put?: never;
+        /** @description Cần event.staff.manage. Phân công thành viên BTC đang hoạt động. Vai trò Đợt 2 bị từ chối với code 3036 (ROLE_NOT_AVAILABLE). Đã có bản ghi còn hiệu lực trả 409 (code 3035). */
+        post: operations["assignEventMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/{eventId}/members/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Cần event.staff.manage. Thành viên BTC đang hoạt động chưa có bản ghi còn hiệu lực trên sự kiện. */
+        get: operations["listEventMemberCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog/events/{eventId}/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Cần event.staff.manage. Thu hồi bản ghi nhân sự; dryRun=true chỉ trả số ca trực sẽ bị ảnh hưởng. */
+        delete: operations["revokeEventMember"];
+        options?: never;
+        head?: never;
+        /** @description Cần event.staff.manage. Đổi vai trò và/hoặc hạn. rowVersion lệch trả 409 (code 3037); bản ghi đã quá hạn trả 409 (code 3041), phải phân công lại. Gỡ event_scanner kết thúc bản ghi hiện tại và trả bản ghi mới (id mới), đồng thời phát tin thu hồi ca trực theo bản ghi cũ. */
+        patch: operations["updateEventMember"];
+        trace?: never;
+    };
+    "/api/catalog/events/{eventId}/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Cần event.gates.manage. Nhân sự có vai trò soát vé đang hiệu lực, dùng cho chọn người khi xếp ca. */
+        get: operations["listEventScanners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1885,6 +2006,12 @@ export interface components {
             district?: string | null;
             ward?: string | null;
             addressDetail?: string | null;
+        };
+        UpdateEventPayoutRequest: {
+            bankName?: string | null;
+            bankAccountNumber?: string | null;
+            bankAccountHolder?: string | null;
+            bankBranch?: string | null;
         };
         EventDto: {
             /** Format: uuid */
@@ -2971,7 +3098,7 @@ export interface components {
             outcome: "Accepted" | "Conflict" | "Rejected";
             /** Format: date-time */
             checkedInAt?: string | null;
-            /** @description SCAN_TIME_OUTSIDE_BUNDLE and SCAN_TIME_OUTSIDE_ASSIGNMENT are terminal rejections; those scans are not recorded or considered when resolving a ticket winner. */
+            /** @description SCAN_TIME_OUTSIDE_BUNDLE, SCAN_TIME_OUTSIDE_ASSIGNMENT and STAFF_ACCESS_REVOKED (the staff member's event scanner access was revoked before the scan time) are terminal rejections; those scans are not recorded or considered when resolving a ticket winner, and the device should drop them from its queue. */
             errorCode?: string | null;
             /** Format: uuid */
             gateId?: string | null;
@@ -3039,6 +3166,178 @@ export interface components {
             grantedBy?: string;
             /** Format: uuid */
             revokedBy?: string;
+        };
+        EventAccess: {
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            organizationId: string;
+            title: string;
+            sources: ("organization" | "creator" | "event_member")[];
+            roles: ("event_manager" | "event_scanner" | "event_sales" | "event_accountant" | "event_gate_manager")[];
+            /** @description Mã event.* (xem EventPermissions). */
+            permissions: string[];
+            /** Format: uuid */
+            membershipId?: string | null;
+            /** @enum {string|null} */
+            membershipSource?: "internal" | "external" | null;
+            /** Format: date-time */
+            membershipExpiresAt?: string | null;
+            membershipSuspended: boolean;
+        };
+        EventMember: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            userId: string;
+            email?: string | null;
+            displayName?: string | null;
+            /** @enum {string} */
+            source: "internal" | "external";
+            roles: ("event_manager" | "event_scanner" | "event_sales" | "event_accountant" | "event_gate_manager")[];
+            /** @description Rỗng khi status khác active. */
+            permissions: string[];
+            /** @enum {string} */
+            status: "active" | "suspended" | "expired" | "inactive";
+            /** Format: date-time */
+            joinedAt: string;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: uuid */
+            assignedBy: string;
+            rowVersion: number;
+        };
+        InheritedEventManager: {
+            /** Format: uuid */
+            userId: string;
+            email?: string | null;
+            displayName?: string | null;
+        };
+        EventMemberList: {
+            members: components["schemas"]["EventMember"][];
+            inheritedManagers: components["schemas"]["InheritedEventManager"][];
+        };
+        EventMemberCandidate: {
+            /** Format: uuid */
+            userId: string;
+            email?: string | null;
+            displayName?: string | null;
+        };
+        AssignEventMemberRequest: {
+            /** Format: uuid */
+            userId: string;
+            /** @description Đợt 1 chỉ mở event_manager và event_scanner. */
+            roles: ("event_manager" | "event_scanner")[];
+            /** Format: date-time */
+            expiresAt?: string | null;
+        };
+        UpdateEventMemberRequest: {
+            roles?: ("event_manager" | "event_scanner")[] | null;
+            /**
+             * Format: date-time
+             * @description Null giữ hạn cũ trừ khi clearExpiry = true.
+             */
+            expiresAt?: string | null;
+            /** @default false */
+            clearExpiry: boolean;
+            rowVersion: number;
+        };
+        RevokeEventMemberResult: {
+            /** Format: uuid */
+            eventMemberId: string;
+            /**
+             * Format: date-time
+             * @description Null khi dryRun.
+             */
+            revokedAt?: string | null;
+            affectedShifts: number;
+        };
+        EventStaffMember: {
+            /** Format: uuid */
+            eventMemberId: string;
+            /** Format: uuid */
+            userId: string;
+            email?: string | null;
+            displayName?: string | null;
+            /** @enum {string} */
+            source: "internal" | "external";
+            /** Format: date-time */
+            expiresAt?: string | null;
+        };
+        EventAccessEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventAccess"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventAccessListEnvelope: {
+            success: boolean;
+            data: {
+                items: components["schemas"]["EventAccess"][];
+                /** Format: int64 */
+                totalCount: number;
+                pageNumber: number;
+                pageSize: number;
+                totalPages: number;
+                hasNext: boolean;
+                hasPrevious: boolean;
+            };
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventDtoEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventDto"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventMemberEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventMember"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventMemberListEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventMemberList"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventMemberCandidateListEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventMemberCandidate"][];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        RevokeEventMemberEnvelope: {
+            success: boolean;
+            data: components["schemas"]["RevokeEventMemberResult"];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        EventStaffListEnvelope: {
+            success: boolean;
+            data: components["schemas"]["EventStaffMember"][];
+            message?: string | null;
+            errorCode?: number | null;
+            /** Format: date-time */
+            timestamp: string;
         };
     };
     responses: {
@@ -6137,6 +6436,265 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    listAssignedEvents: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: {
+                "X-Organization-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventAccessListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateEventPayout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Tổ chức sở hữu sự kiện. */
+                "X-Organization-Id": string;
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEventPayoutRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDtoEnvelope"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getEventAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventAccessEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listEventMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventMemberListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    assignEventMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignEventMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Assigned */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventMemberEnvelope"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listEventMemberCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventMemberCandidateListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revokeEventMember: {
+        parameters: {
+            query: {
+                rowVersion: number;
+                dryRun?: boolean;
+            };
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+                memberId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeEventMemberEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateEventMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                eventId: components["parameters"]["EventId"];
+                memberId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEventMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventMemberEnvelope"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listEventScanners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventStaffListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

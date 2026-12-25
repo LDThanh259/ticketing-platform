@@ -1,3 +1,4 @@
+using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Application.Dtos;
 using Ticketing.Core.Exceptions;
@@ -12,11 +13,23 @@ public sealed class VenueQueries
 {
     private readonly ICatalogRepository _repository;
 
-    public VenueQueries(ICatalogRepository repository) => _repository = repository;
+    private readonly EventScope _scope;
 
+    public VenueQueries(ICatalogRepository repository, EventScope? scope = null)
+    {
+        _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
+    }
+
+    /// <summary>
+    /// Q10: flag bật thì trả mọi địa điểm của tổ chức để sao chép sơ đồ (chỉ đọc; sửa địa điểm vẫn
+    /// chỉ người tạo). Tắt thì chỉ địa điểm của chính người gọi như cũ.
+    /// </summary>
     public async Task<List<VenueDto>> GetMyVenuesAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default)
-        => (await _repository.GetVenuesForOrganizerAsync(organizerId, organizationId, ct))
-            .Select(venue => venue.ToDto())
+        => (_scope.MembershipEnabled
+                ? await _repository.GetVenuesInOrganizationAsync(organizationId, ct)
+                : await _repository.GetVenuesForOrganizerAsync(organizerId, organizationId, ct))
+            .Select(venue => venue.ToDto() with { CanEdit = venue.OrganizerId == organizerId })
             .ToList();
 
     public async Task<VenueDto> GetVenueAsync(Guid venueId, CancellationToken ct = default)

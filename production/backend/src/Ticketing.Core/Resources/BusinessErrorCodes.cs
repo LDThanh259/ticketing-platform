@@ -74,6 +74,15 @@ public static class BusinessErrorCodes
     public const int UnconfiguredTicketsRemain = 3031;
     public const int DraftConcurrentModification = 3032;
     public const int InvalidSchemaVersion = 3033;
+    // Nhân sự sự kiện
+    public const int EventMemberNotFound = 3034;
+    public const int EventMemberAlreadyAssigned = 3035;   // đã có bản ghi chưa thu hồi cho (sự kiện, người)
+    public const int EventRoleNotAvailable = 3036;        // mã lạ hoặc vai trò chưa mở ở đợt hiện tại
+    public const int EventMemberVersionConflict = 3037;
+    public const int EventMemberNotEligible = 3038;       // không phải thành viên BTC đang hoạt động của tổ chức sở hữu
+    public const int EventMemberExpiryInvalid = 3039;     // hạn quyền không ở tương lai
+    public const int EventMembershipDisabled = 3040;      // EventMembershipV1 đang tắt
+    public const int EventMemberExpired = 3041;           // bản ghi đã quá hạn: phân công lại thay vì sửa
 
     // ==========================================
     // 4000 - 4999: Inventory & MapDefinition Module

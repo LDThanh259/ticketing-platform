@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Catalog.Api.DTOs;
@@ -28,6 +29,7 @@ public class EditorController : ControllerBase
     /// GET /api/catalog/events/{eventId}/editor — Tải toàn bộ ngữ cảnh khởi chạy Map Editor.
     /// </summary>
     [RequirePermission("catalog.events.update")]
+    [EventPermission(EventPermissions.MapsEdit)]
     [HttpGet("events/{eventId:guid}/editor")]
     public async Task<ActionResult<ApiResponse<EventEditorDto>>> GetEventEditor(
         Guid eventId,
@@ -49,6 +51,7 @@ public class EditorController : ControllerBase
     /// PUT /api/catalog/events/{eventId}/editor/draft — Lưu bản nháp đang chỉnh dở lên máy chủ.
     /// </summary>
     [RequirePermission("catalog.events.update")]
+    [EventPermission(EventPermissions.MapsEdit)]
     [HttpPut("events/{eventId:guid}/editor/draft")]
     public async Task<ActionResult<ApiResponse<SaveEventDraftResponse>>> SaveEventDraft(
         Guid eventId,

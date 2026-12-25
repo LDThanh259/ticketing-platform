@@ -1,3 +1,4 @@
+using Ticketing.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Ticketing.Admission.Application;
@@ -51,7 +52,12 @@ public static class AdmissionModuleExtensions
             configuration.GetSection(Application.IdempotencyRetentionOptions.SectionName));
         services.AddScoped<CheckInAssignmentStore>();
         services.AddScoped<CheckInIdempotencyStore>();
+        services.AddScoped<StaffCheckInEligibility>();
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.ICheckInShiftDirectory, CheckInShiftDirectory>();
         services.AddScoped<CheckInAuthorizationService>();
+        // Nhân sự sự kiện: Catalog báo quyền soát vé đổi → thu hồi hoặc kẹp hạn ca trực.
+        services.AddOutboxConsumer<EventMemberScannerAccessConsumer>(
+            Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.ScannerAccessChanged);
         services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();
         services.AddScoped<ManualCheckInService>();

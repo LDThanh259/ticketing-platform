@@ -353,6 +353,57 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       id: mockVenue.id, name: 'Địa điểm bản sao', addressDetail: 'Địa chỉ bản sao',
     });
     expect(fetchMock.mock.calls.some(([url, init]) => url.includes('/api/catalog/venues/') && init?.method === 'PUT')).toBe(false);
+    // Tài khoản nhận tiền không đổi: không gọi PUT .../payout (người không có quyền vẫn lưu được).
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
+  });
+
+  it('thiếu event.payout.update: gửi lại đúng tài khoản đã tải và không gọi /payout', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/event-123/access'))
+        return jsonResponse({ permissions: ['event.read', 'event.update', 'event.shows.manage'] });
+      if (url.includes('/api/catalog/events/mine/event-123'))
+        return jsonResponse({ ...mockEventDraft, venueSnapshot: mockVenue });
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) {
+        return jsonResponse({ ...mockEventDraft, shows: mockEventDraft.shows });
+      }
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditPage();
+    await screen.findByDisplayValue(mockEventDraft.title);
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url.includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toBe(true));
+    const eventWrite = fetchMock.mock.calls.find(([url, init]) =>
+      url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
+    const body = JSON.parse(eventWrite![1]!.body as string);
+    // Gửi lại nguyên giá trị: flag tắt thì PUT vẫn ghi các trường này, bỏ trống sẽ xóa tài khoản.
+    expect(body.bankName).toBe(mockEventDraft.bankName);
+    expect(body.bankAccountNumber).toBe(mockEventDraft.bankAccountNumber);
+    expect(body.bankBranch).toBe(mockEventDraft.bankBranch);
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
+  });
+
+  it('không kiểm tra được quyền (lỗi 500): khóa tài khoản nhưng vẫn giữ nguyên giá trị khi lưu', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/api/catalog/events/event-123/access')) return jsonResponse(null, 500);
+      if (url.includes('/api/catalog/events/mine/event-123'))
+        return jsonResponse({ ...mockEventDraft, venueSnapshot: mockVenue });
+      if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
+      if (init?.method === 'PUT' && url.includes('/api/catalog/events/event-123')) return jsonResponse(mockEventDraft);
+      return jsonResponse(null, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderEditPage();
+    await screen.findByDisplayValue(mockEventDraft.title);
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
+      url.includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toBe(true));
+    const eventWrite = fetchMock.mock.calls.find(([url, init]) =>
+      url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
+    expect(JSON.parse(eventWrite![1]!.body as string).bankAccountNumber).toBe(mockEventDraft.bankAccountNumber);
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
   });
 
   it('tải đúng dữ liệu sự kiện thật từ API và không hiện policy modal tạo mới', async () => {

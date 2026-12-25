@@ -4,6 +4,8 @@ public sealed record DirectUploadCommand
 {
     public required string OwnerModule { get; init; }
     public Guid? OwnerEntityId { get; init; }
+    /// <summary>Sự kiện đang sửa khi ảnh gắn với địa điểm (ảnh nền sơ đồ suất diễn).</summary>
+    public Guid? ContextEventId { get; init; }
     public Guid? OrganizationId { get; init; }
     public required string FileName { get; init; }
     public required string ContentType { get; init; }

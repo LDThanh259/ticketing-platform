@@ -35,6 +35,18 @@ Luồng chuẩn đi từ actor/caller qua endpoint, component hoặc worker; app
 | [shows](../00-tong-quan/schema-du-lieu-production.md#table-shows) | Show | Id | EventId; EventId, StartAt; EventId → Event ON DELETE CASCADE |
 | [ticket_types](../00-tong-quan/schema-du-lieu-production.md#table-ticket_types) | TicketType | Id | SeatMapSectionId; ShowId; ShowId → Show ON DELETE CASCADE |
 | [venues](../00-tong-quan/schema-du-lieu-production.md#table-venues) | Venue | Id | `OrganizerId` nullable; owner scope; liên kết event bằng ID mềm |
+| event_members | EventMember | id | unique `(event_id, user_id) WHERE revoked_at IS NULL`; check `source`, generation theo nguồn, `revoke_reason`; event_id → events ON DELETE RESTRICT |
+| event_member_roles | EventMemberRole | `(event_member_id, role_code)` | check năm mã vai trò; event_member_id → event_members ON DELETE CASCADE |
+
+Nhân sự sự kiện theo [kế hoạch](04-ke-hoach-nhan-su-su-kien.md). `user_id`, `assigned_by`, `revoked_by` là UUID mềm sang Identity. Phân công nội bộ có hiệu lực khi thành viên BTC còn `active` và `organization_members.membership_generation` bằng `organization_membership_generation` của bản ghi.
+
+```mermaid
+erDiagram
+    EVENTS ||--o{ EVENT_MEMBERS : has
+    EVENT_MEMBERS ||--|{ EVENT_MEMBER_ROLES : assigned
+    EVENT_MEMBERS ||--o{ CHECK_IN_ASSIGNMENTS : "receives (Admission, UUID mềm)"
+    ORGANIZATION_MEMBERS ||--o{ EVENT_MEMBERS : "generation (Identity, UUID mềm)"
+```
 
 Chi tiết từng cột, kiểu, bắt buộc/default và nguồn snapshot nằm tại [schema dữ liệu production](../00-tong-quan/schema-du-lieu-production.md). Quan hệ sang module khác thường là UUID mềm và phải được kiểm tra ở application layer.
 

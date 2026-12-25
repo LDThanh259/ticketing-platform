@@ -14,12 +14,18 @@ public interface ICatalogRepository
     // --- Venue ---
     Task<Venue?> GetVenueByIdAsync(Guid id, CancellationToken ct = default);
     Task<List<Venue>> GetVenuesForOrganizerAsync(Guid organizerId, Guid organizationId, CancellationToken ct = default);
+    Task<List<Venue>> GetVenuesInOrganizationAsync(Guid organizationId, CancellationToken ct = default);
     Task<bool> UpdateVenueWithLockAsync(Guid venueId, Action<Venue> update, CancellationToken ct = default);
     Task AddVenueAsync(Venue venue, CancellationToken ct = default);
 
     // --- Event (aggregate root, load kèm Shows + TicketTypes) ---
     Task<Event?> GetEventByIdAsync(Guid id, CancellationToken ct = default);
     Task<Event?> GetEventForOrganizerAsync(Guid id, Guid organizerId, Guid organizationId = default, CancellationToken ct = default);
+    /// <summary>Như <see cref="GetEventForOrganizerAsync"/> nhưng không lọc người tạo; người gọi đã kiểm quyền sự kiện.</summary>
+    Task<Event?> GetEventInOrganizationAsync(Guid id, Guid organizationId, CancellationToken ct = default);
+    Task<EventOwnership?> GetEventOwnershipAsync(Guid id, CancellationToken ct = default);
+    Task<Guid?> GetEventIdByShowIdAsync(Guid showId, CancellationToken ct = default);
+    Task<Guid?> GetEventIdByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
     Task<Event?> GetEventByShowIdAsync(Guid showId, CancellationToken ct = default);
     Task<Event?> GetEventByTicketTypeIdAsync(Guid ticketTypeId, CancellationToken ct = default);
     Task<Guid?> GetShowIdForTicketTypeAsync(Guid ticketTypeId, CancellationToken ct = default);
@@ -32,6 +38,9 @@ public interface ICatalogRepository
     Task<PagedResult<EventDto>> SearchOrganizerEventsAsync(
         Application.Queries.OrganizerEventFilter filter, Guid organizerId, Guid organizationId, CancellationToken ct = default);
     /// <summary>Sự kiện trong <paramref name="eventIds"/> thuộc đúng organizer + organization (kèm suất và hạng vé); id ngoài phạm vi bị bỏ qua.</summary>
+    /// <summary>Sự kiện trong <paramref name="eventIds"/> thuộc tổ chức, không lọc người tạo.</summary>
+    Task<List<Event>> GetEventsInOrganizationByIdsAsync(
+        IReadOnlyCollection<Guid> eventIds, Guid organizationId, CancellationToken ct = default);
     Task<List<Event>> GetEventsForOrganizerByIdsAsync(
         IReadOnlyCollection<Guid> eventIds, Guid organizerId, Guid organizationId, CancellationToken ct = default);
     /// <summary>Số sự kiện mỗi tab trạng thái, cùng phạm vi và từ khóa <c>q</c> nhưng bỏ qua <c>status</c>.</summary>
@@ -75,3 +84,5 @@ public static class CatalogRepositoryFilters
     public static bool IsPubliclyVisible(this EventStatus status) =>
         status is EventStatus.Published or EventStatus.Completed;
 }
+
+public sealed record EventOwnership(Guid EventId, Guid OrganizerId, Guid OrganizationId);

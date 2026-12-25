@@ -354,7 +354,10 @@ export function StaffScannerPage() {
       let conflicts = 0;
       let warnings = 0;
       const errorCodes = new Set<string>();
-      const terminalTimeErrors = new Set(['SCAN_TIME_OUTSIDE_BUNDLE', 'SCAN_TIME_OUTSIDE_ASSIGNMENT']);
+      // Từ chối cuối cùng: máy chủ không bao giờ nhận các lượt này, giữ lại chỉ chặn việc xóa/tải gói mới.
+      const terminalTimeErrors = new Set([
+        'SCAN_TIME_OUTSIDE_BUNDLE', 'SCAN_TIME_OUTSIDE_ASSIGNMENT', 'STAFF_ACCESS_REVOKED',
+      ]);
       for (let start = 0; start < queued.length; start += 100) {
         const batch = queued.slice(start, start + 100);
         const response = await syncOfflineCheckIns(offlineBundle.bundleId, batch.map(({ eventId, qrToken, scannedAt }) => ({
@@ -393,9 +396,9 @@ export function StaffScannerPage() {
         .filter((result) => result.reconciledFromAcceptedAt)
         .map((result) => result.eventId));
       setOfflineMessage(rejected > 0
-        ? `Máy chủ đã xử lý ${processed} lượt (${conflicts} xung đột, ${invalidTimes} lượt sai thời gian bị từ chối và xóa khỏi hàng đợi); ${rejected} lượt chưa được chấp nhận và vẫn giữ trên thiết bị. Mã lỗi: ${[...errorCodes].join(', ')}. Báo trưởng cổng để đối soát.`
+        ? `Máy chủ đã xử lý ${processed} lượt (${conflicts} xung đột, ${invalidTimes} lượt sai thời gian hoặc sau khi bị thu hồi quyền bị từ chối và xóa khỏi hàng đợi); ${rejected} lượt chưa được chấp nhận và vẫn giữ trên thiết bị. Mã lỗi: ${[...errorCodes].join(', ')}. Báo trưởng cổng để đối soát.`
         : invalidTimes > 0
-          ? `Đã đồng bộ ${processed} lượt (${conflicts} xung đột). ${invalidTimes} lượt ngoài cửa sổ được phép đã bị từ chối và xóa khỏi hàng đợi.`
+          ? `Đã đồng bộ ${processed} lượt (${conflicts} xung đột). ${invalidTimes} lượt ngoài cửa sổ được phép hoặc sau khi bị thu hồi quyền đã bị từ chối và xóa khỏi hàng đợi.`
           : `Đã đồng bộ ${processed} lượt (${conflicts} xung đột, ${warnings} lượt có cảnh báo thời gian/trạng thái). Máy chủ chọn ScannedAt do thiết bị báo cáo sớm nhất; mốc này không xác minh được (best-effort).`);
     } catch {
       setOfflineMessage('Chưa đồng bộ xong; các lượt đang chờ vẫn được giữ trên thiết bị.');

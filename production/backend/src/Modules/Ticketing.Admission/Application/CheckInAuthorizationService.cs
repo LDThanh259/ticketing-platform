@@ -49,6 +49,7 @@ public enum CheckInAuthorization
 public sealed class CheckInAuthorizationService(
     CheckInAssignmentStore assignments,
     ICurrentUserContext currentUser,
+    StaffCheckInEligibility staff,
     TimeProvider? timeProvider = null)
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
@@ -62,9 +63,13 @@ public sealed class CheckInAuthorizationService(
     {
         if (currentUser.UserId is not Guid staffId) return CheckInAuthorization.Unauthenticated;
 
-        var assigned = await assignments.IsAssignedAsync(
-            staffId, showId, gateId, databaseNow, ct);
+        var scope = await assignments.FindActiveScopeAsync(staffId, showId, gateId, databaseNow, ct);
+        if (scope is null) return CheckInAuthorization.NotAssigned;
 
-        return assigned ? CheckInAuthorization.Allowed : CheckInAuthorization.NotAssigned;
+        // Ca còn hiệu lực chưa đủ: người quét phải còn là thành viên (và nhân sự sự kiện khi flag
+        // bật). Trả cùng mã "chưa được gán" để không lộ lý do.
+        return await staff.IsEligibleAsync(staffId, scope.OrganizationId, showId, databaseNow, scope.EventMemberId, ct)
+            ? CheckInAuthorization.Allowed
+            : CheckInAuthorization.NotAssigned;
     }
 }

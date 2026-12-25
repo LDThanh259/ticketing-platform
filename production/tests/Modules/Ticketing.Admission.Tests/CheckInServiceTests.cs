@@ -229,6 +229,33 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         Assert.Empty(await db.CheckIns.ToListAsync());
     }
 
+    /// <summary>
+    /// Ca bị rút ngắn sau khi đã phát gói (hạn nhân sự đổi): tải lại phải ra gói mới theo hạn mới,
+    /// không trả lại gói cũ dù danh sách vé không đổi. Ca không đổi thì vẫn dùng lại gói cũ.
+    /// </summary>
+    [AdmissionPostgresFact]
+    public async Task OfflineBundle_IsReissued_WhenShiftWasShortened()
+    {
+        var (_, showId, _) = await SeedIssuedTicketAsync(seatLabel: "D-1");
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        var assignmentId = await GrantAssignmentAsync(staff, showId, gateId);
+        var first = await CreateOfflineBundleAsync(staff, showId, gateId);
+        Assert.Equal(first.BundleId, (await CreateOfflineBundleAsync(staff, showId, gateId)).BundleId);
+
+        var shortened = DateTime.UtcNow.AddHours(2);
+        await using (var db = fixture.CreateAdmissionDb())
+        {
+            var row = await db.Assignments.SingleAsync(a => a.Id == assignmentId);
+            row.ValidUntil = shortened;
+            await db.SaveChangesAsync();
+        }
+
+        var reissued = await CreateOfflineBundleAsync(staff, showId, gateId);
+        Assert.NotEqual(first.BundleId, reissued.BundleId);
+        Assert.Equal(shortened, reissued.ExpiresAt, TimeSpan.FromMilliseconds(1));
+    }
+
     [AdmissionPostgresFact]
     public async Task OfflineSync_ReconcilesOutOfOrderArrivalToEarliestScannedEvent()
     {
@@ -1231,7 +1258,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         await using var admission = fixture.CreateAdmissionDb();
         await using var ticketing = fixture.CreateTicketingDb();
         var service = new OfflineCheckInBundleService(
-            admission, new GateStore(admission), new TicketStateReader(ticketing),
+            admission, TestStaffEligibility.AllowAll(), new GateStore(admission), new TicketStateReader(ticketing),
             new TicketQrKeyProvider(Keys.Ring),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience }), TimeProvider.System);
         return await service.CreateAsync(staffUserId, showId, gateId, CancellationToken.None)
@@ -1244,7 +1271,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         await using var admission = fixture.CreateAdmissionDb();
         using var metrics = new CheckInMetrics();
         var processor = new OfflineCheckInEventProcessor(
-            admission, fixture.CreateUow(), new TicketStateGuard(), new TicketQrKeyProvider(Keys.Ring),
+            admission, TestStaffEligibility.AllowAll(), fixture.CreateUow(), new TicketStateGuard(), new TicketQrKeyProvider(Keys.Ring),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             metrics, NullLogger<OfflineCheckInEventProcessor>.Instance);
         return await processor.ProcessAsync(staffUserId, bundleId, scan, deviceId, CancellationToken.None);
@@ -1263,6 +1290,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0
         }));
         services.AddSingleton<CheckInMetrics>();
+        services.AddSingleton(TestStaffEligibility.AllowAll());
         services.AddScoped<OfflineCheckInEventProcessor>();
         return services.BuildServiceProvider();
     }
@@ -1285,7 +1313,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             schedule ?? new StubShowScheduleReader(false),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
-                new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),
+                new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId), TestStaffEligibility.AllowAll()),
                         new CheckInIdempotencyStore(uow),
             TimeProvider.System,
             logger);
@@ -1331,7 +1359,7 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
             new StubShowScheduleReader(showCancelled),
             Options.Create(new AdmissionQrOptions { Issuer = Issuer, Audience = Audience, ClockSkewSeconds = 0 }),
             new CheckInAuthorizationService(
-                new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId)),
+                new CheckInAssignmentStore(db), new StubCurrentUser(staffUserId), TestStaffEligibility.AllowAll()),
                         new CheckInIdempotencyStore(uow),
             TimeProvider.System,
             NullLogger<CheckInService>.Instance);

@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application.Dtos;
@@ -17,8 +19,10 @@ public sealed record GetShowPreviewQuery(Guid ShowId, Guid ActorId, Guid Organiz
 public sealed class EditorQueries(
     CatalogDbContext db,
     IMapVersionReader mapVersions,
-    ShowMapService? showMaps = null)
+    ShowMapService? showMaps = null,
+    EventScope? scope = null)
 {
+    private readonly EventScope _scope = scope ?? EventScope.Legacy(new CatalogRepository(db));
     private readonly ShowMapService _showMaps = showMaps ?? new ShowMapService(db, mapVersions);
     public async Task<EventEditorDto> GetEventEditorAsync(GetEventEditorQuery query, CancellationToken ct = default)
     {
@@ -33,8 +37,7 @@ public sealed class EditorQueries(
             .FirstOrDefaultAsync(e => e.Id == query.EventId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {query.EventId} not found.");
 
-        if (ev.OrganizerId != query.ActorId || ev.OrganizationId != query.OrganizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+        await _scope.EnsureAsync(ev, query.ActorId, query.OrganizationId, EventPermissions.MapsEdit, ct);
 
         string? venueName = null;
         VenueMapDto? venueTemplateMap = null;
@@ -110,8 +113,7 @@ public sealed class EditorQueries(
             .FirstOrDefaultAsync(e => e.Shows.Any(s => s.Id == query.ShowId), ct)
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {query.ShowId} not found.");
 
-        if (ev.OrganizerId != query.ActorId || ev.OrganizationId != query.OrganizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+        await _scope.EnsureAsync(ev, query.ActorId, query.OrganizationId, EventPermissions.Read, ct);
 
         var show = ev.Shows.First(s => s.Id == query.ShowId);
 

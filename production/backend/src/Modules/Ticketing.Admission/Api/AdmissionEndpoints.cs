@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -165,6 +166,7 @@ public static class AdmissionEndpoints
     private static async Task<IResult> ListMyCheckInScopesAsync(
         ICurrentUserContext user,
         CheckInAssignmentStore assignments,
+        StaffCheckInEligibility staff,
         CancellationToken ct)
     {
         if (user.UserId is not Guid staffId)
@@ -174,7 +176,12 @@ public static class AdmissionEndpoints
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        var items = await assignments.ListActiveCheckInScopesAsync(staffId, DateTime.UtcNow, ct);
+        var now = DateTime.UtcNow;
+        var scopes = await assignments.ListActiveCheckInScopesAsync(staffId, now, ct);
+        var items = new List<ActiveCheckInScope>(scopes.Count);
+        foreach (var scope in scopes)
+            if (await staff.IsEligibleAsync(staffId, scope.OrganizationId, scope.ShowId, now, scope.EventMemberId, ct))
+                items.Add(scope);
         return Results.Ok(new { items });
     }
 
@@ -290,7 +297,7 @@ public static class AdmissionEndpoints
         IAuditLogWriter audit,
         CancellationToken ct)
     {
-        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct, request.ShowId);
         if (allowed is not var (grantedBy, org)) return Forbidden();
 
         if (request.StaffUserId == Guid.Empty || request.ShowId == Guid.Empty || request.GateId == Guid.Empty)
@@ -340,6 +347,15 @@ public static class AdmissionEndpoints
         var validUntil = request.ValidUntil is null ? latest : AsUtc(request.ValidUntil.Value);
         if (validUntil <= validFrom)
             return BadRequestRequest("validUntil must be later than validFrom.");
+
+        var (scanner, notScanner) = await RequireEventScannerAsync(http, request.StaffUserId, request.ShowId, org, now, ct);
+        if (notScanner is not null) return notScanner;
+        // Ca không sống lâu hơn lần tham gia sự kiện làm căn cứ.
+        if (scanner?.ValidUntil is DateTime memberUntil && AsUtc(memberUntil) < validUntil)
+        {
+            validUntil = AsUtc(memberUntil);
+            if (validUntil <= validFrom) return NotEventScanner();
+        }
         var outsideScheduleWindow = validFrom < earliest || validUntil > latest;
         var overrideGranted = false;
         if (outsideScheduleWindow)
@@ -387,6 +403,31 @@ public static class AdmissionEndpoints
                 }
             }
 
+            // Đồng bộ với tin thu hồi quyền soát vé: lấy khóa của bản ghi nhân sự rồi kiểm lại điều
+            // kiện. Thu hồi đã commit trước đó thì lần kiểm này thấy; thu hồi đến sau thì consumer
+            // chờ khóa tới khi ca này commit rồi mới đóng nó. Nhờ vậy không có ca mới thiếu RevokedAt
+            // (Q11: tắt flag vẫn không mở lại quyền đã thu hồi).
+            if (scanner?.EventMemberId is Guid lockedMember)
+            {
+                await assignments.LockEventMemberAsync(lockedMember, ct);
+                // Giờ thật sau khi có khóa (clock_timestamp, không phải giờ bắt đầu transaction): thu
+                // hồi commit trong lúc chờ khóa phải bị thấy. Hạn mới của bản ghi cũng kẹp lại ca.
+                var lockedAt = await ReadClockNowAsync(db, ct);
+                var (recheck, _) = await RequireEventScannerAsync(http, request.StaffUserId, request.ShowId, org, lockedAt, ct);
+                if (recheck?.EventMemberId != lockedMember)
+                {
+                    await RollbackAsync(db, transaction, http);
+                    return NotEventScanner();
+                }
+                if (recheck.ValidUntil is DateTime recheckUntil && AsUtc(recheckUntil) < validUntil)
+                    validUntil = AsUtc(recheckUntil);
+                if (validUntil <= validFrom || validUntil <= lockedAt)
+                {
+                    await RollbackAsync(db, transaction, http);
+                    return NotEventScanner();
+                }
+            }
+
             var assignment = await assignments.GrantAsync(
                 request with
                 {
@@ -394,7 +435,9 @@ public static class AdmissionEndpoints
                     GrantedBy = grantedBy,
                     Permission = AdmissionPermissions.CheckInExecute,
                     ValidFrom = validFrom,
-                    ValidUntil = validUntil
+                    ValidUntil = validUntil,
+                    EventMemberId = scanner?.EventMemberId,
+                    ValidFromDefaulted = request.ValidFrom == default
                 },
                 now, ct);
 
@@ -456,7 +499,9 @@ public static class AdmissionEndpoints
         IAuditLogWriter audit,
         CancellationToken ct)
     {
-        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        var revokeShowId = await db.Assignments.AsNoTracking()
+            .Where(a => a.Id == assignmentId).Select(a => (Guid?)a.ShowId).SingleOrDefaultAsync(ct);
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct, revokeShowId);
         if (allowed is not var (actor, org)) return Forbidden();
 
         // Lọc theo tổ chức ngay trong truy vấn: phân công thuộc tổ chức khác phải trả 404 y hệt
@@ -513,7 +558,7 @@ public static class AdmissionEndpoints
         IShowOrganizationResolver showOrganizations,
         CancellationToken ct)
     {
-        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct, showId);
         if (allowed is not var (_, org)) return Forbidden();
         if (await AuthorizeShowAsync(showId, showOrganizations, org, ct) is { } denied) return denied;
 
@@ -573,7 +618,7 @@ public static class AdmissionEndpoints
         IAuditLogWriter audit,
         CancellationToken ct)
     {
-        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct, showId);
         if (allowed is not var (actor, org)) return Forbidden("GATE_FORBIDDEN");
 
         // Show thuộc tổ chức khác: không tạo được cổng "vô danh" để rồi gán quyền vào.
@@ -643,7 +688,7 @@ public static class AdmissionEndpoints
         IShowOrganizationResolver showOrganizations,
         CancellationToken ct)
     {
-        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct, showId);
         if (allowed is not var (_, org)) return Forbidden("GATE_FORBIDDEN");
 
         if (await AuthorizeShowAsync(showId, showOrganizations, org, ct) is { } denied) return denied;
@@ -685,7 +730,9 @@ public static class AdmissionEndpoints
         IAuditLogWriter audit,
         CancellationToken ct)
     {
-        var allowed = await DenyProvisioningAsync(user, http, permissions, ct);
+        var gateShowId = await db.Gates.AsNoTracking()
+            .Where(g => g.Id == gateId).Select(g => (Guid?)g.ShowId).SingleOrDefaultAsync(ct);
+        var allowed = await DenyProvisioningAsync(user, http, permissions, ct, gateShowId);
         if (allowed is not var (actor, org)) return Forbidden("GATE_FORBIDDEN");
 
         var gate = await gates.GetAsync(gateId, ct);
@@ -767,6 +814,14 @@ public static class AdmissionEndpoints
     /// Mở transaction trước khi thay đổi phân công. Trả <c>null</c> với provider không quan hệ
     /// (test in-memory): không có transaction để mượn, đường đó chỉ tồn tại ở test.
     /// </summary>
+    /// <summary>Giờ thật của máy chủ CSDL ngay lúc gọi, kể cả giữa transaction (CURRENT_TIMESTAMP đứng yên).</summary>
+    private static async Task<DateTime> ReadClockNowAsync(AdmissionDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational()) return DateTime.UtcNow;
+        var values = await db.Database.SqlQueryRaw<DateTime>("SELECT clock_timestamp() AS \"Value\"").ToListAsync(ct);
+        return values.Count == 0 ? DateTime.UtcNow : DateTime.SpecifyKind(values[0], DateTimeKind.Utc);
+    }
+
     private static async Task<DateTime> ReadDatabaseNowAsync(AdmissionDbContext db, CancellationToken ct)
     {
         if (!db.Database.IsRelational()) return DateTime.UtcNow;
@@ -903,7 +958,8 @@ public static class AdmissionEndpoints
         ICurrentUserContext user,
         HttpContext http,
         IOrgPermissionEvaluator permissions,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? showId = null)
     {
         if (user.UserId is not Guid actor || OrganizationContext.TryRead(http) is not Guid org)
         {
@@ -912,13 +968,51 @@ public static class AdmissionEndpoints
             return null;
         }
 
-        if (!await permissions.HasPermissionAsync(actor, AdmissionPermissions.AssignmentManage, org, ct))
-        {
-            return null;
-        }
+        if (await permissions.HasPermissionAsync(actor, AdmissionPermissions.AssignmentManage, org, ct))
+            return (actor, org);
 
-        return (actor, org);
+        // Nhân sự sự kiện (flag bật): event.gates.manage trên sự kiện của show thay cho quyền tổ
+        // chức. Show của tổ chức khác vẫn bị AuthorizeShowAsync chặn ở bước sau.
+        return showId is Guid show && await HasEventGatePermissionAsync(http, actor, show, ct)
+            ? (actor, org)
+            : null;
     }
+
+    private static async Task<bool> HasEventGatePermissionAsync(HttpContext http, Guid actor, Guid showId, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        if (services.GetService(typeof(IFeatureFlags)) is not IFeatureFlags features
+            || !features.IsEnabled(FeatureNames.EventMembershipV1))
+            return false;
+        if (services.GetService(typeof(IEventRouteResolver)) is not IEventRouteResolver routes
+            || services.GetService(typeof(IEventAccessEvaluator)) is not IEventAccessEvaluator access)
+            return false;
+        return await routes.ResolveEventIdAsync(EventRouteKind.Show, showId, ct) is Guid eventId
+            && await access.CanAsync(actor, eventId, EventPermissions.GatesManage, ct);
+    }
+
+    /// <summary>
+    /// Flag bật: người được xếp ca phải là nhân sự soát vé còn hiệu lực của sự kiện. Trả về lần
+    /// tham gia làm căn cứ để ghi lên ca và kẹp hạn; null khi flag tắt (quy tắc cũ).
+    /// </summary>
+    private static async Task<(ScannerEligibility? Eligibility, IResult? Denied)> RequireEventScannerAsync(
+        HttpContext http, Guid staffUserId, Guid showId, Guid org, DateTime at, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        if (services.GetService(typeof(IFeatureFlags)) is not IFeatureFlags features
+            || !features.IsEnabled(FeatureNames.EventMembershipV1))
+            return (null, null);
+        var eligibility = services.GetService(typeof(IEventStaffDirectory)) is IEventStaffDirectory directory
+            ? await directory.GetScannerEligibilityAsync(staffUserId, showId, at, ct)
+            : ScannerEligibility.Denied("directory_unavailable");
+        if (!eligibility.Eligible || eligibility.OrganizationId != org || eligibility.EventMemberId is null)
+            return (null, NotEventScanner());
+        return (eligibility, null);
+    }
+
+    private static IResult NotEventScanner() => Results.Json(
+        new { error = "ValidationError", errorCode = "STAFF_NOT_EVENT_SCANNER" },
+        statusCode: StatusCodes.Status422UnprocessableEntity);
 
     private static IResult Forbidden(string errorCode = "ASSIGNMENT_FORBIDDEN") =>
         Results.Json(

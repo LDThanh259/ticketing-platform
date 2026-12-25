@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizerGatesPage from './OrganizerGatesPage';
+import { ApiError } from '../shared/apiTypes';
 
 const { admissionApi, getEventCheckInOperations, apiFetch, getMyEvent } = vi.hoisted(() => ({
   admissionApi: {
@@ -48,7 +49,8 @@ describe('OrganizerGatesPage theo design E', () => {
     vi.clearAllMocks();
     granted.clear();
     granted.add('admission.assignment.manage');
-    apiFetch.mockResolvedValue([]);
+    // Mặc định flag tắt: GET /{eventId}/staff trả 404, trang dùng thành viên BTC như cũ.
+    apiFetch.mockImplementation((url: string) => url.endsWith('/staff') ? Promise.reject(new ApiError(404, 'disabled')) : Promise.resolve([]));
     admissionApi.getEventShows.mockResolvedValue({ eventId: 'e-1', eventTitle: 'Đêm nhạc', items: [{ showId: 's-1', startAt: '2099-01-01T13:00:00Z', endAt: '2099-01-01T16:00:00Z', status: 0 }] });
     admissionApi.getActiveStaff.mockResolvedValue([{ userId: 'u2', displayName: 'Trần Minh' }]);
     admissionApi.getGates.mockResolvedValue([
@@ -85,6 +87,43 @@ describe('OrganizerGatesPage theo design E', () => {
     fireEvent.click(within(table).getByRole('switch', { name: 'Bật cổng V1' }));
     await waitFor(() => expect(admissionApi.setGateActive).toHaveBeenCalledWith('g2', true));
     expect(screen.getByRole('link', { name: /Mở trang quét vé/ })).toHaveAttribute('href', '/scanner');
+  });
+
+  it('flag bật: chỉ xếp ca cho nhân sự soát vé của sự kiện, gửi giờ bắt đầu và kết thúc ca', async () => {
+    apiFetch.mockImplementation((url: string) => url.endsWith('/events/e-1/staff')
+      ? Promise.resolve([{ eventMemberId: 'm-1', userId: 'u3', displayName: 'Lê Ngọc', source: 'internal', expiresAt: null }])
+      : Promise.resolve([]));
+    admissionApi.grantAssignment.mockResolvedValue({});
+    renderPage();
+
+    const staffSelect = await screen.findByLabelText('Nhân viên');
+    expect(admissionApi.getActiveStaff).not.toHaveBeenCalled();
+    expect(Array.from((staffSelect as HTMLSelectElement).options).map((option) => option.textContent)).toEqual(['Chọn nhân viên', 'Lê Ngọc']);
+    expect(screen.getByText(/Chỉ nhân sự sự kiện có vai trò Soát vé/)).toBeInTheDocument();
+
+    fireEvent.change(staffSelect, { target: { value: 'u3' } });
+    fireEvent.change(screen.getByLabelText('Bắt đầu ca'), { target: { value: '2099-01-01T18:00' } });
+    fireEvent.change(screen.getByLabelText('Kết thúc ca'), { target: { value: '2099-01-01T22:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xếp ca' }));
+
+    await waitFor(() => expect(admissionApi.grantAssignment).toHaveBeenCalledWith('s-1', 'g1', 'u3', {
+      validFrom: new Date('2099-01-01T18:00').toISOString(),
+      validUntil: new Date('2099-01-01T22:00').toISOString(),
+    }));
+  });
+
+  it('không gửi ca có giờ kết thúc trước giờ bắt đầu', async () => {
+    admissionApi.getActiveStaff.mockResolvedValue([{ userId: 'u2', displayName: 'Trần Minh' }, { userId: 'u4', displayName: 'Phạm Lan' }]);
+    renderPage();
+    const staffSelect = await screen.findByLabelText('Nhân viên');
+    await waitFor(() => expect(screen.getByLabelText('Cổng đang hoạt động')).toHaveValue('g1'));
+    fireEvent.change(staffSelect, { target: { value: 'u4' } });
+    fireEvent.change(screen.getByLabelText('Bắt đầu ca'), { target: { value: '2099-01-01T22:00' } });
+    fireEvent.change(screen.getByLabelText('Kết thúc ca'), { target: { value: '2099-01-01T18:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xếp ca' }));
+
+    expect(await screen.findByText('Giờ kết thúc ca phải sau giờ bắt đầu.')).toBeInTheDocument();
+    expect(admissionApi.grantAssignment).not.toHaveBeenCalled();
   });
 
   it('chỉ tải thống kê check-in khi có quyền xem báo cáo', async () => {

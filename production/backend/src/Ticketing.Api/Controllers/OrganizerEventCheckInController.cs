@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Admission.Application;
@@ -72,7 +74,8 @@ public sealed class OrganizerEventCheckInController(
     ManualCheckInService manualCheckIn,
     ICurrentUserContext currentUser,
     IOrgPermissionEvaluator permissions,
-    IAuditLogService auditLog) : ControllerBase
+    IAuditLogService auditLog,
+    EventScope? eventScope = null) : ControllerBase
 {
     public const string ManualCheckInPermission = "admission.checkin.manual";
     private const string AttendeeEmailReadPermission = "catalog.events.attendees.email.read";
@@ -82,6 +85,7 @@ public sealed class OrganizerEventCheckInController(
     /// Tìm vé của một suất. <c>q</c> rỗng chỉ trả metadata sự kiện và danh sách suất. Không có
     /// <c>showId</c> thì dùng suất đầu tiên; suất ngoài sự kiện trả 404.
     /// </summary>
+    [EventPermission(EventPermissions.CheckInManual)]
     [HttpGet("tickets")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission(ManualCheckInPermission)]
@@ -103,8 +107,7 @@ public sealed class OrganizerEventCheckInController(
             return Ok(ApiResponse<OrganizerCheckInSearchDto>.Ok(
                 new OrganizerCheckInSearchDto(Header(scope.Event), shows, selectedShowId, [], false)));
 
-        var fullEmail = await permissions.HasPermissionAsync(
-            scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+        var fullEmail = await CanReadEmailsAsync(eventId, scope.UserId, scope.OrganizationId, ct);
 
         // Tìm kiếm trả PII người mua: ghi audit như màn người tham dự, không ghi chuỗi tìm kiếm.
         await auditLog.WriteAsync(new AuditLogEntry(
@@ -128,6 +131,7 @@ public sealed class OrganizerEventCheckInController(
     /// (kèm <c>firstCheckedInAt</c>), 409 <c>TICKET_REVOKED</c>, 409 <c>SHOW_CANCELLED</c> hoặc
     /// 404 <c>TICKET_NOT_FOUND</c> khi vé không thuộc suất đã chọn.
     /// </summary>
+    [EventPermission(EventPermissions.CheckInManual)]
     [HttpPost("tickets/{ticketId:guid}")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission(ManualCheckInPermission)]
@@ -151,8 +155,7 @@ public sealed class OrganizerEventCheckInController(
         if (result.Code != CheckInResultCode.Accepted)
             return StatusCode(result.Status, result.Body);
 
-        var fullEmail = await permissions.HasPermissionAsync(
-            scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+        var fullEmail = await CanReadEmailsAsync(eventId, scope.UserId, scope.OrganizationId, ct);
         var row = (await tickets.SearchShowTicketsAsync(request.ShowId, ticketId.ToString("D"), [], 1, ct))
             .SingleOrDefault(r => r.TicketId == ticketId);
         var items = row is null ? [] : await BuildItemsAsync([row], fullEmail, ct);
@@ -193,12 +196,20 @@ public sealed class OrganizerEventCheckInController(
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
 
+        if (eventScope?.MembershipEnabled == true)
+            await eventScope.AuthorizeAsync(eventId, userId, organizationId, EventPermissions.CheckInManual, ct);
         var eventDto = await eventQueries.GetMyEventAsync(eventId, userId, organizationId, ct);
         return new Scope(eventDto, [.. eventDto.Shows.Select(s => s.Id)], userId, organizationId);
     }
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
         e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
+
+    /// <summary>Như báo cáo người tham dự: quyền tổ chức, hoặc quyền cấp sự kiện khi flag bật.</summary>
+    private async Task<bool> CanReadEmailsAsync(Guid eventId, Guid userId, Guid organizationId, CancellationToken ct) =>
+        await permissions.HasPermissionAsync(userId, AttendeeEmailReadPermission, organizationId, ct)
+        || (eventScope?.MembershipEnabled == true
+            && await eventScope.CanAsync(eventId, userId, EventPermissions.AttendeesEmailRead, ct));
 
     internal static string? MaskEmail(string? email)
     {

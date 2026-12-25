@@ -147,4 +147,25 @@
   <data name="ERR_8004" xml:space="preserve">
     <value>Scheduled time must be in the future.</value>
   </data>
+  <data name="ERR_3034" xml:space="preserve">
+    <value>Event staff member not found.</value>
+  </data>
+  <data name="ERR_3035" xml:space="preserve">
+    <value>This person already has active access to the event.</value>
+  </data>
+  <data name="ERR_3036" xml:space="preserve">
+    <value>This event role is not available.</value>
+  </data>
+  <data name="ERR_3037" xml:space="preserve">
+    <value>Event staff member was modified by another request.</value>
+  </data>
+  <data name="ERR_3038" xml:space="preserve">
+    <value>Only active members of the organizing organization can be assigned.</value>
+  </data>
+  <data name="ERR_3039" xml:space="preserve">
+    <value>Access expiry must be in the future.</value>
+  </data>
+  <data name="ERR_3040" xml:space="preserve">
+    <value>Event staff management is not enabled.</value>
+  </data>
 </root>

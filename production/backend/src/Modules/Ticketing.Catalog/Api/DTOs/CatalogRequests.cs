@@ -46,6 +46,14 @@ public sealed record CreateEventRequest
     public Guid? ClientId { get; init; }
 }
 
+public sealed record UpdateEventPayoutRequest
+{
+    public string? BankName { get; init; }
+    public string? BankAccountNumber { get; init; }
+    public string? BankAccountHolder { get; init; }
+    public string? BankBranch { get; init; }
+}
+
 public sealed record ExternalEventSourceRequest
 {
     public required string Provider { get; init; }

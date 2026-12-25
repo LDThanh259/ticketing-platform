@@ -58,11 +58,54 @@ function toDatetimeLocal(iso: string): string {
  * CreateEventPage — supports both /create and /edit/:id routes.
  * Uses react-router: navigate, useParams for editingEventId.
  */
+const EMPTY_BANK: BankInfoData = { bankName: '', accountNumber: '', accountHolder: '', bankBranch: '' };
+
+/** So tài khoản nhận tiền đã lưu với giá trị trên form (đã trim); chưa biết giá trị lưu = rỗng. */
+function sameBank(saved: BankInfoData | null, current: BankInfoData): boolean {
+  const base = saved ?? EMPTY_BANK;
+  return (
+    base.bankName.trim() === current.bankName &&
+    base.accountNumber.trim() === current.accountNumber &&
+    base.accountHolder.trim() === current.accountHolder &&
+    base.bankBranch.trim() === current.bankBranch
+  );
+}
+
+type PayoutAccess = 'allowed' | 'denied' | 'unknown';
+
+function bankPayload(source: BankInfoData) {
+  return {
+    bankName: source.bankName.trim() || undefined,
+    bankAccountNumber: source.accountNumber.trim() || undefined,
+    bankAccountHolder: source.accountHolder.trim() || undefined,
+    bankBranch: source.bankBranch.trim() || undefined,
+  };
+}
+
+/**
+ * Có event.payout.update không. /access tính cả quyền người tạo nên dùng được dù flag bật hay tắt.
+ * Gọi lỗi (mạng, 5xx) thì không đoán: khóa tài khoản nhận tiền thay vì để lưu rồi gặp 403.
+ */
+async function loadPayoutPermission(eventId: string): Promise<PayoutAccess> {
+  try {
+    const access = await catalogApi.getEventAccess(eventId);
+    return access.permissions.includes('event.payout.update') ? 'allowed' : 'denied';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export default function CreateEventPage() {
   const { id } = useParams<{ id: string }>();
   const routeEventId = id ?? undefined;
   const [editingEventId, setEditingEventId] = useState<string | undefined>(routeEventId);
   const eventCheckpointRef = useRef<string | undefined>(routeEventId);
+  // Tài khoản nhận tiền như server đang lưu (hoặc đang ẩn). Chỉ gọi PUT .../payout khi khác giá
+  // trị này, để người không có quyền sửa tài khoản vẫn lưu được phần còn lại của sự kiện.
+  const savedBankRef = useRef<BankInfoData | null>(null);
+  // event.payout.update trên sự kiện đang sửa. Sự kiện mới hoặc flag tắt: người tạo sửa được.
+  const [payoutAccess, setPayoutAccess] = useState<PayoutAccess>('allowed');
+  const canEditPayout = payoutAccess === 'allowed';
   const createEventClientIdRef = useRef<string | undefined>(undefined);
   const persistedShowIdsByClientIdRef = useRef<Map<string, string>>(new Map());
   const persistedTicketIds = useRef(new Map<string, string>());
@@ -505,6 +548,7 @@ export default function CreateEventPage() {
     setConflictError(null);
     try {
       const dto = await catalogApi.getMyEvent(eventId);
+      setPayoutAccess(await loadPayoutPermission(eventId));
 
       // Venue chi tiết (nếu có)
       let venue: Awaited<ReturnType<typeof catalogApi.getVenue>> | undefined;
@@ -689,12 +733,14 @@ export default function CreateEventPage() {
       });
 
       // ── Step 4: Bank info ──
-      setBank({
+      const loadedBank: BankInfoData = {
         bankName: dto.bankName ?? '',
         accountNumber: dto.bankAccountNumber ?? '',
         accountHolder: dto.bankAccountHolder ?? '',
         bankBranch: dto.bankBranch ?? '',
-      });
+      };
+      savedBankRef.current = loadedBank;
+      setBank(loadedBank);
       return true;
     } catch (err) {
       if (!silent) {
@@ -808,7 +854,8 @@ export default function CreateEventPage() {
 
       setUploadingType(type);
       try {
-        const asset = await uploadMediaFile(file, 'Catalog');
+        // Gửi kèm sự kiện đang sửa: nhân sự sự kiện chỉ được tải ảnh cho đúng sự kiện được giao.
+        const asset = await uploadMediaFile(file, 'Catalog', eventCheckpointRef.current);
         if (type === 'pc')
           setBasic((s) => ({ ...s, bannerPcPreview: preview, bannerPcMediaId: asset.id }));
         else if (type === 'mobile')
@@ -840,7 +887,7 @@ export default function CreateEventPage() {
       }
       setUploadingTicket(true);
       try {
-        const asset = await uploadMediaFile(file, 'Catalog');
+        const asset = await uploadMediaFile(file, 'Catalog', eventCheckpointRef.current);
         return asset.id;
       } catch (err) {
         throw err instanceof Error ? err : new Error('Tải ảnh vé thất bại');
@@ -983,10 +1030,10 @@ export default function CreateEventPage() {
           supportContactName: settings.supportContactName.trim() || undefined,
           supportContactPhone: settings.supportContactPhone.trim() || undefined,
           seoKeywords: settings.seoKeywords.trim() || undefined,
-          bankName: bank.bankName.trim() || undefined,
-          bankAccountNumber: bank.accountNumber.trim() || undefined,
-          bankAccountHolder: bank.accountHolder.trim() || undefined,
-          bankBranch: bank.bankBranch.trim() || undefined,
+          // Không sửa được tài khoản (thiếu quyền hoặc chưa xác định được quyền): gửi lại đúng giá
+          // trị đã tải, không bỏ trống. Flag bật thì PUT bỏ qua các trường này; flag tắt thì PUT vẫn
+          // ghi chúng, nên bỏ trống sẽ xóa mất tài khoản nhận tiền khi chỉ sửa tiêu đề.
+          ...bankPayload(canEditPayout ? bank : (savedBankRef.current ?? EMPTY_BANK)),
           organizerName: basic.organizerName.trim() || undefined,
           organizerInfo: basic.organizerInfo.trim() || undefined,
           organizerLogoMediaId: basic.organizerLogoMediaId,
@@ -998,10 +1045,26 @@ export default function CreateEventPage() {
 
         let eventId = eventCheckpointRef.current;
         if (canEditEvent) {
+          const isUpdate = Boolean(eventId);
           const event = eventId
             ? await catalogApi.updateEvent(eventId, payload)
             : await catalogApi.createEvent(payload);
           eventId = event.id;
+          const currentBank: BankInfoData = {
+            bankName: bank.bankName.trim(),
+            accountNumber: bank.accountNumber.trim(),
+            accountHolder: bank.accountHolder.trim(),
+            bankBranch: bank.bankBranch.trim(),
+          };
+          if (isUpdate && canEditPayout && !sameBank(savedBankRef.current, currentBank)) {
+            await catalogApi.updateEventPayout(eventId, {
+              bankName: currentBank.bankName || undefined,
+              bankAccountNumber: currentBank.accountNumber || undefined,
+              bankAccountHolder: currentBank.accountHolder || undefined,
+              bankBranch: currentBank.bankBranch || undefined,
+            });
+          }
+          savedBankRef.current = currentBank;
           eventCheckpointRef.current = eventId;
           if (event.shows) {
             const versionIds = new Map(
@@ -1333,13 +1396,14 @@ export default function CreateEventPage() {
       existingVenueId,
       canEditEvent,
       canEditTicketLinks,
+      canEditPayout,
       onCreated,
       getCreateEventClientId,
       toast,
     ]
   );
 
-  const data = { basic, shows, settings, bank };
+  const data = { basic, shows, settings, bank, canEditPayout };
   const summary = summarize(data, mapSectionsByShowId);
   const busy = savingDraft || submitting || checking || !!uploadingType || uploadingTicket;
   const draftIssue = canEditEvent ? basicIssue(basic, existingVenueId) : undefined;
@@ -1807,6 +1871,12 @@ export default function CreateEventPage() {
                   setBank((s) => ({ ...s, ...patch }));
                 }}
                 readOnly={!canEditEvent || savingDraft}
+                bankReadOnly={!canEditPayout}
+                bankNotice={
+                  payoutAccess === 'unknown'
+                    ? 'Không kiểm tra được quyền sửa tài khoản nhận tiền. Tải lại trang để thử lại.'
+                    : undefined
+                }
               />
             )}
             {step === 3 && (

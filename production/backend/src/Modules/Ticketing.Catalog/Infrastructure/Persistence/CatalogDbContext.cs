@@ -15,6 +15,8 @@ public sealed class CatalogDbContext : DbContext
 
     public DbSet<Event> Events => Set<Event>();
     public DbSet<CatalogEventSource> EventSources => Set<CatalogEventSource>();
+    public DbSet<EventMember> EventMembers => Set<EventMember>();
+    public DbSet<EventMemberRole> EventMemberRoles => Set<EventMemberRole>();
     public DbSet<Venue> Venues => Set<Venue>();
     public DbSet<Show> Shows => Set<Show>();
     public DbSet<TicketType> TicketTypes => Set<TicketType>();
@@ -99,6 +101,62 @@ public sealed class CatalogDbContext : DbContext
             e.HasIndex(x => new { x.OrganizationId, x.SourceId }).HasDatabaseName("IX_ticketbox_import_sources_organization_id_source_id");
             e.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId)
                 .OnDelete(DeleteBehavior.Restrict).HasConstraintName("ticketbox_import_sources_event_id_fkey");
+        });
+
+        modelBuilder.Entity<EventMember>(e =>
+        {
+            e.ToTable("event_members", table =>
+            {
+                table.HasCheckConstraint("event_members_source_chk", "source IN ('internal', 'external')");
+                table.HasCheckConstraint("event_members_generation_chk",
+                    "(source = 'internal' AND organization_membership_generation IS NOT NULL AND organization_membership_generation >= 1) "
+                    + "OR (source = 'external' AND organization_membership_generation IS NULL)");
+                table.HasCheckConstraint("event_members_revoke_chk", "(revoked_at IS NULL) = (revoke_reason IS NULL)");
+                table.HasCheckConstraint("event_members_revoke_reason_chk",
+                    $"revoke_reason IS NULL OR revoke_reason IN ({string.Join(", ", EventMemberRevokeReasons.All.Select(reason => $"'{reason}'"))})");
+            });
+            e.HasKey(x => x.Id).HasName("event_members_pkey");
+            e.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(x => x.EventId).HasColumnName("event_id").IsRequired();
+            e.Property(x => x.UserId).HasColumnName("user_id").IsRequired();
+            e.Property(x => x.Source).HasColumnName("source").HasMaxLength(16).IsRequired();
+            e.Property(x => x.OrganizationMembershipGeneration).HasColumnName("organization_membership_generation");
+            e.Property(x => x.InvitationId).HasColumnName("invitation_id");
+            e.Property(x => x.AssignedBy).HasColumnName("assigned_by").IsRequired();
+            e.Property(x => x.JoinedAt).HasColumnName("joined_at").IsRequired();
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+            e.Property(x => x.RevokedBy).HasColumnName("revoked_by");
+            e.Property(x => x.RevokeReason).HasColumnName("revoke_reason").HasMaxLength(32);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
+            e.Property(x => x.RowVersion).HasColumnName("row_version").IsRequired().IsConcurrencyToken();
+            e.Ignore(x => x.IsRevoked);
+            e.Ignore(x => x.RoleCodes);
+            e.HasIndex(x => new { x.EventId, x.UserId }).IsUnique()
+                .HasFilter("revoked_at IS NULL").HasDatabaseName("event_members_event_user_active_uq");
+            e.HasIndex(x => x.UserId).HasFilter("revoked_at IS NULL").HasDatabaseName("event_members_user_active_idx");
+            e.HasIndex(x => x.EventId).HasFilter("revoked_at IS NULL").HasDatabaseName("event_members_event_active_idx");
+            e.HasIndex(x => x.ExpiresAt).HasFilter("revoked_at IS NULL AND expires_at IS NOT NULL")
+                .HasDatabaseName("event_members_expires_active_idx");
+            e.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("event_members_event_id_fkey");
+            e.HasMany(x => x.Roles).WithOne().HasForeignKey(x => x.EventMemberId)
+                .OnDelete(DeleteBehavior.Cascade).HasConstraintName("event_member_roles_event_member_id_fkey");
+            e.Navigation(x => x.Roles).HasField("_roles").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        modelBuilder.Entity<EventMemberRole>(e =>
+        {
+            e.ToTable("event_member_roles", table =>
+                table.HasCheckConstraint("event_member_roles_role_chk",
+                    Ticketing.Core.Contracts.EventAccess.EventRoleCodes.CheckConstraintSql("role_code")));
+            e.HasKey(x => new { x.EventMemberId, x.RoleCode }).HasName("event_member_roles_pkey");
+            e.Property(x => x.EventMemberId).HasColumnName("event_member_id");
+            e.Property(x => x.RoleCode).HasColumnName("role_code").HasMaxLength(50);
+            e.Property(x => x.AssignedBy).HasColumnName("assigned_by").IsRequired();
+            e.Property(x => x.AssignedAt).HasColumnName("assigned_at").IsRequired();
+            e.HasIndex(x => x.RoleCode).HasDatabaseName("event_member_roles_role_idx");
         });
 
         modelBuilder.Entity<EventCategory>(e =>

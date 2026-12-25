@@ -61,7 +61,7 @@ export default function VenueDetailPage() {
         const myVenues = await catalogApi.getMyVenues(controller.signal);
         if (cancelled || loadRequestIdRef.current !== requestId || controller.signal.aborted) return;
 
-        const current = myVenues.find((v) => v.id === venueId);
+        const current = myVenues.find((v) => v.id === venueId && v.canEdit !== false);
         if (!current) {
           setVenue(null);
           setIsForbidden(true);

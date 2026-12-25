@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Exceptions;
@@ -12,12 +14,15 @@ public sealed class CreateShowCommandHandler
 {
     private readonly ICatalogRepository _repository;
     private readonly ILogger<CreateShowCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public CreateShowCommandHandler(
         ICatalogRepository repository,
-        ILogger<CreateShowCommandHandler> logger)
+        ILogger<CreateShowCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _logger = logger;
     }
 
@@ -25,8 +30,8 @@ public sealed class CreateShowCommandHandler
     {
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
-            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+        var (eventAggregate, grant) = await _scope.LoadAsync(
+            command.EventId, command.OrganizerId, command.OrganizationId, EventPermissions.ShowsManage, ct);
 
         Show? created = null;
         await _repository.CommitEventAsync(
@@ -34,10 +39,7 @@ public sealed class CreateShowCommandHandler
             eventAggregate.VenueId,
             current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
-                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
-                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                grant.Ensure(current);
                 if (command.ClientId is { } clientId && clientId != Guid.Empty)
                 {
                     created = current.Shows.FirstOrDefault(s => s.Id == clientId);

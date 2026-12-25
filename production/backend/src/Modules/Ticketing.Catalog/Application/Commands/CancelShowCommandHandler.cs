@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.EntityFrameworkCore;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
@@ -16,13 +18,16 @@ public sealed class CancelShowCommandHandler
     private readonly ICatalogRepository _repository;
     private readonly IOutboxRepository _outbox;
     private readonly ILogger<CancelShowCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public CancelShowCommandHandler(
         ICatalogRepository repository,
         IOutboxRepository outbox,
-        ILogger<CancelShowCommandHandler> logger)
+        ILogger<CancelShowCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _outbox = outbox;
         _logger = logger;
     }
@@ -35,10 +40,8 @@ public sealed class CancelShowCommandHandler
         var eventAggregate = await _repository.GetEventByShowIdAsync(command.ShowId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for show {command.ShowId} not found.");
 
-        if (eventAggregate.OrganizerId != command.OrganizerId || (command.OrganizationId != default && eventAggregate.OrganizationId != command.OrganizationId))
-        {
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
-        }
+        var grant = await _scope.AuthorizeAsync(
+            eventAggregate.Id, command.OrganizerId, command.OrganizationId, EventPermissions.ShowsManage, ct);
 
         Show? cancelledShow = null;
         await _repository.CommitEventAsync(
@@ -46,10 +49,7 @@ public sealed class CancelShowCommandHandler
             eventAggregate.VenueId,
             current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, "Event not found.");
-                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
-                    throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
+                grant.Ensure(current);
                 var show = current.Shows.FirstOrDefault(s => s.Id == command.ShowId)
                     ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, $"Show {command.ShowId} not found.");
                 try

@@ -150,6 +150,11 @@ public sealed class AdmissionDbContext(DbContextOptions<AdmissionDbContext> opti
                 .HasFilter("\"RevokedAt\" IS NULL")
                 .HasDatabaseName("ux_check_in_assignments_active_staff_show_gate");
             e.HasIndex(x => new { x.OrganizationId, x.ShowId });
+            // Thu hồi một lần tham gia sự kiện phải tìm nhanh mọi ca trỏ tới nó, kể cả ca đã đóng
+            // (giữ mốc thu hồi sớm nhất), nên không lọc theo RevokedAt.
+            e.HasIndex(x => x.EventMemberId)
+                .HasFilter("\"EventMemberId\" IS NOT NULL")
+                .HasDatabaseName("ix_check_in_assignments_event_member");
 
             // Cùng ràng buộc composite với check_ins: phân công cũng không được trỏ tới cổng
             // của show khác. Nếu chỉ kiểm ở handler thì một script sửa dữ liệu (hoặc một module

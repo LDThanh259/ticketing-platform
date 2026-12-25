@@ -81,10 +81,18 @@ export const admissionApi = {
     });
   },
 
-  grantAssignment(showId: string, gateId: string, staffUserId: string): Promise<GateAssignment> {
+  /** `window` trống: ca bắt đầu ngay và hết khi suất kết thúc (máy chủ tự tính). */
+  grantAssignment(
+    showId: string, gateId: string, staffUserId: string,
+    window: { validFrom?: string | null; validUntil?: string | null } = {},
+  ): Promise<GateAssignment> {
     return apiFetch<GateAssignment>('/api/admission/internal/assignments', {
       method: 'POST', headers: { ...orgHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ staffUserId, showId, gateId }),
+      body: JSON.stringify({
+        staffUserId, showId, gateId,
+        ...(window.validFrom ? { validFrom: window.validFrom } : {}),
+        ...(window.validUntil ? { validUntil: window.validUntil } : {}),
+      }),
     });
   },
 

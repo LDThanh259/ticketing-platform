@@ -340,19 +340,23 @@ public sealed class AdmissionGateMigrationRehearsalTests(AdmissionMigrationFixtu
             checkIn.Parameters.AddWithValue("staffId", actorId);
             checkIn.Parameters.AddWithValue("checkedInAt", DateTime.UtcNow.AddHours(-2));
             await checkIn.ExecuteNonQueryAsync();
-        }
 
-        await using (var admission = fixture.CreateAdmissionDb())
-        {
-            admission.Assignments.Add(new global::Ticketing.Admission.Domain.CheckInAssignment
-            {
-                Id = Guid.NewGuid(), StaffUserId = actorId, ShowId = showId, GateId = gateId,
-                OrganizationId = Guid.NewGuid(),
-                Permission = global::Ticketing.Admission.Application.AdmissionPermissions.CheckInExecute,
-                ValidFrom = DateTime.UtcNow.AddHours(-3), GrantedBy = actorId,
-                CreatedAt = DateTime.UtcNow.AddHours(-3), UpdatedAt = DateTime.UtcNow.AddHours(-3)
-            });
-            await admission.SaveChangesAsync();
+            // Cùng lý do: model EF hiện tại có thêm EventMemberId của migration sau.
+            var grantedAt = DateTime.UtcNow.AddHours(-3);
+            await using var assignment = new NpgsqlCommand("""
+                INSERT INTO check_in_assignments
+                    ("Id", "StaffUserId", "ShowId", "GateId", "OrganizationId", "Permission",
+                     "ValidFrom", "GrantedBy", "CreatedAt", "UpdatedAt")
+                VALUES (@id, @staffId, @showId, @gateId, @orgId, @permission, @at, @staffId, @at, @at)
+                """, connection);
+            assignment.Parameters.AddWithValue("id", Guid.NewGuid());
+            assignment.Parameters.AddWithValue("staffId", actorId);
+            assignment.Parameters.AddWithValue("showId", showId);
+            assignment.Parameters.AddWithValue("gateId", gateId);
+            assignment.Parameters.AddWithValue("orgId", Guid.NewGuid());
+            assignment.Parameters.AddWithValue("permission", global::Ticketing.Admission.Application.AdmissionPermissions.CheckInExecute);
+            assignment.Parameters.AddWithValue("at", grantedAt);
+            await assignment.ExecuteNonQueryAsync();
         }
 
         return (showId, ticketId, gateId);

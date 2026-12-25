@@ -9,6 +9,8 @@ export interface ReviewData {
   shows: ShowData[];
   settings: SettingsData;
   bank: BankInfoData;
+  /** Thiếu event.payout.update thì không nhắc bổ sung tài khoản: người này không sửa được. */
+  canEditPayout?: boolean;
 }
 export function basicIssue(basic: BasicInfoData, venueId?: string) {
   if (basic.title.trim().length < 3)
@@ -69,7 +71,7 @@ export function summarizeShow(show: ShowData, sections: MapSectionDto[], offline
   return { show, ready, hasMap, tickets, configured, ga, seat, total };
 }
 export function summarize(
-  { basic, bank, settings, shows }: ReviewData,
+  { basic, bank, settings, shows, canEditPayout = true }: ReviewData,
   mapSectionsByShow: Record<string, MapSectionDto[]>
 ) {
   const offline = basic.mode === 'Offline';
@@ -125,7 +127,7 @@ export function summarize(
     ['accountHolder', 'bk-holder'],
   ] as const;
   const empty = fields.find(([key]) => !bank[key].trim());
-  if (empty)
+  if (empty && canEditPayout)
     notes.push({
       label: 'Tài khoản nhận tiền',
       detail: 'Chưa đủ thông tin tài khoản',

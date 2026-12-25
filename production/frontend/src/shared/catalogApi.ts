@@ -325,6 +325,8 @@ export interface VenueDto {
   addressDetail?: string;
   /** Múi giờ IANA; sự kiện mới tại địa điểm này kế thừa giá trị này. */
   timeZone?: string | null;
+  /** Chỉ ở /venues/mine: false là địa điểm của người khác trong tổ chức (chỉ để sao chép sơ đồ). */
+  canEdit?: boolean | null;
 }
 
 /** POST /api/catalog/events — CreateEventRequest (backend). mode là số (0|1). */
@@ -365,6 +367,14 @@ export interface CreateEventRequest {
 
 /** PUT /api/catalog/events/{id} — UpdateEventRequest (backend) */
 export type UpdateEventRequest = CreateEventRequest;
+
+/** PUT /api/catalog/events/{eventId}/payout — bỏ trống một trường là xóa trường đó. */
+export interface UpdateEventPayoutRequest {
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  bankBranch?: string;
+}
 
 /** POST /api/catalog/venues — CreateVenueRequest (backend) */
 export interface CreateVenueRequest {
@@ -537,6 +547,17 @@ export const catalogApi = {
     });
   },
 
+  /**
+   * Quyền của người dùng trên một sự kiện (EventMembershipV1). Flag tắt thì endpoint trả 404:
+   * người gọi coi như quy tắc cũ (người tạo có toàn quyền phía BTC).
+   */
+  getEventAccess(id: string, signal?: AbortSignal): Promise<{ permissions: string[] }> {
+    return apiFetch<{ permissions: string[] }>(`${BASE}/events/${id}/access`, {
+      signal,
+      headers: requireOrganizationHeaders(),
+    });
+  },
+
   /** Public: chi tiết event */
   getPublicEvent(id: string, signal?: AbortSignal): Promise<PublicEventDto> {
     return apiFetch<PublicEventDto>(`${BASE}/events/${encodeURIComponent(id)}`, { signal });
@@ -579,6 +600,18 @@ export const catalogApi = {
   /** Organizer: cập nhật Event (chỉ khi còn Draft). Yêu cầu permission catalog.events.update */
   updateEvent(id: string, request: UpdateEventRequest): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify(request),
+    });
+  },
+
+  /**
+   * Sửa tài khoản nhận tiền (cần event.payout.update). Khi EventMembershipV1 bật, PUT sự kiện
+   * không ghi các trường ngân hàng nữa, nên form phải gọi riêng endpoint này khi chúng đổi.
+   */
+  updateEventPayout(id: string, request: UpdateEventPayoutRequest): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/payout`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
@@ -809,11 +842,14 @@ export const catalogApi = {
 export async function uploadMediaFile(
   file: File,
   ownerModule = 'Catalog',
-  ownerEntityId?: string
+  ownerEntityId?: string,
+  /** Sự kiện đang sửa sơ đồ khi ảnh gắn với địa điểm (MapDefinition): nhân sự sự kiện tải được. */
+  contextEventId?: string
 ): Promise<MediaAssetResponse> {
   const form = new FormData();
   form.append('OwnerModule', ownerModule);
   if (ownerEntityId) form.append('OwnerEntityId', ownerEntityId);
+  if (contextEventId) form.append('ContextEventId', contextEventId);
   form.append('FileName', file.name);
   form.append('ContentType', file.type || 'application/octet-stream');
   form.append('File', file);

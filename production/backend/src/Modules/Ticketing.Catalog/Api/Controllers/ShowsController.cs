@@ -1,3 +1,4 @@
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -69,6 +70,7 @@ public class ShowsController : ControllerBase
     /// POST /api/catalog/events/{eventId}/shows — tạo Show (chỉ khi Event còn Draft).
     /// </summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.ShowsManage)]
     [HttpPost("events/{eventId:guid}/shows")]
     public async Task<ActionResult<ApiResponse<ShowDto>>> CreateShow(
         Guid eventId,
@@ -91,6 +93,7 @@ public class ShowsController : ControllerBase
     /// POST /api/catalog/shows/{showId}/cancel — hủy Show.
     /// </summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.ShowsManage, "showId", EventRouteKind.Show)]
     [HttpPost("shows/{showId:guid}/cancel")]
     public async Task<ActionResult<ApiResponse<ShowDto>>> CancelShow(
         Guid showId,
@@ -109,6 +112,7 @@ public class ShowsController : ControllerBase
     }
 
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.MapsEdit, "showId", EventRouteKind.Show)]
     [HttpPost("shows/{showId:guid}/map-version")]
     public async Task<ActionResult<ApiResponse<ShowDto>>> AssignMapVersion(
         Guid showId,
@@ -128,6 +132,7 @@ public class ShowsController : ControllerBase
     public sealed record InitializeShowMapRequest(int ExpectedRevision);
 
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.MapsEdit, "showId", EventRouteKind.Show)]
     [HttpPost("shows/{showId:guid}/map/from-template")]
     public async Task<ActionResult<ApiResponse<ShowMapReadModel>>> InitializeShowMap(
         Guid showId, [FromBody] InitializeShowMapRequest request, CancellationToken ct)
@@ -143,6 +148,7 @@ public class ShowsController : ControllerBase
     /// POST /api/catalog/shows/{showId}/configuration — Lưu cấu hình suất diễn nhất quán (Atomic Configuration Commit).
     /// </summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.ShowsManage, "showId", EventRouteKind.Show)]
     [HttpPost("shows/{showId:guid}/configuration")]
     public async Task<ActionResult<ApiResponse<SaveShowConfigurationResponse>>> SaveConfiguration(
         Guid showId,
@@ -186,6 +192,7 @@ public class ShowsController : ControllerBase
     /// PUT /api/catalog/shows/{showId} — Sửa thời gian bắt đầu/kết thúc suất diễn.
     /// </summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.ShowsManage, "showId", EventRouteKind.Show)]
     [HttpPut("shows/{showId:guid}")]
     public async Task<ActionResult<ApiResponse<ShowDto>>> UpdateSchedule(
         Guid showId,
@@ -208,6 +215,7 @@ public class ShowsController : ControllerBase
     /// DELETE /api/catalog/shows/{showId} — Xóa một suất diễn chưa phát sinh bán.
     /// </summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.ShowsManage, "showId", EventRouteKind.Show)]
     [HttpDelete("shows/{showId:guid}")]
     public async Task<ActionResult<ApiResponse<object?>>> DeleteShow(
         Guid showId,
@@ -225,6 +233,7 @@ public class ShowsController : ControllerBase
 
     /// <summary>GET /api/catalog/shows/{showId}/map/edit — organizer map editor read.</summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.MapsEdit, "showId", EventRouteKind.Show)]
     [HttpGet("shows/{showId:guid}/map/edit")]
     public async Task<ActionResult<ApiResponse<ShowMapReadModel>>> GetEditableShowMap(
         Guid showId, CancellationToken ct)
@@ -235,8 +244,8 @@ public class ShowsController : ControllerBase
         if (organizationId is null) return Forbid();
         var aggregate = await _repository.GetEventByShowIdAsync(showId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.ShowNotFound, "Show not found.");
-        if (aggregate.OrganizerId != userId.Value || aggregate.OrganizationId != organizationId.Value)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Show is outside the actor scope.");
+        await HttpContext.RequestServices.GetRequiredService<Ticketing.Catalog.Application.EventScope>()
+            .EnsureAsync(aggregate, userId.Value, organizationId.Value, EventPermissions.MapsEdit, ct);
         var map = await _showMapService.GetAsync(showId, ct);
         return map is null
             ? NotFound(ApiResponse<ShowMapReadModel>.Fail(BusinessErrorCodes.NotFound, "Show chưa có map riêng."))
@@ -247,6 +256,7 @@ public class ShowsController : ControllerBase
 
     /// <summary>PUT /api/catalog/shows/{showId}/map — save a show-owned map under optimistic concurrency.</summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.MapsEdit, "showId", EventRouteKind.Show)]
     [HttpPut("shows/{showId:guid}/map")]
     public async Task<ActionResult<ApiResponse<ShowMapReadModel>>> SaveShowMap(
         Guid showId, [FromBody] SaveShowMapRequest request, CancellationToken ct)
@@ -264,6 +274,7 @@ public class ShowsController : ControllerBase
     /// GET /api/catalog/shows/{showId}/preview — Xem trước cấu hình suất diễn và kiểm tra sẵn sàng mở bán.
     /// </summary>
     [RequirePermission("catalog.shows.manage")]
+    [EventPermission(EventPermissions.Read, "showId", EventRouteKind.Show)]
     [HttpGet("shows/{showId:guid}/preview")]
     public async Task<ActionResult<ApiResponse<ShowPreviewDto>>> GetPreview(
         Guid showId,

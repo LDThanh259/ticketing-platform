@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Domain.Enums;
@@ -39,13 +41,16 @@ public sealed class UpdateTicketTypeCommandHandler
     private readonly ICatalogRepository _repository;
     private readonly IMapVersionReader _mapVersions;
     private readonly ILogger<UpdateTicketTypeCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public UpdateTicketTypeCommandHandler(
         ICatalogRepository repository,
         IMapVersionReader mapVersions,
-        ILogger<UpdateTicketTypeCommandHandler> logger)
+        ILogger<UpdateTicketTypeCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _mapVersions = mapVersions;
         _logger = logger;
     }
@@ -57,16 +62,14 @@ public sealed class UpdateTicketTypeCommandHandler
 
         var initial = await _repository.GetEventByTicketTypeIdAsync(command.TicketTypeId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for ticket type {command.TicketTypeId} not found.");
-        EnsureOwnership(initial, command.OrganizerId, command.OrganizationId);
+        var grant = await _scope.AuthorizeAsync(initial.Id, command.OrganizerId, command.OrganizationId, EventPermissions.TicketTypesManage, ct);
 
         await _repository.CommitEventAsync(
             initial.Id,
             initial.VenueId,
             async current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event for ticket type {command.TicketTypeId} not found.");
-                EnsureOwnership(current, command.OrganizerId, command.OrganizationId);
+                grant.Ensure(current);
                 if (current.Status != Domain.Enums.EventStatus.Draft)
                     throw new ConflictException(BusinessErrorCodes.ShowNotEditable,
                         "Chỉ chỉnh được liên kết khu vực/capacity khi sự kiện còn Nháp.");
@@ -245,9 +248,4 @@ public sealed class UpdateTicketTypeCommandHandler
         return saved;
     }
 
-    private static void EnsureOwnership(Event aggregate, Guid organizerId, Guid organizationId)
-    {
-        if (aggregate.OrganizerId != organizerId || aggregate.OrganizationId != organizationId)
-            throw new ForbiddenException(BusinessErrorCodes.EventNotOwned, "Organizer does not own this event.");
-    }
 }

@@ -7,6 +7,8 @@ public sealed record DirectUploadRequest
 {
     public required string OwnerModule { get; init; }
     public Guid? OwnerEntityId { get; init; }
+    /// <summary>Sự kiện đang sửa sơ đồ, khi OwnerModule = MapDefinition (OwnerEntityId là địa điểm).</summary>
+    public Guid? ContextEventId { get; init; }
     public required IFormFile File { get; init; }
 }
 

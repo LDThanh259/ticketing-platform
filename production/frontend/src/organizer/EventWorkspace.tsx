@@ -20,7 +20,6 @@ import { OcButton, StateBlock } from './ui';
 import OrganizerLayout from './OrganizerLayout';
 import { ORGANIZER_NAV_ROUTES } from './OrganizerLayout';
 import type { OrganizerEventContext, OrganizerNavItem } from './OrganizerLayout';
-import { useAuth } from '../shared/auth';
 import { Outlet } from 'react-router-dom';
 import { ForbiddenPage } from '../shared/RouteStates';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
@@ -28,6 +27,8 @@ import { eventsListPath } from './eventsListReturn';
 import { catalogApi } from '../shared/catalogApi';
 import type { CatalogEventDto } from '../shared/catalogApi';
 import { formatEventStart } from '../shared/eventTime';
+import { EventAccessProvider, useEventCan, type EventPermissionRule } from '../shared/eventAccess';
+import { LoadingState } from '../components/ui/LoadingState';
 
 // ============================================================
 // Shell dùng chung cho các màn hình gắn với MỘT sự kiện (Tầng 2).
@@ -43,18 +44,20 @@ type EventSection = EventWorkspaceTab | 'map';
  * được là một cái bẫy: bấm vào thì bị chặn, tệ hơn là không thấy. Khuyến mãi chưa có tính năng nên
  * không nằm trong menu (route vẫn còn).
  */
-const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label: string; permission: string | string[] }[] = [
+/** `permission` là quyền tổ chức như trước; `eventPermission` mở thêm cho nhân sự được phân công vào sự kiện. */
+const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label: string; permission: string | string[]; eventPermission?: string }[] = [
   { key: 'overview', group: 'main', icon: LayoutDashboard, label: 'Tổng quan sự kiện', permission: 'catalog.events.reports.read' },
   { key: 'tickets', group: 'sales', icon: Tags, label: 'Hạng vé & giá', permission: 'catalog.events.reports.read' },
   { key: 'orders', group: 'sales', icon: ReceiptText, label: 'Đơn hàng', permission: 'catalog.events.reports.read' },
   { key: 'attendees', group: 'day', icon: UserCheck, label: 'Khách tham dự', permission: 'catalog.events.attendees.read' },
   { key: 'manualCheckin', group: 'day', icon: ClipboardCheck, label: 'Check-in thủ công', permission: 'admission.checkin.manual' },
-  { key: 'gates', group: 'day', icon: ScanLine, label: 'Check-in & cổng', permission: 'admission.assignment.manage' },
-  { key: 'map', group: 'day', icon: Armchair, label: 'Sơ đồ chỗ ngồi', permission: 'catalog.events.create' },
+  { key: 'gates', group: 'day', icon: ScanLine, label: 'Check-in & cổng', permission: 'admission.assignment.manage', eventPermission: 'event.gates.manage' },
+  { key: 'map', group: 'day', icon: Armchair, label: 'Sơ đồ chỗ ngồi', permission: 'catalog.events.create', eventPermission: 'event.maps.edit' },
   { key: 'reports', group: 'results', icon: ChartColumn, label: 'Báo cáo', permission: 'catalog.events.reports.read' },
   { key: 'finance', group: 'results', icon: Wallet, label: 'Tài chính & đối soát', permission: 'catalog.events.reports.read' },
-  { key: 'settings', group: 'setup', icon: Settings2, label: 'Thông tin sự kiện', permission: 'catalog.events.update' },
-  { key: 'team', group: 'setup', icon: IdCard, label: 'Thành viên tổ chức', permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'] },
+  { key: 'settings', group: 'setup', icon: Settings2, label: 'Thông tin sự kiện', permission: 'catalog.events.update', eventPermission: 'event.update' },
+  // Trang nhân sự riêng của sự kiện; flag tắt thì trang tự mở Thành viên tổ chức như cũ.
+  { key: 'team', group: 'setup', icon: IdCard, label: 'Nhân sự sự kiện', permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'], eventPermission: 'event.staff.manage' },
 ];
 
 type EventGroup = 'main' | 'sales' | 'day' | 'results' | 'setup';
@@ -93,8 +96,8 @@ const STATUS_LABELS: Record<number, { label: string; tone: string }> = {
   4: { label: 'Đã hủy', tone: 'var(--tbx-danger)' },
 };
 
-function allowed(permission: string | string[], hasPermission: (key: string) => boolean) {
-  return Array.isArray(permission) ? permission.some(hasPermission) : hasPermission(permission);
+function ruleOf(item: { permission: string | string[]; eventPermission?: string }): EventPermissionRule {
+  return { orgPermission: item.permission, eventPermission: item.eventPermission };
 }
 
 function sectionFromLocation(pathname: string, search: string): EventSection {
@@ -218,7 +221,7 @@ function EventSwitcherCard({ eventId, title, events, onSwitch }: { eventId: stri
 }
 
 function useEventContext(eventId: string, title: string): { context: OrganizerEventContext; section: EventSection; visible: boolean; sectionAllowed: boolean } {
-  const { hasPermission } = useAuth();
+  const { can } = useEventCan();
   const location = useLocation();
   const navigate = useNavigate();
   const events = useSwitcherEvents();
@@ -235,7 +238,7 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
   const groups = GROUPS.map((group) => ({
     key: group.key,
     label: group.label,
-    items: SECTIONS.filter((item) => item.group === group.key && allowed(item.permission, hasPermission)).map((item) => ({
+    items: SECTIONS.filter((item) => item.group === group.key && can(ruleOf(item))).map((item) => ({
       key: item.key,
       label: item.label,
       icon: item.icon,
@@ -247,7 +250,7 @@ function useEventContext(eventId: string, title: string): { context: OrganizerEv
   return {
     section,
     // Route của mục bị chặn quyền thì không đặt tiêu đề mục lên trên trang báo lỗi quyền.
-    sectionAllowed: allowed(entry?.permission ?? 'catalog.events.reports.read', hasPermission),
+    sectionAllowed: can(entry ? ruleOf(entry) : { orgPermission: 'catalog.events.reports.read' }),
     visible: groups.some((group) => group.items.some((item) => item.key !== 'map')),
     context: {
       backLabel: 'Tất cả sự kiện',
@@ -326,16 +329,25 @@ const EventWorkspaceShell = memo(function EventWorkspaceShell({
 });
 
 export function EventWorkspaceLayout() {
+  const { eventId = '' } = useParams();
+  return (
+    <EventAccessProvider eventId={eventId}>
+      <EventWorkspaceLayoutInner />
+    </EventAccessProvider>
+  );
+}
+
+function EventWorkspaceLayoutInner() {
   const { eventId = '', orgId } = useParams();
   const navigate = useNavigate();
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
-  const { hasPermission } = useAuth();
+  const { can, pending } = useEventCan();
   useLayoutEffect(() => {
     if (orgId) setCurrentOrganizationId(orgId);
   }, [orgId]);
   const [metadata, setMetadata] = useState<{ eventId: string; title: string; subtitle?: ReactNode; section?: EventSection }>({ eventId, title: 'Đang tải sự kiện…' });
-  const anyAllowed = useMemo(() => SECTIONS.some((item) => item.key !== 'map' && allowed(item.permission, hasPermission)), [hasPermission]);
+  const anyAllowed = useMemo(() => SECTIONS.some((item) => item.key !== 'map' && can(ruleOf(item))), [can]);
   const onNavigate = useCallback((item: OrganizerNavItem) => {
     navigateRef.current(ORGANIZER_NAV_ROUTES[item]);
   }, []);
@@ -355,6 +367,7 @@ export function EventWorkspaceLayout() {
     setMetadata: setWorkspaceMetadata,
   }), [title, subtitle, section, setWorkspaceMetadata]);
 
+  if (!anyAllowed && pending) return <main className="page"><LoadingState label="Đang kiểm tra quyền trên sự kiện..." /></main>;
   if (!anyAllowed) return <ForbiddenPage />;
 
   return (

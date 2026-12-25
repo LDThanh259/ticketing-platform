@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Ticketing.Admission.Application;
@@ -33,10 +35,12 @@ public sealed class OrganizerEventAnalyticsController(
     IOrganizationStaffDirectory staffDirectory,
     ICurrentUserContext currentUser,
     IOrgPermissionEvaluator permissions,
-    IAuditLogService auditLog) : ControllerBase
+    IAuditLogService auditLog,
+    EventScope? eventScope = null) : ControllerBase
 {
     private const string AttendeeEmailReadPermission = "catalog.events.attendees.email.read";
 
+    [EventPermission(EventPermissions.ReportsOperationsRead)]
     [HttpGet("inventory")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -75,6 +79,7 @@ public sealed class OrganizerEventAnalyticsController(
             Header(scope.Event), DateTime.UtcNow, rows)));
     }
 
+    [EventPermission(EventPermissions.ReportsOperationsRead)]
     [HttpGet("reports/timeseries")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -110,6 +115,7 @@ public sealed class OrganizerEventAnalyticsController(
                 row.DateUtc, row.PaidOrders, row.TicketsSold, row.GrossRevenueMinor))])));
     }
 
+    [EventPermission(EventPermissions.ReportsOperationsRead)]
     [HttpGet("orders/recent")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -117,8 +123,7 @@ public sealed class OrganizerEventAnalyticsController(
         Guid eventId, int limit = 5, bool includeBuyerEmail = false, CancellationToken ct = default)
     {
         var scope = await ResolveAsync(eventId, ct);
-        var includeFullEmail = includeBuyerEmail && await permissions.HasPermissionAsync(
-            scope.UserId, AttendeeEmailReadPermission, scope.OrganizationId, ct);
+        var includeFullEmail = includeBuyerEmail && await CanReadEmailsAsync(scope.Event.Id, scope.UserId, scope.OrganizationId, ct);
         if (includeBuyerEmail && !includeFullEmail)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden,
                 $"Full buyer emails require {AttendeeEmailReadPermission}.");
@@ -154,6 +159,7 @@ public sealed class OrganizerEventAnalyticsController(
             includeFullEmail)));
     }
 
+    [EventPermission(EventPermissions.ReportsOperationsRead)]
     [HttpGet("checkin/summary")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -201,6 +207,7 @@ public sealed class OrganizerEventAnalyticsController(
     /// <summary>
     /// Việc còn thiếu trước ngày diễn, tính ở server để FE không tự ghép luật nghiệp vụ từ nhiều API.
     /// </summary>
+    [EventPermission(EventPermissions.ReportsOperationsRead)]
     [HttpGet("readiness")]
     [Authorize(Policy = "RequirePermission")]
     [RequirePermission("catalog.events.reports.read")]
@@ -262,12 +269,20 @@ public sealed class OrganizerEventAnalyticsController(
             ?? throw new UnauthorizedException(BusinessErrorCodes.Unauthorized, "Authenticated user id is required.");
         var organizationId = OrganizationContext.TryRead(HttpContext)
             ?? throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
+        if (eventScope?.MembershipEnabled == true)
+            await eventScope.AuthorizeAsync(eventId, userId, organizationId, EventPermissions.ReportsOperationsRead, ct);
         var eventDto = await eventQueries.GetMyEventAsync(eventId, userId, organizationId, ct);
         return new Scope(eventDto, [.. eventDto.Shows.Select(show => show.Id)], userId, organizationId);
     }
 
     private static OrganizerEventHeaderDto Header(EventDto e) => new(
         e.Id, e.Title, e.Status, e.Currency, e.StartAt, e.EndAt, e.Shows.Count, e.TimeZone);
+
+    /// <summary>Như báo cáo người tham dự: quyền tổ chức, hoặc quyền cấp sự kiện khi flag bật.</summary>
+    private async Task<bool> CanReadEmailsAsync(Guid eventId, Guid userId, Guid organizationId, CancellationToken ct) =>
+        await permissions.HasPermissionAsync(userId, AttendeeEmailReadPermission, organizationId, ct)
+        || (eventScope?.MembershipEnabled == true
+            && await eventScope.CanAsync(eventId, userId, EventPermissions.AttendeesEmailRead, ct));
 
     private static string? MaskEmail(string? email)
     {

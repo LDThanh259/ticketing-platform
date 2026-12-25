@@ -1,3 +1,5 @@
+using Ticketing.Catalog.Application;
+using Ticketing.Core.Contracts.EventAccess;
 using Ticketing.Catalog.Application.Abstractions;
 using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Catalog.Options;
@@ -23,6 +25,7 @@ public sealed class SubmitEventCommandHandler
     private readonly IMapVersionReader _mapVersions;
     private readonly IEventPaymentCurrencySupport _paymentCurrencySupport;
     private readonly ILogger<SubmitEventCommandHandler> _logger;
+    private readonly EventScope _scope;
 
     public SubmitEventCommandHandler(
         ICatalogRepository repository,
@@ -30,9 +33,11 @@ public sealed class SubmitEventCommandHandler
         CatalogOptions options,
         IMapVersionReader mapVersions,
         IEventPaymentCurrencySupport paymentCurrencySupport,
-        ILogger<SubmitEventCommandHandler> logger)
+        ILogger<SubmitEventCommandHandler> logger,
+        EventScope? scope = null)
     {
         _repository = repository;
+        _scope = scope ?? EventScope.Legacy(repository);
         _outbox = outbox;
         _options = options;
         _mapVersions = mapVersions;
@@ -44,8 +49,8 @@ public sealed class SubmitEventCommandHandler
     {
         if (command.OrganizationId == Guid.Empty)
             throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Organization context is required.");
-        var eventAggregate = await _repository.GetEventForOrganizerAsync(command.EventId, command.OrganizerId, command.OrganizationId, ct)
-            ?? throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
+        var (eventAggregate, grant) = await _scope.LoadAsync(
+            command.EventId, command.OrganizerId, command.OrganizationId, EventPermissions.Submit, ct);
 
         if (eventAggregate.Status == Domain.Enums.EventStatus.Published)
             throw new ConflictException(BusinessErrorCodes.EventAlreadyPublished, "Event is already published.");
@@ -59,10 +64,7 @@ public sealed class SubmitEventCommandHandler
             eventAggregate.VenueId,
             async current =>
             {
-                if (current is null)
-                    throw new NotFoundException(BusinessErrorCodes.EventNotFound, $"Event {command.EventId} not found.");
-                if (current.OrganizerId != command.OrganizerId || current.OrganizationId != command.OrganizationId)
-                    throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Event is outside the actor scope.");
+                grant.Ensure(current);
                 if (current.Status == Domain.Enums.EventStatus.Published)
                     throw new ConflictException(BusinessErrorCodes.EventAlreadyPublished, "Event is already published.");
 

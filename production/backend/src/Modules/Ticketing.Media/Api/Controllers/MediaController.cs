@@ -65,6 +65,7 @@ public class MediaController : ControllerBase
         {
             OwnerModule = request.OwnerModule,
             OwnerEntityId = request.OwnerEntityId,
+            ContextEventId = request.ContextEventId,
             OrganizationId = organizationId,
             FileName = request.File.FileName,
             ContentType = request.File.ContentType,
@@ -248,11 +249,9 @@ public class MediaController : ControllerBase
                 // Endpoint này ghi thẳng vào storage, KHÔNG đi qua MediaService, nên phải tự
                 // hỏi quyền: nếu chỉ dựa vào check lúc tạo intent thì thu hồi membership
                 // giữa lúc lấy URL và lúc PUT là không có tác dụng. Cùng mức kiểm với
-                // EnsureUploadPermissionAsync trong service.
-                if (asset.CreatedOrganizationId is not { } uploadOrg ||
-                    _currentUser.UserId is not Guid uploadActor ||
-                    !await _permissions.HasPermissionAsync(
-                        uploadActor, MediaPermissions.UploadOrg, uploadOrg, HttpContext.RequestAborted))
+                // EnsureUploadPermissionAsync trong service (gồm nhánh nhân sự sự kiện).
+                if (asset.CreatedOrganizationId is null ||
+                    !await _mediaService.CanWriteUploadAsync(asset, HttpContext.RequestAborted))
                     return TransferError(403);
                 if (asset.Status != MediaStatus.Pending) return TransferError(403);
                 await _storageProvider.SaveAsync(key, Request.Body, asset.ContentType, HttpContext.RequestAborted);

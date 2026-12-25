@@ -68,6 +68,7 @@ public static class CatalogModuleExtensions
         services.AddScoped<IObjectDuplicator, EventObjectDuplicator>();
         services.AddScoped<ReviewEventCommandHandler>();
         services.AddScoped<CancelEventCommandHandler>();
+        services.AddScoped<UpdateEventPayoutCommandHandler>();
         services.AddScoped<CreateShowCommandHandler>();
         services.AddScoped<CancelShowCommandHandler>();
         services.AddScoped<CreateTicketTypeCommandHandler>();
@@ -104,6 +105,13 @@ public static class CatalogModuleExtensions
         // được tham chiếu Catalog nên đi qua contract (xem IShowOrganizationResolver).
         services.AddScoped<IShowOrganizationResolver, CatalogShowOrganizationResolver>();
 
+        // Nhân sự sự kiện: quyền cấp sự kiện cho mọi module và danh sách soát vé cho Admission.
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator, EventAccessEvaluator>();
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventStaffDirectory, EventStaffDirectory>();
+        services.AddScoped<Ticketing.Catalog.Application.EventMembers.EventMembershipService>();
+        services.AddScoped<Ticketing.Catalog.Application.EventScope>();
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventRouteResolver, Ticketing.Catalog.Application.CatalogEventRouteResolver>();
+
         // Notification dựng nội dung thông báo sự kiện và kiểm tra phạm vi event theo
         // tổ chức sở hữu; nó không được tham chiếu Catalog nên đi qua contract.
         services.AddScoped<ICatalogEventReader, CatalogEventReader>();
@@ -126,6 +134,11 @@ public static class CatalogModuleExtensions
 
         // Background worker: Show/TicketType status transitions
         services.AddHostedService<ShowStatusWorker>();
+
+        // Nhân sự sự kiện: thu hồi khi rời BTC (outbox từ Identity) và đóng bản ghi quá hạn.
+        services.AddOutboxConsumer<Ticketing.Catalog.Application.EventMembers.OrganizationMemberLeftConsumer>(
+            Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.OrganizationMemberLeft);
+        services.AddHostedService<Ticketing.Catalog.Infrastructure.Workers.EventMemberExpiryWorker>();
 
         return services;
     }

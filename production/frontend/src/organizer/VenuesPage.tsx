@@ -34,7 +34,8 @@ export default function VenuesPage() {
     try {
       const data = await catalogApi.getMyVenues(controller.signal);
       if (fetchRequestIdRef.current !== requestId || controller.signal.aborted) return;
-      setVenues(data);
+      // Trang quản lý chỉ hiện địa điểm sửa được; địa điểm khác của tổ chức chỉ dùng để sao chép sơ đồ.
+      setVenues(data.filter((venue) => venue.canEdit !== false));
     } catch (err) {
       if (fetchRequestIdRef.current !== requestId || controller.signal.aborted) return;
       setVenues([]);

@@ -78,6 +78,12 @@ public static class SeedCatalog
             "Read revenue/attendance reports of own events."),
         new SeedPermission("catalog.shows.manage", "catalog", "organization", "Create/manage shows of own events."),
         new SeedPermission("catalog.tickettypes.manage", "catalog", "organization", "Create/manage ticket types of own shows."),
+        // Nhân sự sự kiện: chủ và quản trị BTC có quyền trên MỌI sự kiện của tổ chức, không chỉ sự
+        // kiện tự tạo. Quyền cấp sự kiện thật được tính qua IEventAccessEvaluator cho từng sự kiện.
+        new SeedPermission(Ticketing.Core.Contracts.EventAccess.EventPermissionMatrix.OrganizationEventsManagePermission, "catalog", "organization",
+            "Manage every event of the organization on the organizer side."),
+        new SeedPermission(Ticketing.Core.Contracts.EventAccess.EventPermissionMatrix.OrganizationEventStaffManagePermission, "catalog", "organization",
+            "Assign and revoke event staff on every event of the organization."),
         new SeedPermission("catalog.ticketbox.import.admin", "catalog", "global", "Import Ticketbox events for active organization owners."),
         new SeedPermission("catalog.events.read.admin", "catalog", "global", "Read any event (admin review)."),
         new SeedPermission("catalog.events.approve.global", "catalog", "global", "Approve/reject any event (manual review)."),
@@ -173,6 +179,8 @@ public static class SeedCatalog
             ["customer"] = [],
             ["org_owner"] =
             [
+                Ticketing.Core.Contracts.EventAccess.EventPermissionMatrix.OrganizationEventsManagePermission,
+                Ticketing.Core.Contracts.EventAccess.EventPermissionMatrix.OrganizationEventStaffManagePermission,
                 "identity.users.read.org",
                 "identity.users.update.org",
                 "identity.users.lock.org",
@@ -187,6 +195,8 @@ public static class SeedCatalog
             ],
             ["org_admin"] =
             [
+                Ticketing.Core.Contracts.EventAccess.EventPermissionMatrix.OrganizationEventsManagePermission,
+                Ticketing.Core.Contracts.EventAccess.EventPermissionMatrix.OrganizationEventStaffManagePermission,
                 "identity.users.read.org",
                 "identity.users.lock.org",
                 "media.assets.read.org",
