@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
+using Ticketing.Infrastructure.Caching;
 using Ticketing.Catalog.Api.DTOs;
 using Ticketing.Catalog.Application;
 using Ticketing.Catalog.Application.Abstractions;
@@ -91,7 +91,7 @@ public class EventsController : ControllerBase
         string? sort = null,
         int page = 1,
         int pageSize = 20,
-        [FromServices] IMemoryCache? cache = null,
+        [FromServices] ICacheStore? cache = null,
         CancellationToken ct = default)
     {
         var filter = new PublicEventFilter
@@ -109,18 +109,19 @@ public class EventsController : ControllerBase
         };
 
         // Trang chủ bắn ~10 truy vấn danh sách cho mỗi lượt xem và mọi khách nhận cùng một kết
-        // quả: giữ kết quả vài giây trong bộ nhớ để lượt truy cập đồng thời dùng chung một lần đọc
-        // DB. Truy vấn có từ khoá tìm kiếm không cache — khoá do người dùng gõ là không giới hạn.
-        var cacheKey = cache is null || !string.IsNullOrWhiteSpace(q) ? null : PublicListCacheKey(filter);
-        PagedResult<PublicEventDto>? result = null;
-        if (cacheKey is not null && cache!.TryGetValue(cacheKey, out PagedResult<PublicEventDto>? cached))
-            result = cached;
-        if (result is null)
-        {
-            result = await queries.SearchPublicEventsAsync(filter, ct);
-            if (cacheKey is not null)
-                cache!.Set(cacheKey, result, PublicListCacheDuration);
-        }
+        // quả: giữ kết quả vài giây trong ICacheStore (Redis ở production — dùng chung giữa các
+        // instance API; Redis lỗi thì store tự đọc thẳng DB) để lượt truy cập đồng thời dùng
+        // chung một lần đọc DB. Truy vấn có từ khoá tìm kiếm không cache — khoá do người dùng gõ
+        // là không giới hạn.
+        var result = cache is null || !string.IsNullOrWhiteSpace(q)
+            ? await queries.SearchPublicEventsAsync(filter, ct)
+            : await cache.GetOrCreateAsync(
+                PublicListCacheKey(filter),
+                async token => (await queries.SearchPublicEventsAsync(filter, token), new CacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = PublicListCacheDuration,
+                }),
+                ct);
 
         // Cho trình duyệt dùng lại khi quay lại trang (back/forward) trong thời gian ngắn.
         // "private": không cho proxy/CDN dùng chung response của API.
