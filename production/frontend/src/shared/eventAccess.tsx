@@ -9,7 +9,8 @@ import { ForbiddenPage } from './RouteStates';
 /**
  * - `loading`: đang hỏi `/access`.
  * - `ready`: có danh sách quyền trên sự kiện.
- * - `disabled`: flag EventMembershipV1 tắt hoặc không có quyền nào (404): chỉ xét quyền tổ chức.
+ * - `disabled`: không có quyền nào trên sự kiện (404/403): chỉ xét quyền tổ chức. Endpoint này
+ *   chạy cả khi flag EventMembershipV1 tắt (trả quyền của người tạo), nên không cho biết flag.
  * - `error`: lỗi mạng hoặc 5xx; không đoán quyền.
  */
 export type EventAccessStatus = 'loading' | 'ready' | 'disabled' | 'error';

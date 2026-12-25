@@ -548,8 +548,8 @@ export const catalogApi = {
   },
 
   /**
-   * Quyền của người dùng trên một sự kiện (EventMembershipV1). Flag tắt thì endpoint trả 404:
-   * người gọi coi như quy tắc cũ (người tạo có toàn quyền phía BTC).
+   * Quyền của người dùng trên một sự kiện. Chạy cả khi flag EventMembershipV1 tắt: lúc đó chỉ
+   * có quyền của người tạo. Không có quyền nào trên sự kiện thì trả 404.
    */
   getEventAccess(id: string, signal?: AbortSignal): Promise<{ permissions: string[] }> {
     return apiFetch<{ permissions: string[] }>(`${BASE}/events/${id}/access`, {

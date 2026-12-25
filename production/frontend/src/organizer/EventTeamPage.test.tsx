@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EventTeamPage from './EventTeamPage';
 import type { EventAccessState } from '../shared/eventAccess';
+import { ApiError } from '../shared/apiTypes';
 
 const setCurrentOrganizationId = vi.fn();
 vi.mock('../shared/organizationContext', () => ({
@@ -82,12 +83,22 @@ describe('EventTeamPage', () => {
     expect(api.listMembers).not.toHaveBeenCalled();
   });
 
-  it('is forbidden for event access without event.staff.manage', () => {
-    access = ready(['event.read', 'event.update']);
+  it('opens the organization members page when /access works but has no event.staff.manage (flag off on production)', async () => {
+    // Flag tắt: /access vẫn trả 200 với quyền của người tạo, không có event.staff.manage.
+    access = ready(['event.read', 'event.update', 'event.gates.manage']);
     renderPage();
 
-    expect(screen.queryByText('Trần Bảo Ngọc')).not.toBeInTheDocument();
+    expect(await screen.findByText('Organizer members')).toBeInTheDocument();
+    expect(setCurrentOrganizationId).toHaveBeenCalledWith('org-2');
     expect(api.listMembers).not.toHaveBeenCalled();
+  });
+
+  it('opens the organization members page when /members reports event staff disabled (3040)', async () => {
+    access = ready(['event.staff.manage']);
+    api.listMembers.mockRejectedValue(new ApiError(404, 'Event staff management is not enabled.', { code: 3040 } as never));
+    renderPage();
+
+    expect(await screen.findByText('Organizer members')).toBeInTheDocument();
   });
 
   it('lists inherited managers apart from revocable members and offers only free candidates', async () => {
