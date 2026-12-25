@@ -177,3 +177,6 @@ public sealed record VenueDto
     /// <summary>Múi giờ IANA; null trong snapshot cũ của sự kiện (dùng EventDto.TimeZone).</summary>
     public string? TimeZone { get; init; }
 }
+
+/// <summary>Id sự kiện public kèm id các show — dùng để chấm điểm trending trước khi nạp trang.</summary>
+public sealed record PublicEventShowRef(Guid EventId, IReadOnlyList<Guid> ShowIds);

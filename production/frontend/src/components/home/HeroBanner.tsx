@@ -3,6 +3,7 @@ import { CalendarDays, ChevronRight, MapPin } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { HeroBanner as HeroBannerItem } from '../../types'
 import CarouselRow from '../common/CarouselRow'
+import { imageSrcSet } from '../../catalog/catalogUtils'
 
 interface HeroBannerProps {
   banners: HeroBannerItem[]
@@ -31,6 +32,8 @@ export default function HeroBanner({ banners }: HeroBannerProps) {
           >
             <img
               src={banner.image}
+              srcSet={imageSrcSet(banner.image)}
+              sizes="(min-width: 1024px) 50vw, 100vw"
               alt={banner.title}
               width={960}
               height={540}

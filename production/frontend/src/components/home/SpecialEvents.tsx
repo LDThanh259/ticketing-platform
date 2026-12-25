@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import type { SpecialEvent } from '../../types'
 import SectionHeader from '../common/SectionHeader'
 import CarouselRow from '../common/CarouselRow'
+import { imageSrcSet } from '../../catalog/catalogUtils'
 
 interface SpecialEventsProps {
   events: SpecialEvent[]
@@ -54,6 +55,8 @@ export default function SpecialEvents({ events, moreHref = '/catalog?featured=tr
             >
               <img
                 src={ev.image}
+                srcSet={imageSrcSet(ev.image)}
+                sizes="(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw"
                 alt={ev.title}
                 loading="lazy"
                 decoding="async"

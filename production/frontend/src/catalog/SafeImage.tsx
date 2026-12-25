@@ -5,11 +5,15 @@ import { useState } from 'react';
  * until Media exposes a public route) as a stable placeholder instead of a
  * broken image or an empty hole.
  */
-export function SafeImage({ src, alt, className, fallback = '🎟️' }: {
+export function SafeImage({ src, srcSet, sizes, alt, className, fallback = '🎟️', priority = false }: {
   src?: string;
+  srcSet?: string;
+  sizes?: string;
   alt: string;
   className?: string;
   fallback?: string;
+  /** Ảnh LCP (banner đầu trang): tải ngay với ưu tiên cao thay vì lazy. */
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
@@ -20,5 +24,17 @@ export function SafeImage({ src, alt, className, fallback = '🎟️' }: {
       </div>
     );
   }
-  return <img src={src} alt={alt} className={className} onError={() => setFailed(true)} />;
+  return (
+    <img
+      src={src}
+      srcSet={srcSet}
+      sizes={srcSet ? sizes : undefined}
+      alt={alt}
+      className={className}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
+      {...{ fetchpriority: priority ? 'high' : 'auto' }}
+      onError={() => setFailed(true)}
+    />
+  );
 }

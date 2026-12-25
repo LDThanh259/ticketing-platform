@@ -48,6 +48,10 @@ public interface ICatalogRepository
     Task MaterializeLegacyShowMapAsync(Guid showId, Ticketing.Core.Contracts.MapDefinition.VenueMapDto snapshot, CancellationToken ct = default);
     Task<List<Event>> GetAllEventsForAdminAsync(CancellationToken ct = default);
     Task<PagedResult<PublicEventDto>> SearchPublicEventsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
+    /// <summary>Id sự kiện + id show của toàn bộ tập public đã lọc, theo thứ tự mặc định (cho trending).</summary>
+    Task<IReadOnlyList<PublicEventShowRef>> ListPublicEventShowRefsAsync(Application.Queries.PublicEventFilter filter, CancellationToken ct = default);
+    /// <summary>DTO public theo danh sách id, giữ thứ tự truyền vào; bỏ qua id không còn public.</summary>
+    Task<IReadOnlyList<PublicEventDto>> GetPublicEventDtosByIdsAsync(IReadOnlyList<Guid> eventIds, CancellationToken ct = default);
     Task AddEventAsync(Event eventAggregate, CancellationToken ct = default);
     Task AddEventWithSourceAsync(Event eventAggregate, CatalogEventSource? source, CancellationToken ct = default);
     Task<List<string>> RegisteredTicketboxIdsAsync(string[] ids, CancellationToken ct);

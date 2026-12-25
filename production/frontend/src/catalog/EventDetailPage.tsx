@@ -5,7 +5,7 @@ import { catalogApi, type PublicEventDto, type VenueDto } from '../shared/catalo
 import { ApiError } from '../shared/apiTypes';
 import { type VenueMapDto } from '../shared/mapApi';
 import VenueSeatingMapView from '../map/VenueSeatingMapView';
-import { formatCurrency, formatEventTimeRange, mediaUrl } from './catalogUtils';
+import { formatCurrency, formatEventTimeRange, imageSrcSet, publicImageUrl } from './catalogUtils';
 import { orderPublicEventShows } from './eventPresentation';
 import { resolveCurrency } from '../shared/money';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -709,7 +709,7 @@ function EventDetail({
               <div aria-hidden className="absolute right-0 top-0 z-20 h-6 w-6 translate-x-1/2 -translate-y-1/2 rounded-full bg-base md:bottom-0 md:left-0 md:right-auto md:top-auto md:-translate-x-1/2 md:translate-y-1/2" />
               <div aria-hidden className="absolute left-0 top-0 z-10 h-px w-full bg-border/80 md:hidden" />
               <div aria-hidden className="absolute left-0 top-0 z-10 hidden h-full w-px bg-border/80 md:block" />
-              <SafeImage src={mediaUrl(event.bannerMediaId)} alt={event.title} className="h-full min-h-[220px] w-full rounded-b-2xl object-cover md:rounded-bl-none md:rounded-r-2xl" />
+              <SafeImage src={publicImageUrl(event.bannerMediaId, 1600)} srcSet={imageSrcSet(publicImageUrl(event.bannerMediaId, 1600))} sizes="(min-width: 768px) 60vw, 100vw" priority alt={event.title} className="h-full min-h-[220px] w-full rounded-b-2xl object-cover md:rounded-bl-none md:rounded-r-2xl" />
             </div>
           </div>
         </section>
@@ -721,7 +721,7 @@ function EventDetail({
           </h2>
           <div className="mt-4 flex items-start gap-4">
             {event.organizerLogoMediaId ? (
-              <SafeImage src={mediaUrl(event.organizerLogoMediaId)} alt="Logo ban tổ chức" fallback="🏛️" className="h-14 w-14 rounded-xl border border-border object-cover" />
+              <SafeImage src={publicImageUrl(event.organizerLogoMediaId, 480)} alt="Logo ban tổ chức" fallback="🏛️" className="h-14 w-14 rounded-xl border border-border object-cover" />
             ) : (
               <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-accent-soft text-lg font-black text-accent">
                 {(event.organizerName ?? 'B').slice(0, 1).toUpperCase()}
@@ -874,7 +874,7 @@ function EventDetail({
                 })()}
                 {expanded && <div className="mt-3 border-t border-border pt-3">
                   <p className="text-xs text-muted">{['Chưa mở bán', 'Theo lịch mở bán', 'Hết vé', 'Đã đóng'][ticket.status]} · Mỗi đơn: {ticket.minPerOrder}–{ticket.maxPerOrder} vé</p>
-                  {ticket.imageMediaId && <SafeImage src={mediaUrl(ticket.imageMediaId)} alt={ticket.name} className="mt-3 h-24 w-24 rounded-lg object-cover" />}
+                  {ticket.imageMediaId && <SafeImage src={publicImageUrl(ticket.imageMediaId, 480)} alt={ticket.name} className="mt-3 h-24 w-24 rounded-lg object-cover" />}
                   {ticket.description && <div className="mt-3 text-sm text-muted"><SafeDescription value={ticket.description} /></div>}
                 </div>}
               </article>

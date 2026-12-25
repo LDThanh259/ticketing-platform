@@ -139,7 +139,7 @@ it('renders only real public API cards in honest categories, including Completed
   expect(screen.queryByText(/SAY HI|Grab|HDBank/i)).not.toBeInTheDocument();
   expect(screen.getAllByAltText('API concert')[0]).toHaveAttribute(
     'src',
-    expect.stringContaining('/api/media/banner/download')
+    expect.stringContaining('/api/media/banner/image?w=960')
   );
   // Thẻ giá nay mang nhãn tiền tệ đầy đủ (khoảng trắng trước ₫ là U+00A0 nên phải regex).
   expect(screen.getAllByText(/250\.000\s*₫/).length).toBeGreaterThan(0);
@@ -263,9 +263,14 @@ it('preserves the live-first, ending-soon order returned by every home section A
 });
 
 it('shows a safe error and retries the real endpoint without mock fallback', async () => {
-  fetchStub
-    .mockRejectedValueOnce(new Error('secret connection string'))
-    .mockResolvedValueOnce(respond([]));
+  // Section previews chạy song song với feed: chỉ request feed chung (không tham số section) lỗi lần đầu.
+  let feedCalls = 0;
+  fetchStub.mockImplementation(async (input: RequestInfo | URL) => {
+    const params = new URL(String(input), 'http://localhost').searchParams;
+    const isFeed = ['featured', 'sort', 'from', 'uncategorized', 'category', 'categories'].every((key) => !params.has(key));
+    if (isFeed && ++feedCalls === 1) throw new Error('secret connection string');
+    return respond([]);
+  });
   mount();
   expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu');
   expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
@@ -273,7 +278,7 @@ it('shows a safe error and retries the real endpoint without mock fallback', asy
   fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
   expect(await screen.findByText('Chưa có sự kiện')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(fetchStub).toHaveBeenCalledTimes(2);
+  expect(feedCalls).toBe(2);
 });
 
 it('restores q from the URL, filters every group, and shows a no-match state', async () => {

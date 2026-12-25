@@ -5,6 +5,7 @@ import { EventPrice } from '../common/EventPrice'
 import { EventStatusBadges } from '../common/EventStatusBadges'
 import SectionHeader from '../common/SectionHeader'
 import Badge from '../common/Badge'
+import { imageSrcSet } from '../../catalog/catalogUtils'
 
 interface TrendingEventsProps {
   /** optional filter applied to the ranked list (search) */
@@ -31,6 +32,8 @@ export default function TrendingEvents({ filter, events, moreHref = '/catalog?so
             <div className="relative w-2/5 shrink-0 overflow-hidden sm:w-[220px]">
               <img
                 src={ev.image}
+                srcSet={imageSrcSet(ev.image)}
+                sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
                 alt={ev.title}
                 loading="lazy"
                 decoding="async"

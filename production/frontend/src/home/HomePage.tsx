@@ -80,7 +80,6 @@ export function HomePage() {
   // waits for the featured preview to settle before falling back, so a slow
   // featured response cannot flash trending/feed banners first.
   const [settledSections, setSettledSections] = useState<Record<string, boolean>>({});
-  const [initialFeed, setInitialFeed] = useState<{ query: string; items: CatalogDisplayEvent[] } | null>(null);
   const [page, setPage] = useState(1);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -90,6 +89,7 @@ export function HomePage() {
   const autoLoads = useRef(0);
   const pagingRef = useRef(false);
   const [attempt, setAttempt] = useState(0);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const lastQueryRef = useRef('');
   const qRaw = searchParams.get('q') ?? '';
@@ -99,7 +99,6 @@ export function HomePage() {
     if (lastQueryRef.current !== qTrimmed) {
       lastQueryRef.current = qTrimmed;
       setEvents([]);
-      setInitialFeed(null);
       setSectionEvents({});
       setSettledSections({});
       autoLoads.current = 0;
@@ -136,13 +135,14 @@ export function HomePage() {
           section.kind === 'category'
             ? event.categories.some((category) => section.query.categorySlugs?.includes(category.slug))
             : section.kind === 'uncategorized' && event.categories.length === 0;
+        // Previews chạy song song nên có thể về trước feed: luôn gộp vào dữ liệu đang có,
+        // không ghi đè (state section đã được reset khi đổi từ khoá).
         setSectionEvents((current) => Object.fromEntries(HOME_SECTIONS.map((section) => {
-          const items = new Map((page === 1 ? [] : current[section.key] ?? []).map((event) => [event.id, event]));
+          const items = new Map((current[section.key] ?? []).map((event) => [event.id, event]));
           const matching = result.items.filter((event) => matchesSection(event, section));
           (page === 1 ? matching.slice(0, HOME_PREVIEW_SIZE) : matching).forEach((event) => items.set(event.id, event));
           return [section.key, Array.from(items.values())];
         })));
-        if (page === 1) setInitialFeed({ query: qTrimmed, items: result.items });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -159,9 +159,9 @@ export function HomePage() {
   }, [attempt, page, qTrimmed]);
 
   useEffect(() => {
-    if (!initialFeed || initialFeed.query !== qTrimmed || initialFeed.items.length === 0) return;
     const controller = new AbortController();
-    // Publish previews independently; a slow section cannot block the others.
+    // Publish previews independently and in parallel with the first feed page, so
+    // sections do not wait an extra round trip; a slow section cannot block the others.
     // This controller survives pagination, which only fetches the next general page.
     for (const section of HOME_SECTIONS) {
       void fetchHomeApiEvents({
@@ -188,7 +188,7 @@ export function HomePage() {
       });
     }
     return () => controller.abort();
-  }, [initialFeed, qTrimmed]);
+  }, [previewAttempt, qTrimmed]);
 
   const loadNextPage = useCallback(() => {
     if (!hasNext || loading || loadingMore || pagingRef.current) return;
@@ -283,7 +283,11 @@ export function HomePage() {
 
       {!loading && error && (
         <div className="mx-auto w-full max-w-page px-4 py-12">
-          <ErrorState onRetry={() => setAttempt((value) => value + 1)} />
+          <ErrorState onRetry={() => {
+            setSettledSections({});
+            setAttempt((value) => value + 1);
+            setPreviewAttempt((value) => value + 1);
+          }} />
         </div>
       )}
 

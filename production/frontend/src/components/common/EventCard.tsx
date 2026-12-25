@@ -5,6 +5,7 @@ import Badge from './Badge'
 import type { EventBadge } from '../../catalog/eventPresentation'
 import { EventStatusBadges } from './EventStatusBadges'
 import { EventPrice } from './EventPrice'
+import { imageSrcSet } from '../../catalog/catalogUtils'
 
 interface EventCardProps {
   id: string
@@ -49,6 +50,8 @@ export default function EventCard({
       <div className="relative aspect-[4/3] overflow-hidden">
         <img
           src={image}
+          srcSet={imageSrcSet(image)}
+          sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
           alt={title}
           loading="lazy"
           decoding="async"

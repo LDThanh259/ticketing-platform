@@ -1,7 +1,7 @@
 import { CalendarDays } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { CatalogDisplayEvent } from './catalogUtils';
-import { placeholderImage } from './catalogUtils';
+import { imageSrcSet, placeholderImage } from './catalogUtils';
 
 import { getEventPresentation } from './eventPresentation';
 import { EventPrice } from '../components/common/EventPrice';
@@ -37,6 +37,8 @@ export default function CatalogEventCard({ event, priority = false, eager = fals
       <div className="relative aspect-[16/9] overflow-hidden rounded-xl bg-base-light">
         <img
           src={event.image}
+          srcSet={imageSrcSet(event.image)}
+          sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
           alt=""
           loading={priority || eager ? 'eager' : 'lazy'}
           {...{ fetchpriority: priority ? 'high' : 'auto' }}
@@ -48,6 +50,7 @@ export default function CatalogEventCard({ event, priority = false, eager = fals
             const img = e.currentTarget;
             if (!img.dataset.fallback) {
               img.dataset.fallback = '1';
+              img.removeAttribute('srcset');
               img.src = placeholderImage(event.title);
             }
           }}

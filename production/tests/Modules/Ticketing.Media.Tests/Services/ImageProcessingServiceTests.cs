@@ -28,6 +28,29 @@ public class ImageProcessingServiceTests
     }
 
     [Fact]
+    public void ResizeToWidth_LargeImage_EncodesWebpKeepingAspectRatio()
+    {
+        var service = new ImageProcessingService();
+
+        var (bytes, width, height, contentType) = service.ResizeToWidth(new MemoryStream(Png(1200, 600)), 480);
+
+        Assert.Equal("image/webp", contentType);
+        Assert.Equal(480, width);
+        Assert.Equal(240, height);
+        using var codec = SKCodec.Create(new MemoryStream(bytes));
+        Assert.Equal(SKEncodedImageFormat.Webp, codec.EncodedFormat);
+    }
+
+    [Fact]
+    public void ResizeToWidth_SmallImage_IsNotUpscaled()
+    {
+        var (_, width, height, _) = new ImageProcessingService().ResizeToWidth(new MemoryStream(Png(300, 100)), 960);
+
+        Assert.Equal(300, width);
+        Assert.Equal(100, height);
+    }
+
+    [Fact]
     public async Task GenerateThumbnail_SmallImage_IsNotUpscaled()
     {
         var service = new ImageProcessingService();

@@ -349,6 +349,50 @@ public sealed class PublicEventSearchTests
         Assert.Equal(["Earlier", "Later"], result.Items.Select(item => item.Title));
     }
 
+    [Fact]
+    public async Task Search_TrendingViaQueries_SharesCachedRankingAcrossPagesUntilItExpires()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Quiet", ["sport"], BaseDate);
+        await PublishEventAsync(repository, media, outbox, "Hot", ["sport"], BaseDate.AddDays(1));
+        var all = await new PublicEventQueries(repository).SearchPublicEventsAsync(new PublicEventFilter { PageSize = 50 });
+        var scores = new StubTrendingScores();
+        foreach (var show in all.Items.Single(e => e.Title == "Hot").Shows) scores.Scores[show.Id] = 100;
+        var cache = new Ticketing.Infrastructure.Caching.MemoryCacheStore(
+            new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
+            new Ticketing.Infrastructure.Caching.MemoryKeyedLockProvider());
+        var queries = new PublicEventQueries(repository, scores, cache);
+
+        var page1 = await queries.SearchPublicEventsAsync(new PublicEventFilter { Sort = "trending", Page = 1, PageSize = 1 });
+        // Điểm đổi sau khi thứ hạng đã cache: trang 2 vẫn dùng đúng thứ hạng cũ, không trùng/thiếu sự kiện.
+        scores.Scores.Clear();
+        var page2 = await queries.SearchPublicEventsAsync(new PublicEventFilter { Sort = "trending", Page = 2, PageSize = 1 });
+
+        Assert.Equal(["Hot"], page1.Items.Select(e => e.Title));
+        Assert.Equal(["Quiet"], page2.Items.Select(e => e.Title));
+        Assert.Equal(2, page2.TotalCount);
+    }
+
+    [Fact]
+    public async Task CachedPublicValues_RoundTripThroughRedisJson()
+    {
+        var (_, repository, media, outbox) = NewHarness();
+        await PublishEventAsync(repository, media, outbox, "Round trip", ["sport"], BaseDate);
+        var result = await repository.SearchPublicEventsAsync(new PublicEventFilter { PageSize = 10 });
+        // Cùng tuỳ chọn với RedisCacheStore: giá trị cache phải đọc lại được nguyên vẹn sau deploy.
+        var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true };
+
+        var copy = System.Text.Json.JsonSerializer.Deserialize<Ticketing.Core.Models.Paging.PagedResult<Ticketing.Catalog.Application.Dtos.PublicEventDto>>(
+            System.Text.Json.JsonSerializer.Serialize(result, options), options)!;
+        var ranking = System.Text.Json.JsonSerializer.Deserialize<PublicEventQueries.TrendingRanking>(
+            System.Text.Json.JsonSerializer.Serialize(new PublicEventQueries.TrendingRanking { EventIds = [result.Items[0].Id], Scored = true }, options), options)!;
+
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(result, options), System.Text.Json.JsonSerializer.Serialize(copy, options));
+        Assert.True(copy.HasNext == result.HasNext && copy.TotalCount == 1);
+        Assert.Equal([result.Items[0].Id], ranking.EventIds);
+        Assert.True(ranking.Scored);
+    }
+
     private sealed class StubTrendingScores : Ticketing.Core.Contracts.IShowTrendingScoreReader
     {
         public Dictionary<Guid, double> Scores { get; } = new();

@@ -47,6 +47,57 @@ public sealed class ImageProcessingService
         Stream source,
         CancellationToken cancellationToken = default)
     {
+        using var bitmap = DecodeGuarded(source, cancellationToken);
+
+        // Giữ tỉ lệ và chỉ thu nhỏ: ảnh đã nhỏ hơn 200px thì giữ nguyên.
+        var scale = Math.Min(
+            Math.Min((double)ThumbnailMaxWidth / bitmap.Width, (double)ThumbnailMaxHeight / bitmap.Height),
+            1.0);
+
+        using var scaled = scale < 1.0
+            ? bitmap.Resize(
+                new SKImageInfo(
+                    Math.Max(1, (int)Math.Round(bitmap.Width * scale)),
+                    Math.Max(1, (int)Math.Round(bitmap.Height * scale))),
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
+            : null;
+        var output = scaled ?? bitmap;
+
+        using var image = SKImage.FromBitmap(output);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return (data.ToArray(), output.Width, output.Height, "image/png");
+    }
+
+    /// <summary>
+    /// Bản thu nhỏ theo chiều rộng (giữ tỉ lệ, không phóng to), mã hoá WebP — cho ảnh thẻ sự
+    /// kiện / banner public, thay vì bắt trình duyệt tải ảnh gốc. Cùng các lớp chặn decode
+    /// như thumbnail.
+    /// </summary>
+    public (byte[] bytes, int width, int height, string contentType) ResizeToWidth(
+        Stream source,
+        int maxWidth,
+        int quality = 80,
+        CancellationToken cancellationToken = default)
+    {
+        if (maxWidth <= 0) throw new ArgumentOutOfRangeException(nameof(maxWidth));
+        using var bitmap = DecodeGuarded(source, cancellationToken);
+        var scale = Math.Min((double)maxWidth / bitmap.Width, 1.0);
+        using var scaled = scale < 1.0
+            ? bitmap.Resize(
+                new SKImageInfo(
+                    Math.Max(1, (int)Math.Round(bitmap.Width * scale)),
+                    Math.Max(1, (int)Math.Round(bitmap.Height * scale))),
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
+            : null;
+        var output = scaled ?? bitmap;
+        using var image = SKImage.FromBitmap(output);
+        using var data = image.Encode(SKEncodedImageFormat.Webp, quality)
+            ?? throw new ValidationException(message: "Image could not be encoded.");
+        return (data.ToArray(), output.Width, output.Height, "image/webp");
+    }
+
+    private SKBitmap DecodeGuarded(Stream source, CancellationToken cancellationToken)
+    {
         if (!source.CanSeek)
         {
             throw new ValidationException(message: "Image stream must be seekable to be inspected.");
@@ -84,28 +135,7 @@ public sealed class ImageProcessingService
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var bitmap = SKBitmap.Decode(codec);
-        if (bitmap is null)
-        {
-            throw new ValidationException(message: "Image could not be decoded.");
-        }
-
-        // Giữ tỉ lệ và chỉ thu nhỏ: ảnh đã nhỏ hơn 200px thì giữ nguyên.
-        var scale = Math.Min(
-            Math.Min((double)ThumbnailMaxWidth / bitmap.Width, (double)ThumbnailMaxHeight / bitmap.Height),
-            1.0);
-
-        using var scaled = scale < 1.0
-            ? bitmap.Resize(
-                new SKImageInfo(
-                    Math.Max(1, (int)Math.Round(bitmap.Width * scale)),
-                    Math.Max(1, (int)Math.Round(bitmap.Height * scale))),
-                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
-            : null;
-        var output = scaled ?? bitmap;
-
-        using var image = SKImage.FromBitmap(output);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return (data.ToArray(), output.Width, output.Height, "image/png");
+        return SKBitmap.Decode(codec)
+            ?? throw new ValidationException(message: "Image could not be decoded.");
     }
 }

@@ -4,6 +4,7 @@ using Ticketing.Catalog.Domain.Entities;
 using Ticketing.Core.Contracts;
 using Ticketing.Core.Models.Paging;
 using Ticketing.Core.Contracts.MapDefinition;
+using Ticketing.Infrastructure.Caching;
 
 namespace Ticketing.Catalog.Application.Queries;
 
@@ -29,14 +30,27 @@ public sealed class PublicEventQueries
 {
     private readonly ICatalogRepository _repository;
     private readonly IShowTrendingScoreReader? _trendingScores;
+    private readonly ICacheStore? _cache;
 
     public PublicEventQueries(
         ICatalogRepository repository,
-        IShowTrendingScoreReader? trendingScores = null)
+        IShowTrendingScoreReader? trendingScores = null,
+        ICacheStore? cache = null)
     {
         _repository = repository;
         _trendingScores = trendingScores;
+        _cache = cache;
     }
+
+    /// <summary>
+    /// Xếp hạng trending đổi chậm (theo doanh số vé) nhưng tính rất đắt: đọc id của mọi sự kiện
+    /// khớp lọc + điểm của mọi show từ Booking. Cache riêng thứ hạng (chỉ danh sách id) để mọi
+    /// trang và mọi khách dùng chung; dữ liệu từng trang (giá, trạng thái vé) vẫn nạp mới.
+    /// </summary>
+    internal static readonly TimeSpan TrendingRankingCacheDuration = TimeSpan.FromMinutes(2);
+
+    /// <summary>Không đọc được điểm thì thứ hạng chỉ là thứ tự mặc định: giữ ngắn để sớm có điểm thật.</summary>
+    internal static readonly TimeSpan UnscoredTrendingRankingCacheDuration = TimeSpan.FromSeconds(20);
 
     /// <summary>Giới hạn cứng bất kể client truyền gì — chống unbounded response.</summary>
     public const int MaxPageSize = 100;
@@ -72,19 +86,52 @@ public sealed class PublicEventQueries
         // từng sự kiện (tổng điểm các show của nó), sắp xếp lại ổn định rồi mới cắt trang.
         // Lỗi đọc điểm không được làm hỏng danh sách công khai — thiếu điểm thì mọi
         // sự kiện bằng 0 và thứ tự mặc định vẫn nguyên vẹn (xem IShowTrendingScoreReader).
+        var ranking = _cache is null
+            ? await RankTrendingAsync(normalized, ct)
+            : await _cache.GetOrCreateAsync(
+                TrendingRankingCacheKey(normalized),
+                async token =>
+                {
+                    var computed = await RankTrendingAsync(normalized, token);
+                    return (computed, new CacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = computed.Scored
+                            ? TrendingRankingCacheDuration
+                            : UnscoredTrendingRankingCacheDuration,
+                    });
+                },
+                ct);
+
+        var pageIds = ranking.EventIds
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToArray();
+        var items = await _repository.GetPublicEventDtosByIdsAsync(pageIds, ct);
+        return new PagedResult<PublicEventDto>(
+            items.ToList(),
+            ranking.EventIds.Count,
+            page,
+            pageSize);
+    }
+
+    /// <summary>Thứ hạng trending của toàn bộ tập đã lọc (chỉ id), kèm cờ đã có điểm thật hay chưa.</summary>
+    private async Task<TrendingRanking> RankTrendingAsync(PublicEventFilter normalized, CancellationToken ct)
+    {
+        // Chỉ nạp id (sự kiện + show) của tập đã khớp — không nạp aggregate của mọi sự kiện —
+        // rồi mới nạp đầy đủ đúng trang cần trả về.
         var asOf = DateTime.UtcNow;
-        var all = await _repository.SearchPublicEventsAsync(
-            normalized with { Page = 1, PageSize = PublicEventQueries.MaxPageSize * 100 }, ct);
+        var refs = await _repository.ListPublicEventShowRefsAsync(normalized, ct);
+        var scored = true;
         IReadOnlyDictionary<Guid, double> scores;
         try
         {
-            var showIds = all.Items
-                .SelectMany(e => e.Shows.Select(s => s.Id))
+            var showIds = refs
+                .SelectMany(e => e.ShowIds)
                 .Distinct()
                 .ToArray();
             scores = showIds.Length == 0
                 ? new Dictionary<Guid, double>()
-                : await _trendingScores.GetScoresAsync(showIds, asOf, ct);
+                : await _trendingScores!.GetScoresAsync(showIds, asOf, ct);
         }
         catch (OperationCanceledException)
         {
@@ -93,24 +140,40 @@ public sealed class PublicEventQueries
         catch (Exception)
         {
             scores = new Dictionary<Guid, double>();
+            scored = false;
         }
 
-        var ranked = all.Items
+        var ranked = refs
             .Select((item, index) => new
             {
-                Item = item,
+                item.EventId,
                 Index = index,
-                Score = item.Shows.Sum(s => scores.GetValueOrDefault(s.Id)),
+                Score = item.ShowIds.Sum(id => scores.GetValueOrDefault(id)),
             })
             .OrderByDescending(x => x.Score)
             .ThenBy(x => x.Index)
-            .Select(x => x.Item)
-            .ToArray();
-        return new PagedResult<PublicEventDto>(
-            ranked.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
-            ranked.Length,
-            page,
-            pageSize);
+            .Select(x => x.EventId)
+            .ToList();
+        return new TrendingRanking { EventIds = ranked, Scored = scored };
+    }
+
+    /// <summary>Khoá cache thứ hạng: theo bộ lọc, KHÔNG theo trang — mọi trang dùng chung một thứ hạng.</summary>
+    internal static string TrendingRankingCacheKey(PublicEventFilter normalized)
+        => string.Join('|',
+            "catalog:trending-ranking:v1",
+            normalized.Q?.Trim().ToLowerInvariant() ?? "-",
+            string.Join(',', normalized.CategorySlugs.Order(StringComparer.Ordinal)),
+            normalized.Featured ? "f" : "-",
+            normalized.Uncategorized ? "u" : "-",
+            normalized.Ongoing ? "o" : "-",
+            normalized.From?.ToUniversalTime().ToString("O") ?? "-",
+            normalized.To?.ToUniversalTime().ToString("O") ?? "-");
+
+    /// <summary>Giá trị cache được (JSON round-trip qua Redis): chỉ danh sách id đã xếp hạng.</summary>
+    public sealed class TrendingRanking
+    {
+        public List<Guid> EventIds { get; init; } = [];
+        public bool Scored { get; init; }
     }
 
     public async Task<List<PublicEventDto>> GetPublicEventsAsync(CancellationToken ct = default)
