@@ -131,8 +131,8 @@ namespace Ticketing.Admission.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EventMemberId")
-                        .HasDatabaseName("ix_check_in_assignments_active_event_member")
-                        .HasFilter("\"EventMemberId\" IS NOT NULL AND \"RevokedAt\" IS NULL");
+                        .HasDatabaseName("ix_check_in_assignments_event_member")
+                        .HasFilter("\"EventMemberId\" IS NOT NULL");
 
                     b.HasIndex("GateId", "ShowId");
 

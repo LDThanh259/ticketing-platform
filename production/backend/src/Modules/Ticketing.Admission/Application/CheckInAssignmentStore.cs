@@ -48,6 +48,43 @@ public sealed record ActiveAssignmentScope(Guid OrganizationId, Guid? EventMembe
 public sealed class CheckInAssignmentStore(AdmissionDbContext db)
 {
     /// <summary>
+    /// Khóa theo một lần tham gia sự kiện, đến hết transaction đang mở. Cấp ca và tin thay đổi
+    /// quyền soát vé cùng lấy khóa này: cấp ca kiểm lại điều kiện soát vé dưới khóa, tin thu hồi
+    /// chỉ chạy khi ca vừa cấp đã commit, nên không có ca nào lọt giữa hai bước. Provider không
+    /// quan hệ (test in-memory) hoặc không có transaction thì bỏ qua.
+    /// </summary>
+    public async Task LockEventMemberAsync(Guid eventMemberId, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational() || db.Database.CurrentTransaction is null) return;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({eventMemberId.ToString()}, 7041))", ct);
+    }
+
+    /// <summary>
+    /// Đóng ca nhưng không lùi mốc đã có: ghi <paramref name="at"/> chỉ khi ca chưa đóng hoặc đóng muộn
+    /// hơn. Điều kiện nằm trong câu UPDATE nên tin thu hồi và lệnh cấp lại chạy song song vẫn giữ
+    /// mốc sớm nhất (Postgres đánh giá lại WHERE sau khi chờ khóa dòng).
+    /// </summary>
+    private async Task<int> CloseNoLaterThanAsync(IQueryable<CheckInAssignment> rows, DateTime at, DateTime now, CancellationToken ct)
+    {
+        rows = rows.Where(a => a.RevokedAt == null || a.RevokedAt > at);
+        if (db.Database.IsRelational())
+            return await rows.ExecuteUpdateAsync(s => s.SetProperty(a => a.RevokedAt, at).SetProperty(a => a.UpdatedAt, now), ct);
+        var tracked = await rows.ToListAsync(ct);
+        foreach (var row in tracked)
+        {
+            row.RevokedAt = at;
+            row.UpdatedAt = now;
+        }
+        if (tracked.Count > 0) await db.SaveChangesAsync(ct);
+        return tracked.Count;
+    }
+
+    /// <summary>Postgres lưu timestamp tới micro giây: so sánh ở cùng độ chính xác.</summary>
+    private static DateTime? Micro(DateTime? value) =>
+        value is DateTime v ? new DateTime(v.Ticks - v.Ticks % 10, v.Kind) : null;
+
+    /// <summary>
     /// Kiểm tra staff còn phân công tại (show, gate) tại thời điểm <paramref name="now"/>.
     ///
     /// <para>Chỉ dòng CÒN HIỆU LỰC mới được tính: chưa tới <c>ValidFrom</c>, đã qua
@@ -142,20 +179,20 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
 
             // Cấp lại y hệt: idempotent, trả dòng hiện có. Không gửi validFrom thì giờ bắt đầu là lúc
             // gọi, khác nhau giữa hai lần gọi: ca đang mở đã bắt đầu từ trước được coi là cùng giờ.
-            var sameStart = existing.ValidFrom == request.ValidFrom
+            var sameStart = Micro(existing.ValidFrom) == Micro(request.ValidFrom)
                 || (request.ValidFromDefaulted && existing.ValidFrom <= request.ValidFrom);
             if (existing.Permission == request.Permission
                 && sameStart
-                && existing.ValidUntil == request.ValidUntil
+                && Micro(existing.ValidUntil) == Micro(request.ValidUntil)
                 && existing.EventMemberId == request.EventMemberId)
                 return existing;
 
             // Đổi bản ghi nhân sự, hiệu lực hay quyền: đóng ca cũ từ bây giờ và tạo ca mới, không
             // sửa tại chỗ. Lượt quét offline trước lúc cấp lại vẫn đối chiếu được với ca cũ, và
             // tin thay đổi quyền soát vé đến muộn (đã phát trước lúc cấp lại) không áp lên ca mới.
-            existing.RevokedAt = now;
-            existing.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
+            // Tin thu hồi có thể đã ghi mốc sớm hơn kể từ lúc đọc dòng: không ghi đè.
+            await CloseNoLaterThanAsync(db.Assignments.Where(a => a.Id == existing.Id), now, now, ct);
+            db.Entry(existing).State = EntityState.Detached;
         }
 
         var assignment = new CheckInAssignment
@@ -200,25 +237,35 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     public async Task<int> ApplyEventMemberChangeAsync(
         Guid eventMemberId, bool scannerActive, DateTime? validUntil, DateTime occurredAt, DateTime now, CancellationToken ct)
     {
-        var open = await db.Assignments
-            .Where(a => a.EventMemberId == eventMemberId
-                        && (a.RevokedAt == null || (!scannerActive && a.RevokedAt > occurredAt)))
-            .ToListAsync(ct);
-        var changed = 0;
-        foreach (var assignment in open)
+        var ownTransaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        await using (ownTransaction)
         {
+            await LockEventMemberAsync(eventMemberId, ct);
+            var changed = 0;
             if (!scannerActive)
-                assignment.RevokedAt = occurredAt;
-            else if (validUntil is DateTime until && assignment.CreatedAt <= occurredAt
-                     && (assignment.ValidUntil is null || assignment.ValidUntil > until))
-                assignment.ValidUntil = until;
-            else
-                continue;
-            assignment.UpdatedAt = now;
-            changed++;
+            {
+                changed = await CloseNoLaterThanAsync(
+                    db.Assignments.Where(a => a.EventMemberId == eventMemberId), occurredAt, now, ct);
+            }
+            else if (validUntil is DateTime until)
+            {
+                var open = await db.Assignments
+                    .Where(a => a.EventMemberId == eventMemberId && a.RevokedAt == null && a.CreatedAt <= occurredAt
+                                && (a.ValidUntil == null || a.ValidUntil > until))
+                    .ToListAsync(ct);
+                foreach (var assignment in open)
+                {
+                    assignment.ValidUntil = until;
+                    assignment.UpdatedAt = now;
+                }
+                changed = open.Count;
+                if (changed > 0) await db.SaveChangesAsync(ct);
+            }
+            if (ownTransaction is not null) await ownTransaction.CommitAsync(ct);
+            return changed;
         }
-        if (changed > 0) await db.SaveChangesAsync(ct);
-        return changed;
     }
 
     public async Task<CheckInAssignment?> RevokeAsync(

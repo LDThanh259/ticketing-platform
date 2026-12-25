@@ -403,6 +403,21 @@ public static class AdmissionEndpoints
                 }
             }
 
+            // Đồng bộ với tin thu hồi quyền soát vé: lấy khóa của bản ghi nhân sự rồi kiểm lại điều
+            // kiện. Thu hồi đã commit trước đó thì lần kiểm này thấy; thu hồi đến sau thì consumer
+            // chờ khóa tới khi ca này commit rồi mới đóng nó. Nhờ vậy không có ca mới thiếu RevokedAt
+            // (Q11: tắt flag vẫn không mở lại quyền đã thu hồi).
+            if (scanner?.EventMemberId is Guid lockedMember)
+            {
+                await assignments.LockEventMemberAsync(lockedMember, ct);
+                var (recheck, _) = await RequireEventScannerAsync(http, request.StaffUserId, request.ShowId, org, now, ct);
+                if (recheck?.EventMemberId != lockedMember)
+                {
+                    await RollbackAsync(db, transaction, http);
+                    return NotEventScanner();
+                }
+            }
+
             var assignment = await assignments.GrantAsync(
                 request with
                 {
