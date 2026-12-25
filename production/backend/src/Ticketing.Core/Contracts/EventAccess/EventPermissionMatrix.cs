@@ -97,6 +97,7 @@ public static class EventPermissionMatrix
             [EventPermissions.FinanceRead] = "catalog.events.reports.read",
             [EventPermissions.FinanceExport] = "catalog.events.reports.read",
             [EventPermissions.PaymentsConfirm] = "financial.payments.confirm.manual.org",
+            [EventPermissions.PaymentsReview] = "financial.payments.review.org",
             [EventPermissions.GatesManage] = "admission.assignment.manage",
             [EventPermissions.CheckInManual] = "admission.checkin.manual"
         };

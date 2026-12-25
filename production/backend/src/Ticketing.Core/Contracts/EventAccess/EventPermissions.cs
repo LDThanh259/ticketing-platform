@@ -29,6 +29,8 @@ public static class EventPermissions
     public const string FinanceRead = "event.finance.read";
     public const string FinanceExport = "event.finance.export";
     public const string PaymentsConfirm = "event.payments.confirm";
+    /// <summary>Đối soát đơn với nhà cung cấp thanh toán; tách khỏi xác nhận thủ công.</summary>
+    public const string PaymentsReview = "event.payments.review";
     public const string StaffManage = "event.staff.manage";
     public const string GatesManage = "event.gates.manage";
     public const string CheckInManual = "event.checkin.manual";
@@ -39,7 +41,7 @@ public static class EventPermissions
     [
         Read, Update, PayoutUpdate, ShowsManage, TicketTypesManage, MapsEdit, MediaUpload,
         Submit, Cancel, OrdersRead, AttendeesRead, AttendeesEmailRead, TicketsReissue,
-        ReportsOperationsRead, FinanceRead, FinanceExport, PaymentsConfirm, StaffManage,
+        ReportsOperationsRead, FinanceRead, FinanceExport, PaymentsConfirm, PaymentsReview, StaffManage,
         GatesManage, CheckInManual, ScannerEligible
     ];
 

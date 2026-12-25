@@ -166,8 +166,11 @@ public sealed class OrderOperationsController(
             .Select(p => new { p.Provider, status = p.Status.ToString(), p.AmountMinor, p.Currency, p.CreatedAt, p.PaidAt, p.RefundedAt })
             .ToListAsync(ct);
 
+        // Như báo cáo người tham dự: quyền tổ chức, hoặc quyền cấp sự kiện trên sự kiện của đơn.
         var canReadEmail = user.UserId is Guid actor && OrganizationContext.TryRead(HttpContext) is Guid organizationId
-            && await permissions.HasPermissionAsync(actor, "catalog.events.attendees.email.read", organizationId, ct);
+            && (await permissions.HasPermissionAsync(actor, "catalog.events.attendees.email.read", organizationId, ct)
+                || (MembershipEnabled && order.EventId is Guid orderEvent
+                    && await eventScope!.CanAsync(orderEvent, actor, EventPermissions.AttendeesEmailRead, ct)));
         var now = DateTime.UtcNow;
         var effective = OrderStatusRules.EffectiveStatus(order.Status, order.ExpiresAt, now);
 
@@ -381,8 +384,8 @@ public sealed class OrderOperationsController(
     public async Task<IActionResult> Reconcile(Guid? eventId, Guid orderId,
         [FromServices] IPaymentProvider provider, [FromServices] IPaymentSettlementService settlement, CancellationToken ct)
     {
-        if (!await AllowedAsync(eventId, "financial.payments.review.global", "financial.payments.review.org", ct, EventPermissions.PaymentsConfirm)) return Forbid();
-        if (await ResolveOrderScopeAsync(eventId, orderId, EventPermissions.PaymentsConfirm, ct) is null) return NotFound();
+        if (!await AllowedAsync(eventId, "financial.payments.review.global", "financial.payments.review.org", ct, EventPermissions.PaymentsReview)) return Forbid();
+        if (await ResolveOrderScopeAsync(eventId, orderId, EventPermissions.PaymentsReview, ct) is null) return NotFound();
         var attempt = await payment.PaymentAttempts.AsNoTracking().Where(p => p.OrderId == orderId)
             .OrderByDescending(p => p.CreatedAt).FirstOrDefaultAsync(ct);
         if (attempt is null || attempt.Provider != provider.ProviderName)
