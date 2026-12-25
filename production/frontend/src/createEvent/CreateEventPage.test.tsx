@@ -353,6 +353,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       id: mockVenue.id, name: 'Địa điểm bản sao', addressDetail: 'Địa chỉ bản sao',
     });
     expect(fetchMock.mock.calls.some(([url, init]) => url.includes('/api/catalog/venues/') && init?.method === 'PUT')).toBe(false);
+    // Tài khoản nhận tiền không đổi: không gọi PUT .../payout (người không có quyền vẫn lưu được).
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/payout'))).toBe(false);
   });
 
   it('tải đúng dữ liệu sự kiện thật từ API và không hiện policy modal tạo mới', async () => {

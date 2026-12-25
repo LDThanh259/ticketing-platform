@@ -61,11 +61,10 @@ public sealed class UpdateEventCommandHandler
 
         var (eventAggregate, grant) = await _scope.LoadAsync(
             command.EventId, organizerId, command.OrganizationId, EventPermissions.Update, ct);
-        // H3: tài khoản nhận tiền chỉ đổi được khi có event.payout.update. Người không có quyền
-        // gửi kèm giá trị cũ (hoặc bỏ trống) thì giữ nguyên; gửi giá trị khác thì 403.
-        var canUpdatePayout = await _scope.CanAsync(eventAggregate.Id, organizerId, EventPermissions.PayoutUpdate, ct);
-        if (!canUpdatePayout && PayoutChanged(eventAggregate, command))
-            throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Updating the payout account requires event.payout.update.");
+        // H3: flag bật thì tài khoản nhận tiền chỉ đổi qua PUT .../payout (event.payout.update);
+        // PUT sự kiện giữ nguyên các trường ngân hàng dù gửi gì. Như vậy form sửa sự kiện mang dữ
+        // liệu cũ hoặc bị ẩn trường không ghi đè được tài khoản vừa cập nhật. Flag tắt: như cũ.
+        var writesPayout = !_scope.MembershipEnabled;
 
         // Chặn đổi currency TRƯỚC khi đụng bất kỳ thứ gì khác: nếu không, một request
         // vừa đổi vừa sửa sẽ báo lỗi bên dưới sau khi đã lộ ra trạng thái khác.
@@ -144,8 +143,6 @@ public sealed class UpdateEventCommandHandler
             async current =>
             {
                 grant.Ensure(current);
-                if (!canUpdatePayout && PayoutChanged(current, command))
-                    throw new ForbiddenException(BusinessErrorCodes.Forbidden, "Updating the payout account requires event.payout.update.");
                 if (current.Status != Domain.Enums.EventStatus.Draft)
                     throw new ConflictException(BusinessErrorCodes.EventNotEditable, "Only draft events can be edited.");
                 try
@@ -158,10 +155,10 @@ public sealed class UpdateEventCommandHandler
                         command.VenueId, command.BannerMediaId, command.BannerMobileMediaId,
                         command.DeliveryMode, command.RefundPolicy, command.SupportContactName,
                         command.SupportContactPhone, command.SeoKeywords,
-                        canUpdatePayout ? command.BankName : current.BankName,
-                        canUpdatePayout ? command.BankAccountNumber : current.BankAccountNumber,
-                        canUpdatePayout ? command.BankAccountHolder : current.BankAccountHolder,
-                        canUpdatePayout ? command.BankBranch : current.BankBranch,
+                        writesPayout ? command.BankName : current.BankName,
+                        writesPayout ? command.BankAccountNumber : current.BankAccountNumber,
+                        writesPayout ? command.BankAccountHolder : current.BankAccountHolder,
+                        writesPayout ? command.BankBranch : current.BankBranch,
                         command.OrganizerName, command.OrganizerInfo, command.OrganizerLogoMediaId,
                         command.StartAt, command.EndAt,
                         isFeatured: command.IsFeatured ?? current.IsFeatured,
@@ -207,16 +204,6 @@ public sealed class UpdateEventCommandHandler
             eventAggregate.Id, organizerId);
         return eventAggregate;
     }
-
-    /// <summary>Giá trị gửi lên khác giá trị đang lưu; bỏ trống (null) nghĩa là giữ nguyên.</summary>
-    internal static bool PayoutChanged(Event current, UpdateEventCommand command) =>
-        Differs(command.BankName, current.BankName)
-        || Differs(command.BankAccountNumber, current.BankAccountNumber)
-        || Differs(command.BankAccountHolder, current.BankAccountHolder)
-        || Differs(command.BankBranch, current.BankBranch);
-
-    private static bool Differs(string? requested, string? stored) =>
-        requested is not null && !string.Equals(requested.Trim(), stored?.Trim() ?? string.Empty, StringComparison.Ordinal);
 
     /// <summary>
     /// Không cho đổi currency khi sự kiện đã có order/payment.

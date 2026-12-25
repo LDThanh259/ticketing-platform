@@ -417,6 +417,7 @@ public class EventsController : ControllerBase
         Guid id,
         [FromBody] UpdateEventRequest request,
         [FromServices] UpdateEventCommandHandler handler,
+        [FromServices] OrganizerEventQueries queries,
         CancellationToken ct)
     {
         var userId = _currentUser.UserId;
@@ -435,7 +436,7 @@ public class EventsController : ControllerBase
             VenueSnapshot: request.VenueSnapshot, TimeZone: request.TimeZone);
 
         var eventAggregate = await handler.HandleAsync(command, userId.Value, ct);
-        return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event updated."));
+        return Ok(ApiResponse<EventDto>.Ok(await queries.ToOrganizerDtoAsync(eventAggregate, userId.Value, ct), "Event updated."));
     }
 
     /// <summary>
@@ -448,6 +449,7 @@ public class EventsController : ControllerBase
     public async Task<ActionResult<ApiResponse<EventDto>>> SubmitEvent(
         Guid id,
         [FromServices] SubmitEventCommandHandler handler,
+        [FromServices] OrganizerEventQueries queries,
         CancellationToken ct)
     {
         var userId = _currentUser.UserId;
@@ -456,7 +458,7 @@ public class EventsController : ControllerBase
         if (organizationId is null) return Forbid();
 
         var eventAggregate = await handler.HandleAsync(new SubmitEventCommand(id, userId.Value, organizationId.Value), ct);
-        return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event submitted."));
+        return Ok(ApiResponse<EventDto>.Ok(await queries.ToOrganizerDtoAsync(eventAggregate, userId.Value, ct), "Event submitted."));
     }
 
     [Authorize(Policy = "RequirePermission")]
@@ -508,6 +510,7 @@ public class EventsController : ControllerBase
         Guid id,
         [FromBody] CancelEventRequest request,
         [FromServices] CancelEventCommandHandler handler,
+        [FromServices] OrganizerEventQueries queries,
         CancellationToken ct)
     {
         var userId = _currentUser.UserId;
@@ -527,7 +530,7 @@ public class EventsController : ControllerBase
 
         var eventAggregate = await handler.HandleAsync(new CancelEventCommand(
             id, userId.Value, request.Reason, organizationId.Value, expected, request.NotifyBuyers), ct);
-        return Ok(ApiResponse<EventDto>.Ok(eventAggregate.ToDto(), "Event cancelled."));
+        return Ok(ApiResponse<EventDto>.Ok(await queries.ToOrganizerDtoAsync(eventAggregate, userId.Value, ct), "Event cancelled."));
     }
 
     private static IReadOnlyList<string> ResolveCategorySlugs(IReadOnlyList<string> slugs, string? legacyCategory)

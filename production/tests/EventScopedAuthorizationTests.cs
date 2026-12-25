@@ -1,3 +1,5 @@
+using Ticketing.Media.Application.Abstractions;
+using Microsoft.AspNetCore.TestHost;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -24,7 +26,7 @@ public sealed class EventScopedAuthorizationTests(WebApplicationFactory<Program>
     [Fact]
     public async Task AssignedManager_EditsAssignedEvent_ButNotPayoutOrOtherEvents()
     {
-        var app = Enabled();
+        var app = Enabled(acceptAnyMedia: true);
         var organizationId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
         await GrantOrganizationAsync(app, OwnerId, organizationId, EventPermissionMatrix.OrganizationEventStaffManagePermission);
@@ -49,8 +51,13 @@ public sealed class EventScopedAuthorizationTests(WebApplicationFactory<Program>
             new { startAt = start, endAt = start.AddHours(2) })).IsSuccessStatusCode);
         var update = Update(detail, "Đã đổi bởi quản lý");
 
+        // PUT sự kiện thành công nhưng không đụng tài khoản nhận tiền, và phản hồi không lộ nó.
+        var updated = await Data(await staff.PutAsJsonAsync($"/api/catalog/events/{eventId}", update));
+        Assert.Equal("Đã đổi bởi quản lý", updated.GetProperty("title").GetString());
+        AssertPayoutHidden(updated);
         var payoutChange = Update(detail, "Đổi tài khoản", bankName: "Bank B");
-        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync($"/api/catalog/events/{eventId}", payoutChange)).StatusCode);
+        AssertPayoutHidden(await Data(await staff.PutAsJsonAsync($"/api/catalog/events/{eventId}", payoutChange)));
+        await AssertBankAsync(app, eventId, "Bank A");
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(
             $"/api/catalog/events/{eventId}/payout", new { bankName = "Bank B" })).StatusCode);
         await AssertBankAsync(app, eventId, "Bank A");
@@ -58,6 +65,24 @@ public sealed class EventScopedAuthorizationTests(WebApplicationFactory<Program>
         Assert.False((await staff.GetAsync($"/api/catalog/events/mine/{other}")).IsSuccessStatusCode);
         Assert.False((await staff.PutAsJsonAsync($"/api/catalog/events/{other}", update)).IsSuccessStatusCode);
         Assert.False((await staff.PostAsync($"/api/catalog/events/{eventId}/submit", null)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task OrganizationManager_PutKeepsPayout_WhilePayoutEndpointChangesIt()
+    {
+        var app = Enabled(acceptAnyMedia: true);
+        var organizationId = Guid.NewGuid();
+        await GrantOrganizationAsync(app, OwnerId, organizationId, EventPermissionMatrix.OrganizationEventsManagePermission);
+        var eventId = await SeedEventAsync(app, organizationId, bankName: "Bank A");
+        var owner = await SessionAsync(app, OwnerId, organizationId);
+        var detail = await Data(await owner.GetAsync($"/api/catalog/events/mine/{eventId}"));
+
+        // Form cũ mang tài khoản cũ hoặc bỏ trống: PUT không ghi đè tài khoản vừa sửa qua /payout.
+        await Data(await owner.PutAsJsonAsync($"/api/catalog/events/{eventId}/payout", new { bankName = "Bank B" }));
+        var updated = await Data(await owner.PutAsJsonAsync($"/api/catalog/events/{eventId}", Update(detail, "Sửa", bankName: "Bank A")));
+        Assert.Equal("Bank B", updated.GetProperty("bankName").GetString());
+        await Data(await owner.PutAsJsonAsync($"/api/catalog/events/{eventId}", Update(detail, "Sửa lần nữa")));
+        await AssertBankAsync(app, eventId, "Bank B");
     }
 
     [Fact]
@@ -104,8 +129,17 @@ public sealed class EventScopedAuthorizationTests(WebApplicationFactory<Program>
         mode = detail.GetProperty("mode").GetInt32(),
         startAt = detail.GetProperty("startAt").GetDateTime(),
         endAt = detail.GetProperty("endAt").GetDateTime(),
+        bannerMediaId = BannerId,
         bankName
     };
+
+    private static readonly Guid BannerId = Guid.NewGuid();
+
+    private static void AssertPayoutHidden(JsonElement dto)
+    {
+        foreach (var field in new[] { "bankName", "bankAccountNumber", "bankAccountHolder", "bankBranch" })
+            Assert.Equal(JsonValueKind.Null, dto.GetProperty(field).ValueKind);
+    }
 
     private static async Task AssertBankAsync(WebApplicationFactory<Program> app, Guid eventId, string expected)
     {
@@ -114,8 +148,29 @@ public sealed class EventScopedAuthorizationTests(WebApplicationFactory<Program>
         Assert.Equal(expected, (await db.Events.AsNoTracking().SingleAsync(e => e.Id == eventId)).BankName);
     }
 
-    private WebApplicationFactory<Program> Enabled() =>
-        factory.UseInMemoryIdentity().WithWebHostBuilder(b => b.UseSetting("Features:EventMembershipV1", "true"));
+    private WebApplicationFactory<Program> Enabled(bool acceptAnyMedia = false) =>
+        factory.UseInMemoryIdentity().WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Features:EventMembershipV1", "true");
+            if (acceptAnyMedia)
+                b.ConfigureTestServices(services => services.AddScoped<IMediaReader, AcceptAnyMediaReader>());
+        });
+
+    /// <summary>Banner luôn hợp lệ: test này xét quyền sự kiện, không xét luồng media.</summary>
+    private sealed class AcceptAnyMediaReader : IMediaReader
+    {
+        public Task<bool> ExistsAsync(Guid mediaId, string ownerModule, Guid actorId, Guid organizationId, Guid? ownerEntityId,
+            CancellationToken cancellationToken = default) => Task.FromResult(true);
+
+        public Task<bool> ExistsImageAsync(Guid mediaId, string ownerModule, Guid actorId, Guid organizationId, Guid? ownerEntityId,
+            CancellationToken cancellationToken = default) => Task.FromResult(true);
+
+        public Task AttachOwnerAsync(Guid mediaId, string ownerModule, Guid ownerEntityId, Guid actorId, Guid organizationId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task MarkPublicMapImageAsync(Guid mediaId, Guid mapVersionId, Guid venueId, Guid actorId, Guid organizationId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
 
     private static async Task<JsonElement> Data(HttpResponseMessage response)
     {

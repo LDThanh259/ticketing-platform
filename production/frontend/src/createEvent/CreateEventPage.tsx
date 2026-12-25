@@ -58,11 +58,27 @@ function toDatetimeLocal(iso: string): string {
  * CreateEventPage — supports both /create and /edit/:id routes.
  * Uses react-router: navigate, useParams for editingEventId.
  */
+const EMPTY_BANK: BankInfoData = { bankName: '', accountNumber: '', accountHolder: '', bankBranch: '' };
+
+/** So tài khoản nhận tiền đã lưu với giá trị trên form (đã trim); chưa biết giá trị lưu = rỗng. */
+function sameBank(saved: BankInfoData | null, current: BankInfoData): boolean {
+  const base = saved ?? EMPTY_BANK;
+  return (
+    base.bankName.trim() === current.bankName &&
+    base.accountNumber.trim() === current.accountNumber &&
+    base.accountHolder.trim() === current.accountHolder &&
+    base.bankBranch.trim() === current.bankBranch
+  );
+}
+
 export default function CreateEventPage() {
   const { id } = useParams<{ id: string }>();
   const routeEventId = id ?? undefined;
   const [editingEventId, setEditingEventId] = useState<string | undefined>(routeEventId);
   const eventCheckpointRef = useRef<string | undefined>(routeEventId);
+  // Tài khoản nhận tiền như server đang lưu (hoặc đang ẩn). Chỉ gọi PUT .../payout khi khác giá
+  // trị này, để người không có quyền sửa tài khoản vẫn lưu được phần còn lại của sự kiện.
+  const savedBankRef = useRef<BankInfoData | null>(null);
   const createEventClientIdRef = useRef<string | undefined>(undefined);
   const persistedShowIdsByClientIdRef = useRef<Map<string, string>>(new Map());
   const persistedTicketIds = useRef(new Map<string, string>());
@@ -689,12 +705,14 @@ export default function CreateEventPage() {
       });
 
       // ── Step 4: Bank info ──
-      setBank({
+      const loadedBank: BankInfoData = {
         bankName: dto.bankName ?? '',
         accountNumber: dto.bankAccountNumber ?? '',
         accountHolder: dto.bankAccountHolder ?? '',
         bankBranch: dto.bankBranch ?? '',
-      });
+      };
+      savedBankRef.current = loadedBank;
+      setBank(loadedBank);
       return true;
     } catch (err) {
       if (!silent) {
@@ -808,7 +826,8 @@ export default function CreateEventPage() {
 
       setUploadingType(type);
       try {
-        const asset = await uploadMediaFile(file, 'Catalog');
+        // Gửi kèm sự kiện đang sửa: nhân sự sự kiện chỉ được tải ảnh cho đúng sự kiện được giao.
+        const asset = await uploadMediaFile(file, 'Catalog', eventCheckpointRef.current);
         if (type === 'pc')
           setBasic((s) => ({ ...s, bannerPcPreview: preview, bannerPcMediaId: asset.id }));
         else if (type === 'mobile')
@@ -840,7 +859,7 @@ export default function CreateEventPage() {
       }
       setUploadingTicket(true);
       try {
-        const asset = await uploadMediaFile(file, 'Catalog');
+        const asset = await uploadMediaFile(file, 'Catalog', eventCheckpointRef.current);
         return asset.id;
       } catch (err) {
         throw err instanceof Error ? err : new Error('Tải ảnh vé thất bại');
@@ -998,10 +1017,26 @@ export default function CreateEventPage() {
 
         let eventId = eventCheckpointRef.current;
         if (canEditEvent) {
+          const isUpdate = Boolean(eventId);
           const event = eventId
             ? await catalogApi.updateEvent(eventId, payload)
             : await catalogApi.createEvent(payload);
           eventId = event.id;
+          const currentBank: BankInfoData = {
+            bankName: bank.bankName.trim(),
+            accountNumber: bank.accountNumber.trim(),
+            accountHolder: bank.accountHolder.trim(),
+            bankBranch: bank.bankBranch.trim(),
+          };
+          if (isUpdate && !sameBank(savedBankRef.current, currentBank)) {
+            await catalogApi.updateEventPayout(eventId, {
+              bankName: currentBank.bankName || undefined,
+              bankAccountNumber: currentBank.accountNumber || undefined,
+              bankAccountHolder: currentBank.accountHolder || undefined,
+              bankBranch: currentBank.bankBranch || undefined,
+            });
+          }
+          savedBankRef.current = currentBank;
           eventCheckpointRef.current = eventId;
           if (event.shows) {
             const versionIds = new Map(

@@ -179,10 +179,19 @@ public sealed class OrganizerEventQueries
     public async Task<EventDto> GetMyEventAsync(Guid eventId, Guid organizerId, Guid organizationId, CancellationToken ct = default)
     {
         var (eventAggregate, _) = await _scope.LoadAsync(eventId, organizerId, organizationId, Ticketing.Core.Contracts.EventAccess.EventPermissions.Read, ct);
+        return await ToOrganizerDtoAsync(eventAggregate, organizerId, ct);
+    }
+
+    /// <summary>
+    /// DTO của sự kiện cho phía BTC: tài khoản nhận tiền chỉ trả cho người sửa được nó hoặc xem
+    /// được tài chính. Mọi API trả sự kiện cho người có quyền cấp sự kiện (GET, PUT, submit, hủy)
+    /// đi qua đây để không lộ tài khoản ở phản hồi ghi.
+    /// </summary>
+    public async Task<EventDto> ToOrganizerDtoAsync(Ticketing.Catalog.Domain.Entities.Event eventAggregate, Guid actorId, CancellationToken ct = default)
+    {
         var dto = eventAggregate.ToDto();
-        // Tài khoản nhận tiền chỉ trả cho người sửa được nó hoặc xem được tài chính.
-        var seesPayout = await _scope.CanAsync(eventId, organizerId, Ticketing.Core.Contracts.EventAccess.EventPermissions.PayoutUpdate, ct)
-            || await _scope.CanAsync(eventId, organizerId, Ticketing.Core.Contracts.EventAccess.EventPermissions.FinanceRead, ct);
+        var seesPayout = await _scope.CanAsync(eventAggregate.Id, actorId, Ticketing.Core.Contracts.EventAccess.EventPermissions.PayoutUpdate, ct)
+            || await _scope.CanAsync(eventAggregate.Id, actorId, Ticketing.Core.Contracts.EventAccess.EventPermissions.FinanceRead, ct);
         return seesPayout ? dto : HidePayout(dto);
     }
 

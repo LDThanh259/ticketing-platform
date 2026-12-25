@@ -221,7 +221,7 @@ public sealed class MediaService : IMediaService
     {
         EnsureAuthenticated();
         var asset = await _mediaRepository.GetByIdAsync(id, ct);
-        if (asset is not null) await EnsureOwnerAsync(asset, ct);
+        if (asset is not null) await EnsureReadableAsync(asset, ct);
         return asset;
     }
 
@@ -240,7 +240,7 @@ public sealed class MediaService : IMediaService
             return await OpenStoredAssetAsync(asset, ct);
         }
         EnsureAuthenticated();
-        await EnsureOwnerAsync(asset, ct);
+        await EnsureReadableAsync(asset, ct);
 
         return await OpenStoredAssetAsync(asset, ct);
     }
@@ -703,6 +703,32 @@ public sealed class MediaService : IMediaService
     {
         await EnsureOwnerAsync(asset, ct);
         await EnsureUploadPermissionAsync(asset.CreatedOrganizationId ?? Guid.Empty, ct, asset.OwnerModule, asset.OwnerEntityId);
+    }
+
+    /// <summary>
+    /// Đọc (metadata, nội dung): như <see cref="EnsureOwnerAsync"/>, thêm nhánh nhân sự sự kiện.
+    /// Ảnh đã gắn với một sự kiện (banner, logo của bản nháp) đọc được bởi người có
+    /// <c>event.read</c> trên sự kiện đó trong tổ chức đang gửi, dù không phải người tải lên.
+    /// Xóa và các bước ghi vẫn chỉ dành cho người tải lên.
+    /// </summary>
+    private async Task EnsureReadableAsync(MediaAsset asset, CancellationToken ct)
+    {
+        if (await CanReadThroughEventAsync(asset, ct)) return;
+        await EnsureOwnerAsync(asset, ct);
+    }
+
+    private async Task<bool> CanReadThroughEventAsync(MediaAsset asset, CancellationToken ct)
+    {
+        if (_eventAccess is null || _features?.IsEnabled(FeatureNames.EventMembershipV1) != true) return false;
+        if (_currentUser.UserId is not Guid actor || asset.OwnerEntityId is not Guid eventId
+            || !string.Equals(asset.OwnerModule, "Catalog", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var organizationId = ReadOrganizationId();
+        if (organizationId is null || asset.CreatedOrganizationId != organizationId) return false;
+        var access = await _eventAccess.GetAccessAsync(actor, eventId, ct);
+        return access is not null
+            && access.OrganizationId == organizationId
+            && access.Has(Ticketing.Core.Contracts.EventAccess.EventPermissions.Read);
     }
 
     private async Task EnsureOwnerAsync(MediaAsset asset, CancellationToken ct)

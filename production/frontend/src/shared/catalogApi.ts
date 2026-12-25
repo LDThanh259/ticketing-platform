@@ -366,6 +366,14 @@ export interface CreateEventRequest {
 /** PUT /api/catalog/events/{id} — UpdateEventRequest (backend) */
 export type UpdateEventRequest = CreateEventRequest;
 
+/** PUT /api/catalog/events/{eventId}/payout — bỏ trống một trường là xóa trường đó. */
+export interface UpdateEventPayoutRequest {
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountHolder?: string;
+  bankBranch?: string;
+}
+
 /** POST /api/catalog/venues — CreateVenueRequest (backend) */
 export interface CreateVenueRequest {
   name: string;
@@ -579,6 +587,18 @@ export const catalogApi = {
   /** Organizer: cập nhật Event (chỉ khi còn Draft). Yêu cầu permission catalog.events.update */
   updateEvent(id: string, request: UpdateEventRequest): Promise<CatalogEventDto> {
     return apiFetch<CatalogEventDto>(`${BASE}/events/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
+      body: JSON.stringify(request),
+    });
+  },
+
+  /**
+   * Sửa tài khoản nhận tiền (cần event.payout.update). Khi EventMembershipV1 bật, PUT sự kiện
+   * không ghi các trường ngân hàng nữa, nên form phải gọi riêng endpoint này khi chúng đổi.
+   */
+  updateEventPayout(id: string, request: UpdateEventPayoutRequest): Promise<CatalogEventDto> {
+    return apiFetch<CatalogEventDto>(`${BASE}/events/${id}/payout`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...requireOrganizationHeaders() },
       body: JSON.stringify(request),
