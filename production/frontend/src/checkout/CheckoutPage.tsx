@@ -501,12 +501,12 @@ export function CheckoutPage() {
   const expired = load.phase === 'ready' && remainingMs <= 0;
 
   const countdownTone = expired
-    ? 'bg-red-500/20 text-red-300'
+    ? 'text-red-300'
     : remainingMs <= 60_000
-      ? 'bg-red-500/20 text-red-300'
+      ? 'text-red-300'
       : remainingMs <= 180_000
-        ? 'bg-amber-500/20 text-amber-300'
-        : 'bg-accent-soft text-accent';
+        ? 'text-amber-300'
+        : 'text-accent';
 
   const submitOrder = useCallback(async () => {
     if (submitting) return;
@@ -759,7 +759,7 @@ export function CheckoutPage() {
           <CheckoutProgress activeStep={4} completed={false} />
           <section
             aria-label="Đang xác nhận thanh toán"
-            className="flex min-w-0 flex-col items-center gap-5 rounded-[14px] border border-[var(--checkout-line)] bg-[var(--checkout-panel)] px-5 py-6 sm:gap-6 sm:p-10"
+            className="flex min-w-0 flex-col items-center gap-5 py-6 sm:gap-6 sm:py-10"
           >
             <div className="relative grid h-20 w-20 place-items-center">
               <progress
@@ -917,7 +917,7 @@ export function CheckoutPage() {
                   : 'Chỉ còn vài bước để đến với sự kiện bạn yêu thích.'}
               </p>
             </div>
-            <div className="inline-flex shrink-0 items-center gap-3 self-start rounded-lg bg-[var(--checkout-soft)] px-3.5 py-2.5">
+            <div className="inline-flex shrink-0 items-center gap-3 self-start py-1">
               <Clock3 className="h-5 w-5 text-accent" aria-hidden="true" />
               <span className="text-sm text-muted">Giữ vé còn</span>
               <span
@@ -931,12 +931,12 @@ export function CheckoutPage() {
           </header>
         )}
         {expired && !isResult && (
-          <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-sm text-red-300">
+          <p role="alert" className="border-l-2 border-red-400 py-1 pl-3 text-sm text-red-300">
             Thời gian giữ vé đã hết. Ghế không còn được giữ — vui lòng chọn vé lại.
           </p>
         )}
         {!order && (
-          <details className="rounded-lg border border-border bg-[var(--checkout-panel)] p-4 lg:hidden">
+          <details className="border-y border-[var(--checkout-line)] py-3 lg:hidden">
             <summary className="cursor-pointer text-sm font-semibold">
               {summaryLines.reduce((sum, line) => sum + line.quantity, 0)} vé ·{' '}
               {formatMinor(summaryTotal, summaryCurrency)}
@@ -972,13 +972,13 @@ export function CheckoutPage() {
               notice={notice}
             />
           ) : !order || showInformationStep ? (
-            <section className="rounded-xl border border-[var(--checkout-line)] bg-[var(--checkout-panel)] p-5 sm:p-7">
+            <section className="py-1">
               <div className="mb-6">
                 <h2 className="text-xl font-semibold text-ink">Vé sẽ được gửi cho ai?</h2>
                 <p className="mt-1 text-sm text-muted">Các trường có dấu * là bắt buộc.</p>
               </div>
               {order && (
-                <p className="mb-5 rounded-xl border border-border bg-[#0d1013] px-4 py-3 text-sm text-muted">
+                <p className="mb-5 border-l-2 border-[var(--checkout-line)] py-1 pl-3 text-sm text-muted">
                   Thông tin nhận vé đã được lưu cùng đơn hàng.
                 </p>
               )}
@@ -1115,7 +1115,7 @@ export function CheckoutPage() {
                 {pendingPrice && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200"
+                    className="border-l-2 border-amber-400 py-1 pl-3 text-sm text-amber-200"
                   >
                     Giá vé hoặc phí đã thay đổi. Báo giá mới: vé{' '}
                     <strong className="tabular-nums">
@@ -1184,7 +1184,7 @@ export function CheckoutPage() {
               </form>
             </section>
           ) : (
-            <section className="rounded-xl border border-[var(--checkout-line)] bg-[var(--checkout-panel)] p-5 sm:p-7">
+            <section className="py-1">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--checkout-line)] pb-5 text-sm">
                 <p className="text-muted">
                   Mã đơn{' '}
@@ -1199,13 +1199,13 @@ export function CheckoutPage() {
               {notice && (
                 <p
                   role="alert"
-                  className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300"
+                  className="mt-4 border-l-2 border-amber-400 py-1 pl-3 text-sm text-amber-300"
                 >
                   {notice}
                 </p>
               )}
               {pollingPaymentStatus && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-l-2 border-amber-400 py-1 pl-3 text-sm text-amber-200">
                   <p role="status">
                     Đơn hàng đang chờ máy chủ xác nhận. Hãy kiểm tra trạng thái trước khi thử thanh
                     toán lại.
@@ -1222,7 +1222,7 @@ export function CheckoutPage() {
               )}
 
               <fieldset
-                className="mt-6 space-y-3"
+                className="mt-6 divide-y divide-[var(--checkout-line)] border-y border-[var(--checkout-line)]"
                 disabled={!canPay || pollingPaymentStatus || payingWith !== null}
               >
                 <legend className="mb-4 text-xl font-semibold text-ink">
@@ -1255,7 +1255,7 @@ export function CheckoutPage() {
               </fieldset>
 
               {canPay && (
-                <p className="mt-5 flex items-start gap-3 rounded-lg bg-[var(--checkout-soft)] p-3.5 text-[13px] leading-5 text-[var(--checkout-supporting)]">
+                <p className="mt-5 flex items-start gap-3 text-[13px] leading-5 text-[var(--checkout-supporting)]">
                   <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <span>
                     {paymentMethod === 'organizer'
@@ -1598,7 +1598,7 @@ function PaidTicketReceipt({
             </button>
             <Link
               to="/account/tickets"
-              className="inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-lg border border-[var(--checkout-control)] bg-[var(--checkout-neutral)] px-4 text-sm font-semibold"
+              className="inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-lg border border-[var(--checkout-control)] bg-transparent px-4 text-sm font-semibold"
             >
               <Ticket className="h-5 w-5" aria-hidden="true" />
               Mở ví vé
@@ -1629,7 +1629,7 @@ function PaidTicketReceipt({
               </button>
             </div>
           </div>
-          <p className="checkout-no-print flex items-start gap-2.5 rounded-lg bg-[var(--checkout-soft)] p-3.5 text-[13px] leading-5 text-[var(--checkout-supporting)]">
+          <p className="checkout-no-print flex items-start gap-2.5 text-[13px] leading-5 text-[var(--checkout-supporting)]">
             <ShieldCheck className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
             Xuất trình mã QR khi vào cổng. Không chia sẻ ảnh vé công khai. Mở ví vé để lấy mã mới
             khi cần.
@@ -1637,7 +1637,7 @@ function PaidTicketReceipt({
         </div>
         <aside
           aria-label="Chi tiết thanh toán"
-          className="checkout-no-print space-y-[18px] rounded-xl border border-[var(--checkout-line)] bg-[var(--checkout-panel)] p-6"
+          className="checkout-no-print space-y-[18px] border-t border-[var(--checkout-line)] pt-6"
         >
           <h2 className="text-xl font-semibold">Chi tiết thanh toán</h2>
           <dl className="space-y-4 text-sm">
@@ -1871,7 +1871,7 @@ function PendingPayment({
   return (
     <section
       aria-labelledby="pending-title"
-      className="flex min-w-0 flex-col items-center gap-5 rounded-[14px] border border-[var(--checkout-line)] bg-[var(--checkout-panel)] px-5 py-6 sm:gap-6 sm:p-10"
+      className="flex min-w-0 flex-col items-center gap-5 py-6 sm:gap-6 sm:py-10"
     >
       <div className="relative grid h-20 w-20 place-items-center">
         <progress
@@ -1898,7 +1898,7 @@ function PendingPayment({
         <RefreshCw className="h-3.5 w-3.5 text-[var(--checkout-green)]" aria-hidden="true" />
         {automatic ? 'Tự động cập nhật kết quả' : 'Chưa có xác nhận · Hãy kiểm tra lại trạng thái'}
       </p>
-      <ol className="w-full space-y-4 rounded-[10px] bg-[var(--checkout-inset)] p-4 sm:p-5">
+      <ol className="w-full space-y-4 border-y border-[var(--checkout-line)] py-4 sm:py-5">
         {[
           {
             title: 'Đơn hàng đã tạo',
@@ -1949,7 +1949,7 @@ function PendingPayment({
           type="button"
           onClick={onRefresh}
           disabled={refreshing}
-          className="inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-lg border border-[var(--checkout-control)] bg-[var(--checkout-neutral)] px-4 text-sm font-semibold text-ink hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-lg border border-[var(--checkout-control)] bg-transparent px-4 text-sm font-semibold text-ink hover:brightness-110 disabled:cursor-wait disabled:opacity-70"
         >
           <RefreshCw
             className={`h-[18px] w-[18px] ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
@@ -2029,7 +2029,7 @@ function CheckoutEventSummary({
   return (
     <aside
       aria-label="Tóm tắt đơn vé"
-      className={`min-w-0 space-y-[18px] rounded-xl border border-[var(--checkout-line)] bg-[var(--checkout-panel)] p-5 sm:p-6 ${!isPaymentStep ? 'hidden lg:block' : ''}`}
+      className={`min-w-0 space-y-[18px] lg:border-l lg:border-[var(--checkout-line)] lg:pl-8 ${!isPaymentStep ? 'hidden lg:block' : ''}`}
     >
       <p className="text-[11px] font-semibold tracking-wide text-muted">
         {pending ? 'ĐƠN ĐANG CHỜ XÁC NHẬN' : 'ĐƠN HÀNG CỦA BẠN'}
@@ -2153,7 +2153,7 @@ function PaymentMethodOption({
 }) {
   return (
     <label
-      className={`flex min-h-[88px] cursor-pointer items-center gap-3.5 rounded-[10px] border px-4 py-4 transition-colors ${selected ? 'border-accent bg-[var(--checkout-soft)]' : 'border-[var(--checkout-control)] bg-[var(--checkout-inset)] hover:border-accent/50'}`}
+      className={`flex min-h-[80px] cursor-pointer items-center gap-3.5 py-4 transition-colors ${selected ? '' : 'hover:[&_.checkout-choice-title]:text-accent'}`}
     >
       <input
         type="radio"
@@ -2164,7 +2164,7 @@ function PaymentMethodOption({
         className="h-[22px] w-[22px] shrink-0 accent-accent"
       />
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-semibold">
+        <span className={`checkout-choice-title block text-base font-semibold ${selected ? 'text-accent' : ''}`}>
           {title}
           {badge && <span className="ml-2 text-xs text-accent">{badge}</span>}
         </span>
