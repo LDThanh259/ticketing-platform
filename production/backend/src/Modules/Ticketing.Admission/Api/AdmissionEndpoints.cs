@@ -410,8 +410,18 @@ public static class AdmissionEndpoints
             if (scanner?.EventMemberId is Guid lockedMember)
             {
                 await assignments.LockEventMemberAsync(lockedMember, ct);
-                var (recheck, _) = await RequireEventScannerAsync(http, request.StaffUserId, request.ShowId, org, now, ct);
+                // Giờ thật sau khi có khóa (clock_timestamp, không phải giờ bắt đầu transaction): thu
+                // hồi commit trong lúc chờ khóa phải bị thấy. Hạn mới của bản ghi cũng kẹp lại ca.
+                var lockedAt = await ReadClockNowAsync(db, ct);
+                var (recheck, _) = await RequireEventScannerAsync(http, request.StaffUserId, request.ShowId, org, lockedAt, ct);
                 if (recheck?.EventMemberId != lockedMember)
+                {
+                    await RollbackAsync(db, transaction, http);
+                    return NotEventScanner();
+                }
+                if (recheck.ValidUntil is DateTime recheckUntil && AsUtc(recheckUntil) < validUntil)
+                    validUntil = AsUtc(recheckUntil);
+                if (validUntil <= validFrom || validUntil <= lockedAt)
                 {
                     await RollbackAsync(db, transaction, http);
                     return NotEventScanner();
@@ -804,6 +814,14 @@ public static class AdmissionEndpoints
     /// Mở transaction trước khi thay đổi phân công. Trả <c>null</c> với provider không quan hệ
     /// (test in-memory): không có transaction để mượn, đường đó chỉ tồn tại ở test.
     /// </summary>
+    /// <summary>Giờ thật của máy chủ CSDL ngay lúc gọi, kể cả giữa transaction (CURRENT_TIMESTAMP đứng yên).</summary>
+    private static async Task<DateTime> ReadClockNowAsync(AdmissionDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational()) return DateTime.UtcNow;
+        var values = await db.Database.SqlQueryRaw<DateTime>("SELECT clock_timestamp() AS \"Value\"").ToListAsync(ct);
+        return values.Count == 0 ? DateTime.UtcNow : DateTime.SpecifyKind(values[0], DateTimeKind.Utc);
+    }
+
     private static async Task<DateTime> ReadDatabaseNowAsync(AdmissionDbContext db, CancellationToken ct)
     {
         if (!db.Database.IsRelational()) return DateTime.UtcNow;

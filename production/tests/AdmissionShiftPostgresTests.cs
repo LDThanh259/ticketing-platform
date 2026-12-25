@@ -94,6 +94,16 @@ public sealed class AdmissionShiftPostgresTests
             await tx.CommitAsync();
             Assert.Equal(1, await revoke.WaitAsync(TimeSpan.FromSeconds(10)));
 
+            // Thu hồi thủ công cũng đi qua UPDATE có điều kiện và trả đúng mốc đã ghi.
+            await using (var db = Db())
+            {
+                var store = new CheckInAssignmentStore(db);
+                var third = await store.GrantAsync(Request(Guid.NewGuid()), t0.AddHours(6), default);
+                var revoked = await store.RevokeAsync(third!.Id, org, t0.AddHours(7), default);
+                Assert.Equal(t0.AddHours(7), revoked!.RevokedAt!.Value, TimeSpan.FromMilliseconds(1));
+                Assert.Equal(t0.AddHours(7), (await store.RevokeAsync(third.Id, org, t0.AddHours(8), default))!.RevokedAt!.Value, TimeSpan.FromMilliseconds(1));
+            }
+
             await using (var db = Db())
             {
                 var plan = string.Join('\n', await db.Database

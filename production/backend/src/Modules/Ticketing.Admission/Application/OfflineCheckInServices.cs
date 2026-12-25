@@ -52,9 +52,15 @@ public sealed class OfflineCheckInBundleService(
         if (!await staff.IsEligibleAsync(staffUserId, assignment.OrganizationId, showId, issuedAt, assignment.EventMemberId, ct))
             return null;
 
+        // Gói cũ chỉ dùng lại khi vẫn khớp hiệu lực ca hiện tại: ca vừa bị rút ngắn (hạn nhân sự
+        // đổi) thì phải phát gói mới với hạn mới, không trả lại gói hứa dài hơn ca.
+        var expiresAt = assignment.ValidUntil is DateTime until && until < issuedAt.AddHours(ScanLifetimeHours)
+            ? until
+            : issuedAt.AddHours(ScanLifetimeHours);
         var activeBundle = await db.OfflineCheckInBundles.AsNoTracking()
             .Where(x => x.StaffUserId == staffUserId && x.ShowId == showId && x.GateId == gateId &&
-                        x.AssignmentId == assignment.Id && x.ExpiresAt > issuedAt)
+                        x.AssignmentId == assignment.Id && x.ExpiresAt > issuedAt &&
+                        x.ExpiresAt <= expiresAt && x.AssignmentValidUntil == assignment.ValidUntil)
             .OrderByDescending(x => x.IssuedAt)
             .FirstOrDefaultAsync(ct);
         var issued = await tickets.GetIssuedForShowAsync(showId, ct);
@@ -88,9 +94,7 @@ public sealed class OfflineCheckInBundleService(
             AssignmentId = assignment.Id, AssignmentValidFrom = assignment.ValidFrom,
             AssignmentValidUntil = assignment.ValidUntil,
             IssuedAt = issuedAt,
-            ExpiresAt = assignment.ValidUntil is DateTime validUntil
-                ? (validUntil < issuedAt.AddHours(ScanLifetimeHours) ? validUntil : issuedAt.AddHours(ScanLifetimeHours))
-                : issuedAt.AddHours(ScanLifetimeHours)
+            ExpiresAt = expiresAt
         };
 
         db.OfflineCheckInBundles.Add(bundle);

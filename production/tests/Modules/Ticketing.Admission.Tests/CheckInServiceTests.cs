@@ -229,6 +229,33 @@ public sealed class CheckInServiceTests(AdmissionPostgresFixture fixture)
         Assert.Empty(await db.CheckIns.ToListAsync());
     }
 
+    /// <summary>
+    /// Ca bị rút ngắn sau khi đã phát gói (hạn nhân sự đổi): tải lại phải ra gói mới theo hạn mới,
+    /// không trả lại gói cũ dù danh sách vé không đổi. Ca không đổi thì vẫn dùng lại gói cũ.
+    /// </summary>
+    [AdmissionPostgresFact]
+    public async Task OfflineBundle_IsReissued_WhenShiftWasShortened()
+    {
+        var (_, showId, _) = await SeedIssuedTicketAsync(seatLabel: "D-1");
+        var staff = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        var assignmentId = await GrantAssignmentAsync(staff, showId, gateId);
+        var first = await CreateOfflineBundleAsync(staff, showId, gateId);
+        Assert.Equal(first.BundleId, (await CreateOfflineBundleAsync(staff, showId, gateId)).BundleId);
+
+        var shortened = DateTime.UtcNow.AddHours(2);
+        await using (var db = fixture.CreateAdmissionDb())
+        {
+            var row = await db.Assignments.SingleAsync(a => a.Id == assignmentId);
+            row.ValidUntil = shortened;
+            await db.SaveChangesAsync();
+        }
+
+        var reissued = await CreateOfflineBundleAsync(staff, showId, gateId);
+        Assert.NotEqual(first.BundleId, reissued.BundleId);
+        Assert.Equal(shortened, reissued.ExpiresAt, TimeSpan.FromMilliseconds(1));
+    }
+
     [AdmissionPostgresFact]
     public async Task OfflineSync_ReconcilesOutOfOrderArrivalToEarliestScannedEvent()
     {

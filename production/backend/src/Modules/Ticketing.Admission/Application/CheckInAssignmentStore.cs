@@ -276,9 +276,9 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
         if (assignment is null) return null;
         if (assignment.RevokedAt is null)
         {
-            assignment.RevokedAt = now;
-            assignment.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
+            // Cùng UPDATE có điều kiện với cấp lại và tin thu hồi: không ghi đè mốc sớm hơn vừa có.
+            await CloseNoLaterThanAsync(db.Assignments.Where(a => a.Id == assignment.Id), now, now, ct);
+            if (db.Database.IsRelational()) await db.Entry(assignment).ReloadAsync(ct);
         }
         return assignment;
     }
