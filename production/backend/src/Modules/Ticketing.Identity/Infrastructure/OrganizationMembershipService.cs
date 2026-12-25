@@ -20,6 +20,12 @@ public interface IOrganizationMembershipService
     Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     /// <summary>Snapshot của nhiều người trong một tổ chức đang hoạt động, một lượt đọc.</summary>
     Task<IReadOnlyList<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>> ListSnapshotsAsync(Guid orgId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Thành viên đang hoạt động có quyền <paramref name="permissionKey"/> ở tổ chức, cùng kết quả
+    /// với <see cref="IAuthorizationDecisionService.HasPermissionAsync"/> cho từng người.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListActiveUserIdsWithPermissionAsync(Guid orgId, string permissionKey, CancellationToken cancellationToken = default);
 }
 
 public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore store, InMemoryUserStore users, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null) : IOrganizationMembershipService
@@ -204,6 +210,16 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
                     .OfType<Ticketing.Core.Contracts.OrganizationMembershipSnapshot>().ToList()
                 : []);
 
+    public async Task<IReadOnlyList<Guid>> ListActiveUserIdsWithPermissionAsync(Guid orgId, string permissionKey, CancellationToken cancellationToken = default)
+    {
+        if (!store.Organizations.TryGetValue(orgId, out var org) || org.Status != "active") return [];
+        var result = new List<Guid>();
+        foreach (var userId in store.OrgMembers.Where(x => x.Key.OrgId == orgId && x.Value.Status == "active").Select(x => x.Key.UserId).ToArray())
+            if (await decisions.HasPermissionAsync(userId, permissionKey, orgId, cancellationToken))
+                result.Add(userId);
+        return result;
+    }
+
     private static Ticketing.Core.Contracts.OrganizationMembershipSnapshot Snapshot(InMemoryRbacStore.OrganizationMemberRow row)
         => new(row.OrgId, row.UserId, row.Status, row.MembershipGeneration, row.SuspendedAt);
 
@@ -212,8 +228,57 @@ public sealed class InMemoryOrganizationMembershipService(InMemoryRbacStore stor
     private OrganizationMemberDto ToDto(InMemoryRbacStore.OrganizationMemberRow row) { var user = users.Get(row.UserId); return new(row.Id, row.OrgId, row.UserId, user?.Email, user?.DisplayName, row.Status, row.JoinedAt, row.UpdatedAt, row.RowVersion); }
 }
 
-public sealed class PostgresOrganizationMembershipService(IConfiguration configuration, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null) : IOrganizationMembershipService
+public sealed class PostgresOrganizationMembershipService(IConfiguration configuration, IAuthorizationDecisionService decisions, IAuditLogService? audit = null, Ticketing.Infrastructure.Outbox.IOutboxRepository? outbox = null, TicketingIdentityOptions? identityOptions = null) : IOrganizationMembershipService
 {
+    /// <summary>
+    /// Một truy vấn cho cả tổ chức thay vì hỏi quyền từng người. Cùng quy tắc với
+    /// <see cref="AuthorizationDecisionService.HasPermissionAsync"/>: thành viên active của tổ chức
+    /// active; quyền phạm vi tổ chức; có allow từ vai trò tổ chức hoặc gán trực tiếp ở tổ chức đó
+    /// và không có deny trực tiếp. Quyền toàn cục được phép dùng ở tổ chức (GlobalPermissionOverrides)
+    /// còn tính cả vai trò toàn cục: trường hợp hiếm đó hỏi lần lượt để khỏi lặp lại quy tắc.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> ListActiveUserIdsWithPermissionAsync(Guid orgId, string permissionKey, CancellationToken cancellationToken = default)
+    {
+        await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);
+        if (identityOptions?.GlobalPermissionOverrides.Contains(permissionKey, StringComparer.Ordinal) != false)
+        {
+            await using var members = new NpgsqlCommand("SELECT m.user_id FROM organization_members m JOIN organizations o ON o.id=m.org_id WHERE m.org_id=@org AND m.status='active' AND o.status='active'", c);
+            members.Parameters.AddWithValue("org", orgId);
+            var candidates = new List<Guid>();
+            await using (var reader = await members.ExecuteReaderAsync(cancellationToken))
+                while (await reader.ReadAsync(cancellationToken)) candidates.Add(reader.GetGuid(0));
+            var allowed = new List<Guid>();
+            foreach (var userId in candidates)
+                if (await decisions.HasPermissionAsync(userId, permissionKey, orgId, cancellationToken)) allowed.Add(userId);
+            return allowed;
+        }
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT m.user_id
+            FROM organization_members m
+            JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
+            JOIN permissions p ON p.key = @key AND p.scope IN ('organization', 'both')
+            WHERE m.org_id = @org AND m.status = 'active'
+              AND (EXISTS (SELECT 1 FROM user_roles ur
+                           JOIN roles r ON r.id = ur.role_id AND r.scope = 'organization'
+                           JOIN role_permissions rp ON rp.role_id = r.id AND rp.permission_id = p.id
+                           WHERE ur.user_id = m.user_id AND ur.org_id = m.org_id)
+                   OR EXISTS (SELECT 1 FROM user_permissions up
+                              WHERE up.user_id = m.user_id AND up.org_id = m.org_id
+                                AND up.permission_id = p.id AND up.effect = 'allow'))
+              AND NOT EXISTS (SELECT 1 FROM user_permissions up
+                              WHERE up.user_id = m.user_id AND up.org_id = m.org_id
+                                AND up.permission_id = p.id AND up.effect = 'deny');
+            """, c);
+        cmd.Parameters.AddWithValue("org", orgId);
+        cmd.Parameters.AddWithValue("key", permissionKey);
+        var result = new List<Guid>();
+        await using var rows = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await rows.ReadAsync(cancellationToken)) result.Add(rows.GetGuid(0));
+        return result;
+    }
+
     public async Task<IReadOnlyList<OrganizationMemberDto>> ListMembersAsync(Guid orgId, CancellationToken cancellationToken = default, bool includeLeft = false)
     {
         await using var c = await PostgresConnectionFactory.OpenAsync(configuration, cancellationToken);

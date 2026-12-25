@@ -80,7 +80,8 @@ public sealed class EventMembershipService(
         var rows = await db.EventMembers.AsNoTracking().Include(m => m.Roles)
             .Where(m => m.EventId == eventId && m.RevokedAt == null)
             .ToListAsync(ct);
-        var profiles = (await organizations.ListActiveAsync(organizationId, ct)).ToDictionary(p => p.UserId);
+        // Hồ sơ gồm cả người đang tạm ngưng: trạng thái suspended vẫn kèm tên và email.
+        var profiles = await organizations.GetProfilesAsync(organizationId, rows.Select(r => r.UserId).ToArray(), ct);
         var snapshots = await organizations.GetMembershipsAsync(organizationId,
             rows.Where(r => r.Source == EventMemberSources.Internal).Select(r => r.UserId).ToArray(), ct);
 
@@ -94,13 +95,19 @@ public sealed class EventMembershipService(
             members.Add(ToDto(row, StatusOf(row, snapshot, now), profile));
         }
 
-        var inherited = new List<InheritedEventManagerDto>();
-        foreach (var person in profiles.Values)
+        var managers = await organizations.ListActiveWithPermissionAsync(
+            organizationId, EventPermissionMatrix.OrganizationEventsManagePermission, ct);
+        if (managers is null)
         {
-            var effects = await decisions.CollectPermissionEffectsAsync(person.UserId, organizationId, ct);
-            if (Allowed(effects, EventPermissionMatrix.OrganizationEventsManagePermission))
-                inherited.Add(new InheritedEventManagerDto(person.UserId, person.Email, person.DisplayName));
+            var found = new List<OrganizationStaffMember>();
+            foreach (var person in await organizations.ListActiveAsync(organizationId, ct))
+            {
+                var effects = await decisions.CollectPermissionEffectsAsync(person.UserId, organizationId, ct);
+                if (Allowed(effects, EventPermissionMatrix.OrganizationEventsManagePermission)) found.Add(person);
+            }
+            managers = found;
         }
+        var inherited = managers.Select(p => new InheritedEventManagerDto(p.UserId, p.Email, p.DisplayName)).ToList();
 
         return new EventMemberListDto(
             members.OrderBy(m => m.DisplayName ?? m.Email, StringComparer.CurrentCultureIgnoreCase).ToArray(),
@@ -324,8 +331,15 @@ public sealed class EventMembershipService(
     private async Task<EventMember> LoadForWriteAsync(Guid eventId, Guid memberId, int rowVersion, CancellationToken ct)
     {
         var member = await db.EventMembers.Include(m => m.Roles)
-            .FirstOrDefaultAsync(m => m.Id == memberId && m.EventId == eventId && m.RevokedAt == null, ct)
+            .FirstOrDefaultAsync(m => m.Id == memberId && m.EventId == eventId, ct)
             ?? throw new NotFoundException(BusinessErrorCodes.EventMemberNotFound, "Event staff member not found.");
+        // Bản ghi vừa bị thay (gỡ soát vé tạo bản ghi mới) hoặc thu hồi bởi người khác: người đang
+        // sửa bằng phiên bản cũ nhận 409 như mọi cập nhật đồng thời, không phải 404. Bản ghi đã kết
+        // thúc mà phiên bản khớp (người gọi biết nó đã kết thúc) thì vẫn là 404.
+        if (member.RevokedAt is not null)
+            throw member.RowVersion != rowVersion
+                ? new ConflictException(BusinessErrorCodes.EventMemberVersionConflict, "Event staff member was modified by another request.")
+                : new NotFoundException(BusinessErrorCodes.EventMemberNotFound, "Event staff member not found.");
         if (member.RowVersion != rowVersion)
             throw new ConflictException(BusinessErrorCodes.EventMemberVersionConflict, "Event staff member was modified by another request.");
         return member;

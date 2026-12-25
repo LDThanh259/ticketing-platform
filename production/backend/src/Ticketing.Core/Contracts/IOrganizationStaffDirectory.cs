@@ -44,6 +44,26 @@ public interface IOrganizationStaffDirectory
         return result;
     }
 
+    /// <summary>
+    /// Email và tên của những người còn trong tổ chức (đang hoạt động hoặc tạm ngưng), để danh sách
+    /// nhân sự vẫn hiện người bị tạm khóa. Bản mặc định chỉ biết người đang hoạt động.
+    /// </summary>
+    async Task<IReadOnlyDictionary<Guid, OrganizationStaffMember>> GetProfilesAsync(
+        Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        var wanted = userIds.ToHashSet();
+        return (await ListActiveAsync(organizationId, cancellationToken))
+            .Where(p => wanted.Contains(p.UserId)).ToDictionary(p => p.UserId);
+    }
+
+    /// <summary>
+    /// Thành viên đang hoạt động có quyền tổ chức <paramref name="permissionKey"/>, xác định cho cả tổ
+    /// chức trong một lượt. Null: bản cài đặt không hỗ trợ, người gọi tự hỏi quyền từng người.
+    /// </summary>
+    Task<IReadOnlyList<OrganizationStaffMember>?> ListActiveWithPermissionAsync(
+        Guid organizationId, string permissionKey, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<OrganizationStaffMember>?>(null);
+
     /// <summary>Mọi tư cách thành viên chưa rời của một người, ở các tổ chức đang hoạt động.</summary>
     Task<IReadOnlyList<OrganizationMembershipSnapshot>> ListMembershipsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 }

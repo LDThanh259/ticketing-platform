@@ -347,6 +347,37 @@ public sealed class EventMembershipAccessTests
         Assert.Contains(await h.Service().ListCandidatesAsync(h.EventId, default), c => c.UserId == staff);
     }
 
+    /// <summary>Admin thứ hai lưu bằng phiên bản cũ sau khi admin đầu gỡ soát vé (bản ghi bị thay): 409.</summary>
+    [Fact]
+    public async Task Update_OnReplacedRecordWithStaleVersion_IsConflict()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        var member = await h.AssignAsync(staff, EventRoleCodes.Manager, extraRole: EventRoleCodes.Scanner);
+        await h.Service().UpdateAsync(h.EventId, member.Id,
+            new UpdateEventMemberRequest([EventRoleCodes.Manager], null, false, member.RowVersion), h.Owner, default);
+
+        var stale = await Assert.ThrowsAsync<ConflictException>(() => h.Service().UpdateAsync(h.EventId, member.Id,
+            new UpdateEventMemberRequest([EventRoleCodes.Manager, EventRoleCodes.Scanner], null, false, member.RowVersion), h.Owner, default));
+        Assert.Equal(BusinessErrorCodes.EventMemberVersionConflict, stale.ErrorCode);
+    }
+
+    /// <summary>Nhân sự đang tạm ngưng vẫn hiện tên và email trong danh sách nhân sự sự kiện.</summary>
+    [Fact]
+    public async Task List_KeepsProfileOfSuspendedMember()
+    {
+        await using var h = await Harness.CreateAsync();
+        var staff = Guid.NewGuid();
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff);
+        await h.AssignAsync(staff, EventRoleCodes.Manager);
+        h.Members[(h.OrganizationId, staff)] = Active(h.OrganizationId, staff) with { Status = "suspended", SuspendedAt = Now };
+
+        var row = Assert.Single((await h.Service().ListAsync(h.EventId, default)).Members, m => m.UserId == staff);
+        Assert.Equal(EventMemberStatuses.Suspended, row.Status);
+        Assert.Equal($"{staff:N}@example.test", row.Email);
+    }
+
     [Fact]
     public async Task Candidates_IncludeMemberWhoRejoinedOrganization()
     {
@@ -508,6 +539,12 @@ public sealed class EventMembershipAccessTests
 
         public Task<bool> IsActiveAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(members.TryGetValue((organizationId, userId), out var m) && m.IsActive);
+
+        public Task<IReadOnlyDictionary<Guid, OrganizationStaffMember>> GetProfilesAsync(
+            Guid organizationId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, OrganizationStaffMember>>(members.Values
+                .Where(m => m.OrganizationId == organizationId && m.Status != "left" && userIds.Contains(m.UserId))
+                .ToDictionary(m => m.UserId, m => new OrganizationStaffMember(m.UserId, $"{m.UserId:N}@example.test", null)));
 
         public Task<OrganizationMembershipSnapshot?> GetMembershipAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(members.TryGetValue((organizationId, userId), out var m) ? m : null);
