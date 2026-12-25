@@ -731,6 +731,14 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         public Task<bool> IsActiveAsync(
             Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+
+        public Task<OrganizationMembershipSnapshot?> GetMembershipAsync(
+            Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<OrganizationMembershipSnapshot?>(new(organizationId, userId, "active", 1, null));
+
+        public Task<IReadOnlyList<OrganizationMembershipSnapshot>> ListMembershipsForUserAsync(
+            Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<OrganizationMembershipSnapshot>>([]);
     }
 
     /// <summary>Chỉ cho phép trong đúng một tổ chức, mô phỏng membership của Identity.</summary>

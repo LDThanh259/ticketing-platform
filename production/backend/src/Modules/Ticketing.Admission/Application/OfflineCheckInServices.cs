@@ -27,6 +27,7 @@ public sealed record OfflineCheckInBundleResponse(
 
 public sealed class OfflineCheckInBundleService(
     AdmissionDbContext db,
+    StaffCheckInEligibility staff,
     GateStore gates,
     ITicketOfflineSnapshotReader tickets,
     ITicketQrKeyProvider keys,
@@ -47,6 +48,8 @@ public sealed class OfflineCheckInBundleService(
                 x.ValidFrom <= issuedAt && (x.ValidUntil == null || x.ValidUntil > issuedAt))
             .OrderByDescending(x => x.ValidFrom).FirstOrDefaultAsync(ct);
         if (assignment is null || await gates.ResolveAsync(showId, gateId, ct) != GateLookup.Usable)
+            return null;
+        if (!await staff.IsEligibleAsync(staffUserId, assignment.OrganizationId, showId, issuedAt, ct))
             return null;
 
         var activeBundle = await db.OfflineCheckInBundles.AsNoTracking()
@@ -188,6 +191,7 @@ public sealed class OfflineCheckInSyncService(
 
 public sealed class OfflineCheckInEventProcessor(
     AdmissionDbContext db,
+    StaffCheckInEligibility staff,
     ICrossModuleUnitOfWork uow,
     ITicketStateGuard ticketGuard,
     ITicketQrKeyProvider keys,
@@ -234,7 +238,7 @@ public sealed class OfflineCheckInEventProcessor(
 
         var assignment = await db.Assignments.AsNoTracking()
             .Where(x => x.Id == bundle.AssignmentId)
-            .Select(x => new { x.ValidFrom, x.ValidUntil, x.RevokedAt })
+            .Select(x => new { x.ValidFrom, x.ValidUntil, x.RevokedAt, x.OrganizationId })
             .SingleOrDefaultAsync(ct);
         if (assignment is null)
         {
@@ -318,6 +322,11 @@ public sealed class OfflineCheckInEventProcessor(
                                         scannedAt < assignment.ValidFrom ||
                                         (assignment.ValidUntil is DateTime assignmentUntil && scannedAt >= assignmentUntil) ||
                                         (assignment.RevokedAt is DateTime assignmentRevokedAt && scannedAt >= assignmentRevokedAt);
+        // Người quét phải còn đủ điều kiện TẠI thời điểm quét: lượt quét trước khi tạm ngưng hay
+        // bị thu hồi nhân sự vẫn hợp lệ, lượt sau đó thì không.
+        var staffAccessRevoked = !assignmentWindowViolation
+                                 && !await staff.IsEligibleAsync(staffUserId, assignment.OrganizationId, bundle.ShowId, scannedAt, ct);
+        assignmentWindowViolation |= staffAccessRevoked;
         var outsideBundleWindow = scannedAt < bundle.IssuedAt || scannedAt > bundle.ExpiresAt;
         var warnings = new List<string>();
         if (Math.Abs((long)clockSkewSeconds) > 300) warnings.Add("DEVICE_CLOCK_SKEW");
@@ -333,7 +342,7 @@ public sealed class OfflineCheckInEventProcessor(
         {
             var errorCode = outsideBundleWindow
                 ? "SCAN_TIME_OUTSIDE_BUNDLE"
-                : "SCAN_TIME_OUTSIDE_ASSIGNMENT";
+                : staffAccessRevoked ? "STAFF_ACCESS_REVOKED" : "SCAN_TIME_OUTSIDE_ASSIGNMENT";
             await unit.RollbackAsync(ct);
             logger.LogWarning(
                 "Rejected offline check-in outside its authorized time window: event={EventId} ticket={TicketId} bundle={BundleId} staff={StaffId} scannedAt={ScannedAt:O} syncedAt={SyncedAt:O} errorCode={ErrorCode}",

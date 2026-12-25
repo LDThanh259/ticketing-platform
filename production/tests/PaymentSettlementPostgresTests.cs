@@ -1705,7 +1705,7 @@ public sealed class PaymentSettlementPostgresTests(PaymentPostgresFixture fixtur
             keyProvider,
             new TestShowScheduleReader(),
             Options.Create(qrOptions),
-            new CheckInAuthorizationService(new CheckInAssignmentStore(admission), new TestCurrentUser(staffId)),
+            new CheckInAuthorizationService(new CheckInAssignmentStore(admission), new TestCurrentUser(staffId), TestStaffEligibility.AllowAll()),
             new CheckInIdempotencyStore(uow),
             TimeProvider.System,
             NullLogger<CheckInService>.Instance);

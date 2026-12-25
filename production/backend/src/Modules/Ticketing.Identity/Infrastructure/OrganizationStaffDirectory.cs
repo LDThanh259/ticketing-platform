@@ -14,10 +14,16 @@ public sealed class OrganizationStaffDirectory(IOrganizationMembershipService me
             .ToArray();
     }
 
+    // Đọc một dòng thay vì cả danh sách: đường quét vé gọi hàm này ở mỗi request.
     public async Task<bool> IsActiveAsync(
-        Guid organizationId, Guid userId, CancellationToken cancellationToken = default)
-    {
-        var members = await memberships.ListMembersAsync(organizationId, cancellationToken);
-        return members.Any(member => member.UserId == userId && member.Status == "active");
-    }
+        Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+        (await memberships.GetSnapshotAsync(organizationId, userId, cancellationToken))?.IsActive == true;
+
+    public Task<OrganizationMembershipSnapshot?> GetMembershipAsync(
+        Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+        memberships.GetSnapshotAsync(organizationId, userId, cancellationToken);
+
+    public Task<IReadOnlyList<OrganizationMembershipSnapshot>> ListMembershipsForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default) =>
+        memberships.ListSnapshotsForUserAsync(userId, cancellationToken);
 }

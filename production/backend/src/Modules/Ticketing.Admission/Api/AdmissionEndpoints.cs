@@ -165,6 +165,7 @@ public static class AdmissionEndpoints
     private static async Task<IResult> ListMyCheckInScopesAsync(
         ICurrentUserContext user,
         CheckInAssignmentStore assignments,
+        StaffCheckInEligibility staff,
         CancellationToken ct)
     {
         if (user.UserId is not Guid staffId)
@@ -174,7 +175,12 @@ public static class AdmissionEndpoints
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        var items = await assignments.ListActiveCheckInScopesAsync(staffId, DateTime.UtcNow, ct);
+        var now = DateTime.UtcNow;
+        var scopes = await assignments.ListActiveCheckInScopesAsync(staffId, now, ct);
+        var items = new List<ActiveCheckInScope>(scopes.Count);
+        foreach (var scope in scopes)
+            if (await staff.IsEligibleAsync(staffId, scope.OrganizationId, scope.ShowId, now, ct))
+                items.Add(scope);
         return Results.Ok(new { items });
     }
 

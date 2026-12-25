@@ -21,7 +21,12 @@ public sealed record ActiveCheckInScope(
     Guid ShowId,
     Guid GateId,
     string GateCode,
-    string GateName);
+    string GateName)
+{
+    /// <summary>Tổ chức ghi trên ca; không trả ra client.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid OrganizationId { get; init; }
+}
 
 /// <summary>
 /// Nguồn sự thật cho "staff này có được phép quét vé ở show/cổng này không" (D8).
@@ -42,16 +47,22 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     /// </summary>
     public async Task<bool> IsAssignedAsync(
         Guid staffUserId, Guid showId, Guid gateId, DateTime now, CancellationToken ct)
+        => await FindActiveOrganizationAsync(staffUserId, showId, gateId, now, ct) is not null;
+
+    /// <summary>Tổ chức của ca còn hiệu lực tại (show, gate); null khi không có ca.</summary>
+    public async Task<Guid?> FindActiveOrganizationAsync(
+        Guid staffUserId, Guid showId, Guid gateId, DateTime now, CancellationToken ct)
     {
-        return await db.Assignments.AsNoTracking().AnyAsync(
+        return await db.Assignments.AsNoTracking().Where(
             a => a.StaffUserId == staffUserId
                  && a.ShowId == showId
                  && a.GateId == gateId
                  && a.Permission == AdmissionPermissions.CheckInExecute
                  && a.RevokedAt == null
                  && a.ValidFrom <= now
-                 && (a.ValidUntil == null || a.ValidUntil > now),
-            ct);
+                 && (a.ValidUntil == null || a.ValidUntil > now))
+            .Select(a => (Guid?)a.OrganizationId)
+            .FirstOrDefaultAsync(ct);
     }
 
     public Task<List<ActiveCheckInScope>> ListActiveCheckInScopesAsync(
@@ -68,7 +79,8 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
                && gate.Status == GateStatus.Active
          orderby assignment.ShowId, gate.Code
          select new ActiveCheckInScope(
-             assignment.Id, assignment.ShowId, gate.Id, gate.Code, gate.Name))
+             assignment.Id, assignment.ShowId, gate.Id, gate.Code, gate.Name)
+         { OrganizationId = assignment.OrganizationId })
         .ToListAsync(ct);
 
     /// <summary>Danh sách phân công còn hiệu lực của một staff (dùng cho chẩn đoán/audit).</summary>

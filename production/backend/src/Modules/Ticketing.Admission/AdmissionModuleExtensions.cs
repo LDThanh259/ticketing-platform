@@ -51,6 +51,7 @@ public static class AdmissionModuleExtensions
             configuration.GetSection(Application.IdempotencyRetentionOptions.SectionName));
         services.AddScoped<CheckInAssignmentStore>();
         services.AddScoped<CheckInIdempotencyStore>();
+        services.AddScoped<StaffCheckInEligibility>();
         services.AddScoped<CheckInAuthorizationService>();
         services.AddScoped<GateStore>();
         services.AddScoped<CheckInService>();

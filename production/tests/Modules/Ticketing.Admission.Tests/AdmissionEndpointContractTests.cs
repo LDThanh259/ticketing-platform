@@ -32,6 +32,7 @@ public sealed class AdmissionEndpointContractTests
         builder.Services.AddSingleton<CheckInService>(_ => null!);   // chỉ để route table dựng được
         builder.Services.AddSingleton<ScanAttemptAuditService>(_ => null!);
         builder.Services.AddSingleton<CheckInAssignmentStore>(_ => null!);
+        builder.Services.AddSingleton<StaffCheckInEligibility>(_ => null!);
         builder.Services.AddSingleton<global::Ticketing.Admission.Application.GateStore>(_ => null!);
         builder.Services.AddSingleton<OfflineCheckInBundleService>(_ => null!);
         builder.Services.AddSingleton<OfflineCheckInSyncService>(_ => null!);

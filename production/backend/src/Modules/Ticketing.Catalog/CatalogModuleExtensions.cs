@@ -104,6 +104,11 @@ public static class CatalogModuleExtensions
         // được tham chiếu Catalog nên đi qua contract (xem IShowOrganizationResolver).
         services.AddScoped<IShowOrganizationResolver, CatalogShowOrganizationResolver>();
 
+        // Nhân sự sự kiện: quyền cấp sự kiện cho mọi module và danh sách soát vé cho Admission.
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventAccessEvaluator, EventAccessEvaluator>();
+        services.AddScoped<Ticketing.Core.Contracts.EventAccess.IEventStaffDirectory, EventStaffDirectory>();
+        services.AddScoped<Ticketing.Catalog.Application.EventMembers.EventMembershipService>();
+
         // Notification dựng nội dung thông báo sự kiện và kiểm tra phạm vi event theo
         // tổ chức sở hữu; nó không được tham chiếu Catalog nên đi qua contract.
         services.AddScoped<ICatalogEventReader, CatalogEventReader>();
