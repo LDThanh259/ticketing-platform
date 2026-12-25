@@ -273,3 +273,21 @@
   .pending-card-footer > .account-button { flex: 1 1 100%; }
   .pending-empty { padding: 32px 18px; }
 }
+
+/* ---- V6 · không khung (ticketing.pen, cụm 15): thẻ đơn tách bằng đường chia, không nền/viền ---- */
+.pending-list { gap: 0; border-top: 1px solid #2a2c2e; }
+.pending-card { border: 0; border-bottom: 1px solid #2a2c2e; border-radius: 0; background: transparent; }
+.pending-card-heading { padding: 22px 0 14px; }
+.pending-card-body { border-top: 0; padding: 0 0 14px; }
+.pending-card-footer { border-top: 0; padding: 0 0 22px; }
+.pending-status { padding: 0; background: transparent !important; display: inline-flex; align-items: center; gap: 6px; }
+.pending-status::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ''; }
+.pending-timer { padding: 0; background: transparent !important; }
+.pending-empty { border: 0; border-top: 1px solid #2a2c2e; border-radius: 0; background: transparent; }
+
+@media (max-width: 720px) {
+  .pending-card-heading { padding: 18px 0 12px; }
+  .pending-card-body { padding: 0 0 12px; }
+  .pending-card-footer { padding: 0 0 18px; }
+  .pending-empty { padding: 32px 0; }
+}
