@@ -2,7 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
+  ArrowRight,
+  Calendar,
+  Check,
+  CloudCheck,
+  CloudUpload,
+  Copy,
+  Ellipsis,
+  Layers,
+  Minus,
+  Redo2,
+  Undo2,
+  Users,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -20,7 +31,6 @@ import {
   RotateCw,
   Save,
   SquarePlus,
-  Ticket,
   Trash2,
   Unlink,
   Upload,
@@ -33,6 +43,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Image as KonvaImage, Layer, Line, Circle, Stage, Text as KonvaText } from 'react-konva';
 import type Konva from 'konva';
 import { useToast } from '../components/ui/Toast';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import {
   catalogApi,
   uploadMediaFile,
@@ -41,7 +52,14 @@ import {
   isGaMode,
   isUnconfiguredMode,
 } from '../shared/catalogApi';
-import { mapApi, resolveMapImageUrl, type MapSectionDto, type SaveVenueMapRequest, type SaveVenueMapResult, type VenueMapDto } from '../shared/mapApi';
+import {
+  mapApi,
+  resolveMapImageUrl,
+  type MapSectionDto,
+  type SaveVenueMapRequest,
+  type SaveVenueMapResult,
+  type VenueMapDto,
+} from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
 import { eventStatusNumber } from '../admin/catalogLabels';
 
@@ -67,14 +85,37 @@ interface ServerEventDraft {
   shows?: Record<string, ServerShowDraft>;
 }
 import { mediaIdFromDownloadUrl, useScopedMediaResource } from '../shared/ScopedMediaImage';
-import { validateEditorZones, validationMessage } from './mapValidation';
-import { editorZoneSignature, mapContentMatches, mergeZoneThreeWay, venueSnapshotsMatch } from './mapRecovery';
+import { MapReview, TicketAssignments, ZoneSetup, ZoneList, CanvasToolbar } from './ShowMapPanels';
+import {
+  zoneDraft,
+  showDate,
+  showTime,
+  ticketCount,
+  ticketForZone,
+  committedShow,
+  summarizeMap,
+  ticketMapped,
+} from './showMapLayout';
+import { CopyShowMapDialog } from './CopyShowMapDialog';
+import { hasShowMap } from './showMapCopy';
+import './showMap.css';
+import {
+  validateEditorZones,
+  validationMessage,
+  validatePolygon,
+  type MapValidationIssue,
+} from './mapValidation';
+import {
+  editorZoneSignature,
+  mapContentMatches,
+  mergeZoneThreeWay,
+  venueSnapshotsMatch,
+} from './mapRecovery';
 import { MAP_LIMITS, MapImportError, parseMapImport } from './mapImportExport';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import {
   ShowSelectorBar,
   ShowTicketsPanel,
-  ZoneTicketPanel,
   ShowPreviewView,
   CreateShowModal,
   EditShowModal,
@@ -125,6 +166,19 @@ const CANVAS_FALLBACK_HEIGHT = 800;
 
 type Tool = 'select' | 'draw' | 'pan' | 'addSeat';
 
+// A show may have a saved layout without a legacy mapVersionId (layout-only copy).
+// Never swap in the venue template on a failed read of an existing show map.
+async function loadShowMap(show: ShowEditorDto) {
+  if (show.showMap) return show.showMap;
+  if (show.showMapRevision) {
+    const preview = await catalogApi.getShowPreview(show.showId);
+    if (preview.showId !== show.showId || preview.configRevision !== show.configRevision)
+      throw new Error('Sơ đồ của suất này đã thay đổi. Hãy mở lại sự kiện.');
+    return preview.map;
+  }
+  return show.mapVersionId ? mapApi.getMapVersion(show.mapVersionId) : null;
+}
+
 /** Hạng vé của sự kiện (từ getMyEvent) — dùng để liên kết khu vực ↔ hạng vé ngay trong editor. */
 interface EventTicketLink {
   id: string;
@@ -163,8 +217,10 @@ const MAP_DRAFT_MAX_EXPECTED_VERSION_LENGTH = 512;
 const MAP_DRAFT_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 function isMapEditorStorageKey(key: string): boolean {
-  return key.startsWith('ticketing.map-editor.draft:')
-    || key.startsWith('ticketing.map-editor.pending-relinks:');
+  return (
+    key.startsWith('ticketing.map-editor.draft:') ||
+    key.startsWith('ticketing.map-editor.pending-relinks:')
+  );
 }
 
 function storageBytes(value: string): number {
@@ -172,9 +228,13 @@ function storageBytes(value: string): number {
 }
 
 function isFreshSavedAt(value: unknown, now: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
-    && value <= now + MAP_DRAFT_FUTURE_SKEW_MS
-    && now - value <= MAP_DRAFT_MAX_AGE_MS;
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= now + MAP_DRAFT_FUTURE_SKEW_MS &&
+    now - value <= MAP_DRAFT_MAX_AGE_MS
+  );
 }
 
 function isStoredExpectedVersion(value: unknown): value is string | number | undefined {
@@ -183,10 +243,12 @@ function isStoredExpectedVersion(value: unknown): value is string | number | und
   // digit string. A corrupt draft with "abc"/-1/1.5 could only earn a 400 from
   // the If-Match check, so it is dropped at the storage boundary instead.
   if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0;
-  return typeof value === 'string'
-    && value.length > 0
-    && value.length <= MAP_DRAFT_MAX_EXPECTED_VERSION_LENGTH
-    && /^\d+$/.test(value);
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAP_DRAFT_MAX_EXPECTED_VERSION_LENGTH &&
+    /^\d+$/.test(value)
+  );
 }
 
 function pruneMapEditorStorage(now: number, protectedKeys: readonly string[] = []): void {
@@ -201,11 +263,16 @@ function pruneMapEditorStorage(now: number, protectedKeys: readonly string[] = [
       let savedAt: unknown;
       try {
         const parsed: unknown = JSON.parse(raw);
-        const envelope = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-          ? (parsed as { scope?: unknown; schemaVersion?: unknown; savedAt?: unknown })
-          : undefined;
+        const envelope =
+          parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as { scope?: unknown; schemaVersion?: unknown; savedAt?: unknown })
+            : undefined;
         savedAt = envelope?.savedAt;
-        if (!envelope || typeof envelope.scope !== 'string' || envelope.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION) {
+        if (
+          !envelope ||
+          typeof envelope.scope !== 'string' ||
+          envelope.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION
+        ) {
           window.sessionStorage.removeItem(key);
           continue;
         }
@@ -242,7 +309,7 @@ function pruneMapEditorStorage(now: number, protectedKeys: readonly string[] = [
 // Keep raw tenant identifiers out of storage keys; the server still authorizes every load/save.
 export function mapDraftStorageScope(
   organizerId: string | undefined,
-  organizationId = getCurrentOrganizationId(),
+  organizationId = getCurrentOrganizationId()
 ): string | undefined {
   const tenant = organizerId?.trim();
   if (!tenant) return undefined;
@@ -255,17 +322,22 @@ export function mapDraftStorageScope(
   return (hash >>> 0).toString(36);
 }
 
-export function pendingRelinkStorageKey(eventId?: string, scope?: string, venueId?: string | null): string | undefined {
+export function pendingRelinkStorageKey(
+  eventId?: string,
+  scope?: string,
+  venueId?: string | null
+): string | undefined {
   if (!scope) return undefined;
   if (eventId) return `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}`;
-  if (venueId) return `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:venue:${encodeURIComponent(venueId)}`;
+  if (venueId)
+    return `${PENDING_RELINKS_STORAGE_PREFIX}:${scope}:venue:${encodeURIComponent(venueId)}`;
   return undefined;
 }
 
 function readPendingRelinks(
   eventId: string | undefined,
   scope: string | undefined,
-  ticketIds: ReadonlySet<string>,
+  ticketIds: ReadonlySet<string>
 ): Map<string, PendingRelink> {
   const key = pendingRelinkStorageKey(eventId, scope);
   if (!key || typeof window === 'undefined') return new Map();
@@ -282,10 +354,19 @@ function readPendingRelinks(
       window.sessionStorage.removeItem(key);
       return new Map();
     }
-    const envelope = parsed as { scope?: unknown; schemaVersion?: unknown; savedAt?: unknown; entries?: unknown };
-    if (envelope.scope !== scope || envelope.schemaVersion !== PENDING_RELINKS_SCHEMA_VERSION
-      || !isFreshSavedAt(envelope.savedAt, now)
-      || !Array.isArray(envelope.entries) || envelope.entries.length > MAP_DRAFT_MAX_RELINKS) {
+    const envelope = parsed as {
+      scope?: unknown;
+      schemaVersion?: unknown;
+      savedAt?: unknown;
+      entries?: unknown;
+    };
+    if (
+      envelope.scope !== scope ||
+      envelope.schemaVersion !== PENDING_RELINKS_SCHEMA_VERSION ||
+      !isFreshSavedAt(envelope.savedAt, now) ||
+      !Array.isArray(envelope.entries) ||
+      envelope.entries.length > MAP_DRAFT_MAX_RELINKS
+    ) {
       window.sessionStorage.removeItem(key);
       return new Map();
     }
@@ -327,16 +408,25 @@ function readPendingRelinks(
         malformed = true;
         continue;
       }
-      if (entry.seatDefinitionIds !== undefined && (!Array.isArray(entry.seatDefinitionIds)
-        || entry.seatDefinitionIds.some((seatId) => typeof seatId !== 'string'))) {
+      if (
+        entry.seatDefinitionIds !== undefined &&
+        (!Array.isArray(entry.seatDefinitionIds) ||
+          entry.seatDefinitionIds.some((seatId) => typeof seatId !== 'string'))
+      ) {
         malformed = true;
         continue;
       }
-      if (entry.seatDefinitionIdsSpecified !== undefined && typeof entry.seatDefinitionIdsSpecified !== 'boolean') {
+      if (
+        entry.seatDefinitionIdsSpecified !== undefined &&
+        typeof entry.seatDefinitionIdsSpecified !== 'boolean'
+      ) {
         malformed = true;
         continue;
       }
-      if (entry.capacity !== undefined && (typeof entry.capacity !== 'number' || !Number.isFinite(entry.capacity))) {
+      if (
+        entry.capacity !== undefined &&
+        (typeof entry.capacity !== 'number' || !Number.isFinite(entry.capacity))
+      ) {
         malformed = true;
         continue;
       }
@@ -365,7 +455,7 @@ function persistPendingRelinks(
   eventId: string | undefined,
   scope: string | undefined,
   pending: ReadonlyMap<string, PendingRelink>,
-  venueId?: string | null,
+  venueId?: string | null
 ): void {
   const key = pendingRelinkStorageKey(eventId, scope, venueId);
   if (!key || typeof window === 'undefined') return;
@@ -424,7 +514,11 @@ interface MapDraftEnvelope extends PersistedMapDraft {
   savedAt: number;
 }
 
-export function mapDraftStorageKey(eventId?: string, scope?: string, venueId?: string | null): string | undefined {
+export function mapDraftStorageKey(
+  eventId?: string,
+  scope?: string,
+  venueId?: string | null
+): string | undefined {
   if (!scope) return undefined;
   if (eventId) return `${MAP_DRAFT_STORAGE_PREFIX}:${scope}:${encodeURIComponent(eventId)}`;
   if (venueId) return `${MAP_DRAFT_STORAGE_PREFIX}:${scope}:venue:${encodeURIComponent(venueId)}`;
@@ -435,76 +529,137 @@ function isStoredRow(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   const seatCount = row.seatCount;
-  if (typeof row.label !== 'string' || typeof seatCount !== 'number'
-    || !Number.isInteger(seatCount) || seatCount < 0 || seatCount > MAP_LIMITS.seatsPerRow) return false;
+  if (
+    typeof row.label !== 'string' ||
+    typeof seatCount !== 'number' ||
+    !Number.isInteger(seatCount) ||
+    seatCount < 0 ||
+    seatCount > MAP_LIMITS.seatsPerRow
+  )
+    return false;
   if (row.id != null && typeof row.id !== 'string') return false;
-  if (row.seats != null && (!Array.isArray(row.seats) || row.seats.length > MAP_LIMITS.seatsPerRow || row.seats.some((seat) => {
-    if (!seat || typeof seat !== 'object' || Array.isArray(seat)) return true;
-    const item = seat as Record<string, unknown>;
-    return typeof item.n !== 'string' || typeof item.active !== 'boolean'
-      || typeof item.x !== 'number' || !Number.isFinite(item.x)
-      || typeof item.y !== 'number' || !Number.isFinite(item.y)
-      || (item.id != null && typeof item.id !== 'string')
-      || (item.positioned != null && typeof item.positioned !== 'boolean');
-  }))) return false;
+  if (
+    row.seats != null &&
+    (!Array.isArray(row.seats) ||
+      row.seats.length > MAP_LIMITS.seatsPerRow ||
+      row.seats.some((seat) => {
+        if (!seat || typeof seat !== 'object' || Array.isArray(seat)) return true;
+        const item = seat as Record<string, unknown>;
+        return (
+          typeof item.n !== 'string' ||
+          typeof item.active !== 'boolean' ||
+          typeof item.x !== 'number' ||
+          !Number.isFinite(item.x) ||
+          typeof item.y !== 'number' ||
+          !Number.isFinite(item.y) ||
+          (item.id != null && typeof item.id !== 'string') ||
+          (item.positioned != null && typeof item.positioned !== 'boolean')
+        );
+      }))
+  )
+    return false;
   return true;
 }
 
 function isStoredZone(value: unknown): value is EditorZone {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const zone = value as Record<string, unknown>;
-  return (zone.id == null || typeof zone.id === 'string')
-    && typeof zone.clientId === 'string'
-    && typeof zone.name === 'string'
-    && (zone.type === 0 || zone.type === 1)
-    && Array.isArray(zone.points)
-    && zone.points.length <= (MAP_LIMITS.polygonVertices + 1) * 2
-    && zone.points.length % 2 === 0
-    && zone.points.every((point) => typeof point === 'number' && Number.isFinite(point)
-      && Math.abs(point) <= MAP_LIMITS.coordinate)
-    && typeof zone.color === 'string'
-    && typeof zone.gaCapacity === 'number'
-    && Number.isFinite(zone.gaCapacity) && zone.gaCapacity >= 0
-    && zone.gaCapacity <= MAP_LIMITS.gaCapacity
-    && Array.isArray(zone.rows)
-    && zone.rows.length <= MAP_LIMITS.rowsPerSection
-    && zone.rows.every(isStoredRow);
+  return (
+    (zone.id == null || typeof zone.id === 'string') &&
+    typeof zone.clientId === 'string' &&
+    typeof zone.name === 'string' &&
+    (zone.type === 0 || zone.type === 1) &&
+    Array.isArray(zone.points) &&
+    zone.points.length <= (MAP_LIMITS.polygonVertices + 1) * 2 &&
+    zone.points.length % 2 === 0 &&
+    zone.points.every(
+      (point) =>
+        typeof point === 'number' &&
+        Number.isFinite(point) &&
+        Math.abs(point) <= MAP_LIMITS.coordinate
+    ) &&
+    typeof zone.color === 'string' &&
+    typeof zone.gaCapacity === 'number' &&
+    Number.isFinite(zone.gaCapacity) &&
+    zone.gaCapacity >= 0 &&
+    zone.gaCapacity <= MAP_LIMITS.gaCapacity &&
+    Array.isArray(zone.rows) &&
+    zone.rows.length <= MAP_LIMITS.rowsPerSection &&
+    zone.rows.every(isStoredRow)
+  );
 }
 
 function isStoredRelink(value: unknown): boolean {
-  if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string' || !value[1] || typeof value[1] !== 'object') return false;
+  if (
+    !Array.isArray(value) ||
+    value.length !== 2 ||
+    typeof value[0] !== 'string' ||
+    !value[1] ||
+    typeof value[1] !== 'object'
+  )
+    return false;
   const target = value[1] as Record<string, unknown>;
-  return (target.sectionId == null || typeof target.sectionId === 'string')
-    && (target.sectionClientId == null || typeof target.sectionClientId === 'string')
-    && (target.sectionName == null || typeof target.sectionName === 'string')
-    && (target.fromSectionId == null || typeof target.fromSectionId === 'string')
-    && (target.seatDefinitionIds == null || (Array.isArray(target.seatDefinitionIds) && target.seatDefinitionIds.every((id) => typeof id === 'string')))
-    && (target.seatDefinitionIdsSpecified == null || typeof target.seatDefinitionIdsSpecified === 'boolean')
-    && (target.capacity == null || (typeof target.capacity === 'number' && Number.isFinite(target.capacity)));
+  return (
+    (target.sectionId == null || typeof target.sectionId === 'string') &&
+    (target.sectionClientId == null || typeof target.sectionClientId === 'string') &&
+    (target.sectionName == null || typeof target.sectionName === 'string') &&
+    (target.fromSectionId == null || typeof target.fromSectionId === 'string') &&
+    (target.seatDefinitionIds == null ||
+      (Array.isArray(target.seatDefinitionIds) &&
+        target.seatDefinitionIds.every((id) => typeof id === 'string'))) &&
+    (target.seatDefinitionIdsSpecified == null ||
+      typeof target.seatDefinitionIdsSpecified === 'boolean') &&
+    (target.capacity == null ||
+      (typeof target.capacity === 'number' && Number.isFinite(target.capacity)))
+  );
 }
 
-function sameRevision(a: string | number | null | undefined, b: string | number | null | undefined): boolean {
+function sameRevision(
+  a: string | number | null | undefined,
+  b: string | number | null | undefined
+): boolean {
   return a != null && b != null && String(a) === String(b);
 }
 
 function isBoundedStoredDraft(draft: Record<string, unknown>): boolean {
-  if (!Array.isArray(draft.zones) || draft.zones.length > MAP_LIMITS.sections
-    || !draft.zones.every(isStoredZone)
-    || !Array.isArray(draft.pendingRelinks) || draft.pendingRelinks.length > MAP_DRAFT_MAX_RELINKS
-    || !draft.pendingRelinks.every(isStoredRelink)) return false;
-  if (draft.eventShows != null && (!Array.isArray(draft.eventShows) || draft.eventShows.length > MAP_LIMITS.sections)) return false;
-  if (draft.baselineZones != null && (!Array.isArray(draft.baselineZones)
-    || draft.baselineZones.length > MAP_LIMITS.sections
-    || !draft.baselineZones.every(isStoredZone))) return false;
-  if (draft.baselineMapImageUrl != null && typeof draft.baselineMapImageUrl !== 'string') return false;
-  if (draft.baselineMapImageRotation != null
-    && draft.baselineMapImageRotation !== 0
-    && draft.baselineMapImageRotation !== 90
-    && draft.baselineMapImageRotation !== 180
-    && draft.baselineMapImageRotation !== 270) return false;
-  if (draft.retiredZones != null && (!Array.isArray(draft.retiredZones)
-    || draft.retiredZones.length > MAP_LIMITS.sections
-    || !draft.retiredZones.every(isStoredZone))) return false;
+  if (
+    !Array.isArray(draft.zones) ||
+    draft.zones.length > MAP_LIMITS.sections ||
+    !draft.zones.every(isStoredZone) ||
+    !Array.isArray(draft.pendingRelinks) ||
+    draft.pendingRelinks.length > MAP_DRAFT_MAX_RELINKS ||
+    !draft.pendingRelinks.every(isStoredRelink)
+  )
+    return false;
+  if (
+    draft.eventShows != null &&
+    (!Array.isArray(draft.eventShows) || draft.eventShows.length > MAP_LIMITS.sections)
+  )
+    return false;
+  if (
+    draft.baselineZones != null &&
+    (!Array.isArray(draft.baselineZones) ||
+      draft.baselineZones.length > MAP_LIMITS.sections ||
+      !draft.baselineZones.every(isStoredZone))
+  )
+    return false;
+  if (draft.baselineMapImageUrl != null && typeof draft.baselineMapImageUrl !== 'string')
+    return false;
+  if (
+    draft.baselineMapImageRotation != null &&
+    draft.baselineMapImageRotation !== 0 &&
+    draft.baselineMapImageRotation !== 90 &&
+    draft.baselineMapImageRotation !== 180 &&
+    draft.baselineMapImageRotation !== 270
+  )
+    return false;
+  if (
+    draft.retiredZones != null &&
+    (!Array.isArray(draft.retiredZones) ||
+      draft.retiredZones.length > MAP_LIMITS.sections ||
+      !draft.retiredZones.every(isStoredZone))
+  )
+    return false;
   let rowCount = 0;
   let seatCount = 0;
   for (const zone of draft.zones as EditorZone[]) {
@@ -518,7 +673,11 @@ function isBoundedStoredDraft(draft: Record<string, unknown>): boolean {
   return rowCount <= MAP_LIMITS.rowsTotal && seatCount <= MAP_LIMITS.seatsTotal;
 }
 
-function readMapDraft(eventId?: string, scope?: string, venueId?: string | null): MapDraftEnvelope | null {
+function readMapDraft(
+  eventId?: string,
+  scope?: string,
+  venueId?: string | null
+): MapDraftEnvelope | null {
   const key = mapDraftStorageKey(eventId, scope, venueId);
   if (!key || typeof window === 'undefined') return null;
   const now = Date.now();
@@ -536,24 +695,36 @@ function readMapDraft(eventId?: string, scope?: string, venueId?: string | null)
     }
     const draft = value as Record<string, unknown>;
     const matchesTarget = eventId ? draft.eventId === eventId : draft.venueId === venueId;
-    if (!matchesTarget || draft.scope !== scope || draft.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION
-      || !isFreshSavedAt(draft.savedAt, now)
-      || typeof draft.venueId !== 'string'
-      || !isBoundedStoredDraft(draft)
-      || (draft.mapImageUrl != null && typeof draft.mapImageUrl !== 'string')
-      || (draft.mapImageRotation !== 0 && draft.mapImageRotation !== 90
-        && draft.mapImageRotation !== 180 && draft.mapImageRotation !== 270)
-      || !isStoredExpectedVersion(draft.expectedVersion)
-      || (draft.mapVersionId != null && typeof draft.mapVersionId !== 'string')
-      || (draft.versionResourceId != null && typeof draft.versionResourceId !== 'string')
-      || (draft.versionSyncStage != null
-        && draft.versionSyncStage !== 'first-put'
-        && draft.versionSyncStage !== 'first'
-        && draft.versionSyncStage !== 'second-put'
-        && draft.versionSyncStage !== 'second-sync')
-      || (draft.eventShows != null && (!Array.isArray(draft.eventShows) || draft.eventShows.some((show) =>
-        !show || typeof show.id !== 'string' || (show.mapVersionId != null && typeof show.mapVersionId !== 'string'))))
-      || typeof draft.mapDirty !== 'boolean') {
+    if (
+      !matchesTarget ||
+      draft.scope !== scope ||
+      draft.schemaVersion !== MAP_DRAFT_SCHEMA_VERSION ||
+      !isFreshSavedAt(draft.savedAt, now) ||
+      typeof draft.venueId !== 'string' ||
+      !isBoundedStoredDraft(draft) ||
+      (draft.mapImageUrl != null && typeof draft.mapImageUrl !== 'string') ||
+      (draft.mapImageRotation !== 0 &&
+        draft.mapImageRotation !== 90 &&
+        draft.mapImageRotation !== 180 &&
+        draft.mapImageRotation !== 270) ||
+      !isStoredExpectedVersion(draft.expectedVersion) ||
+      (draft.mapVersionId != null && typeof draft.mapVersionId !== 'string') ||
+      (draft.versionResourceId != null && typeof draft.versionResourceId !== 'string') ||
+      (draft.versionSyncStage != null &&
+        draft.versionSyncStage !== 'first-put' &&
+        draft.versionSyncStage !== 'first' &&
+        draft.versionSyncStage !== 'second-put' &&
+        draft.versionSyncStage !== 'second-sync') ||
+      (draft.eventShows != null &&
+        (!Array.isArray(draft.eventShows) ||
+          draft.eventShows.some(
+            (show) =>
+              !show ||
+              typeof show.id !== 'string' ||
+              (show.mapVersionId != null && typeof show.mapVersionId !== 'string')
+          ))) ||
+      typeof draft.mapDirty !== 'boolean'
+    ) {
       window.sessionStorage.removeItem(key);
       return null;
     }
@@ -573,7 +744,7 @@ export function persistMapDraft(
   eventId: string | undefined,
   scope: string | undefined,
   draft: PersistedMapDraft | null,
-  venueId?: string | null,
+  venueId?: string | null
 ): PersistDraftResult {
   const key = mapDraftStorageKey(eventId, scope, venueId);
   if (!key || typeof window === 'undefined') return { success: true };
@@ -625,8 +796,11 @@ export function persistMapDraft(
 }
 
 function newMapVersionResourceId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const suffix = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.padEnd(12, '0').slice(0, 12);
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+    return crypto.randomUUID();
+  const suffix = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`
+    .padEnd(12, '0')
+    .slice(0, 12);
   return `00000000-0000-4000-8000-${suffix}`;
 }
 
@@ -656,7 +830,21 @@ export default function MapEditorPage() {
   const [isUnifiedMode, setIsUnifiedMode] = useState(false);
   const [editorMode, setEditorMode] = useState<'design' | 'tickets' | 'preview'>('design');
   // ── Studio Panel Ergonomics State (Level 2) ──
-  const [isLeftCollapsed, setIsLeftCollapsed] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [drawingZone, setDrawingZone] = useState<EditorZone | null>(null);
+  const [exactSeatMode, setExactSeatMode] = useState(false);
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const reviewRef = useRef<HTMLDetailsElement>(null);
+  const showRequest = useRef(0);
+  const [history, setHistory] = useState<{ past: EditorZone[][]; future: EditorZone[][] }>({
+    past: [],
+    future: [],
+  });
+  const trackedZones = useRef<EditorZone[] | null>(null);
+  const movingAnchor = useRef(false);
+  const returnStep = searchParams.get('returnStep');
   const [isRightCollapsed, setIsRightCollapsed] = useState(false);
   const [shows, setShows] = useState<ShowEditorDto[]>([]);
   const [selectedShowId, setSelectedShowId] = useState<string | null>(null);
@@ -691,8 +879,9 @@ export default function MapEditorPage() {
   const pendingCommitRef = useRef<PendingCommit | null>(null);
   const [showDirty, setShowDirty] = useState(false);
   const [draftCleanupError, setDraftCleanupError] = useState<string | null>(null);
-  const [draftCleanupTarget, setDraftCleanupTarget] = useState<PendingDraftCleanupTarget | null>(null);
-
+  const [draftCleanupTarget, setDraftCleanupTarget] = useState<PendingDraftCleanupTarget | null>(
+    null
+  );
 
   // Modals
   const [createShowModalOpen, setCreateShowModalOpen] = useState(false);
@@ -702,10 +891,12 @@ export default function MapEditorPage() {
   const [switchConfirmTargetShowId, setSwitchConfirmTargetShowId] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<ShowPreviewDto | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  useEffect(() => setShowDetails(false), [selectedShowId, editorMode]);
 
   const isDirectVenueMode = !eventId && Boolean(routeVenueId);
   const navigate = useNavigate();
   const toast = useToast();
+  const confirm = useConfirm();
 
   // ── Data ──
   const [loading, setLoading] = useState(true);
@@ -720,7 +911,9 @@ export default function MapEditorPage() {
   const [storageScope, setStorageScope] = useState<string | undefined>(undefined);
   const storageScopeRef = useRef<string | undefined>(undefined);
   storageScopeRef.current = storageScope;
-  const [organizationId, setOrganizationId] = useState<string | undefined>(() => getCurrentOrganizationId());
+  const [organizationId, setOrganizationId] = useState<string | undefined>(() =>
+    getCurrentOrganizationId()
+  );
   const [venueName, setVenueName] = useState('');
   /** Hạng vé của sự kiện — nguồn cho liên kết khu vực ↔ hạng vé trong editor. */
   const [eventTickets, setEventTickets] = useState<EventTicketLink[]>([]);
@@ -797,7 +990,8 @@ export default function MapEditorPage() {
   useEffect(() => {
     const onOrganizationChanged = () => setOrganizationId(getCurrentOrganizationId());
     window.addEventListener('ticketing:organization-changed', onOrganizationChanged);
-    return () => window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
+    return () =>
+      window.removeEventListener('ticketing:organization-changed', onOrganizationChanged);
   }, []);
 
   // ── Map state ──
@@ -830,13 +1024,16 @@ export default function MapEditorPage() {
       const w = node.clientWidth;
       const h = node.clientHeight;
       if (w > 0 && h > 0) {
-        setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+        setContainerSize((prev) =>
+          prev.width === w && prev.height === h ? prev : { width: w, height: h }
+        );
       }
     }
   }, []);
   const stageRef = useRef<Konva.Stage>(null);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
-  const shouldRenderStage = (containerSize.width > 0 && containerSize.height > 0) || import.meta.env.MODE === 'test';
+  const shouldRenderStage =
+    (containerSize.width > 0 && containerSize.height > 0) || import.meta.env.MODE === 'test';
   const [bgImageObj, setBgImageObj] = useState<HTMLImageElement | null>(null);
   const [scale, setScale] = useState(1);
   const [fitScale, setFitScale] = useState(1);
@@ -854,9 +1051,10 @@ export default function MapEditorPage() {
 
   const selectedZone = useMemo(
     () => zones.find((z) => z.clientId === selectedClientId) ?? null,
-    [zones, selectedClientId],
+    [zones, selectedClientId]
   );
   const seatedZoneLabels = useMemo(() => {
+    if (isUnifiedMode) return [];
     return zones
       .filter((zone) => zone.type === 1 && zone.points.length >= 6)
       .map((zone) => {
@@ -871,7 +1069,7 @@ export default function MapEditorPage() {
               x: seat.x,
               y: seat.y,
               active: seat.active,
-            })),
+            }))
         );
         const rowMarkerMap = new Map<string, { yTotal: number; count: number }>();
         for (const seat of seats) {
@@ -890,12 +1088,38 @@ export default function MapEditorPage() {
         const rightEdge = Math.max(...zone.points.filter((_, idx) => idx % 2 === 0));
         return { clientId: zone.clientId, seats, rowMarkers, rightEdge, seatRadius };
       });
-  }, [zones, fitScale]);
+  }, [zones, fitScale, isUnifiedMode]);
+  const seatLayouts = useMemo(() => {
+    const layouts = new Map<
+      string,
+      { rows: ReturnType<typeof displaySeatRows>; radius: number; labelRoom: number }
+    >();
+    if (isUnifiedMode)
+      for (const zone of zones) {
+        if (zone.type !== 1) continue;
+        const rows = displaySeatRows(zone);
+        const { minY } = polygonBBox(zone.points);
+        const firstY = rows.reduce(
+          (top, row) =>
+            row.seats.reduce((n, s) => (s.positioned === false ? n : Math.min(n, s.y)), top),
+          Infinity
+        );
+        const radius = computeSeatRadius(rows, fitScale, containerSize.width < 500 ? 9 : 15);
+        layouts.set(zone.clientId, {
+          rows,
+          radius,
+          labelRoom: firstY - minY - radius - 3 / fitScale,
+        });
+      }
+    return layouts;
+  }, [zones, fitScale, containerSize.width, isUnifiedMode]);
   const mixedAssignedVersions = useMemo(() => {
-    const assigned = new Set(eventShows
-      .filter((show) => !closedShowIds.has(show.id))
-      .map((show) => show.mapVersionId)
-      .filter((id): id is string => Boolean(id)));
+    const assigned = new Set(
+      eventShows
+        .filter((show) => !closedShowIds.has(show.id))
+        .map((show) => show.mapVersionId)
+        .filter((id): id is string => Boolean(id))
+    );
     return assigned.size > 1;
   }, [eventShows, closedShowIds]);
 
@@ -951,6 +1175,15 @@ export default function MapEditorPage() {
       knownRowIdsRef.current.clear();
       knownSeatIdsRef.current.clear();
       stableSectionNamesRef.current.clear();
+      showRequest.current++;
+      setSwitching(false);
+      setIsUnifiedMode(false);
+      setCopyOpen(false);
+      setTool('select');
+      setSelectedClientId(null);
+      setTempPoints([]);
+      setDrawingZone(null);
+      setEditorMode('design');
       // Reset Unified Map Editor state & caches across event context switches (Issue 5)
       perShowDraftsRef.current.clear();
       serverDraftRef.current = null;
@@ -1004,7 +1237,13 @@ export default function MapEditorPage() {
               } catch {
                 liveForBase = null;
               }
-              if (liveForBase && sameRevision(liveForBase.version ?? liveForBase.expectedVersion ?? liveForBase.etag, draft.expectedVersion)) {
+              if (
+                liveForBase &&
+                sameRevision(
+                  liveForBase.version ?? liveForBase.expectedVersion ?? liveForBase.etag,
+                  draft.expectedVersion
+                )
+              ) {
                 baselineZonesRef.current = liveForBase.sections.map(sectionToEditorZone);
                 baselineBgImageUrlRef.current = liveForBase.mapImageUrl;
                 baselineBgRotationRef.current = liveForBase.mapImageRotation ?? 0;
@@ -1087,7 +1326,12 @@ export default function MapEditorPage() {
           const queryShowId = searchParams.get('showId');
           if (queryShowId && loadedShows.some((s) => s.showId === queryShowId)) {
             initialShowId = queryShowId;
-          } else if (parsedDraft?.selectedShowId && loadedShows.some((s) => s.showId === parsedDraft.selectedShowId)) {
+          } else if (queryShowId) {
+            throw new Error('Không tìm thấy suất diễn này. Hãy quay lại và chọn đúng ngày diễn.');
+          } else if (
+            parsedDraft?.selectedShowId &&
+            loadedShows.some((s) => s.showId === parsedDraft.selectedShowId)
+          ) {
             initialShowId = parsedDraft.selectedShowId;
           } else {
             initialShowId = loadedShows[0]?.showId ?? null;
@@ -1101,14 +1345,21 @@ export default function MapEditorPage() {
                 // Obsolescence check (Issue 2):
                 // If show on server has already advanced past the draft's showConfigRevision,
                 // this draft is stale (e.g. from failed cleanup or old session) and must NOT be restored!
-                if (showObj && sData.showConfigRevision != null && showObj.configRevision > sData.showConfigRevision) {
+                if (
+                  !showObj ||
+                  (sData.showConfigRevision != null &&
+                    showObj.configRevision > sData.showConfigRevision)
+                ) {
+                  delete parsedDraft.shows[sId];
                   continue;
                 }
                 let mergedTickets = showObj ? [...showObj.ticketTypes] : [];
                 const assignments = sData.ticketAssignments;
                 if (assignments && Array.isArray(assignments)) {
                   mergedTickets = mergedTickets.map((t) => {
-                    const found = assignments.find((assignment) => assignment.ticketTypeId === t.id);
+                    const found = assignments.find(
+                      (assignment) => assignment.ticketTypeId === t.id
+                    );
                     if (found) {
                       return {
                         ...t,
@@ -1144,44 +1395,67 @@ export default function MapEditorPage() {
             if (cached.tickets && cached.tickets.length > 0) {
               activeTickets = cached.tickets;
             }
-          } else if (activeShow?.mapVersionId) {
-            try {
-              const snapshot = await mapApi.getMapVersion(activeShow.mapVersionId);
-              if (snapshot) {
-                initialZones = snapshot.sections.map(sectionToEditorZone);
-                initialBgUrl = snapshot.mapImageUrl;
-                initialBgRot = snapshot.mapImageRotation ?? 0;
-              }
-            } catch {
-              if (editorData.venueTemplateMap) {
-                initialZones = editorData.venueTemplateMap.sections.map(sectionToEditorZone);
-                initialBgUrl = editorData.venueTemplateMap.mapImageUrl;
-                initialBgRot = editorData.venueTemplateMap.mapImageRotation ?? 0;
-              }
-            }
+          } else if (activeShow && hasShowMap(activeShow)) {
+            const snapshot = await loadShowMap(activeShow);
+            if (cancelled) return;
+            if (!snapshot)
+              throw new Error('Không tải được sơ đồ đã lưu cho suất này. Vui lòng thử lại.');
+            initialZones = snapshot.sections.map(sectionToEditorZone);
+            initialBgUrl = snapshot.mapImageUrl;
+            initialBgRot = snapshot.mapImageRotation ?? 0;
           } else if (editorData.venueTemplateMap) {
             initialZones = editorData.venueTemplateMap.sections.map(sectionToEditorZone);
             initialBgUrl = editorData.venueTemplateMap.mapImageUrl;
             initialBgRot = editorData.venueTemplateMap.mapImageRotation ?? 0;
           }
 
+          if (cancelled) return;
+          const saved =
+            !!activeShow &&
+            hasShowMap(activeShow) &&
+            !!initialShowId &&
+            !perShowDraftsRef.current.has(initialShowId);
+          const requestedMode = searchParams.get('mode');
+          const canReview =
+            saved &&
+            activeTickets.some((t) => t.status !== 3) &&
+            activeTickets.every(
+              (t) => t.status === 3 || isGaMode(t.salesMode) || ticketMapped(t, initialZones)
+            );
+          if (
+            (searchParams.get('returnStep') === '4' ||
+              requestedMode === 'preview' ||
+              requestedMode === 'copy') &&
+            saved
+          ) {
+            setEditorMode(canReview ? 'preview' : 'tickets');
+            if (
+              requestedMode === 'copy' &&
+              canReview &&
+              editorStatus === 0 &&
+              queryShowId === initialShowId
+            )
+              setCopyOpen(true);
+          }
           setZones(initialZones);
           setBgImageUrl(initialBgUrl);
           setBgRotation(initialBgRot);
           baselineZonesRef.current = initialZones;
 
           setShowTickets(activeTickets);
-          setEventTickets(activeTickets.map((t) => ({
-            id: t.id,
-            showId: t.showId,
-            name: t.name,
-            capacity: t.capacity,
-            plannedCapacity: t.plannedCapacity,
-            salesMode: t.salesMode,
-            seatMapSectionId: t.seatMapSectionId ?? undefined,
-            price: t.price,
-            revision: t.revision,
-          })));
+          setEventTickets(
+            activeTickets.map((t) => ({
+              id: t.id,
+              showId: t.showId,
+              name: t.name,
+              capacity: t.capacity,
+              plannedCapacity: t.plannedCapacity,
+              salesMode: t.salesMode,
+              seatMapSectionId: t.seatMapSectionId ?? undefined,
+              price: t.price,
+              revision: t.revision,
+            }))
+          );
 
           draftHydratedRef.current = true;
           setLoading(false);
@@ -1199,22 +1473,24 @@ export default function MapEditorPage() {
         const closedShowIdsFromServer = new Set(
           (ev.shows ?? [])
             .filter((show) => show.status === 2 || show.status === 3)
-            .map((show) => show.id),
+            .map((show) => show.id)
         );
         setClosedShowIds(closedShowIdsFromServer);
         const tickets: EventTicketLink[] = (ev.shows ?? [])
           .filter((show) => !closedShowIdsFromServer.has(show.id))
           .flatMap((s) =>
-            (s.ticketTypes ?? []).filter((t) => t.status !== 3).map((t) => ({
-              id: t.id,
-              showId: s.id,
-              mapVersionId: s.mapVersionId ?? undefined,
-              name: t.name,
-              capacity: Number(t.capacity) || 0,
-              seatMapSectionId: t.seatMapSectionId ?? undefined,
-              seatDefinitionIds: t.seatDefinitionIds?.length ? t.seatDefinitionIds : undefined,
-              revision: t.revision,
-            })),
+            (s.ticketTypes ?? [])
+              .filter((t) => t.status !== 3)
+              .map((t) => ({
+                id: t.id,
+                showId: s.id,
+                mapVersionId: s.mapVersionId ?? undefined,
+                name: t.name,
+                capacity: Number(t.capacity) || 0,
+                seatMapSectionId: t.seatMapSectionId ?? undefined,
+                seatDefinitionIds: t.seatDefinitionIds?.length ? t.seatDefinitionIds : undefined,
+                revision: t.revision,
+              }))
           );
         setEventTickets(tickets);
         const serverShows = (ev.shows ?? []).map((show) => ({
@@ -1225,124 +1501,182 @@ export default function MapEditorPage() {
           setLoadError(
             ev.mode === 1
               ? 'Sự kiện trực tuyến (Online) không cần sơ đồ chỗ ngồi.'
-              : 'Sự kiện chưa có địa điểm. Hãy cập nhật địa điểm trước khi thiết lập sơ đồ.',
+              : 'Sự kiện chưa có địa điểm. Hãy cập nhật địa điểm trước khi thiết lập sơ đồ.'
           );
           return;
         }
 
         const vid = ev.venueId.toString();
         setVenueId(vid);
-        const serverPending = readPendingRelinks(eventId, scope, new Set(tickets.map((ticket) => ticket.id)));
+        const serverPending = readPendingRelinks(
+          eventId,
+          scope,
+          new Set(tickets.map((ticket) => ticket.id))
+        );
         const draft = readMapDraft(eventId, scope);
         const restoredDraft = draft?.venueId === vid ? draft : null;
         const serverShowsWithDraft = serverShows.map((show) => {
-          const draftShow = restoredDraft?.eventShows?.find((candidate) => candidate.id === show.id);
-          return restoredDraft?.versionResourceId && show.mapVersionId == null && draftShow?.mapVersionId
+          const draftShow = restoredDraft?.eventShows?.find(
+            (candidate) => candidate.id === show.id
+          );
+          return restoredDraft?.versionResourceId &&
+            show.mapVersionId == null &&
+            draftShow?.mapVersionId
             ? { ...show, mapVersionId: draftShow.mapVersionId }
             : show;
         });
         setEventShows(serverShowsWithDraft);
-        const assignedVersions = new Set(serverShowsWithDraft
-          .filter((show) => !closedShowIdsFromServer.has(show.id))
-          .map((show) => show.mapVersionId)
-          .filter((id): id is string => Boolean(id)));
+        const assignedVersions = new Set(
+          serverShowsWithDraft
+            .filter((show) => !closedShowIdsFromServer.has(show.id))
+            .map((show) => show.mapVersionId)
+            .filter((id): id is string => Boolean(id))
+        );
         const assignedVersion = assignedVersions.size > 0 ? [...assignedVersions][0] : undefined;
-        setMapVersionId(restoredDraft?.versionResourceId
-          ? restoredDraft.mapVersionId ?? assignedVersion
-          : assignedVersion);
+        setMapVersionId(
+          restoredDraft?.versionResourceId
+            ? (restoredDraft.mapVersionId ?? assignedVersion)
+            : assignedVersion
+        );
         if (restoredDraft?.versionResourceId) {
           versionResourceIdRef.current = restoredDraft.versionResourceId;
           setVersionSyncStage(restoredDraft.versionSyncStage ?? 'first-put');
         }
-         pendingRelinksRef.current = new Map(serverPending);
-         if (restoredDraft) {
-           for (const [ticketId, target] of restoredDraft.pendingRelinks) {
-             if (!serverPending.has(ticketId)) pendingRelinksRef.current.set(ticketId, target);
-           }
-           for (const zone of restoredDraft.retiredZones ?? []) {
-             if (zone.id) retiredZonesRef.current.set(zone.id, zone);
-           }
-         }
+        pendingRelinksRef.current = new Map(serverPending);
+        if (restoredDraft) {
+          for (const [ticketId, target] of restoredDraft.pendingRelinks) {
+            if (!serverPending.has(ticketId)) pendingRelinksRef.current.set(ticketId, target);
+          }
+          for (const zone of restoredDraft.retiredZones ?? []) {
+            if (zone.id) retiredZonesRef.current.set(zone.id, zone);
+          }
+        }
         if (pendingRelinksRef.current.size > 0) {
-          setEventTickets((current) => current.map((ticket) => {
-            const pending = pendingRelinksRef.current.get(ticket.id);
-            if (!pending) return ticket;
-            return {
-              ...ticket,
-              seatMapSectionId: pending.sectionId ?? ticket.seatMapSectionId,
-              seatDefinitionIds: pending.seatDefinitionIdsSpecified ? pending.seatDefinitionIds : ticket.seatDefinitionIds,
-              capacity: pending.capacity ?? ticket.capacity,
-            };
-          }));
+          setEventTickets((current) =>
+            current.map((ticket) => {
+              const pending = pendingRelinksRef.current.get(ticket.id);
+              if (!pending) return ticket;
+              return {
+                ...ticket,
+                seatMapSectionId: pending.sectionId ?? ticket.seatMapSectionId,
+                seatDefinitionIds: pending.seatDefinitionIdsSpecified
+                  ? pending.seatDefinitionIds
+                  : ticket.seatDefinitionIds,
+                capacity: pending.capacity ?? ticket.capacity,
+              };
+            })
+          );
         }
         try {
-          const venue = ev.venueSnapshot ?? await catalogApi.getVenue(vid);
+          const venue = ev.venueSnapshot ?? (await catalogApi.getVenue(vid));
           if (!cancelled) setVenueName(venue.name);
         } catch (error) {
-          if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Không thể tải địa điểm.');
+          if (!cancelled)
+            setLoadError(error instanceof Error ? error.message : 'Không thể tải địa điểm.');
         }
 
         // An assigned show version is the editing baseline. The live map is
         // still read only for its replace-all concurrency token.
         let versionMaps: Array<VenueMapDto | null> = [];
         if (assignedVersions.size > 1 && !restoredDraft?.versionResourceId) {
-          versionMaps = await Promise.all([...assignedVersions].map((verId) =>
-            mapApi.getMapVersion(verId).catch(() => null),
-          ));
-          const snapshotRevisions = versionMaps.map((vMap) => vMap?.version ?? vMap?.expectedVersion ?? vMap?.etag);
-          const allMatchVenueAndRevision = versionMaps.every((vMap, idx) =>
-            Boolean(vMap)
-            && vMap!.venueId.toLowerCase() === vid.toLowerCase()
-            && snapshotRevisions[idx] != null
-            && String(snapshotRevisions[idx]) === String(snapshotRevisions[0])
-            && venueSnapshotsMatch(vMap, versionMaps[0]),
+          versionMaps = await Promise.all(
+            [...assignedVersions].map((verId) => mapApi.getMapVersion(verId).catch(() => null))
+          );
+          const snapshotRevisions = versionMaps.map(
+            (vMap) => vMap?.version ?? vMap?.expectedVersion ?? vMap?.etag
+          );
+          const allMatchVenueAndRevision = versionMaps.every(
+            (vMap, idx) =>
+              Boolean(vMap) &&
+              vMap!.venueId.toLowerCase() === vid.toLowerCase() &&
+              snapshotRevisions[idx] != null &&
+              String(snapshotRevisions[idx]) === String(snapshotRevisions[0]) &&
+              venueSnapshotsMatch(vMap, versionMaps[0])
           );
           if (!allMatchVenueAndRevision) {
-            throw new Error('Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.');
+            throw new Error(
+              'Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.'
+            );
           }
         }
         const liveMap = await mapApi.getVenueMap(vid);
         if (versionMaps.length > 1) {
           const liveVersion = liveMap?.version ?? liveMap?.expectedVersion ?? liveMap?.etag;
-          const snapshotRevision = versionMaps[0]?.version ?? versionMaps[0]?.expectedVersion ?? versionMaps[0]?.etag;
-          if ((liveVersion != null && String(snapshotRevision) !== String(liveVersion))
-            || (liveMap && !venueSnapshotsMatch(versionMaps[0], liveMap))) {
-            throw new Error('Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.');
+          const snapshotRevision =
+            versionMaps[0]?.version ?? versionMaps[0]?.expectedVersion ?? versionMaps[0]?.etag;
+          if (
+            (liveVersion != null && String(snapshotRevision) !== String(liveVersion)) ||
+            (liveMap && !venueSnapshotsMatch(versionMaps[0], liveMap))
+          ) {
+            throw new Error(
+              'Các suất của sự kiện đang dùng nhiều map version; cần tải lại và đồng bộ trước khi sửa.'
+            );
           }
         }
         const map = assignedVersion
-          ? (versionMaps[0] ?? (restoredDraft && assignedVersions.size > 1 ? null : await mapApi.getMapVersion(assignedVersion)))
+          ? (versionMaps[0] ??
+            (restoredDraft && assignedVersions.size > 1
+              ? null
+              : await mapApi.getMapVersion(assignedVersion)))
           : liveMap;
         if (cancelled) return;
-        if (assignedVersion && !map && !(restoredDraft && (restoredDraft.mapDirty
-          || restoredDraft.pendingRelinks.length > 0 || (restoredDraft.retiredZones?.length ?? 0) > 0))) {
-           throw new Error('Map version của show không tồn tại hoặc snapshot không hợp lệ.');
-         }
-         // An assigned snapshot without a revision cannot prove whether it is
-         // stale. Falling back to the live token would silently edit the live
-         // map with an unverified baseline, so fail closed instead.
-         if (assignedVersion && map && restoredDraft?.expectedVersion == null
-           && (map.version ?? map.expectedVersion ?? map.etag) == null) {
-           throw new Error('Snapshot của show không có revision nên không thể kiểm tra xung đột; hãy tải lại sự kiện.');
-         }
-         if (map || restoredDraft) {
+        if (
+          assignedVersion &&
+          !map &&
+          !(
+            restoredDraft &&
+            (restoredDraft.mapDirty ||
+              restoredDraft.pendingRelinks.length > 0 ||
+              (restoredDraft.retiredZones?.length ?? 0) > 0)
+          )
+        ) {
+          throw new Error('Map version của show không tồn tại hoặc snapshot không hợp lệ.');
+        }
+        // An assigned snapshot without a revision cannot prove whether it is
+        // stale. Falling back to the live token would silently edit the live
+        // map with an unverified baseline, so fail closed instead.
+        if (
+          assignedVersion &&
+          map &&
+          restoredDraft?.expectedVersion == null &&
+          (map.version ?? map.expectedVersion ?? map.etag) == null
+        ) {
+          throw new Error(
+            'Snapshot của show không có revision nên không thể kiểm tra xung đột; hãy tải lại sự kiện.'
+          );
+        }
+        if (map || restoredDraft) {
           const loadedZones = restoredDraft?.zones ?? map!.sections.map(sectionToEditorZone);
           const mapRevision = map?.version ?? map?.expectedVersion ?? map?.etag;
-          if (restoredDraft && !restoredDraft.baselineZones
-            && (!map || !sameRevision(mapRevision, restoredDraft.expectedVersion))) {
+          if (
+            restoredDraft &&
+            !restoredDraft.baselineZones &&
+            (!map || !sameRevision(mapRevision, restoredDraft.expectedVersion))
+          ) {
             // Legacy draft whose ancestor revision is no longer loadable.
             baselineUnknownRef.current = true;
           }
-          baselineZonesRef.current = restoredDraft?.baselineZones ?? (map ? map.sections.map(sectionToEditorZone) : loadedZones);
-          baselineBgImageUrlRef.current = restoredDraft?.baselineMapImageUrl ?? map?.mapImageUrl ?? undefined;
-          baselineBgRotationRef.current = restoredDraft?.baselineMapImageRotation ?? ((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360;
+          baselineZonesRef.current =
+            restoredDraft?.baselineZones ??
+            (map ? map.sections.map(sectionToEditorZone) : loadedZones);
+          baselineBgImageUrlRef.current =
+            restoredDraft?.baselineMapImageUrl ?? map?.mapImageUrl ?? undefined;
+          baselineBgRotationRef.current =
+            restoredDraft?.baselineMapImageRotation ??
+            (((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360) + 360) % 360;
           setZones(loadedZones);
           setBgImageUrl(restoredDraft?.mapImageUrl ?? map?.mapImageUrl ?? undefined);
-          setBgRotation(restoredDraft?.mapImageRotation ?? ((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360 + 360) % 360);
+          setBgRotation(
+            restoredDraft?.mapImageRotation ??
+              (((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360) + 360) % 360
+          );
           for (const zone of loadedZones) {
             if (zone.id) {
               knownSectionIdsRef.current.add(zone.id.toLowerCase());
-              stableSectionNamesRef.current.set(zone.name.trim().toLocaleLowerCase('vi-VN'), zone.id);
+              stableSectionNamesRef.current.set(
+                zone.name.trim().toLocaleLowerCase('vi-VN'),
+                zone.id
+              );
             }
             for (const row of zone.rows) {
               if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
@@ -1354,19 +1688,33 @@ export default function MapEditorPage() {
           const liveToken = liveMap?.expectedVersion ?? liveMap?.version ?? liveMap?.etag;
           const snapshotToken = map?.version ?? map?.expectedVersion ?? map?.etag;
           setExpectedVersion(restoredDraft?.expectedVersion ?? snapshotToken ?? liveToken);
-          if (restoredDraft?.expectedVersion != null && liveToken != null
-            && String(restoredDraft.expectedVersion) !== String(liveToken)) {
-            setConflictMessage('Bản nháp được tạo từ revision cũ; hãy rebase từ bản live hoặc bỏ bản nháp trước khi tiếp tục.');
-          } else if (assignedVersion && snapshotToken != null && liveToken != null
-            && String(snapshotToken) !== String(liveToken)) {
-            setConflictMessage('Bản snapshot đã cũ hơn bản sơ đồ hiện tại; nếu lưu bị từ chối, hãy rebase từ bản live.');
-           }
+          if (
+            restoredDraft?.expectedVersion != null &&
+            liveToken != null &&
+            String(restoredDraft.expectedVersion) !== String(liveToken)
+          ) {
+            setConflictMessage(
+              'Bản nháp được tạo từ revision cũ; hãy rebase từ bản live hoặc bỏ bản nháp trước khi tiếp tục.'
+            );
+          } else if (
+            assignedVersion &&
+            snapshotToken != null &&
+            liveToken != null &&
+            String(snapshotToken) !== String(liveToken)
+          ) {
+            setConflictMessage(
+              'Bản snapshot đã cũ hơn bản sơ đồ hiện tại; nếu lưu bị từ chối, hãy rebase từ bản live.'
+            );
+          }
           for (const [ticketId, target] of pendingRelinksRef.current) {
             if (target.sectionId || !target.sectionName) continue;
-            const loaded = loadedZones.find((zone) =>
-              zone.name.trim().toLocaleLowerCase('vi-VN') === target.sectionName!.trim().toLocaleLowerCase('vi-VN'),
+            const loaded = loadedZones.find(
+              (zone) =>
+                zone.name.trim().toLocaleLowerCase('vi-VN') ===
+                target.sectionName!.trim().toLocaleLowerCase('vi-VN')
             );
-            if (loaded?.id) pendingRelinksRef.current.set(ticketId, { ...target, sectionId: loaded.id });
+            if (loaded?.id)
+              pendingRelinksRef.current.set(ticketId, { ...target, sectionId: loaded.id });
           }
           persistPendingRelinks(eventId, scope, pendingRelinksRef.current);
         }
@@ -1380,9 +1728,11 @@ export default function MapEditorPage() {
         }
         setDirty(pendingRelinksRef.current.size > 0 || !!restoredDraft?.mapDirty);
         setMapDirty(!!restoredDraft?.mapDirty);
-        setVersionSyncPending(pendingRelinksRef.current.size > 0
-           || !!restoredDraft?.mapDirty
-           || !!restoredDraft?.versionResourceId);
+        setVersionSyncPending(
+          pendingRelinksRef.current.size > 0 ||
+            !!restoredDraft?.mapDirty ||
+            !!restoredDraft?.versionResourceId
+        );
         draftHydratedRef.current = true;
       } catch (err) {
         if (!cancelled) {
@@ -1405,36 +1755,65 @@ export default function MapEditorPage() {
   useEffect(() => {
     if (!draftHydratedRef.current || !venueId || !storageScope) return;
     if (!isDirectVenueMode && !eventId) return;
-    if (!mapDirty && pendingRelinksRef.current.size === 0
-      && !versionSyncPending && !versionResourceIdRef.current) {
+    if (
+      !mapDirty &&
+      pendingRelinksRef.current.size === 0 &&
+      !versionSyncPending &&
+      !versionResourceIdRef.current
+    ) {
       persistMapDraft(eventId, storageScope, null, venueId);
       setDraftStorageWarning(null);
       return;
     }
-    const result = persistMapDraft(eventId, storageScope, {
-      venueId,
-      zones,
-      // Never persist a guessed ancestor; the next reload must stay "unknown".
-      baselineZones: baselineUnknownRef.current ? undefined : baselineZonesRef.current,
-      baselineMapImageUrl: baselineUnknownRef.current ? undefined : baselineBgImageUrlRef.current,
-      baselineMapImageRotation: baselineUnknownRef.current ? undefined : baselineBgRotationRef.current,
-      mapImageUrl: bgImageUrl,
-      mapImageRotation: bgRotation,
-      expectedVersion,
-      mapVersionId,
-      eventShows,
-      versionResourceId: versionResourceIdRef.current,
-      versionSyncStage: versionSyncStageRef.current,
-      mapDirty,
-      pendingRelinks: [...pendingRelinksRef.current.entries()],
-      retiredZones: [...retiredZonesRef.current.values()],
-    }, venueId);
+    const result = persistMapDraft(
+      eventId,
+      storageScope,
+      {
+        venueId,
+        zones,
+        // Never persist a guessed ancestor; the next reload must stay "unknown".
+        baselineZones: baselineUnknownRef.current ? undefined : baselineZonesRef.current,
+        baselineMapImageUrl: baselineUnknownRef.current ? undefined : baselineBgImageUrlRef.current,
+        baselineMapImageRotation: baselineUnknownRef.current
+          ? undefined
+          : baselineBgRotationRef.current,
+        mapImageUrl: bgImageUrl,
+        mapImageRotation: bgRotation,
+        expectedVersion,
+        mapVersionId,
+        eventShows,
+        versionResourceId: versionResourceIdRef.current,
+        versionSyncStage: versionSyncStageRef.current,
+        mapDirty,
+        pendingRelinks: [...pendingRelinksRef.current.entries()],
+        retiredZones: [...retiredZonesRef.current.values()],
+      },
+      venueId
+    );
     if (!result.success) {
-      setDraftStorageWarning('Bản nháp vượt quá giới hạn lưu tạm của trình duyệt; chỉnh sửa hiện tại chỉ được giữ trong phiên làm việc này. Hãy lưu sơ đồ sớm để không mất thay đổi khi tải lại.');
+      setDraftStorageWarning(
+        'Bản nháp vượt quá giới hạn lưu tạm của trình duyệt; chỉnh sửa hiện tại chỉ được giữ trong phiên làm việc này. Hãy lưu sơ đồ sớm để không mất thay đổi khi tải lại.'
+      );
     } else {
       setDraftStorageWarning(null);
     }
-  }, [eventId, storageScope, venueId, isDirectVenueMode, zones, bgImageUrl, bgRotation, expectedVersion, mapVersionId, eventShows, versionSyncPending, versionSyncStageRevision, mapDirty, dirty, eventTickets]);
+  }, [
+    eventId,
+    storageScope,
+    venueId,
+    isDirectVenueMode,
+    zones,
+    bgImageUrl,
+    bgRotation,
+    expectedVersion,
+    mapVersionId,
+    eventShows,
+    versionSyncPending,
+    versionSyncStageRevision,
+    mapDirty,
+    dirty,
+    eventTickets,
+  ]);
 
   // ============================================================
   // Canvas sizing + background image
@@ -1447,7 +1826,9 @@ export default function MapEditorPage() {
       const w = containerEl.clientWidth;
       const h = containerEl.clientHeight;
       if (w > 0 && h > 0) {
-        setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+        setContainerSize((prev) =>
+          prev.width === w && prev.height === h ? prev : { width: w, height: h }
+        );
       }
     };
 
@@ -1462,7 +1843,9 @@ export default function MapEditorPage() {
             const w = Math.round(cr.width) || containerEl.clientWidth;
             const h = Math.round(cr.height) || containerEl.clientHeight;
             if (w > 0 && h > 0) {
-              setContainerSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+              setContainerSize((prev) =>
+                prev.width === w && prev.height === h ? prev : { width: w, height: h }
+              );
             }
           }
         }
@@ -1506,7 +1889,13 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [bgImageUrl, bgImageMediaId, scopedBgImageUrl, backgroundResource.status, backgroundResource.error]);
+  }, [
+    bgImageUrl,
+    bgImageMediaId,
+    scopedBgImageUrl,
+    backgroundResource.status,
+    backgroundResource.error,
+  ]);
 
   const canvasSize = useMemo(() => {
     // Kích thước HIỆU QUẢ sau xoay: lẻ 90°/270° thì hoán đổi W/H.
@@ -1516,64 +1905,74 @@ export default function MapEditorPage() {
     return rotatedSize(CANVAS_FALLBACK_WIDTH, CANVAS_FALLBACK_HEIGHT, bgRotation);
   }, [bgImageObj, bgRotation]);
 
-  const fitToScreen = useCallback(() => {
-    const cw = containerSize.width;
-    const ch = containerSize.height;
-    if (cw <= 0 || ch <= 0) return;
+  const fitCanvas = useCallback(
+    (reserveSpace: boolean) => {
+      const cw = containerSize.width;
+      const ch = containerSize.height;
+      if (cw <= 0 || ch <= 0) return;
 
-    let targetW = canvasSize.width;
-    let targetH = canvasSize.height;
-    let targetOffsetX = 0;
-    let targetOffsetY = 0;
+      let targetW = canvasSize.width;
+      let targetH = canvasSize.height;
+      let targetOffsetX = 0;
+      let targetOffsetY = 0;
 
-    // Khi chưa có ảnh nền nhưng đã có các khu vực được vẽ,
-    // tự động căn chỉnh và zoom theo bounding box của các khu vực thay vì khung rỗng 1200x800.
-    if (!bgImageObj && zones.length > 0) {
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const z of zones) {
-        if (z.points && z.points.length >= 4) {
-          const b = polygonBBox(z.points);
-          minX = Math.min(minX, b.minX);
-          minY = Math.min(minY, b.minY);
-          maxX = Math.max(maxX, b.maxX);
-          maxY = Math.max(maxY, b.maxY);
+      // Khi chưa có ảnh nền nhưng đã có các khu vực được vẽ,
+      // tự động căn chỉnh và zoom theo bounding box của các khu vực thay vì khung rỗng 1200x800.
+      if (!bgImageObj && zones.length > 0) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const z of zones) {
+          if (z.points && z.points.length >= 4) {
+            const b = polygonBBox(z.points);
+            minX = Math.min(minX, b.minX);
+            minY = Math.min(minY, b.minY);
+            maxX = Math.max(maxX, b.maxX);
+            maxY = Math.max(maxY, b.maxY);
+          }
+        }
+        if (minX < maxX && minY < maxY) {
+          const padding = isUnifiedMode ? 0 : 100;
+          targetW = maxX - minX + padding * 2;
+          targetH = maxY - minY + padding * 2;
+          targetOffsetX = minX - padding;
+          targetOffsetY = minY - padding;
         }
       }
-      if (minX < maxX && minY < maxY) {
-        const padding = 100;
-        targetW = (maxX - minX) + padding * 2;
-        targetH = (maxY - minY) + padding * 2;
-        targetOffsetX = minX - padding;
-        targetOffsetY = minY - padding;
-      }
-    }
 
-    const s = Math.min((cw - 96) / targetW, (ch - 48) / targetH, 2.0);
-    const fittedScale = Math.max(ZOOM_MIN, s);
-    setScale(fittedScale);
-    setFitScale(fittedScale);
-    setStagePos({
-      x: (cw - targetW * fittedScale) / 2 - targetOffsetX * fittedScale,
-      y: (ch - targetH * fittedScale) / 2 - targetOffsetY * fittedScale,
-    });
-  }, [canvasSize, containerSize, bgImageObj, zones]);
+      const stageSpace = isUnifiedMode && !bgImageObj ? 64 : 0;
+      const inset = isUnifiedMode ? (cw < 500 ? 24 : 64) : 48;
+      const s = Math.min(
+        (cw - (isUnifiedMode ? inset : 96)) / targetW,
+        (ch - stageSpace - inset) / targetH,
+        isUnifiedMode ? ZOOM_MAX : 2.0
+      );
+      const fittedScale = Math.max(ZOOM_MIN, s);
+      setScale(fittedScale);
+      setFitScale(fittedScale);
+      setStagePos({
+        x: (cw - targetW * fittedScale) / 2 - targetOffsetX * fittedScale,
+        y: (ch + stageSpace - targetH * fittedScale) / 2 - targetOffsetY * fittedScale,
+      });
+    },
+    [canvasSize, containerSize, bgImageObj, zones, isUnifiedMode, editorMode, showTickets]
+  );
+  const fitToScreen = () => fitCanvas(false);
 
   const hasInitialFitRef = useRef(false);
 
   useEffect(() => {
     hasInitialFitRef.current = false;
-  }, [selectedShowId, editorMode]);
+  }, [selectedShowId, editorMode, containerSize.width, containerSize.height, bgImageObj]);
 
   useEffect(() => {
     if (loading || containerSize.width <= 0 || containerSize.height <= 0) return;
     if (!hasInitialFitRef.current) {
       hasInitialFitRef.current = true;
-      fitToScreen();
+      fitCanvas(true);
     }
-  }, [loading, containerSize.width, containerSize.height, fitToScreen]);
+  }, [loading, containerSize.width, containerSize.height, fitCanvas]);
 
   // ============================================================
   // Zone CRUD helpers
@@ -1594,25 +1993,59 @@ export default function MapEditorPage() {
     }
   }, [mapLocked, saving, setVersionSyncStage]);
 
+  useEffect(() => {
+    trackedZones.current = null;
+    movingAnchor.current = false;
+    setHistory({ past: [], future: [] });
+    setExactSeatMode(false);
+    setDrawingZone(null);
+  }, [selectedShowId, bgImageUrl, bgRotation]);
+  useEffect(() => setBackgroundOpen(false), [selectedShowId]);
+  useEffect(() => {
+    if (!isUnifiedMode || movingAnchor.current) return;
+    const prev = trackedZones.current;
+    trackedZones.current = zones;
+    if (!dirty) {
+      setHistory({ past: [], future: [] });
+      return;
+    }
+    if (prev && prev !== zones && !saving)
+      setHistory((h) => ({ past: [...h.past.slice(-29), prev], future: [] }));
+  }, [isUnifiedMode, zones, dirty, saving]);
+  const restoreZones = (redo = false) => {
+    const next = redo ? history.future[0] : history.past[history.past.length - 1];
+    if (!next || mapLocked || saving) return;
+    setHistory(
+      redo
+        ? { past: [...history.past, zones], future: history.future.slice(1) }
+        : { past: history.past.slice(0, -1), future: [zones, ...history.future] }
+    );
+    trackedZones.current = next;
+    setZones(next);
+    markDirty();
+  };
   const patchSelectedZone = useCallback(
     (patch: Partial<EditorZone>) => {
       if (mapLocked || saving || !selectedClientId) return;
       setZones((zs) => zs.map((z) => (z.clientId === selectedClientId ? { ...z, ...patch } : z)));
       markDirty();
     },
-    [selectedClientId, markDirty, mapLocked, saving],
+    [selectedClientId, markDirty, mapLocked, saving]
   );
 
-  const deleteZone = useCallback((clientId: string) => {
-    if (mapLocked || saving) return;
-    setZones((zs) => {
-      const removed = zs.find((zone) => zone.clientId === clientId);
-      if (removed?.id) retiredZonesRef.current.set(removed.id, removed);
-      return zs.filter((z) => z.clientId !== clientId);
-    });
-    setSelectedClientId((id) => (id === clientId ? null : id));
-    markDirty();
-  }, [mapLocked, saving, markDirty]);
+  const deleteZone = useCallback(
+    (clientId: string) => {
+      if (mapLocked || saving) return;
+      setZones((zs) => {
+        const removed = zs.find((zone) => zone.clientId === clientId);
+        if (removed?.id) retiredZonesRef.current.set(removed.id, removed);
+        return zs.filter((z) => z.clientId !== clientId);
+      });
+      setSelectedClientId((id) => (id === clientId ? null : id));
+      markDirty();
+    },
+    [mapLocked, saving, markDirty]
+  );
 
   const finishPolygon = useCallback(() => {
     if (mapLocked || saving) return;
@@ -1621,24 +2054,55 @@ export default function MapEditorPage() {
       return;
     }
     const index = zones.length;
-    const zone: EditorZone = {
-      clientId: nextClientId(),
-      name: `Khu vực ${index + 1}`,
-      type: 1,
-      points: [...tempPoints],
-      color: PRESET_COLORS[index % PRESET_COLORS.length],
-      gaCapacity: 0,
-      rows: [{ label: defaultRowLabel(0), seatCount: 100 }],
-    };
+    const draft = drawingZone ?? zoneDraft(zones, showTickets);
+    if (isUnifiedMode) {
+      const issues: MapValidationIssue[] = [];
+      validatePolygon(tempPoints, 'zone', issues);
+      if (issues.length) {
+        toast.error(validationMessage(issues));
+        return;
+      }
+      if (
+        !draft.name.trim() ||
+        zones.some((z) => z.name.trim().toLowerCase() === draft.name.trim().toLowerCase())
+      ) {
+        toast.error('Nhập tên khu vực chưa được sử dụng.');
+        return;
+      }
+    }
+    const zone: EditorZone = isUnifiedMode
+      ? { ...draft, name: draft.name.trim(), clientId: nextClientId(), points: [...tempPoints] }
+      : {
+          clientId: nextClientId(),
+          name: `Khu vực ${index + 1}`,
+          type: 1,
+          points: [...tempPoints],
+          color: PRESET_COLORS[index % PRESET_COLORS.length],
+          gaCapacity: 0,
+          rows: [{ label: defaultRowLabel(0), seatCount: 100 }],
+        };
+    setDrawingZone(null);
+    setExactSeatMode(false);
     setZones((zs) => [...zs, zone]);
     setTempPoints([]);
     setSelectedClientId(zone.clientId);
     setTool('select');
     markDirty();
     toast.success(`Đã tạo "${zone.name}"`);
-  }, [tempPoints, zones.length, toast, mapLocked, saving, markDirty]);
+  }, [
+    tempPoints,
+    zones,
+    drawingZone,
+    isUnifiedMode,
+    showTickets,
+    toast,
+    mapLocked,
+    saving,
+    markDirty,
+  ]);
 
   const cancelDrawing = useCallback(() => {
+    setDrawingZone(null);
     setTempPoints([]);
     setCursorPos(null);
   }, []);
@@ -1662,9 +2126,9 @@ export default function MapEditorPage() {
         points: z.points.length >= 6 ? rotatePointsOnce(z.points, prevH) : z.points,
         // Ghế layout tay xoay cùng hệ tọa độ để giữ vị trí tương đối
         rows: z.rows.map((row) =>
-          row.seats ? { ...row, seats: rotateSeatsOnce(row.seats, prevH) } : row,
+          row.seats ? { ...row, seats: rotateSeatsOnce(row.seats, prevH) } : row
         ),
-      })),
+      }))
     );
     setBgRotation((r) => (r + 90) % 360);
     setSelectedClientId(null);
@@ -1684,16 +2148,16 @@ export default function MapEditorPage() {
             rows: rows.map((row) => {
               if (row.label !== rowLabel || !row.seats) return row;
               const seats = row.seats.map((s) =>
-                s.n === seatNumber ? { ...s, active: !s.active } : s,
+                s.n === seatNumber ? { ...s, active: !s.active } : s
               );
               return { ...row, seatCount: seats.filter((seat) => seat.active).length, seats };
             }),
           };
-        }),
+        })
       );
       markDirty();
     },
-    [mapLocked, saving, markDirty],
+    [mapLocked, saving, markDirty]
   );
 
   /** Thêm ghế ngoài lưới vào hàng gần điểm click nhất (chế độ addSeat). */
@@ -1701,9 +2165,8 @@ export default function MapEditorPage() {
     (pos: { x: number; y: number }) => {
       if (mapLocked || saving || !selectedZone || selectedZone.type !== 1) return;
       const rows = materializeSeatLayout(selectedZone);
-      const targetRows = rows.length > 0
-        ? rows
-        : [{ label: defaultRowLabel(0), seatCount: 0, seats: [] }];
+      const targetRows =
+        rows.length > 0 ? rows : [{ label: defaultRowLabel(0), seatCount: 0, seats: [] }];
       const displayed = displaySeatRows({ ...selectedZone, rows: targetRows });
 
       // Chọn hàng có "tâm ghế" gần điểm click nhất
@@ -1740,54 +2203,64 @@ export default function MapEditorPage() {
               return { ...row, seatCount: seats.filter((seat) => seat.active).length, seats };
             }),
           };
-        }),
+        })
       );
       markDirty();
     },
-    [selectedZone, mapLocked, saving, markDirty],
+    [selectedZone, mapLocked, saving, markDirty]
   );
 
   /** Cập nhật liên kết hạng vé ↔ khu vực trong state chờ (lưu cùng lúc với sơ đồ). */
-  const relinkTicket = useCallback((
-    ticketId: string,
-    sectionId: string | undefined,
-    sectionClientId?: string,
-    sectionName?: string,
-    seatDefinitionIds?: string[],
-    seatDefinitionIdsSpecified?: boolean,
-  ) => {
-    if (mapLocked || saving) return;
-    const current = eventTickets.find((ticket) => ticket.id === ticketId);
-    const previous = pendingRelinksRef.current.get(ticketId);
-    const nextCapacity = seatDefinitionIdsSpecified && seatDefinitionIds && seatDefinitionIds.length > 0
-      ? seatDefinitionIds.length
-      : current?.capacity;
-    pendingRelinksRef.current.set(ticketId, {
-      sectionId,
-      sectionClientId,
-      sectionName,
-      fromSectionId: previous?.fromSectionId ?? current?.seatMapSectionId,
-      ...(seatDefinitionIdsSpecified ? {
-        seatDefinitionIds,
-        seatDefinitionIdsSpecified: true,
-        capacity: nextCapacity,
-      } : {}),
-    });
-    persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
-    setEventTickets((ts) =>
-      ts.map((t) => (t.id === ticketId
-        ? {
-            ...t,
-            seatMapSectionId: sectionId,
-            ...(seatDefinitionIdsSpecified ? {
+  const relinkTicket = useCallback(
+    (
+      ticketId: string,
+      sectionId: string | undefined,
+      sectionClientId?: string,
+      sectionName?: string,
+      seatDefinitionIds?: string[],
+      seatDefinitionIdsSpecified?: boolean
+    ) => {
+      if (mapLocked || saving) return;
+      const current = eventTickets.find((ticket) => ticket.id === ticketId);
+      const previous = pendingRelinksRef.current.get(ticketId);
+      const nextCapacity =
+        seatDefinitionIdsSpecified && seatDefinitionIds && seatDefinitionIds.length > 0
+          ? seatDefinitionIds.length
+          : current?.capacity;
+      pendingRelinksRef.current.set(ticketId, {
+        sectionId,
+        sectionClientId,
+        sectionName,
+        fromSectionId: previous?.fromSectionId ?? current?.seatMapSectionId,
+        ...(seatDefinitionIdsSpecified
+          ? {
               seatDefinitionIds,
-              capacity: nextCapacity ?? t.capacity,
-            } : {}),
-          }
-        : t)),
-    );
-    setDirty(true);
-  }, [eventId, storageScope, mapLocked, saving, eventTickets]);
+              seatDefinitionIdsSpecified: true,
+              capacity: nextCapacity,
+            }
+          : {}),
+      });
+      persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
+      setEventTickets((ts) =>
+        ts.map((t) =>
+          t.id === ticketId
+            ? {
+                ...t,
+                seatMapSectionId: sectionId,
+                ...(seatDefinitionIdsSpecified
+                  ? {
+                      seatDefinitionIds,
+                      capacity: nextCapacity ?? t.capacity,
+                    }
+                  : {}),
+              }
+            : t
+        )
+      );
+      setDirty(true);
+    },
+    [eventId, storageScope, mapLocked, saving, eventTickets]
+  );
 
   // ============================================================
   // Rows editor helpers
@@ -1806,7 +2279,7 @@ export default function MapEditorPage() {
         rows: selectedZone.rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
       });
     },
-    [selectedZone, patchSelectedZone],
+    [selectedZone, patchSelectedZone]
   );
 
   const removeRow = useCallback(
@@ -1814,7 +2287,7 @@ export default function MapEditorPage() {
       if (!selectedZone) return;
       patchSelectedZone({ rows: selectedZone.rows.filter((_, i) => i !== index) });
     },
-    [selectedZone, patchSelectedZone],
+    [selectedZone, patchSelectedZone]
   );
 
   // ============================================================
@@ -1843,7 +2316,7 @@ export default function MapEditorPage() {
         setUploadingBg(false);
       }
     },
-    [mapLocked, mapLockReason, saving, toast, markDirty, venueId],
+    [mapLocked, mapLockReason, saving, toast, markDirty, venueId]
   );
 
   // ============================================================
@@ -1858,150 +2331,208 @@ export default function MapEditorPage() {
     (ticket: EventTicketLink): string | undefined => {
       const pending = pendingRelinksRef.current.get(ticket.id);
       if (!pending) return ticket.seatMapSectionId;
-      if (pending.sectionId || pending.sectionClientId) return pending.sectionId ?? pending.sectionClientId;
+      if (pending.sectionId || pending.sectionClientId)
+        return pending.sectionId ?? pending.sectionClientId;
       if (!pending.sectionName) return ticket.seatMapSectionId;
-      const targetZone = zones.find((zone) => zone.name.trim().toLocaleLowerCase('vi-VN')
-        === pending.sectionName!.trim().toLocaleLowerCase('vi-VN'));
+      const targetZone = zones.find(
+        (zone) =>
+          zone.name.trim().toLocaleLowerCase('vi-VN') ===
+          pending.sectionName!.trim().toLocaleLowerCase('vi-VN')
+      );
       return targetZone?.id ?? targetZone?.clientId;
     },
-    [zones],
+    [zones]
   );
 
   /** Retry only Catalog links. The optional response is used after a map PUT to
    * resolve new client sections; an already resolved queue is safe to retry
    * without touching MapDefinition again. */
-  const runPendingRelinks = useCallback(async (
-    submittedZones: EditorZone[],
-    savedSections?: MapSectionDto[],
-    signal?: AbortSignal,
-  ): Promise<string[]> => {
-    const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
-    const savedByName = new Map((savedSections ?? []).map((section) => [normalizeName(section.name), section.id]));
-    const resolveSavedId = (target: PendingRelink): string | undefined => {
-      if (target.sectionId) {
-        if (!savedSections) return target.sectionId;
-        return savedSections.find((section) => section.id === target.sectionId
-          || section.id.toLowerCase() === target.sectionId!.toLowerCase())?.id;
-      }
-      if (!target.sectionClientId) return undefined;
-      const submitted = submittedZones.find((zone) => zone.clientId === target.sectionClientId);
-      if (submitted) {
-        if (!savedSections) return submitted.id;
-        if (submitted.id) {
-          const byId = savedSections.find((section) => section.id === submitted.id
-            || section.id.toLowerCase() === submitted.id!.toLowerCase());
-          if (byId) return byId.id;
+  const runPendingRelinks = useCallback(
+    async (
+      submittedZones: EditorZone[],
+      savedSections?: MapSectionDto[],
+      signal?: AbortSignal
+    ): Promise<string[]> => {
+      const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+      const savedByName = new Map(
+        (savedSections ?? []).map((section) => [normalizeName(section.name), section.id])
+      );
+      const resolveSavedId = (target: PendingRelink): string | undefined => {
+        if (target.sectionId) {
+          if (!savedSections) return target.sectionId;
+          return savedSections.find(
+            (section) =>
+              section.id === target.sectionId ||
+              section.id.toLowerCase() === target.sectionId!.toLowerCase()
+          )?.id;
         }
-        return savedByName.get(normalizeName(submitted.name));
-      }
-      if (!savedSections) {
-        return target.sectionName
-          ? submittedZones.find((zone) => normalizeName(zone.name) === normalizeName(target.sectionName!))?.id
-          : undefined;
-      }
-      return target.sectionName ? savedByName.get(normalizeName(target.sectionName)) : undefined;
-    };
-
-    const failures: string[] = [];
-    for (const [ticketId, target] of [...pendingRelinksRef.current.entries()]) {
-      signal?.throwIfAborted();
-      const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
-      const seatMapSectionId = resolveSavedId(target);
-      const isClear = target.sectionId === undefined
-        && target.sectionClientId === undefined
-        && target.sectionName === undefined;
-      if (!isClear && !seatMapSectionId) {
-        failures.push(ticket?.name ?? ticketId);
-        continue;
-      }
-      if (!ticket) {
-        failures.push(ticketId);
-        continue;
-      }
-      const expectedRevision = ticket.revision;
-      if (expectedRevision === undefined) {
-        failures.push(`${ticket.name}: thiếu revision; hãy tải lại hạng vé.`);
-        continue;
-      }
-      if (!isClear) pendingRelinksRef.current.set(ticketId, { ...target, sectionId: seatMapSectionId });
-      try {
-        const updated = await catalogApi.updateTicketType(ticketId, {
-          seatMapSectionSpecified: true,
-          seatMapSectionId,
-          expectedRevision,
-          ...(target.seatDefinitionIdsSpecified ? {
-            seatDefinitionIds: target.seatDefinitionIds ?? [],
-            seatDefinitionIdsSpecified: true,
-            capacity: target.capacity ?? (target.seatDefinitionIds?.length ? target.seatDefinitionIds.length : ticket.capacity),
-          } : isClear ? {
-            seatDefinitionIds: [],
-            seatDefinitionIdsSpecified: true,
-          } : {}),
-        }, signal);
-        const returnedSection = updated?.seatMapSectionId ?? undefined;
-        if (!updated || updated.id !== ticketId || updated.showId !== ticket.showId
-          || (returnedSection ?? '').toLowerCase() !== (seatMapSectionId ?? '').toLowerCase()) {
-          throw new Error('Phản hồi Catalog không khớp liên kết yêu cầu; liên kết vẫn được giữ để thử lại.');
+        if (!target.sectionClientId) return undefined;
+        const submitted = submittedZones.find((zone) => zone.clientId === target.sectionClientId);
+        if (submitted) {
+          if (!savedSections) return submitted.id;
+          if (submitted.id) {
+            const byId = savedSections.find(
+              (section) =>
+                section.id === submitted.id ||
+                section.id.toLowerCase() === submitted.id!.toLowerCase()
+            );
+            if (byId) return byId.id;
+          }
+          return savedByName.get(normalizeName(submitted.name));
         }
-        setEventTickets((current) => current.map((candidate) => candidate.id === ticketId
-          ? {
-              ...candidate,
-              ...updated,
-              showId: updated.showId ?? candidate.showId,
-              seatDefinitionIds: updated.seatDefinitionIds?.length ? updated.seatDefinitionIds : undefined,
-            }
-          : candidate));
-        pendingRelinksRef.current.delete(ticketId);
-        persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        const reason = error instanceof Error ? error.message : 'lỗi không xác định';
-        failures.push(`${ticket.name}: ${reason}`);
-        pendingRelinksRef.current.set(ticketId, isClear ? { fromSectionId: target.fromSectionId } : { ...target, sectionId: seatMapSectionId });
-        persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
-      }
-    }
-    return failures;
-  }, [eventId, storageScope, eventTickets]);
+        if (!savedSections) {
+          return target.sectionName
+            ? submittedZones.find(
+                (zone) => normalizeName(zone.name) === normalizeName(target.sectionName!)
+              )?.id
+            : undefined;
+        }
+        return target.sectionName ? savedByName.get(normalizeName(target.sectionName)) : undefined;
+      };
 
-  const syncAssignedMapVersion = useCallback(async (liveVersion?: string | number, signal?: AbortSignal) => {
-    if (!venueId) return mapVersionId;
-    signal?.throwIfAborted();
-    const syncableShows = eventShows.filter((show) => !closedShowIds.has(show.id));
-    if (syncableShows.length === 0) {
-      setVersionSyncPending(false);
-      return mapVersionId;
-    }
-    const resourceId = versionResourceIdRef.current ?? newMapVersionResourceId();
-    versionResourceIdRef.current = resourceId;
-    setVersionSyncPending(true);
-    const version = await mapApi.createMapVersion(venueId, resourceId, liveVersion ?? expectedVersion, signal);
-    signal?.throwIfAborted();
-    setMapVersionId(version.versionId);
-    const nextShows = eventShows.map((show) => ({ ...show }));
-    for (const show of nextShows) {
-      if (closedShowIds.has(show.id)) continue;
-      if (show.mapVersionId === version.versionId) continue;
-      const assigned = await catalogApi.assignMapVersion(show.id, version.versionId, signal);
-      signal?.throwIfAborted();
-      if (assigned.mapVersionId !== version.versionId) {
-        throw new Error('Catalog chưa xác nhận map version mới cho show.');
+      const failures: string[] = [];
+      for (const [ticketId, target] of [...pendingRelinksRef.current.entries()]) {
+        signal?.throwIfAborted();
+        const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
+        const seatMapSectionId = resolveSavedId(target);
+        const isClear =
+          target.sectionId === undefined &&
+          target.sectionClientId === undefined &&
+          target.sectionName === undefined;
+        if (!isClear && !seatMapSectionId) {
+          failures.push(ticket?.name ?? ticketId);
+          continue;
+        }
+        if (!ticket) {
+          failures.push(ticketId);
+          continue;
+        }
+        const expectedRevision = ticket.revision;
+        if (expectedRevision === undefined) {
+          failures.push(`${ticket.name}: thiếu revision; hãy tải lại hạng vé.`);
+          continue;
+        }
+        if (!isClear)
+          pendingRelinksRef.current.set(ticketId, { ...target, sectionId: seatMapSectionId });
+        try {
+          const updated = await catalogApi.updateTicketType(
+            ticketId,
+            {
+              seatMapSectionSpecified: true,
+              seatMapSectionId,
+              expectedRevision,
+              ...(target.seatDefinitionIdsSpecified
+                ? {
+                    seatDefinitionIds: target.seatDefinitionIds ?? [],
+                    seatDefinitionIdsSpecified: true,
+                    capacity:
+                      target.capacity ??
+                      (target.seatDefinitionIds?.length
+                        ? target.seatDefinitionIds.length
+                        : ticket.capacity),
+                  }
+                : isClear
+                  ? {
+                      seatDefinitionIds: [],
+                      seatDefinitionIdsSpecified: true,
+                    }
+                  : {}),
+            },
+            signal
+          );
+          const returnedSection = updated?.seatMapSectionId ?? undefined;
+          if (
+            !updated ||
+            updated.id !== ticketId ||
+            updated.showId !== ticket.showId ||
+            (returnedSection ?? '').toLowerCase() !== (seatMapSectionId ?? '').toLowerCase()
+          ) {
+            throw new Error(
+              'Phản hồi Catalog không khớp liên kết yêu cầu; liên kết vẫn được giữ để thử lại.'
+            );
+          }
+          setEventTickets((current) =>
+            current.map((candidate) =>
+              candidate.id === ticketId
+                ? {
+                    ...candidate,
+                    ...updated,
+                    showId: updated.showId ?? candidate.showId,
+                    seatDefinitionIds: updated.seatDefinitionIds?.length
+                      ? updated.seatDefinitionIds
+                      : undefined,
+                  }
+                : candidate
+            )
+          );
+          pendingRelinksRef.current.delete(ticketId);
+          persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          const reason = error instanceof Error ? error.message : 'lỗi không xác định';
+          failures.push(`${ticket.name}: ${reason}`);
+          pendingRelinksRef.current.set(
+            ticketId,
+            isClear
+              ? { fromSectionId: target.fromSectionId }
+              : { ...target, sectionId: seatMapSectionId }
+          );
+          persistPendingRelinks(eventId, storageScope, pendingRelinksRef.current);
+        }
       }
-      show.mapVersionId = version.versionId;
+      return failures;
+    },
+    [eventId, storageScope, eventTickets]
+  );
+
+  const syncAssignedMapVersion = useCallback(
+    async (liveVersion?: string | number, signal?: AbortSignal) => {
+      if (!venueId) return mapVersionId;
+      signal?.throwIfAborted();
+      const syncableShows = eventShows.filter((show) => !closedShowIds.has(show.id));
+      if (syncableShows.length === 0) {
+        setVersionSyncPending(false);
+        return mapVersionId;
+      }
+      const resourceId = versionResourceIdRef.current ?? newMapVersionResourceId();
+      versionResourceIdRef.current = resourceId;
+      setVersionSyncPending(true);
+      const version = await mapApi.createMapVersion(
+        venueId,
+        resourceId,
+        liveVersion ?? expectedVersion,
+        signal
+      );
+      signal?.throwIfAborted();
+      setMapVersionId(version.versionId);
+      const nextShows = eventShows.map((show) => ({ ...show }));
+      for (const show of nextShows) {
+        if (closedShowIds.has(show.id)) continue;
+        if (show.mapVersionId === version.versionId) continue;
+        const assigned = await catalogApi.assignMapVersion(show.id, version.versionId, signal);
+        signal?.throwIfAborted();
+        if (assigned.mapVersionId !== version.versionId) {
+          throw new Error('Catalog chưa xác nhận map version mới cho show.');
+        }
+        show.mapVersionId = version.versionId;
+        setEventShows(nextShows);
+      }
       setEventShows(nextShows);
-    }
-    setEventShows(nextShows);
-    setVersionSyncPending(false);
-    // Keep the operation id until the whole save/relink sequence succeeds.
-    // A retry must replay this snapshot instead of creating a new version.
-    return version.versionId;
-  }, [eventShows, closedShowIds, mapVersionId, expectedVersion, venueId]);
+      setVersionSyncPending(false);
+      // Keep the operation id until the whole save/relink sequence succeeds.
+      // A retry must replay this snapshot instead of creating a new version.
+      return version.versionId;
+    },
+    [eventShows, closedShowIds, mapVersionId, expectedVersion, venueId]
+  );
 
   const refreshRevisionAndKeepEdits = useCallback(async () => {
     if (!venueId || refreshingRevisionRef.current) return;
     const targetVenueId = venueId;
     if (baselineUnknownRef.current) {
-      setConflictMessage('Bản nháp được tạo từ phiên bản cũ không còn lưu bản gốc, nên không thể tự động hợp nhất an toàn. Hãy chọn "Rebase từ live" hoặc "Tải bản mới & bỏ nháp".');
+      setConflictMessage(
+        'Bản nháp được tạo từ phiên bản cũ không còn lưu bản gốc, nên không thể tự động hợp nhất an toàn. Hãy chọn "Rebase từ live" hoặc "Tải bản mới & bỏ nháp".'
+      );
       toast.error('Không xác định được bản gốc của bản nháp; không thể tự hợp nhất.');
       return;
     }
@@ -2010,9 +2541,10 @@ export default function MapEditorPage() {
     const controller = new AbortController();
     refreshAbortControllerRef.current = controller;
     const signal = controller.signal;
-    const isCurrentRefresh = () => refreshGenerationRef.current === generation
-      && refreshAbortControllerRef.current === controller
-      && !signal.aborted;
+    const isCurrentRefresh = () =>
+      refreshGenerationRef.current === generation &&
+      refreshAbortControllerRef.current === controller &&
+      !signal.aborted;
 
     refreshingRevisionRef.current = true;
     try {
@@ -2025,9 +2557,13 @@ export default function MapEditorPage() {
         const liveZones = live.sections.map(sectionToEditorZone);
         const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
         const baselineZones = baselineZonesRef.current;
-        const baseById = new Map(baselineZones.flatMap((z) => z.id ? [[z.id.toLowerCase(), z] as const] : []));
+        const baseById = new Map(
+          baselineZones.flatMap((z) => (z.id ? [[z.id.toLowerCase(), z] as const] : []))
+        );
         const baseByName = new Map(baselineZones.map((z) => [normalizeName(z.name), z] as const));
-        const liveById = new Map(liveZones.flatMap((z) => z.id ? [[z.id.toLowerCase(), z] as const] : []));
+        const liveById = new Map(
+          liveZones.flatMap((z) => (z.id ? [[z.id.toLowerCase(), z] as const] : []))
+        );
         const liveByName = new Map(liveZones.map((z) => [normalizeName(z.name), z] as const));
 
         const baseImg = baselineBgImageUrlRef.current ?? undefined;
@@ -2042,10 +2578,13 @@ export default function MapEditorPage() {
         const localRotChanged = localRot !== baseRot;
         const serverRotChanged = liveRot !== baseRot;
 
-        let hasFieldConflict = (localImgChanged && serverImgChanged && localImg !== liveImg)
-          || (localRotChanged && serverRotChanged && localRot !== liveRot);
+        let hasFieldConflict =
+          (localImgChanged && serverImgChanged && localImg !== liveImg) ||
+          (localRotChanged && serverRotChanged && localRot !== liveRot);
 
-        const retiredIds = new Set([...retiredZonesRef.current.keys()].map((id) => id.toLowerCase()));
+        const retiredIds = new Set(
+          [...retiredZonesRef.current.keys()].map((id) => id.toLowerCase())
+        );
         const mergedLocalZones: EditorZone[] = [];
 
         for (const localZone of zones) {
@@ -2053,7 +2592,8 @@ export default function MapEditorPage() {
           const nameKey = normalizeName(localZone.name);
           const baseZone = idKey ? baseById.get(idKey) : baseByName.get(nameKey);
           const serverZone = idKey ? liveById.get(idKey) : liveByName.get(nameKey);
-          const localChanged = !baseZone || editorZoneSignature(localZone) !== editorZoneSignature(baseZone);
+          const localChanged =
+            !baseZone || editorZoneSignature(localZone) !== editorZoneSignature(baseZone);
 
           if (!serverZone) {
             if (!baseZone) {
@@ -2082,12 +2622,18 @@ export default function MapEditorPage() {
         for (const retiredId of retiredIds) {
           const baseZone = baseById.get(retiredId);
           const serverZone = liveById.get(retiredId);
-          if (baseZone && serverZone && editorZoneSignature(serverZone) !== editorZoneSignature(baseZone)) {
+          if (
+            baseZone &&
+            serverZone &&
+            editorZoneSignature(serverZone) !== editorZoneSignature(baseZone)
+          ) {
             hasFieldConflict = true;
           }
         }
 
-        const mergedIds = new Set(mergedLocalZones.flatMap((z) => z.id ? [z.id.toLowerCase()] : []));
+        const mergedIds = new Set(
+          mergedLocalZones.flatMap((z) => (z.id ? [z.id.toLowerCase()] : []))
+        );
         const mergedNames = new Set(mergedLocalZones.map((z) => normalizeName(z.name)));
         const concurrentServerZones = liveZones.filter((lz) => {
           const idKey = lz.id?.toLowerCase();
@@ -2106,14 +2652,17 @@ export default function MapEditorPage() {
 
         if (hasFieldConflict) {
           setTokenConflict(true);
-          setConflictMessage('Không thể tự động hợp nhất vì cùng một thuộc tính hoặc khu vực đã bị sửa bởi cả hai phía. Hãy chọn "Rebase từ live" hoặc "Tải bản mới & bỏ nháp".');
+          setConflictMessage(
+            'Không thể tự động hợp nhất vì cùng một thuộc tính hoặc khu vực đã bị sửa bởi cả hai phía. Hãy chọn "Rebase từ live" hoặc "Tải bản mới & bỏ nháp".'
+          );
           toast.error('Xung đột trực tiếp trên cùng thuộc tính/khu vực; không thể tự hợp nhất.');
           return;
         }
 
-        const nextZones = concurrentServerZones.length > 0
-          ? [...mergedLocalZones, ...concurrentServerZones]
-          : mergedLocalZones;
+        const nextZones =
+          concurrentServerZones.length > 0
+            ? [...mergedLocalZones, ...concurrentServerZones]
+            : mergedLocalZones;
         const nextBgImageUrl = localImgChanged ? localImg : liveImg;
         const nextBgRotation = localRotChanged ? localRot : liveRot;
 
@@ -2126,7 +2675,9 @@ export default function MapEditorPage() {
         setExpectedVersion(live.version ?? live.expectedVersion);
         setTokenConflict(false);
         setConflictMessage(null);
-        toast.info('Đã cập nhật revision mới từ server. Bản chỉnh sửa của bạn được giữ nguyên; bạn có thể bấm Lưu.');
+        toast.info(
+          'Đã cập nhật revision mới từ server. Bản chỉnh sửa của bạn được giữ nguyên; bạn có thể bấm Lưu.'
+        );
       }
     } catch {
       if (!signal.aborted && isCurrentRefresh() && currentVenueIdRef.current === targetVenueId) {
@@ -2134,102 +2685,134 @@ export default function MapEditorPage() {
       }
     } finally {
       if (isCurrentRefresh()) refreshingRevisionRef.current = false;
-      if (refreshAbortControllerRef.current === controller) refreshAbortControllerRef.current = null;
+      if (refreshAbortControllerRef.current === controller)
+        refreshAbortControllerRef.current = null;
     }
   }, [venueId, toast]);
 
-  
   // ── Unified Editor Handlers (A4) ──
-  const applyShow = useCallback(async (
-    targetShowId: string,
-    discardCurrent = false,
-    targetShowDto?: ShowEditorDto
-  ) => {
-    pendingCommitRef.current = null;
-    if (selectedShowId) {
-      if (discardCurrent) {
-        perShowDraftsRef.current.delete(selectedShowId);
-      } else if (dirty || showDirty || perShowDraftsRef.current.has(selectedShowId)) {
-        const curShow = shows.find((s) => s.showId === selectedShowId);
-        perShowDraftsRef.current.set(selectedShowId, {
-          zones,
-          bgImageUrl,
-          bgRotation,
-          tickets: showTickets,
-          showConfigRevision: curShow?.configRevision ?? 1,
-          draftGeneration: Date.now(),
-        });
+  const applyShow = useCallback(
+    async (targetShowId: string, discardCurrent = false, targetShowDto?: ShowEditorDto) => {
+      pendingCommitRef.current = null;
+      if (selectedShowId) {
+        if (discardCurrent) {
+          perShowDraftsRef.current.delete(selectedShowId);
+        } else if (dirty || showDirty || perShowDraftsRef.current.has(selectedShowId)) {
+          const curShow = shows.find((s) => s.showId === selectedShowId);
+          perShowDraftsRef.current.set(selectedShowId, {
+            zones,
+            bgImageUrl,
+            bgRotation,
+            tickets: showTickets,
+            showConfigRevision: curShow?.configRevision ?? 1,
+            draftGeneration: Date.now(),
+          });
+        }
       }
-    }
 
-    const targetShow = targetShowDto || shows.find((s) => s.showId === targetShowId);
-    if (!targetShow) return;
+      const request = ++showRequest.current;
+      const targetShow = targetShowDto || shows.find((s) => s.showId === targetShowId);
+      if (!targetShow) return;
 
-    let nextZones: EditorZone[] = [];
-    let nextBgImageUrl: string | undefined = undefined;
-    let nextBgRotation = 0;
-    let nextTickets: TicketTypeDto[] = targetShow.ticketTypes ?? [];
+      let nextZones: EditorZone[] = [];
+      let nextBgImageUrl: string | undefined = undefined;
+      let nextBgRotation = 0;
+      let nextTickets: TicketTypeDto[] = targetShow.ticketTypes ?? [];
 
-    if (perShowDraftsRef.current.has(targetShowId)) {
-      const cached = perShowDraftsRef.current.get(targetShowId)!;
-      nextZones = cached.zones;
-      nextBgImageUrl = cached.bgImageUrl;
-      nextBgRotation = cached.bgRotation;
-      if (cached.tickets) {
-        nextTickets = cached.tickets;
-      }
-    } else if (targetShow.mapVersionId) {
-      try {
-        const snapshot = await mapApi.getMapVersion(targetShow.mapVersionId);
-        if (snapshot) {
+      if (perShowDraftsRef.current.has(targetShowId)) {
+        const cached = perShowDraftsRef.current.get(targetShowId)!;
+        nextZones = cached.zones;
+        nextBgImageUrl = cached.bgImageUrl;
+        nextBgRotation = cached.bgRotation;
+        if (cached.tickets) {
+          nextTickets = cached.tickets;
+        }
+      } else if (hasShowMap(targetShow)) {
+        try {
+          setSwitching(true);
+          const snapshot = await loadShowMap(targetShow);
+          if (request !== showRequest.current) return;
+          if (!snapshot) throw new Error('Không tìm thấy sơ đồ suất diễn.');
           nextZones = snapshot.sections.map(sectionToEditorZone);
           nextBgImageUrl = snapshot.mapImageUrl;
           nextBgRotation = snapshot.mapImageRotation ?? 0;
+        } catch {
+          if (request === showRequest.current)
+            setConflictMessage(
+              'Không tải được sơ đồ của suất đã chọn. Bạn vẫn đang xem suất trước.'
+            );
+          return;
+        } finally {
+          if (request === showRequest.current) setSwitching(false);
         }
-      } catch {
-        if (venueTemplateMap) {
-          nextZones = venueTemplateMap.sections.map(sectionToEditorZone);
-          nextBgImageUrl = venueTemplateMap.mapImageUrl;
-          nextBgRotation = venueTemplateMap.mapImageRotation ?? 0;
-        }
+      } else if (venueTemplateMap) {
+        nextZones = venueTemplateMap.sections.map(sectionToEditorZone);
+        nextBgImageUrl = venueTemplateMap.mapImageUrl;
+        nextBgRotation = venueTemplateMap.mapImageRotation ?? 0;
       }
-    } else if (venueTemplateMap) {
-      nextZones = venueTemplateMap.sections.map(sectionToEditorZone);
-      nextBgImageUrl = venueTemplateMap.mapImageUrl;
-      nextBgRotation = venueTemplateMap.mapImageRotation ?? 0;
-    }
 
-    setZones(nextZones);
-    setBgImageUrl(nextBgImageUrl);
-    setBgRotation(nextBgRotation);
-    baselineZonesRef.current = nextZones;
+      setZones(nextZones);
+      setBgImageUrl(nextBgImageUrl);
+      setBgRotation(nextBgRotation);
+      baselineZonesRef.current = nextZones;
 
-    setSelectedShowId(targetShowId);
-    setShowTickets(nextTickets);
-    setEventTickets(nextTickets.map((t) => ({
-      id: t.id,
-      showId: t.showId,
-      name: t.name,
-      capacity: t.capacity,
-      plannedCapacity: t.plannedCapacity,
-      salesMode: t.salesMode,
-      seatMapSectionId: t.seatMapSectionId ?? undefined,
-      price: t.price,
-      revision: t.revision,
-    })));
-    setSelectedClientId(null);
-    setDirty(false);
-    setShowDirty(false);
-    setConflictMessage(null);
-  }, [selectedShowId, zones, bgImageUrl, bgRotation, showTickets, shows, venueTemplateMap, dirty, showDirty]);
+      setPreviewData(null);
+      setTool('select');
+      setCursorPos(null);
+      setTempPoints([]);
+      if (editorMode === 'preview') {
+        if (!hasShowMap(targetShow)) setEditorMode('design');
+        else if (
+          nextTickets.some(
+            (t) => t.status !== 3 && !isGaMode(t.salesMode) && !ticketMapped(t, nextZones)
+          )
+        )
+          setEditorMode('tickets');
+      }
+      setSelectedShowId(targetShowId);
+      setShowTickets(nextTickets);
+      setEventTickets(
+        nextTickets.map((t) => ({
+          id: t.id,
+          showId: t.showId,
+          name: t.name,
+          capacity: t.capacity,
+          plannedCapacity: t.plannedCapacity,
+          salesMode: t.salesMode,
+          seatMapSectionId: t.seatMapSectionId ?? undefined,
+          price: t.price,
+          revision: t.revision,
+        }))
+      );
+      setSelectedClientId(null);
+      setDirty(false);
+      setShowDirty(false);
+      setConflictMessage(null);
+    },
+    [
+      selectedShowId,
+      zones,
+      bgImageUrl,
+      bgRotation,
+      showTickets,
+      shows,
+      venueTemplateMap,
+      dirty,
+      showDirty,
+      editorMode,
+    ]
+  );
 
-  const handleSelectShow = useCallback((targetShowId: string) => {
-    if (dirty || showDirty) {
-      setSwitchConfirmTargetShowId(targetShowId);
-      return;
-    }
-    void applyShow(targetShowId);
-  }, [dirty, showDirty, applyShow]);
+  const handleSelectShow = useCallback(
+    (targetShowId: string) => {
+      if (dirty || showDirty) {
+        setSwitchConfirmTargetShowId(targetShowId);
+        return;
+      }
+      void applyShow(targetShowId);
+    },
+    [dirty, showDirty, applyShow]
+  );
 
   const handleSaveDraft = useCallback(async (): Promise<boolean> => {
     if (!eventId) return false;
@@ -2266,7 +2849,9 @@ export default function MapEditorPage() {
           bgRotation: sCache.bgRotation ?? 0,
           ticketAssignments: sTickets.map((t) => ({
             ticketTypeId: t.id,
-            salesMode: t.salesMode ?? (t.seatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured),
+            salesMode:
+              t.salesMode ??
+              (t.seatMapSectionId ? TicketSalesMode.Mapped : TicketSalesMode.Unconfigured),
             sectionId: t.seatMapSectionId ?? null,
             overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
           })),
@@ -2309,7 +2894,9 @@ export default function MapEditorPage() {
       return true;
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
-        setConflictMessage('Bản nháp đã bị cập nhật bởi phiên khác. Bản sửa hiện tại được giữ nguyên; hãy lưu lại khi sẵn sàng.');
+        setConflictMessage(
+          'Bản nháp đã bị cập nhật bởi phiên khác. Bản sửa hiện tại được giữ nguyên; hãy lưu lại khi sẵn sàng.'
+        );
       } else {
         toast.error(err instanceof Error ? err.message : 'Không thể lưu bản nháp.');
       }
@@ -2317,254 +2904,305 @@ export default function MapEditorPage() {
     } finally {
       setSaving(false);
     }
-  }, [eventId, selectedShowId, shows, zones, bgImageUrl, bgRotation, showTickets, serverDraftRevision, draftCleanupTarget, toast]);
+  }, [
+    eventId,
+    selectedShowId,
+    shows,
+    zones,
+    bgImageUrl,
+    bgRotation,
+    showTickets,
+    serverDraftRevision,
+    draftCleanupTarget,
+    toast,
+  ]);
 
-  const handleSaveShowConfiguration = useCallback(async () => {
-    if (!eventId || !selectedShowId || !venueId) return;
-    const currentShow = shows.find((s) => s.showId === selectedShowId);
-    if (!currentShow) return;
+  const handleSaveShowConfiguration = useCallback(
+    async (showPreview = false) => {
+      if (!eventId || !selectedShowId || !venueId) return;
+      const currentShow = shows.find((s) => s.showId === selectedShowId);
+      if (!currentShow) return;
 
-    // Filter out closed tickets (status === 3)
-    const activeTickets = showTickets.filter((t) => t.status !== 3);
+      // Filter out closed tickets (status === 3)
+      const activeTickets = showTickets.filter((t) => t.status !== 3);
 
-    setSaving(true);
-    try {
-      let idempotencyKey: string;
-      let validSnapshot: VenueMapDto;
-      let updatedZones: EditorZone[];
-      let ticketAssignments: TicketAssignmentRequest[];
-
-      const currentTicketAssignments: TicketAssignmentRequest[] = activeTickets.map((t) => {
-        const isMapped = isMappedMode(t.salesMode);
-        const isGa = isGaMode(t.salesMode);
-        return {
-          ticketTypeId: t.id,
-          salesMode: isMapped ? TicketSalesMode.Mapped : isGa ? TicketSalesMode.GeneralAdmission : TicketSalesMode.Unconfigured,
-          sectionId: isMapped && t.seatMapSectionId ? t.seatMapSectionId : null,
-          overrideCapacity: isGa ? t.capacity : null,
-        };
-      });
-
-      const currentZonesFingerprint = JSON.stringify(zones);
-      const currentTicketsFingerprint = JSON.stringify(currentTicketAssignments);
-
-      // Issue 1: Retain payload, IDs, and idempotencyKey across save retries ONLY if map & tickets have NOT been modified
-      const canReusePendingCommit = Boolean(
-        pendingCommitRef.current &&
-        pendingCommitRef.current.showId === selectedShowId &&
-        pendingCommitRef.current.expectedShowRevision === currentShow.configRevision &&
-        pendingCommitRef.current.zonesFingerprint === currentZonesFingerprint &&
-        pendingCommitRef.current.ticketAssignmentsFingerprint === currentTicketsFingerprint
-      );
-
-      if (canReusePendingCommit && pendingCommitRef.current) {
-        idempotencyKey = pendingCommitRef.current.idempotencyKey;
-        validSnapshot = pendingCommitRef.current.mapSnapshot;
-        updatedZones = pendingCommitRef.current.updatedZones;
-        ticketAssignments = pendingCommitRef.current.ticketAssignments;
-      } else {
-        idempotencyKey = crypto.randomUUID();
-        const snapshotRes = editorZonesToSnapshot(
-          venueId,
-          bgImageUrl,
-          bgRotation,
-          zones
-        );
-        validSnapshot = snapshotRes.snapshot;
-        updatedZones = snapshotRes.updatedZones;
-
-        // Immediately update local zones state with GUID-assigned zones so IDs are stable
-        setZones(updatedZones);
-        baselineZonesRef.current = updatedZones;
-
-        const sectionIdMap = new Map<string, string>();
-        for (let i = 0; i < zones.length; i++) {
-          const oldId = zones[i].id;
-          const oldClientId = zones[i].clientId;
-          const newId = updatedZones[i].id;
-          if (oldId && newId) sectionIdMap.set(oldId, newId);
-          if (oldClientId && newId) sectionIdMap.set(oldClientId, newId);
-          if (newId) sectionIdMap.set(newId, newId);
+      // A map commit assigns every active seat, unlike a seat selection in the event form.
+      const changes: string[] = [];
+      for (const zone of zones) {
+        if (zone.type !== 1) continue;
+        const ticket = ticketForZone(zone, activeTickets);
+        const original = ticketForZone(zone, currentShow.ticketTypes);
+        if (!ticket || !original || ticket.id !== original.id) continue;
+        const allocated = original.seatDefinitionIds?.length || original.capacity;
+        const capacity = zoneSeatCapacity(zone);
+        const previous = currentShow.showMap?.sections.find((s) => s.id === zone.id);
+        if (allocated < capacity || (previous && allocated < previous.seatCount)) {
+          changes.push(
+            `“${ticket.name}” đang gắn ${allocated} ghế, sau khi lưu sẽ gắn ${capacity} ghế`
+          );
         }
+      }
+      if (
+        changes.length &&
+        !(await confirm({
+          title: 'Gắn vé cho toàn bộ ghế trong khu?',
+          description: `Hệ thống sẽ thay lựa chọn ghế hiện tại bằng tất cả ghế đang hoạt động trong khu. ${changes.join('. ')}. Chọn Hủy để giữ nguyên các ghế đã chọn.`,
+          confirmLabel: 'Gắn tất cả và lưu',
+          cancelLabel: 'Hủy',
+        }))
+      )
+        return;
 
-        ticketAssignments = activeTickets.map((t) => {
+      setSaving(true);
+      try {
+        let idempotencyKey: string;
+        let validSnapshot: VenueMapDto;
+        let updatedZones: EditorZone[];
+        let ticketAssignments: TicketAssignmentRequest[];
+
+        const currentTicketAssignments: TicketAssignmentRequest[] = activeTickets.map((t) => {
           const isMapped = isMappedMode(t.salesMode);
           const isGa = isGaMode(t.salesMode);
-          let resolvedSectionId: string | null = null;
-          if (isMapped && t.seatMapSectionId) {
-            resolvedSectionId = sectionIdMap.get(t.seatMapSectionId) ?? t.seatMapSectionId;
-          }
           return {
             ticketTypeId: t.id,
-            salesMode: isMapped ? TicketSalesMode.Mapped : isGa ? TicketSalesMode.GeneralAdmission : TicketSalesMode.Unconfigured,
-            sectionId: resolvedSectionId,
+            salesMode: isMapped
+              ? TicketSalesMode.Mapped
+              : isGa
+                ? TicketSalesMode.GeneralAdmission
+                : TicketSalesMode.Unconfigured,
+            sectionId: isMapped && t.seatMapSectionId ? t.seatMapSectionId : null,
             overrideCapacity: isGa ? t.capacity : null,
           };
         });
 
-        pendingCommitRef.current = {
-          showId: selectedShowId,
+        const currentZonesFingerprint = JSON.stringify(zones);
+        const currentTicketsFingerprint = JSON.stringify(currentTicketAssignments);
+
+        // Issue 1: Retain payload, IDs, and idempotencyKey across save retries ONLY if map & tickets have NOT been modified
+        const canReusePendingCommit = Boolean(
+          pendingCommitRef.current &&
+          pendingCommitRef.current.showId === selectedShowId &&
+          pendingCommitRef.current.expectedShowRevision === currentShow.configRevision &&
+          pendingCommitRef.current.zonesFingerprint === currentZonesFingerprint &&
+          pendingCommitRef.current.ticketAssignmentsFingerprint === currentTicketsFingerprint
+        );
+
+        if (canReusePendingCommit && pendingCommitRef.current) {
+          idempotencyKey = pendingCommitRef.current.idempotencyKey;
+          validSnapshot = pendingCommitRef.current.mapSnapshot;
+          updatedZones = pendingCommitRef.current.updatedZones;
+          ticketAssignments = pendingCommitRef.current.ticketAssignments;
+        } else {
+          idempotencyKey = crypto.randomUUID();
+          const snapshotRes = editorZonesToSnapshot(venueId, bgImageUrl, bgRotation, zones);
+          validSnapshot = snapshotRes.snapshot;
+          updatedZones = snapshotRes.updatedZones;
+
+          // Immediately update local zones state with GUID-assigned zones so IDs are stable
+          setZones(updatedZones);
+          baselineZonesRef.current = updatedZones;
+
+          const sectionIdMap = new Map<string, string>();
+          for (let i = 0; i < zones.length; i++) {
+            const oldId = zones[i].id;
+            const oldClientId = zones[i].clientId;
+            const newId = updatedZones[i].id;
+            if (oldId && newId) sectionIdMap.set(oldId, newId);
+            if (oldClientId && newId) sectionIdMap.set(oldClientId, newId);
+            if (newId) sectionIdMap.set(newId, newId);
+          }
+
+          ticketAssignments = activeTickets.map((t) => {
+            const isMapped = isMappedMode(t.salesMode);
+            const isGa = isGaMode(t.salesMode);
+            let resolvedSectionId: string | null = null;
+            if (isMapped && t.seatMapSectionId) {
+              resolvedSectionId = sectionIdMap.get(t.seatMapSectionId) ?? t.seatMapSectionId;
+            }
+            return {
+              ticketTypeId: t.id,
+              salesMode: isMapped
+                ? TicketSalesMode.Mapped
+                : isGa
+                  ? TicketSalesMode.GeneralAdmission
+                  : TicketSalesMode.Unconfigured,
+              sectionId: resolvedSectionId,
+              overrideCapacity: isGa ? t.capacity : null,
+            };
+          });
+
+          pendingCommitRef.current = {
+            showId: selectedShowId,
+            expectedShowRevision: currentShow.configRevision,
+            idempotencyKey,
+            mapSnapshot: validSnapshot,
+            ticketAssignments,
+            updatedZones,
+            zonesFingerprint: JSON.stringify(updatedZones),
+            ticketAssignmentsFingerprint: currentTicketsFingerprint,
+          };
+        }
+
+        const res = await catalogApi.saveShowConfiguration(selectedShowId, {
           expectedShowRevision: currentShow.configRevision,
           idempotencyKey,
           mapSnapshot: validSnapshot,
           ticketAssignments,
-          updatedZones,
-          zonesFingerprint: JSON.stringify(updatedZones),
-          ticketAssignmentsFingerprint: currentTicketsFingerprint,
-        };
-      }
+        });
 
-      const res = await catalogApi.saveShowConfiguration(selectedShowId, {
-        expectedShowRevision: currentShow.configRevision,
-        idempotencyKey,
-        mapSnapshot: validSnapshot,
-        ticketAssignments,
-      });
+        // Clear pending commit on success
+        pendingCommitRef.current = null;
 
-      // Clear pending commit on success
-      pendingCommitRef.current = null;
+        // Update local zones state with GUID-assigned zones
+        setZones(updatedZones);
+        baselineZonesRef.current = updatedZones;
 
-      // Update local zones state with GUID-assigned zones
-      setZones(updatedZones);
-      baselineZonesRef.current = updatedZones;
+        const savedShow = { ...committedShow(currentShow, res), showMap: validSnapshot };
+        // The commit returns counts only. Replace any earlier subset with the committed seats.
+        savedShow.ticketTypes = savedShow.ticketTypes.map((ticket) => {
+          if (ticket.status === 3) return ticket;
+          const section = validSnapshot.sections.find((s) => s.id === ticket.seatMapSectionId);
+          const seatDefinitionIds = section?.rows.flatMap((row) =>
+            (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)
+          );
+          return { ...ticket, seatDefinitionIds };
+        });
+        setShows((prev) => prev.map((s) => (s.showId === selectedShowId ? savedShow : s)));
+        setShowTickets(savedShow.ticketTypes);
+        if (showPreview) setEditorMode('preview');
+        setDirty(false);
+        setShowDirty(false);
+        setConflictMessage(null);
+        toast.success('Đã lưu cấu hình suất diễn thành công.');
 
-      setShows((prev) => prev.map((s) => {
-        if (s.showId !== selectedShowId) return s;
-        return {
-          ...s,
-          configRevision: res.configRevision,
-          mapVersionId: res.mapVersionId,
-          ticketTypes: s.ticketTypes.map((t) => {
-            const upd = res.tickets.find((rt) => rt.ticketTypeId === t.id);
-            if (!upd) return t;
-            return {
-              ...t,
-              salesMode: upd.salesMode,
-              seatMapSectionId: upd.seatMapSectionId ?? undefined,
-              capacity: upd.capacity,
-              revision: upd.revision,
-            };
-          }),
-        };
-      }));
+        const committedShowId = selectedShowId;
+        const committedShowConfigRevision = res.configRevision;
+        const commitGen = Date.now();
 
-      setShowTickets((prev) => prev.map((t) => {
-        const upd = res.tickets.find((rt) => rt.ticketTypeId === t.id);
-        if (!upd) return t;
-        return {
-          ...t,
-          salesMode: upd.salesMode,
-          seatMapSectionId: upd.seatMapSectionId ?? undefined,
-          capacity: upd.capacity,
-          revision: upd.revision,
-        };
-      }));
+        // Remove from memory draft cache for the newly committed show
+        perShowDraftsRef.current.delete(committedShowId);
 
-      setDirty(false);
-      setShowDirty(false);
-      setConflictMessage(null);
-      toast.success('Đã lưu cấu hình suất diễn thành công.');
-
-      const committedShowId = selectedShowId;
-      const committedShowConfigRevision = res.configRevision;
-      const commitGen = Date.now();
-
-      // Remove from memory draft cache for the newly committed show
-      perShowDraftsRef.current.delete(committedShowId);
-
-      // In serverDraftRef: remove the committed show's old draft
-      if (serverDraftRef.current?.shows) {
-        delete serverDraftRef.current.shows[committedShowId];
-      }
-
-      // If there was a previous cleanup target, only delete it if it is truly stale
-      if (draftCleanupTarget && serverDraftRef.current?.shows) {
-        const targetShowId = draftCleanupTarget.showId;
-        const targetDraft = serverDraftRef.current.shows[targetShowId];
-        const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId);
-        if (!hasNewLocalDraft && targetDraft && (
-          targetDraft.showConfigRevision == null ||
-          targetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
-          (targetDraft.draftGeneration != null && targetDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
-        )) {
-          delete serverDraftRef.current.shows[targetShowId];
-        }
-      }
-
-      try {
-        const remainingShowsRecord: Record<string, ServerShowDraft> = {};
+        // In serverDraftRef: remove the committed show's old draft
         if (serverDraftRef.current?.shows) {
-          Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
+          delete serverDraftRef.current.shows[committedShowId];
         }
-        delete remainingShowsRecord[committedShowId];
 
-        if (draftCleanupTarget) {
+        // If there was a previous cleanup target, only delete it if it is truly stale
+        if (draftCleanupTarget && serverDraftRef.current?.shows) {
           const targetShowId = draftCleanupTarget.showId;
-          const targetDraft = remainingShowsRecord[targetShowId];
+          const targetDraft = serverDraftRef.current.shows[targetShowId];
           const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId);
-          if (!hasNewLocalDraft && targetDraft && (
-            targetDraft.showConfigRevision == null ||
-            targetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
-            (targetDraft.draftGeneration != null && targetDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
-          )) {
-            delete remainingShowsRecord[targetShowId];
+          if (
+            !hasNewLocalDraft &&
+            targetDraft &&
+            (targetDraft.showConfigRevision == null ||
+              targetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
+              (targetDraft.draftGeneration != null &&
+                targetDraft.draftGeneration <= draftCleanupTarget.committedGeneration))
+          ) {
+            delete serverDraftRef.current.shows[targetShowId];
           }
         }
 
-        for (const [sId, cached] of perShowDraftsRef.current.entries()) {
-          if (sId !== committedShowId) {
-            const sObj = shows.find((s) => s.showId === sId);
-            remainingShowsRecord[sId] = {
-              showConfigRevision: sObj?.configRevision ?? cached.showConfigRevision ?? 1,
-              draftGeneration: cached.draftGeneration ?? commitGen,
-              zones: cached.zones,
-              bgImageUrl: cached.bgImageUrl,
-              bgRotation: cached.bgRotation,
-              ticketAssignments: (cached.tickets ?? []).map((t) => ({
-                ticketTypeId: t.id,
-                salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
-                sectionId: t.seatMapSectionId ?? null,
-                overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
-              })),
-            };
+        try {
+          const remainingShowsRecord: Record<string, ServerShowDraft> = {};
+          if (serverDraftRef.current?.shows) {
+            Object.assign(remainingShowsRecord, serverDraftRef.current.shows);
           }
+          delete remainingShowsRecord[committedShowId];
+
+          if (draftCleanupTarget) {
+            const targetShowId = draftCleanupTarget.showId;
+            const targetDraft = remainingShowsRecord[targetShowId];
+            const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId);
+            if (
+              !hasNewLocalDraft &&
+              targetDraft &&
+              (targetDraft.showConfigRevision == null ||
+                targetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
+                (targetDraft.draftGeneration != null &&
+                  targetDraft.draftGeneration <= draftCleanupTarget.committedGeneration))
+            ) {
+              delete remainingShowsRecord[targetShowId];
+            }
+          }
+
+          for (const [sId, cached] of perShowDraftsRef.current.entries()) {
+            if (sId !== committedShowId) {
+              const sObj = shows.find((s) => s.showId === sId);
+              remainingShowsRecord[sId] = {
+                showConfigRevision: sObj?.configRevision ?? cached.showConfigRevision ?? 1,
+                draftGeneration: cached.draftGeneration ?? commitGen,
+                zones: cached.zones,
+                bgImageUrl: cached.bgImageUrl,
+                bgRotation: cached.bgRotation,
+                ticketAssignments: (cached.tickets ?? []).map((t) => ({
+                  ticketTypeId: t.id,
+                  salesMode: t.salesMode ?? TicketSalesMode.Unconfigured,
+                  sectionId: t.seatMapSectionId ?? null,
+                  overrideCapacity: isGaMode(t.salesMode) ? t.capacity : null,
+                })),
+              };
+            }
+          }
+          const updatedDraftObj = {
+            selectedShowId: selectedShowId ?? null,
+            shows: remainingShowsRecord,
+          };
+          const draftRes = await catalogApi.saveEventDraft(eventId, {
+            expectedRevision: serverDraftRevision,
+            schemaVersion: 1,
+            draftJson: JSON.stringify(updatedDraftObj),
+          });
+          serverDraftRef.current = updatedDraftObj;
+          setServerDraftRevision(draftRes.revision);
+          setDraftCleanupError(null);
+          setDraftCleanupTarget(null);
+        } catch (cleanErr: unknown) {
+          console.warn('Could not clean up draft for show:', cleanErr);
+          const errDetail =
+            cleanErr instanceof ApiError && cleanErr.status === 409
+              ? 'Bản nháp máy chủ bị xung đột (409).'
+              : cleanErr instanceof Error
+                ? cleanErr.message
+                : 'Lỗi kết nối khi dọn bản nháp.';
+          setDraftCleanupTarget({
+            showId: committedShowId,
+            cleanBeforeConfigRevision: committedShowConfigRevision,
+            committedGeneration: commitGen,
+          });
+          setDraftCleanupError(errDetail);
+          toast.error(
+            `Đã lưu cấu hình suất diễn thành công, nhưng chưa đồng bộ xóa được bản nháp trên máy chủ: ${errDetail}`
+          );
         }
-        const updatedDraftObj = {
-          selectedShowId: selectedShowId ?? null,
-          shows: remainingShowsRecord,
-        };
-        const draftRes = await catalogApi.saveEventDraft(eventId, {
-          expectedRevision: serverDraftRevision,
-          schemaVersion: 1,
-          draftJson: JSON.stringify(updatedDraftObj),
-        });
-        serverDraftRef.current = updatedDraftObj;
-        setServerDraftRevision(draftRes.revision);
-        setDraftCleanupError(null);
-        setDraftCleanupTarget(null);
-      } catch (cleanErr: unknown) {
-        console.warn('Could not clean up draft for show:', cleanErr);
-        const errDetail = cleanErr instanceof ApiError && cleanErr.status === 409
-          ? 'Bản nháp máy chủ bị xung đột (409).'
-          : (cleanErr instanceof Error ? cleanErr.message : 'Lỗi kết nối khi dọn bản nháp.');
-        setDraftCleanupTarget({
-          showId: committedShowId,
-          cleanBeforeConfigRevision: committedShowConfigRevision,
-          committedGeneration: commitGen,
-        });
-        setDraftCleanupError(errDetail);
-        toast.error(`Đã lưu cấu hình suất diễn thành công, nhưng chưa đồng bộ xóa được bản nháp trên máy chủ: ${errDetail}`);
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.status === 409) {
+          setConflictMessage(
+            'Cấu hình suất diễn đã bị thay đổi trên máy chủ. Bản chỉnh sửa hiện tại được giữ nguyên; hãy tải lại dữ liệu trước khi lưu.'
+          );
+        } else {
+          toast.error(err instanceof Error ? err.message : 'Không thể lưu cấu hình suất diễn.');
+        }
+      } finally {
+        setSaving(false);
       }
-    } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 409) {
-        setConflictMessage('Cấu hình suất diễn đã bị thay đổi trên máy chủ. Bản chỉnh sửa hiện tại được giữ nguyên; hãy tải lại dữ liệu trước khi lưu.');
-      } else {
-        toast.error(err instanceof Error ? err.message : 'Không thể lưu cấu hình suất diễn.');
-      }
-    } finally {
-      setSaving(false);
-    }
-  }, [eventId, selectedShowId, venueId, shows, showTickets, zones, bgImageUrl, bgRotation, serverDraftRevision, draftCleanupTarget, toast]);
+    },
+    [
+      eventId,
+      selectedShowId,
+      venueId,
+      shows,
+      showTickets,
+      zones,
+      bgImageUrl,
+      bgRotation,
+      serverDraftRevision,
+      draftCleanupTarget,
+      confirm,
+      toast,
+    ]
+  );
 
   const handleRetryDraftCleanup = useCallback(async () => {
     if (!eventId || !draftCleanupTarget) return;
@@ -2581,28 +3219,37 @@ export default function MapEditorPage() {
       // AND it doesn't have an active or cached post-commit draft!
       const cachedTargetDraft = perShowDraftsRef.current.get(targetShowId);
       const isTargetDraftStale = Boolean(
-        cachedTargetDraft && (
-          (cachedTargetDraft.showConfigRevision != null && cachedTargetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision) ||
-          (cachedTargetDraft.draftGeneration != null && cachedTargetDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
-        )
+        cachedTargetDraft &&
+        ((cachedTargetDraft.showConfigRevision != null &&
+          cachedTargetDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision) ||
+          (cachedTargetDraft.draftGeneration != null &&
+            cachedTargetDraft.draftGeneration <= draftCleanupTarget.committedGeneration))
       );
       const hasNewLocalDraft = perShowDraftsRef.current.has(targetShowId) && !isTargetDraftStale;
-      const isTargetCurrentlySelectedAndDirty = selectedShowId === targetShowId && (dirty || showDirty);
+      const isTargetCurrentlySelectedAndDirty =
+        selectedShowId === targetShowId && (dirty || showDirty);
 
-      if (!hasNewLocalDraft && !isTargetCurrentlySelectedAndDirty && targetServerDraft && (
-        targetServerDraft.showConfigRevision == null ||
-        targetServerDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
-        (targetServerDraft.draftGeneration != null && targetServerDraft.draftGeneration <= draftCleanupTarget.committedGeneration)
-      )) {
+      if (
+        !hasNewLocalDraft &&
+        !isTargetCurrentlySelectedAndDirty &&
+        targetServerDraft &&
+        (targetServerDraft.showConfigRevision == null ||
+          targetServerDraft.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision ||
+          (targetServerDraft.draftGeneration != null &&
+            targetServerDraft.draftGeneration <= draftCleanupTarget.committedGeneration))
+      ) {
         delete remainingShowsRecord[targetShowId];
       }
 
       // Preserve shows in memory cache. Skip stale pre-commit drafts for targetShowId!
       for (const [sId, cached] of perShowDraftsRef.current.entries()) {
-        if (sId === targetShowId && (
-          (cached.showConfigRevision != null && cached.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision) ||
-          (cached.draftGeneration != null && cached.draftGeneration <= draftCleanupTarget.committedGeneration)
-        )) {
+        if (
+          sId === targetShowId &&
+          ((cached.showConfigRevision != null &&
+            cached.showConfigRevision < draftCleanupTarget.cleanBeforeConfigRevision) ||
+            (cached.draftGeneration != null &&
+              cached.draftGeneration <= draftCleanupTarget.committedGeneration))
+        ) {
           continue;
         }
         const sObj = shows.find((s) => s.showId === sId);
@@ -2657,150 +3304,246 @@ export default function MapEditorPage() {
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Không thể dọn bản nháp.');
     }
-  }, [eventId, draftCleanupTarget, selectedShowId, shows, showTickets, zones, bgImageUrl, bgRotation, dirty, showDirty, serverDraftRevision, toast]);
+  }, [
+    eventId,
+    draftCleanupTarget,
+    selectedShowId,
+    shows,
+    showTickets,
+    zones,
+    bgImageUrl,
+    bgRotation,
+    dirty,
+    showDirty,
+    serverDraftRevision,
+    toast,
+  ]);
 
-  const handleCreateTicketSubmit = useCallback(async (data: { name: string; price: number; capacity: number; salesMode: TicketSalesMode }) => {
-    if (!selectedShowId) return;
-    const newTicket = await catalogApi.createTicketType(selectedShowId, {
-      name: data.name,
-      price: data.price,
-      capacity: data.capacity,
-      saleStartAt: new Date().toISOString(),
-      saleEndAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
-      salesMode: data.salesMode,
-      plannedCapacity: data.capacity,
-    });
-    const ticketWithMode: TicketTypeDto = {
-      ...newTicket,
-      salesMode: data.salesMode,
-      plannedCapacity: data.capacity,
-    };
-    setShowTickets((prev) => [...prev, ticketWithMode]);
-    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? { ...s, ticketTypes: [...s.ticketTypes, ticketWithMode] } : s));
-    pendingCommitRef.current = null;
-    setShowDirty(true);
-    toast.success('Đã tạo loại vé thành công.');
-  }, [selectedShowId, toast]);
-
-  const handleUpdateTicketSubmit = useCallback(async (data: { name: string; price: number; capacity: number }) => {
-    if (!editTicketModalTarget || !selectedShowId) return;
-    const updated = await catalogApi.updateTicketType(editTicketModalTarget.id, {
-      name: data.name,
-      price: data.price,
-      capacity: data.capacity,
-      seatMapSectionSpecified: false,
-      expectedRevision: editTicketModalTarget.revision ?? 1,
-    });
-    setShowTickets((prev) => prev.map((t) => t.id === updated.id ? {
-      ...t,
-      name: updated.name,
-      price: updated.price,
-      capacity: updated.capacity,
-      revision: updated.revision,
-      // Preserve local uncommitted assignment:
-      salesMode: t.salesMode,
-      seatMapSectionId: t.seatMapSectionId,
-      plannedCapacity: t.plannedCapacity,
-    } : t));
-    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? {
-      ...s,
-      ticketTypes: s.ticketTypes.map((t) => t.id === updated.id ? {
-        ...t,
-        name: updated.name,
-        price: updated.price,
-        capacity: updated.capacity,
-        revision: updated.revision,
-      } : t)
-    } : s));
-    pendingCommitRef.current = null;
-    setShowDirty(true);
-    toast.success('Đã cập nhật loại vé.');
-  }, [editTicketModalTarget, selectedShowId, toast]);
-
-  const handleDeleteTicketAction = useCallback(async (ticketId: string) => {
-    if (!selectedShowId) return;
-    await catalogApi.deleteTicketType(ticketId);
-    setShowTickets((prev) => prev.filter((t) => t.id !== ticketId));
-    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? { ...s, ticketTypes: s.ticketTypes.filter((t) => t.id !== ticketId) } : s));
-    pendingCommitRef.current = null;
-    setShowDirty(true);
-    toast.success('Đã xóa loại vé.');
-  }, [selectedShowId, toast]);
-
-  const handleToggleSalesModeAction = useCallback((ticketId: string, currentMode?: TicketSalesMode) => {
-    const nextMode: TicketSalesMode = isGaMode(currentMode) ? TicketSalesMode.Unconfigured : TicketSalesMode.GeneralAdmission;
-    setShowTickets((prev) => prev.map((t) => {
-      if (t.id !== ticketId) return t;
-      return {
-        ...t,
-        salesMode: nextMode,
-        seatMapSectionId: isGaMode(nextMode) ? undefined : t.seatMapSectionId,
+  const handleCreateTicketSubmit = useCallback(
+    async (data: { name: string; price: number; capacity: number; salesMode: TicketSalesMode }) => {
+      if (!selectedShowId) return;
+      const newTicket = await catalogApi.createTicketType(selectedShowId, {
+        name: data.name,
+        price: data.price,
+        capacity: data.capacity,
+        saleStartAt: new Date().toISOString(),
+        saleEndAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+        salesMode: data.salesMode,
+        plannedCapacity: data.capacity,
+      });
+      const ticketWithMode: TicketTypeDto = {
+        ...newTicket,
+        salesMode: data.salesMode,
+        plannedCapacity: data.capacity,
       };
-    }));
-    pendingCommitRef.current = null;
-    setShowDirty(true);
-    setDirty(true);
-  }, []);
+      setShowTickets((prev) => [...prev, ticketWithMode]);
+      // Create and update each advance the show revision once. Delete leaves it unchanged.
+      setShows((prev) =>
+        prev.map((s) =>
+          s.showId === selectedShowId
+            ? {
+                ...s,
+                configRevision: s.configRevision + 1,
+                ticketTypes: [...s.ticketTypes, ticketWithMode],
+              }
+            : s
+        )
+      );
+      pendingCommitRef.current = null;
+      setShowDirty(true);
+      toast.success('Đã tạo loại vé thành công.');
+    },
+    [selectedShowId, toast]
+  );
 
-  const handleAssignTicketToZoneAction = useCallback((ticketId: string, zoneKey: string) => {
-    const zone = zones.find((z) => z.id === zoneKey || z.clientId === zoneKey);
-    if (!zone) return;
+  const handleUpdateTicketSubmit = useCallback(
+    async (data: { name: string; price: number; capacity: number }) => {
+      if (!editTicketModalTarget || !selectedShowId) return;
+      const updated = await catalogApi.updateTicketType(editTicketModalTarget.id, {
+        name: data.name,
+        price: data.price,
+        capacity: data.capacity,
+        seatMapSectionSpecified: false,
+        expectedRevision: editTicketModalTarget.revision ?? 1,
+      });
+      setShowTickets((prev) =>
+        prev.map((t) =>
+          t.id === updated.id
+            ? {
+                ...t,
+                name: updated.name,
+                price: updated.price,
+                capacity: updated.capacity,
+                revision: updated.revision,
+                // Preserve local uncommitted assignment:
+                salesMode: t.salesMode,
+                seatMapSectionId: t.seatMapSectionId,
+                plannedCapacity: t.plannedCapacity,
+              }
+            : t
+        )
+      );
+      setShows((prev) =>
+        prev.map((s) =>
+          s.showId === selectedShowId
+            ? {
+                ...s,
+                configRevision: s.configRevision + 1,
+                ticketTypes: s.ticketTypes.map((t) =>
+                  t.id === updated.id
+                    ? {
+                        ...t,
+                        name: updated.name,
+                        price: updated.price,
+                        capacity: updated.capacity,
+                        revision: updated.revision,
+                      }
+                    : t
+                ),
+              }
+            : s
+        )
+      );
+      pendingCommitRef.current = null;
+      setShowDirty(true);
+      toast.success('Đã cập nhật loại vé.');
+    },
+    [editTicketModalTarget, selectedShowId, toast]
+  );
 
-    setShowTickets((prev) => prev.map((t) => {
-      if (isMappedMode(t.salesMode) && t.seatMapSectionId === zoneKey && t.id !== ticketId) {
-        return { ...t, salesMode: TicketSalesMode.Unconfigured, seatMapSectionId: undefined };
+  const handleDeleteTicketAction = useCallback(
+    async (ticketId: string) => {
+      if (!selectedShowId) return;
+      setSaving(true);
+      try {
+        await catalogApi.deleteTicketType(ticketId);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Không thể xóa loại vé.');
+        return;
+      } finally {
+        setSaving(false);
       }
-      if (t.id === ticketId) {
-        const newCap = zone.type === 1 ? zoneSeatCapacity(zone) : t.capacity;
-        return {
-          ...t,
-          salesMode: TicketSalesMode.Mapped,
-          seatMapSectionId: zoneKey,
-          capacity: newCap,
-        };
-      }
-      return t;
-    }));
-    pendingCommitRef.current = null;
-    setShowDirty(true);
-    setDirty(true);
-    toast.success(`Đã gắn vé vào khu "${zone.name}".`);
-  }, [zones, toast]);
+      setShowTickets((prev) => prev.filter((t) => t.id !== ticketId));
+      setShows((prev) =>
+        prev.map((s) =>
+          s.showId === selectedShowId
+            ? { ...s, ticketTypes: s.ticketTypes.filter((t) => t.id !== ticketId) }
+            : s
+        )
+      );
+      pendingCommitRef.current = null;
+      setShowDirty(true);
+      toast.success('Đã xóa loại vé.');
+    },
+    [selectedShowId, toast]
+  );
 
-  const handleUnassignTicketAction = useCallback((ticketId: string) => {
-    setShowTickets((prev) => prev.map((t) => {
-      if (t.id !== ticketId) return t;
-      return { ...t, salesMode: TicketSalesMode.Unconfigured, seatMapSectionId: undefined };
-    }));
-    pendingCommitRef.current = null;
-    setShowDirty(true);
-    setDirty(true);
-    toast.success('Đã bỏ liên kết khu vực.');
-  }, [toast]);
+  const handleToggleSalesModeAction = useCallback(
+    (ticketId: string, currentMode?: TicketSalesMode) => {
+      const nextMode: TicketSalesMode = isGaMode(currentMode)
+        ? TicketSalesMode.Unconfigured
+        : TicketSalesMode.GeneralAdmission;
+      setShowTickets((prev) =>
+        prev.map((t) => {
+          if (t.id !== ticketId) return t;
+          return {
+            ...t,
+            salesMode: nextMode,
+            seatMapSectionId: isGaMode(nextMode) ? undefined : t.seatMapSectionId,
+          };
+        })
+      );
+      pendingCommitRef.current = null;
+      setShowDirty(true);
+      setDirty(true);
+    },
+    []
+  );
 
-  const handleCreateShowSubmit = useCallback(async (startAt: string, endAt: string) => {
-    if (!eventId) return;
-    const newShowDto = await catalogApi.createShow(eventId, { startAt, endAt });
-    const newShowEditor: ShowEditorDto = {
-      showId: newShowDto.id,
-      startAt: newShowDto.startAt,
-      endAt: newShowDto.endAt,
-      status: newShowDto.status,
-      mapVersionId: null,
-      configRevision: 1,
-      ticketTypes: [],
-    };
-    setShows((prev) => [...prev, newShowEditor]);
-    void applyShow(newShowEditor.showId, false, newShowEditor);
-    toast.success('Đã tạo suất diễn mới.');
-  }, [eventId, applyShow, toast]);
+  const handleAssignTicketToZoneAction = useCallback(
+    (ticketId: string, zoneKey: string) => {
+      const zone = zones.find((z) => z.id === zoneKey || z.clientId === zoneKey);
+      if (!zone) return;
 
-  const handleUpdateShowScheduleSubmit = useCallback(async (startAt: string, endAt: string) => {
-    if (!selectedShowId) return;
-    const updated = await catalogApi.updateShowSchedule(selectedShowId, { startAt, endAt });
-    setShows((prev) => prev.map((s) => s.showId === selectedShowId ? { ...s, startAt: updated.startAt, endAt: updated.endAt } : s));
-    toast.success('Đã cập nhật thời gian suất diễn.');
-  }, [selectedShowId, toast]);
+      setShowTickets((prev) =>
+        prev.map((t) => {
+          if (isMappedMode(t.salesMode) && t.seatMapSectionId === zoneKey && t.id !== ticketId) {
+            return { ...t, salesMode: TicketSalesMode.Unconfigured, seatMapSectionId: undefined };
+          }
+          if (t.id === ticketId) {
+            const newCap =
+              zone.type === 1
+                ? zoneSeatCapacity(zone)
+                : (shows
+                    .find((show) => show.showId === selectedShowId)
+                    ?.ticketTypes.find((item) => item.id === ticketId)?.capacity ?? t.capacity);
+            return {
+              ...t,
+              salesMode: TicketSalesMode.Mapped,
+              seatMapSectionId: zoneKey,
+              capacity: newCap,
+            };
+          }
+          return t;
+        })
+      );
+      pendingCommitRef.current = null;
+      setShowDirty(true);
+      setDirty(true);
+      toast.success(`Đã gắn vé vào khu "${zone.name}".`);
+    },
+    [zones, toast, shows, selectedShowId]
+  );
+
+  const handleUnassignTicketAction = useCallback(
+    (ticketId: string) => {
+      setShowTickets((prev) =>
+        prev.map((t) => {
+          if (t.id !== ticketId) return t;
+          return { ...t, salesMode: TicketSalesMode.Unconfigured, seatMapSectionId: undefined };
+        })
+      );
+      pendingCommitRef.current = null;
+      setShowDirty(true);
+      setDirty(true);
+      toast.success('Đã bỏ liên kết khu vực.');
+    },
+    [toast]
+  );
+
+  const handleCreateShowSubmit = useCallback(
+    async (startAt: string, endAt: string) => {
+      if (!eventId) return;
+      const newShowDto = await catalogApi.createShow(eventId, { startAt, endAt });
+      const newShowEditor: ShowEditorDto = {
+        showId: newShowDto.id,
+        startAt: newShowDto.startAt,
+        endAt: newShowDto.endAt,
+        status: newShowDto.status,
+        mapVersionId: null,
+        configRevision: 1,
+        ticketTypes: [],
+      };
+      setShows((prev) => [...prev, newShowEditor]);
+      void applyShow(newShowEditor.showId, false, newShowEditor);
+      toast.success('Đã tạo suất diễn mới.');
+    },
+    [eventId, applyShow, toast]
+  );
+
+  const handleUpdateShowScheduleSubmit = useCallback(
+    async (startAt: string, endAt: string) => {
+      if (!selectedShowId) return;
+      const updated = await catalogApi.updateShowSchedule(selectedShowId, { startAt, endAt });
+      setShows((prev) =>
+        prev.map((s) =>
+          s.showId === selectedShowId ? { ...s, startAt: updated.startAt, endAt: updated.endAt } : s
+        )
+      );
+      toast.success('Đã cập nhật thời gian suất diễn.');
+    },
+    [selectedShowId, toast]
+  );
 
   const handleDeleteShowAction = useCallback(async () => {
     if (!selectedShowId) return;
@@ -2843,15 +3586,21 @@ export default function MapEditorPage() {
             issues.push(`Hạng vé "${t.name}" chưa được cấu hình chế độ bán.`);
           } else if (isMappedMode(t.salesMode)) {
             if (!t.seatMapSectionId) {
-              issues.push(`Hạng vé "${t.name}" ở chế độ Chọn ghế nhưng chưa được gán vào khu vực nào.`);
+              issues.push(
+                `Hạng vé "${t.name}" ở chế độ Chọn ghế nhưng chưa được gán vào khu vực nào.`
+              );
             } else {
-              const assignedZone = zones.find((z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId);
+              const assignedZone = zones.find(
+                (z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId
+              );
               if (!assignedZone) {
                 issues.push(`Khu vực sơ đồ của hạng vé "${t.name}" không tồn tại trong bản đồ.`);
               } else if (assignedZone.type === 1) {
                 const activeSeatCount = zoneSeatCapacity(assignedZone);
                 if (activeSeatCount === 0) {
-                  issues.push(`Khu vực ghế ngồi "${assignedZone.name}" của hạng vé "${t.name}" không có ghế nào đang hoạt động.`);
+                  issues.push(
+                    `Khu vực ghế ngồi "${assignedZone.name}" của hạng vé "${t.name}" không có ghế nào đang hoạt động.`
+                  );
                 }
               }
             }
@@ -2860,7 +3609,9 @@ export default function MapEditorPage() {
               issues.push(`Số lượng vé cho hạng vé "${t.name}" phải lớn hơn 0.`);
             }
             if (t.seatMapSectionId) {
-              const assignedZone = zones.find((z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId);
+              const assignedZone = zones.find(
+                (z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId
+              );
               if (!assignedZone) {
                 issues.push(`Khu vực sơ đồ của hạng vé "${t.name}" không tồn tại trong bản đồ.`);
               }
@@ -2868,8 +3619,12 @@ export default function MapEditorPage() {
           }
 
           if (t.seatMapSectionId) {
-            const assignedZone = zones.find((z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId);
-            const secKey = (assignedZone ? (assignedZone.id || assignedZone.clientId) : t.seatMapSectionId).toLowerCase();
+            const assignedZone = zones.find(
+              (z) => z.id === t.seatMapSectionId || z.clientId === t.seatMapSectionId
+            );
+            const secKey = (
+              assignedZone ? assignedZone.id || assignedZone.clientId : t.seatMapSectionId
+            ).toLowerCase();
             if (seenSec.has(secKey)) {
               const dupMsg = 'Có nhiều hơn một hạng vé cùng gắn vào một khu vực.';
               if (!issues.includes(dupMsg)) {
@@ -2889,13 +3644,16 @@ export default function MapEditorPage() {
           configRevision: currentShow?.configRevision ?? 1,
           map: venueId ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones) : null,
           tickets: showTickets.map((t) => {
-            const z = zones.find((item) => item.id === t.seatMapSectionId || item.clientId === t.seatMapSectionId);
+            const z = zones.find(
+              (item) => item.id === t.seatMapSectionId || item.clientId === t.seatMapSectionId
+            );
             return {
               id: t.id,
               name: t.name,
               price: t.price,
               currency: t.currency ?? 'VND',
-              capacity: t.capacity,
+              capacity:
+                z?.type === 1 && isMappedMode(t.salesMode) ? zoneSeatCapacity(z) : t.capacity,
               plannedCapacity: t.plannedCapacity,
               salesMode: (t.salesMode ?? TicketSalesMode.Unconfigured) as TicketSalesMode,
               seatMapSectionId: t.seatMapSectionId ?? null,
@@ -2911,7 +3669,8 @@ export default function MapEditorPage() {
         // Committed preview: fetch authoritative preview from server
         let cancelled = false;
         setPreviewLoading(true);
-        catalogApi.getShowPreview(selectedShowId)
+        catalogApi
+          .getShowPreview(selectedShowId)
           .then((data) => {
             if (!cancelled) setPreviewData(data);
           })
@@ -2923,10 +3682,23 @@ export default function MapEditorPage() {
           .finally(() => {
             if (!cancelled) setPreviewLoading(false);
           });
-        return () => { cancelled = true; };
+        return () => {
+          cancelled = true;
+        };
       }
     }
-  }, [editorMode, selectedShowId, isUnifiedMode, showHasDraft, shows, showTickets, venueId, bgImageUrl, bgRotation, zones]);
+  }, [
+    editorMode,
+    selectedShowId,
+    isUnifiedMode,
+    showHasDraft,
+    shows,
+    showTickets,
+    venueId,
+    bgImageUrl,
+    bgRotation,
+    zones,
+  ]);
 
   const saveMap = useCallback(async () => {
     if (!venueId || mapLocked || tokenConflict || uploadingBg || saving) return;
@@ -2943,9 +3715,10 @@ export default function MapEditorPage() {
       const controller = new AbortController();
       saveAbortControllerRef.current = controller;
       const signal = controller.signal;
-      const isCurrentSave = () => saveGenerationRef.current === generation
-        && saveAbortControllerRef.current === controller
-        && !signal.aborted;
+      const isCurrentSave = () =>
+        saveGenerationRef.current === generation &&
+        saveAbortControllerRef.current === controller &&
+        !signal.aborted;
 
       setSaving(true);
       try {
@@ -2954,7 +3727,10 @@ export default function MapEditorPage() {
           mapImageRotation: bgRotation,
           sections: zones.map(editorZoneToRequest),
         };
-        const result = await mapApi.saveVenueMap(targetVenueId, payload, { expectedVersion, signal });
+        const result = await mapApi.saveVenueMap(targetVenueId, payload, {
+          expectedVersion,
+          signal,
+        });
         signal.throwIfAborted();
         if (!isCurrentSave() || currentVenueIdRef.current !== targetVenueId) return;
         setExpectedVersion(result.version ?? result.expectedVersion);
@@ -2972,15 +3748,20 @@ export default function MapEditorPage() {
         persistMapDraft(eventId, storageScope, null, venueId);
         toast.success('Đã lưu sơ đồ mẫu địa điểm.');
       } catch (error) {
-        if (signal.aborted || !isCurrentSave() || currentVenueIdRef.current !== targetVenueId) return;
+        if (signal.aborted || !isCurrentSave() || currentVenueIdRef.current !== targetVenueId)
+          return;
         if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
           const code = Number(error.problem?.code);
           if (code === 4003) {
             setMapLocked(true);
-            setMapLockReason('Sơ đồ mẫu đã bị khóa (đã được sử dụng bởi sự kiện đã mở bán hoặc hoàn thành).');
+            setMapLockReason(
+              'Sơ đồ mẫu đã bị khóa (đã được sử dụng bởi sự kiện đã mở bán hoặc hoàn thành).'
+            );
           } else {
             setTokenConflict(true);
-            setConflictMessage('Sơ đồ mẫu đã bị thay đổi bởi phiên khác hoặc phiên bản trên server mới hơn. Bản chỉnh sửa hiện tại được giữ nguyên; bấm "Cập nhật revision & giữ bản sửa" để tiếp tục.');
+            setConflictMessage(
+              'Sơ đồ mẫu đã bị thay đổi bởi phiên khác hoặc phiên bản trên server mới hơn. Bản chỉnh sửa hiện tại được giữ nguyên; bấm "Cập nhật revision & giữ bản sửa" để tiếp tục.'
+            );
           }
         } else {
           toast.error(error instanceof Error ? error.message : 'Không thể lưu sơ đồ.');
@@ -3005,35 +3786,49 @@ export default function MapEditorPage() {
       toast.info('Không có thay đổi để lưu.');
       return;
     }
-    const seatedRelinkNames = [...pendingRelinksRef.current.entries()].flatMap(([ticketId, target]) => {
-      const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
-      if (!ticket) return [];
-      const sectionKey = effectiveSectionOf(ticket);
-      if (!sectionKey) return [];
-      const isSeatedZone = zones.some((zone) => zone.type === 1 && (zone.id === sectionKey || zone.clientId === sectionKey));
-      if (!isSeatedZone) return [];
-      if (target.seatDefinitionIdsSpecified && (target.seatDefinitionIds?.length ?? 0) > 0) return [];
-      return [ticket.name];
-    });
+    const seatedRelinkNames = [...pendingRelinksRef.current.entries()].flatMap(
+      ([ticketId, target]) => {
+        const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
+        if (!ticket) return [];
+        const sectionKey = effectiveSectionOf(ticket);
+        if (!sectionKey) return [];
+        const isSeatedZone = zones.some(
+          (zone) => zone.type === 1 && (zone.id === sectionKey || zone.clientId === sectionKey)
+        );
+        if (!isSeatedZone) return [];
+        if (target.seatDefinitionIdsSpecified && (target.seatDefinitionIds?.length ?? 0) > 0)
+          return [];
+        return [ticket.name];
+      }
+    );
     if (seatedRelinkNames.length > 0) {
-      toast.error(`Hạng vé ghế cố định cần được gán ghế trong Lịch suất diễn: ${seatedRelinkNames.join(', ')}.`);
+      toast.error(
+        `Hạng vé ghế cố định cần được gán ghế trong Lịch suất diễn: ${seatedRelinkNames.join(', ')}.`
+      );
       return;
     }
-    if (!mapDirty && pendingRelinksRef.current.size > 0
-      && versionSyncStageRef.current !== 'second-put'
-      && versionSyncStageRef.current !== 'second-sync') {
+    if (
+      !mapDirty &&
+      pendingRelinksRef.current.size > 0 &&
+      versionSyncStageRef.current !== 'second-put' &&
+      versionSyncStageRef.current !== 'second-sync'
+    ) {
       const generation = ++saveGenerationRef.current;
       const controller = new AbortController();
       saveAbortControllerRef.current = controller;
       const signal = controller.signal;
-      const isCurrentSave = () => saveGenerationRef.current === generation
-        && saveAbortControllerRef.current === controller
-        && !signal.aborted;
+      const isCurrentSave = () =>
+        saveGenerationRef.current === generation &&
+        saveAbortControllerRef.current === controller &&
+        !signal.aborted;
       const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
-      const canRetryWithoutMapPut = [...pendingRelinksRef.current.values()].every((target) =>
-        target.sectionId !== undefined
-        || (target.sectionName !== undefined && zones.some((zone) =>
-          zone.id && normalizeName(zone.name) === normalizeName(target.sectionName!))),
+      const canRetryWithoutMapPut = [...pendingRelinksRef.current.values()].every(
+        (target) =>
+          target.sectionId !== undefined ||
+          (target.sectionName !== undefined &&
+            zones.some(
+              (zone) => zone.id && normalizeName(zone.name) === normalizeName(target.sectionName!)
+            ))
       );
       if (canRetryWithoutMapPut) {
         setSaving(true);
@@ -3057,7 +3852,9 @@ export default function MapEditorPage() {
         } catch (error) {
           if (!isCurrentSave()) return;
           setDirty(true);
-          toast.error(error instanceof Error ? error.message : 'Không thể thử lại liên kết hạng vé.');
+          toast.error(
+            error instanceof Error ? error.message : 'Không thể thử lại liên kết hạng vé.'
+          );
         } finally {
           if (isCurrentSave()) setSaving(false);
           if (saveAbortControllerRef.current === controller) saveAbortControllerRef.current = null;
@@ -3079,16 +3876,23 @@ export default function MapEditorPage() {
     }
 
     const normalizeRelinkName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
-    const unresolvedNameRelinks = [...pendingRelinksRef.current.entries()].filter(([, target]) =>
-      target.sectionName !== undefined && !zones.some((zone) =>
-        normalizeRelinkName(zone.name) === normalizeRelinkName(target.sectionName!)),
+    const unresolvedNameRelinks = [...pendingRelinksRef.current.entries()].filter(
+      ([, target]) =>
+        target.sectionName !== undefined &&
+        !zones.some(
+          (zone) => normalizeRelinkName(zone.name) === normalizeRelinkName(target.sectionName!)
+        )
     );
     if (unresolvedNameRelinks.length > 0) {
-      toast.error('Chưa tìm thấy khu vực đích cho một số liên kết hạng vé; hãy chọn lại trước khi lưu.');
+      toast.error(
+        'Chưa tìm thấy khu vực đích cho một số liên kết hạng vé; hãy chọn lại trước khi lưu.'
+      );
       return;
     }
     if (mixedAssignedVersions) {
-      toast.info('Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.');
+      toast.info(
+        'Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.'
+      );
     }
 
     // Optimistic capacity feedback only. Catalog still revalidates venue/show/status
@@ -3097,14 +3901,16 @@ export default function MapEditorPage() {
     if (!mixedAssignedVersions) {
       for (const zone of zones) {
         const zoneKey = zone.id || zone.clientId;
-        const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
+        const zoneCap =
+          zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
         const linked = eventTickets.filter((t) => effectiveSectionOf(t) === zoneKey);
         const byShow = new Map<string, number>();
-        for (const ticket of linked) byShow.set(ticket.showId, (byShow.get(ticket.showId) ?? 0) + ticket.capacity);
+        for (const ticket of linked)
+          byShow.set(ticket.showId, (byShow.get(ticket.showId) ?? 0) + ticket.capacity);
         for (const ticketsCap of byShow.values()) {
           if ((zone.type !== 0 || zoneCap > 0) && ticketsCap > zoneCap) {
             capacityIssues.push(
-              `"${zone.name}": một suất cần ${ticketsCap.toLocaleString('vi-VN')} chỗ nhưng khu vực chỉ có ${zoneCap.toLocaleString('vi-VN')}`,
+              `"${zone.name}": một suất cần ${ticketsCap.toLocaleString('vi-VN')} chỗ nhưng khu vực chỉ có ${zoneCap.toLocaleString('vi-VN')}`
             );
           }
         }
@@ -3118,42 +3924,71 @@ export default function MapEditorPage() {
     const removedExistingIds = new Set(
       [...retiredZonesRef.current.keys()]
         .filter((id) => !zones.some((zone) => zone.id?.toLowerCase() === id.toLowerCase()))
-        .map((id) => id.toLowerCase()),
+        .map((id) => id.toLowerCase())
     );
-    const retiredSectionIds = new Set([...retiredZonesRef.current.keys()].map((id) => id.toLowerCase()));
-    const needsTwoPhase = (versionSyncStageRef.current === 'second-put'
-        || versionSyncStageRef.current === 'second-sync')
-      || (retiredSectionIds.size > 0
-        && [...pendingRelinksRef.current.entries()].some(([, target]) => target.fromSectionId
-          && retiredSectionIds.has(target.fromSectionId.toLowerCase())))
-      || (removedExistingIds.size > 0
-        && [...pendingRelinksRef.current.entries()].some(([ticketId, target]) => {
+    const retiredSectionIds = new Set(
+      [...retiredZonesRef.current.keys()].map((id) => id.toLowerCase())
+    );
+    const needsTwoPhase =
+      versionSyncStageRef.current === 'second-put' ||
+      versionSyncStageRef.current === 'second-sync' ||
+      (retiredSectionIds.size > 0 &&
+        [...pendingRelinksRef.current.entries()].some(
+          ([, target]) =>
+            target.fromSectionId && retiredSectionIds.has(target.fromSectionId.toLowerCase())
+        )) ||
+      (removedExistingIds.size > 0 &&
+        [...pendingRelinksRef.current.entries()].some(([ticketId, target]) => {
           const ticket = eventTickets.find((candidate) => candidate.id === ticketId);
           const fromSectionId = target.fromSectionId ?? ticket?.seatMapSectionId;
-          return !!fromSectionId
-            && removedExistingIds.has(fromSectionId.toLowerCase())
-            && (target.sectionId !== undefined || target.sectionClientId !== undefined || target.sectionName !== undefined);
+          return (
+            !!fromSectionId &&
+            removedExistingIds.has(fromSectionId.toLowerCase()) &&
+            (target.sectionId !== undefined ||
+              target.sectionClientId !== undefined ||
+              target.sectionName !== undefined)
+          );
         }));
     const unsafeRetiredTickets = eventTickets.filter((ticket) => {
       const target = pendingRelinksRef.current.get(ticket.id);
-      const hasResolvableTarget = Boolean(target?.sectionId || target?.sectionClientId
-        || (target?.sectionName && zones.some((zone) =>
-          normalizeRelinkName(zone.name) === normalizeRelinkName(target.sectionName!))));
-      return !!ticket.seatMapSectionId
-        && removedExistingIds.has(ticket.seatMapSectionId.toLowerCase())
-        && !hasResolvableTarget;
+      const hasResolvableTarget = Boolean(
+        target?.sectionId ||
+        target?.sectionClientId ||
+        (target?.sectionName &&
+          zones.some(
+            (zone) => normalizeRelinkName(zone.name) === normalizeRelinkName(target.sectionName!)
+          ))
+      );
+      return (
+        !!ticket.seatMapSectionId &&
+        removedExistingIds.has(ticket.seatMapSectionId.toLowerCase()) &&
+        !hasResolvableTarget
+      );
     });
     if (unsafeRetiredTickets.length > 0) {
-      toast.error(`Chưa thể xoá section đang được hạng vé dùng: ${unsafeRetiredTickets.map((ticket) => ticket.name).join(', ')}. Hãy chuyển liên kết trước.`);
+      toast.error(
+        `Chưa thể xoá section đang được hạng vé dùng: ${unsafeRetiredTickets.map((ticket) => ticket.name).join(', ')}. Hãy chuyển liên kết trước.`
+      );
       return;
     }
     const firstZones = needsTwoPhase
-      ? [...zones, ...[...retiredZonesRef.current.values()].filter((zone) => zone.id && removedExistingIds.has(zone.id.toLowerCase()))]
+      ? [
+          ...zones,
+          ...[...retiredZonesRef.current.values()].filter(
+            (zone) => zone.id && removedExistingIds.has(zone.id.toLowerCase())
+          ),
+        ]
       : zones;
-    const secondPhaseZones = zones.filter((zone) => !zone.id || !retiredSectionIds.has(zone.id.toLowerCase()));
+    const secondPhaseZones = zones.filter(
+      (zone) => !zone.id || !retiredSectionIds.has(zone.id.toLowerCase())
+    );
 
     const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
-    const applySavedState = (savedZones: EditorZone[], saved: SaveVenueMapResult, token: string | number | undefined) => {
+    const applySavedState = (
+      savedZones: EditorZone[],
+      saved: SaveVenueMapResult,
+      token: string | number | undefined
+    ) => {
       setZones(savedZones);
       baselineZonesRef.current = savedZones;
       baselineUnknownRef.current = false;
@@ -3172,15 +4007,18 @@ export default function MapEditorPage() {
         }
         for (const row of zone.rows) {
           if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
-          for (const seat of row.seats ?? []) if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
+          for (const seat of row.seats ?? [])
+            if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
         }
       }
     };
-    const committedMapState: { current: { zones: EditorZone[]; token: string | number | undefined } | null } = { current: null };
+    const committedMapState: {
+      current: { zones: EditorZone[]; token: string | number | undefined } | null;
+    } = { current: null };
     const saveOne = async (
       submittedZones: EditorZone[],
       token: string | number | undefined,
-      signal: AbortSignal,
+      signal: AbortSignal
     ) => {
       const payload: SaveVenueMapRequest = {
         mapImageUrl: bgImageUrl ?? null,
@@ -3192,8 +4030,13 @@ export default function MapEditorPage() {
       try {
         saved = await mapApi.saveVenueMap(venueId, payload, { expectedVersion: token, signal });
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409 || signal.aborted
-          || Number(error.problem?.code) === 4004) throw error;
+        if (
+          !(error instanceof ApiError) ||
+          error.status !== 409 ||
+          signal.aborted ||
+          Number(error.problem?.code) === 4004
+        )
+          throw error;
         const reconciled = await mapApi.getVenueMap(venueId, signal);
         if (!mapContentMatches(venueId, reconciled, payload, submittedZones)) throw error;
         saved = {
@@ -3205,30 +4048,64 @@ export default function MapEditorPage() {
         };
       }
       signal.throwIfAborted();
-      if (!saved || typeof saved.venueId !== 'string' || !Array.isArray(saved.sections)
-        || saved.sections.length !== submittedZones.length
-        || saved.sections.some((section) => !section || typeof section.id !== 'string' || typeof section.name !== 'string')) {
-        throw new Error('Phản hồi lưu không đúng venue hoặc thiếu section; bản nháp chưa được thay thế.');
+      if (
+        !saved ||
+        typeof saved.venueId !== 'string' ||
+        !Array.isArray(saved.sections) ||
+        saved.sections.length !== submittedZones.length ||
+        saved.sections.some(
+          (section) =>
+            !section || typeof section.id !== 'string' || typeof section.name !== 'string'
+        )
+      ) {
+        throw new Error(
+          'Phản hồi lưu không đúng venue hoặc thiếu section; bản nháp chưa được thay thế.'
+        );
       }
       if (saved.venueId.toLowerCase() !== venueId.toLowerCase()) {
         throw new Error('Phản hồi lưu không khớp venue; bản nháp chưa được thay thế.');
       }
-      if (!submittedZones.every((zone) => saved.sections.some((section) =>
-        Boolean(zone.id && section.id === zone.id) || normalizeName(zone.name) === normalizeName(section.name)))) {
-        throw new Error('Phản hồi lưu không đầy đủ section; bản nháp chưa được thay thế, hãy thử lại.');
+      if (
+        !submittedZones.every((zone) =>
+          saved.sections.some(
+            (section) =>
+              Boolean(zone.id && section.id === zone.id) ||
+              normalizeName(zone.name) === normalizeName(section.name)
+          )
+        )
+      ) {
+        throw new Error(
+          'Phản hồi lưu không đầy đủ section; bản nháp chưa được thay thế, hãy thử lại.'
+        );
       }
       const savedZones = saved.sections.map((section) => {
         const converted = sectionToEditorZone(section);
-        const submitted = submittedZones.find((zone) => (zone.id && zone.id === section.id)
-          || normalizeName(zone.name) === normalizeName(section.name));
+        const submitted = submittedZones.find(
+          (zone) =>
+            (zone.id && zone.id === section.id) ||
+            normalizeName(zone.name) === normalizeName(section.name)
+        );
         return submitted ? { ...converted, clientId: submitted.clientId } : converted;
       });
       const responseIssues = validateEditorZones(savedZones, {
-        knownSectionIds: new Set(savedZones.flatMap((zone) => zone.id ? [zone.id.toLowerCase()] : [])),
-        knownRowIds: new Set(savedZones.flatMap((zone) => zone.rows.flatMap((row) => row.id ? [row.id.toLowerCase()] : []))),
-        knownSeatIds: new Set(savedZones.flatMap((zone) => zone.rows.flatMap((row) => (row.seats ?? []).flatMap((seat) => seat.id ? [seat.id.toLowerCase()] : [])))),
+        knownSectionIds: new Set(
+          savedZones.flatMap((zone) => (zone.id ? [zone.id.toLowerCase()] : []))
+        ),
+        knownRowIds: new Set(
+          savedZones.flatMap((zone) =>
+            zone.rows.flatMap((row) => (row.id ? [row.id.toLowerCase()] : []))
+          )
+        ),
+        knownSeatIds: new Set(
+          savedZones.flatMap((zone) =>
+            zone.rows.flatMap((row) =>
+              (row.seats ?? []).flatMap((seat) => (seat.id ? [seat.id.toLowerCase()] : []))
+            )
+          )
+        ),
       });
-      if (responseIssues.length > 0) throw new Error(`Phản hồi lưu không hợp lệ: ${validationMessage(responseIssues)}`);
+      if (responseIssues.length > 0)
+        throw new Error(`Phản hồi lưu không hợp lệ: ${validationMessage(responseIssues)}`);
       const committedToken = saved.expectedVersion ?? saved.version ?? saved.etag ?? token;
       // The response is validated, so the PUT is committed before any later
       // local-state, version-sync, or relink step can fail.
@@ -3257,7 +4134,10 @@ export default function MapEditorPage() {
       persistMapDraft(eventId, storageScope, null, venueId);
       toast.success('Đã lưu sơ đồ và hoàn tất chuyển liên kết hạng vé!');
     };
-    const finishSecondPhase = async (token: string | number | undefined, allocateResourceId: boolean) => {
+    const finishSecondPhase = async (
+      token: string | number | undefined,
+      allocateResourceId: boolean
+    ) => {
       signal.throwIfAborted();
       if (allocateResourceId) versionResourceIdRef.current = newMapVersionResourceId();
       setVersionSyncStage('second-put');
@@ -3276,9 +4156,10 @@ export default function MapEditorPage() {
     const controller = new AbortController();
     saveAbortControllerRef.current = controller;
     const signal = controller.signal;
-    const isCurrentSave = () => saveGenerationRef.current === generation
-      && saveAbortControllerRef.current === controller
-      && !signal.aborted;
+    const isCurrentSave = () =>
+      saveGenerationRef.current === generation &&
+      saveAbortControllerRef.current === controller &&
+      !signal.aborted;
     if (hasSyncableShows && !versionResourceIdRef.current) {
       versionResourceIdRef.current = newMapVersionResourceId();
       setVersionSyncStage('first-put');
@@ -3295,15 +4176,18 @@ export default function MapEditorPage() {
       if (versionSyncStageRef.current === 'first') {
         await syncAssignedMapVersion(expectedVersion, signal);
         signal.throwIfAborted();
-        const relinkFailures = pendingRelinksRef.current.size > 0
-          ? await runPendingRelinks(zones, undefined, signal)
-          : [];
+        const relinkFailures =
+          pendingRelinksRef.current.size > 0
+            ? await runPendingRelinks(zones, undefined, signal)
+            : [];
         if (relinkFailures.length > 0) {
           setDirty(true);
           setMapDirty(true);
-      pendingCommitRef.current = null;
+          pendingCommitRef.current = null;
           setVersionSyncPending(true);
-          toast.info(`Đã lưu sơ đồ nhưng cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+          toast.info(
+            `Đã lưu sơ đồ nhưng cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`
+          );
           return;
         }
         if (!needsTwoPhase) {
@@ -3322,9 +4206,11 @@ export default function MapEditorPage() {
           if (relinkFailures.length > 0) {
             setDirty(true);
             setMapDirty(true);
-      pendingCommitRef.current = null;
+            pendingCommitRef.current = null;
             setVersionSyncPending(true);
-            toast.info(`Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+            toast.info(
+              `Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`
+            );
             return;
           }
         }
@@ -3346,10 +4232,12 @@ export default function MapEditorPage() {
         if (relinkFailures.length > 0) {
           setZones(first.savedZones);
           setMapDirty(true);
-      pendingCommitRef.current = null;
+          pendingCommitRef.current = null;
           setDirty(true);
           setVersionSyncPending(true);
-          toast.info(`Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`);
+          toast.info(
+            `Đã giữ section cũ để an toàn; cần thử lại liên kết hạng vé: ${relinkFailures.join(', ')}`
+          );
           return;
         }
         // Relinks now point at sections that exist in the first snapshot. The
@@ -3373,33 +4261,33 @@ export default function MapEditorPage() {
         setZones(committedMapState.current.zones);
         setExpectedVersion(committedMapState.current.token);
         setMapDirty(true);
-      pendingCommitRef.current = null;
+        pendingCommitRef.current = null;
         setDirty(true);
         setVersionSyncPending(true);
       } else {
         setZones(zones);
         setMapDirty(true);
-      pendingCommitRef.current = null;
+        pendingCommitRef.current = null;
         setDirty(true);
       }
       if (err instanceof ApiError && err.status === 409) {
-        const message = [
-          err.message,
-          err.problem?.message,
-          err.problem?.detail,
-          err.problem?.title,
-        ].filter((part): part is string => !!part).join(' · ') || 'Sơ đồ đã thay đổi trên server.';
+        const message =
+          [err.message, err.problem?.message, err.problem?.detail, err.problem?.title]
+            .filter((part): part is string => !!part)
+            .join(' · ') || 'Sơ đồ đã thay đổi trên server.';
         const code = Number(err.problem?.code);
         if (code === 4003) {
           setMapLocked(true);
           setMapLockReason(message);
         }
         if (code === 4004) {
-           setTokenConflict(true);
-           setConflictMessage(`${message} Bản nháp cục bộ vẫn được giữ, nhưng không thể gửi lại với revision cũ; hãy tải bản mới hoặc bỏ bản nháp.`);
-         } else {
-           setConflictMessage(message);
-         }
+          setTokenConflict(true);
+          setConflictMessage(
+            `${message} Bản nháp cục bộ vẫn được giữ, nhưng không thể gửi lại với revision cũ; hãy tải bản mới hoặc bỏ bản nháp.`
+          );
+        } else {
+          setConflictMessage(message);
+        }
         toast.error(message);
       } else {
         toast.error(err instanceof Error ? err.message : 'Lưu sơ đồ thất bại!');
@@ -3408,7 +4296,32 @@ export default function MapEditorPage() {
       if (isCurrentSave()) setSaving(false);
       if (saveAbortControllerRef.current === controller) saveAbortControllerRef.current = null;
     }
-  }, [eventId, storageScope, venueId, isDirectVenueMode, mapLocked, tokenConflict, uploadingBg, saving, dirty, mapDirty, mapVersionId, zones, expectedVersion, bgImageUrl, bgRotation, eventTickets, eventShows, effectiveSectionOf, runPendingRelinks, syncAssignedMapVersion, mixedAssignedVersions, closedShowIds, setVersionSyncStage, toast]);
+  }, [
+    eventId,
+    storageScope,
+    venueId,
+    isDirectVenueMode,
+    mapLocked,
+    tokenConflict,
+    uploadingBg,
+    saving,
+    dirty,
+    mapDirty,
+    mapVersionId,
+    zones,
+    expectedVersion,
+    bgImageUrl,
+    bgRotation,
+    eventTickets,
+    eventShows,
+    effectiveSectionOf,
+    runPendingRelinks,
+    syncAssignedMapVersion,
+    mixedAssignedVersions,
+    closedShowIds,
+    setVersionSyncStage,
+    toast,
+  ]);
 
   const exportJson = useCallback(() => {
     if (!venueId) {
@@ -3428,10 +4341,12 @@ export default function MapEditorPage() {
     const json = JSON.stringify(
       buildExportPayload(bgImageUrl, bgRotation, zones, venueId, undefined, expectedVersion),
       null,
-      2,
+      2
     );
     if (new Blob([json]).size > MAP_LIMITS.importBytes) {
-      toast.error(`File xuất quá lớn (tối đa ${Math.floor(MAP_LIMITS.importBytes / 1024 / 1024)} MB).`);
+      toast.error(
+        `File xuất quá lớn (tối đa ${Math.floor(MAP_LIMITS.importBytes / 1024 / 1024)} MB).`
+      );
       return;
     }
     try {
@@ -3466,7 +4381,9 @@ export default function MapEditorPage() {
       }
       try {
         if (file.size > MAP_LIMITS.importBytes) {
-          throw new MapImportError(`File quá lớn (tối đa ${Math.floor(MAP_LIMITS.importBytes / 1024 / 1024)} MB).`);
+          throw new MapImportError(
+            `File quá lớn (tối đa ${Math.floor(MAP_LIMITS.importBytes / 1024 / 1024)} MB).`
+          );
         }
         const text = await file.text();
         const parsed = parseMapImport(text, {
@@ -3477,17 +4394,19 @@ export default function MapEditorPage() {
           currentZones: zones,
           currentVersion: expectedVersion,
         });
-        const importedIds = new Set(parsed.zones.flatMap((zone) => [
-          zone.id?.toLowerCase(),
-          zone.name.trim().toLowerCase(),
-        ]).filter((value): value is string => !!value));
+        const importedIds = new Set(
+          parsed.zones
+            .flatMap((zone) => [zone.id?.toLowerCase(), zone.name.trim().toLowerCase()])
+            .filter((value): value is string => !!value)
+        );
         const retirementCandidates = new Map<string, EditorZone>();
         for (const zone of [...retiredZonesRef.current.values(), ...zones]) {
           if (zone.id) retirementCandidates.set(zone.id.toLowerCase(), zone);
         }
-        const preservedRetired = [...retirementCandidates.values()].filter((zone) =>
-          !importedIds.has(zone.id?.toLowerCase() ?? '')
-          && !importedIds.has(zone.name.trim().toLowerCase()),
+        const preservedRetired = [...retirementCandidates.values()].filter(
+          (zone) =>
+            !importedIds.has(zone.id?.toLowerCase() ?? '') &&
+            !importedIds.has(zone.name.trim().toLowerCase())
         );
         setZones([...parsed.zones, ...preservedRetired]);
         if (preservedRetired.length > 0) {
@@ -3501,15 +4420,13 @@ export default function MapEditorPage() {
         markDirty();
         toast.success('Đã nhập dữ liệu từ file JSON; hãy kiểm tra và bấm Lưu.');
       } catch (err) {
-        const message = err instanceof MapImportError
-          ? err.message
-          : 'File JSON không hợp lệ!';
+        const message = err instanceof MapImportError ? err.message : 'File JSON không hợp lệ!';
         toast.error(message);
       } finally {
         if (importInputRef.current) importInputRef.current.value = '';
       }
     },
-    [mapLocked, mapLockReason, saving, venueId, zones, expectedVersion, toast, markDirty],
+    [mapLocked, mapLockReason, saving, venueId, zones, expectedVersion, toast, markDirty]
   );
 
   // ============================================================
@@ -3530,7 +4447,14 @@ export default function MapEditorPage() {
 
     if (tool === 'draw') {
       const pos = getRelativePointer();
-      if (pos) setTempPoints((pts) => [...pts, pos.x, pos.y]);
+      if (
+        pos &&
+        isUnifiedMode &&
+        tempPoints.length >= 6 &&
+        Math.hypot(tempPoints[0] - pos.x, tempPoints[1] - pos.y) * scale < 12
+      )
+        finishPolygon();
+      else if (pos) setTempPoints((pts) => [...pts, pos.x, pos.y]);
       return;
     }
 
@@ -3566,7 +4490,10 @@ export default function MapEditorPage() {
       y: (pointer.y - stagePos.y) / scale,
     };
     const direction = e.evt.deltaY > 0 ? -1 : 1;
-    const newScale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, direction > 0 ? scale * 1.08 : scale / 1.08));
+    const newScale = Math.max(
+      ZOOM_MIN,
+      Math.min(ZOOM_MAX, direction > 0 ? scale * 1.08 : scale / 1.08)
+    );
     setScale(newScale);
     setStagePos({
       x: pointer.x - mousePointTo.x * newScale,
@@ -3584,12 +4511,19 @@ export default function MapEditorPage() {
         points[vertexIndex * 2] = node.x();
         points[vertexIndex * 2 + 1] = node.y();
         return { ...z, points };
-      }),
+      })
     );
   };
 
   const handleAnchorDragEnd = (clientId: string) => {
     anchorDragRef.current = null;
+    if (movingAnchor.current) {
+      movingAnchor.current = false;
+      const prev = trackedZones.current;
+      if (prev && prev !== zones)
+        setHistory((h) => ({ past: [...h.past.slice(-29), prev], future: [] }));
+      trackedZones.current = zones;
+    }
     if (mapLocked || saving) return;
     markDirty();
     // Chọn lại zone đang kéo để form cập nhật số đỉnh
@@ -3607,7 +4541,35 @@ export default function MapEditorPage() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget() || previewMode || saving || (mapLocked && e.code !== 'Escape')) return;
+      if (
+        isTypingTarget() ||
+        previewMode ||
+        saving ||
+        (mapLocked && e.code !== 'Escape') ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey
+      )
+        return;
+      if (
+        isUnifiedMode &&
+        (editorMode !== 'design' ||
+          copyOpen ||
+          switching ||
+          createShowModalOpen ||
+          editShowModalOpen ||
+          createTicketModalOpen ||
+          editTicketModalTarget ||
+          switchConfirmTargetShowId)
+      )
+        return;
+      if (tool === 'draw' && isUnifiedMode && e.code === 'Escape') {
+        cancelDrawing();
+        setTool('select');
+        return;
+      }
+      if (tool === 'draw' && isUnifiedMode && ['KeyS', 'KeyP'].includes(e.code)) return;
+      if (e.code === 'Enter' && document.activeElement?.tagName === 'BUTTON') return;
 
       if (e.code === 'Space') {
         spacePressedRef.current = true;
@@ -3632,7 +4594,10 @@ export default function MapEditorPage() {
           }
           break;
         case 'Enter':
-          if (tool === 'draw') finishPolygon();
+          if (tool === 'draw') {
+            e.preventDefault();
+            finishPolygon();
+          }
           break;
         case 'Delete':
         case 'Backspace':
@@ -3663,11 +4628,23 @@ export default function MapEditorPage() {
     cancelDrawing,
     finishPolygon,
     deleteZone,
+    isUnifiedMode,
+    editorMode,
+    copyOpen,
+    switching,
+    createShowModalOpen,
+    editShowModalOpen,
+    createTicketModalOpen,
+    editTicketModalTarget,
+    switchConfirmTargetShowId,
   ]);
 
-  useEffect(() => () => {
-    persistPendingRelinks(eventId, storageScopeRef.current, pendingRelinksRef.current);
-  }, [eventId]);
+  useEffect(
+    () => () => {
+      persistPendingRelinks(eventId, storageScopeRef.current, pendingRelinksRef.current);
+    },
+    [eventId]
+  );
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -3688,9 +4665,10 @@ export default function MapEditorPage() {
     const controller = new AbortController();
     rebaseAbortControllerRef.current = controller;
     const signal = controller.signal;
-    const isCurrentRebase = () => rebaseGenerationRef.current === generation
-      && rebaseAbortControllerRef.current === controller
-      && !signal.aborted;
+    const isCurrentRebase = () =>
+      rebaseGenerationRef.current === generation &&
+      rebaseAbortControllerRef.current === controller &&
+      !signal.aborted;
 
     try {
       const live = await mapApi.getVenueMap(targetVenueId, signal);
@@ -3862,272 +4840,397 @@ export default function MapEditorPage() {
     </div>
   );
 
-  const previewMap = venueId
-    ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones)
-    : null;
+  const previewMap = venueId ? editorZonesToVenueMap(venueId, bgImageUrl, bgRotation, zones) : null;
 
   // Unified mode renders its own layout, so the read-only banner has to be shared
   // instead of living only in the classic toolbar branch.
   const lockBanner = mapLocked ? (
-    <div role="status" className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200">
+    <div
+      role="status"
+      className="flex flex-wrap items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-xs text-amber-200"
+    >
       <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-      <span className="min-w-0 font-semibold">{mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}</span>
-      {eventStatus !== null && <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>}
+      <span className="min-w-0 font-semibold">
+        {mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}
+      </span>
+      {eventStatus !== null && (
+        <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>
+      )}
     </div>
   ) : null;
 
   if (isUnifiedMode) {
     const selectedShow = shows.find((s) => s.showId === selectedShowId);
-    const unifiedHeaderActions = (
-      <div className="flex min-w-0 max-w-full flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
-        <button
-          type="button"
-          onClick={() => void handleSaveDraft()}
-          disabled={saving || mapLocked}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e] disabled:opacity-50"
-        >
-          <Save className="h-3.5 w-3.5 text-[#38bdf8]" /> Lưu nháp
-        </button>
-        <button
-          type="button"
-          onClick={() => void handleSaveShowConfiguration()}
-          disabled={saving || !selectedShowId || mapLocked}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
-        >
-          {saving ? (
-            <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang lưu...
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="h-3.5 w-3.5" /> Lưu cấu hình suất
-            </>
-          )}
-        </button>
-      </div>
-    );
-
-    return (
-      <OrganizerLayout
-        activeItem="events"
-        hideSidebar={true}
-        title={
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => navigate('/my-events')}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] hover:border-[#374151] hover:text-white transition"
-              title="Thoát về danh sách sự kiện"
-              aria-label="Thoát về danh sách sự kiện"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <span className="block truncate text-sm font-bold text-white">
-              {`Sơ đồ sự kiện${eventTitle ? ` — ${eventTitle}` : ''}`}
-            {(dirty || showDirty) && (
-              <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
-                Chưa lưu
-              </span>
-            )}
-          </span>
-          </div>
-        }
-        headerActions={unifiedHeaderActions}
-        onCreateEvent={() => undefined}
-        onNavigateAccount={() => navigate('/admin')}
-        onLogout={() => navigate('/')}
+    const design = editorMode === 'design';
+    const preview = editorMode === 'preview';
+    const drawing = design && tool === 'draw';
+    const date = showDate(selectedShow?.startAt);
+    const draft = drawingZone ?? zoneDraft(zones, showTickets);
+    const pending = saving || switching || uploadingBg;
+    const unsaved = dirty || showDirty;
+    const saved = !!selectedShow && hasShowMap(selectedShow) && !showHasDraft;
+    const openShows = shows.filter((s) => s.status !== 2 && s.status !== 3);
+    const remaining = openShows.filter((s) => !hasShowMap(s)).length;
+    const config = summarizeMap(zones, showTickets);
+    const ready = saved && !config.issues.length;
+    const canCopy =
+      ready && openShows.length > 1 && !mapLocked && eventStatus === 0 && zones.length > 0;
+    const total = openShows.reduce((n, s) => n + ticketCount(s.ticketTypes), 0);
+    const totalSeats = zones.reduce((n, z) => n + zoneSeatCapacity(z), 0);
+    const goBack = async () => {
+      if (pending || drawing) return;
+      if (unsaved && !(await handleSaveDraft())) return;
+      if (eventId && (returnStep === '2' || returnStep === '4')) {
+        navigate(
+          '/edit/' +
+            encodeURIComponent(eventId) +
+            '?step=' +
+            returnStep +
+            (selectedShowId ? '&showId=' + encodeURIComponent(selectedShowId) : '')
+        );
+      } else navigate('/my-events');
+    };
+    const backText =
+      returnStep === '4' ? 'Về kiểm tra' : returnStep === '2' ? 'Về suất diễn' : 'Về sự kiện';
+    const beginDraw = () => {
+      if (pending || mapLocked || drawing) return;
+      setDrawingZone(zoneDraft(zones, showTickets));
+      setSelectedClientId(null);
+      setTool('draw');
+    };
+    const selectZone = (zone: EditorZone) => {
+      setSelectedClientId(zone.clientId);
+      setExactSeatMode(false);
+      setTool('select');
+    };
+    const changeMode = (mode: typeof editorMode) => {
+      if (!drawing) {
+        setEditorMode(mode);
+        setTool('select');
+        setExactSeatMode(false);
+      }
+    };
+    const bounds = zones.filter((z) => z.points.length >= 6).map((z) => polygonBBox(z.points));
+    const stageCenter = bounds.length
+      ? (Math.min(...bounds.map((b) => b.minX)) + Math.max(...bounds.map((b) => b.maxX))) / 2
+      : canvasSize.width / 2;
+    const stageTop = bounds.length
+      ? Math.min(...bounds.map((b) => b.minY)) - 38 / fitScale
+      : 12 / fitScale;
+    const stageWidth = Math.min(366, containerSize.width * 0.5) / fitScale;
+    const zoom = (factor: number) => {
+      const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, scale * factor));
+      const cx = containerSize.width / 2,
+        cy = containerSize.height / 2;
+      setStagePos(({ x, y }) => ({
+        x: cx - ((cx - x) * next) / scale,
+        y: cy - ((cy - y) * next) / scale,
+      }));
+      setScale(next);
+    };
+    const saveButton = (
+      <button
+        type="button"
+        onClick={() => void handleSaveDraft()}
+        disabled={pending || drawing || mapLocked || !selectedShowId}
+        className="sm-btn"
       >
-        <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
-          {lockBanner}
-          {/* Show Selector & Mode Bar */}
-          <ShowSelectorBar
-            shows={shows}
-            selectedShowId={selectedShowId}
-            onSelectShow={handleSelectShow}
-            onCreateShow={() => setCreateShowModalOpen(true)}
-            onEditShow={() => setEditShowModalOpen(true)}
-            onDeleteShow={handleDeleteShowAction}
-            editorMode={editorMode}
-            onChangeMode={setEditorMode}
-            disabled={saving || mapLocked}
-            hasUnsavedChanges={dirty || showDirty}
-          />
-
-          {draftCleanupError && (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
-              <span className="min-w-0 flex-1">
-                Cấu hình suất đã lưu thành công, nhưng chưa đồng bộ xóa bản nháp trên máy chủ ({draftCleanupError}).
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleRetryDraftCleanup()}
-                  className="rounded bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/30"
-                >
-                  Thử dọn nháp lại
-                </button>
+        <Save /> Lưu nháp
+      </button>
+    );
+    return (
+      <main className={'show-map sm-' + editorMode + (drawing ? ' sm-drawing' : '')}>
+        <header className="sm-header">
+          <button
+            type="button"
+            className="sm-link sm-back"
+            aria-label={backText}
+            onClick={() => void goBack()}
+            disabled={pending || drawing}
+          >
+            <ArrowLeft />
+            <span className="sm-desktop">{backText}</span>
+          </button>
+          <div className="sm-title">
+            <h1>
+              <span className="sm-desktop">Sơ đồ sự kiện</span>
+              <span className="sm-mobile">Sơ đồ suất diễn</span>
+            </h1>
+            <p>
+              {eventTitle}
+              {eventStatus === 0 && <span className="sm-mobile"> · Bản nháp</span>}
+            </p>
+          </div>
+          <span role="status" className={'sm-desktop ' + (unsaved ? 'sm-warn' : 'sm-success')}>
+            {unsaved ? <CloudUpload /> : <CloudCheck />}
+            {pending
+              ? 'Đang xử lý…'
+              : unsaved
+                ? 'Chưa lưu thay đổi'
+                : saved
+                  ? 'Đã lưu suất ' + date
+                  : showHasDraft
+                    ? 'Đã lưu bản nháp'
+                    : 'Chưa lưu sơ đồ'}
+          </span>
+          {!preview && saveButton}
+          <details
+            className="sm-menu"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.currentTarget.open = false;
+            }}
+          >
+            <summary className="sm-btn" aria-label="Tùy chọn sơ đồ">
+              <Ellipsis />
+            </summary>
+            <div
+              onClick={(e) => {
+                const menu = e.currentTarget.closest('details');
+                if (menu) menu.open = false;
+              }}
+            >
+              {preview && saveButton}
+              {preview && (
                 <button
                   type="button"
                   onClick={() => {
-                    setDraftCleanupError(null);
-                    setDraftCleanupTarget(null);
+                    if (reviewRef.current) {
+                      reviewRef.current.open = true;
+                      reviewRef.current.querySelector('summary')?.focus();
+                      reviewRef.current.scrollIntoView({ block: 'nearest' });
+                    }
                   }}
-                  className="rounded p-1 text-amber-400 hover:text-white"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <Layers />
+                  Chi tiết vé
                 </button>
-              </div>
-            </div>
-          )}
-
-          {conflictMessage && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
-            >
-              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-              <span className="min-w-0 flex-1">{conflictMessage}</span>
+              )}
               <button
                 type="button"
-                onClick={() => setConflictMessage(null)}
-                className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10"
+                disabled={pending || drawing || !selectedShowId || mapLocked}
+                onClick={() => void handleSaveShowConfiguration()}
               >
-                Đóng
+                <Save /> Lưu cấu hình suất
+              </button>
+              {preview && (
+                <button
+                  type="button"
+                  disabled={pending || mapLocked}
+                  onClick={() => changeMode('design')}
+                >
+                  <PenTool /> Chỉnh bố cục
+                </button>
+              )}
+              {canCopy && (!preview || !remaining) && (
+                <button
+                  type="button"
+                  onClick={() => setCopyOpen(true)}
+                  disabled={pending || drawing}
+                >
+                  <Copy />
+                  Sao chép sang suất khác
+                </button>
+              )}
+              {!preview && (
+                <button type="button" onClick={() => setIsRightCollapsed(!isRightCollapsed)}>
+                  {isRightCollapsed ? 'Mở rộng panel phải' : 'Thu gọn panel phải'}
+                </button>
+              )}
+              <button type="button" onClick={fitToScreen}>
+                <Maximize />
+                Căn lại khung
               </button>
             </div>
-          )}
-
-          {editorMode === 'preview' ? (
-            <div className="min-w-0 flex-1 overflow-auto">
-              <ShowPreviewView
-                preview={previewData}
-                map={showHasDraft ? previewMap : (previewData?.map ?? previewMap)}
-                onExit={() => setEditorMode('tickets')}
-                loading={previewLoading}
-                isDraftPreview={showHasDraft}
-              />
-            </div>
-          ) : (
-            <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
-              {/* Left sidebar: Collapsible ShowTicketsPanel */}
-              {isLeftCollapsed ? (
-                <aside
-                  data-testid="left-sidebar-rail"
-                  className="flex w-11 shrink-0 flex-col items-center border-r border-[#1f2937] bg-[#111419] py-3 gap-3 z-10"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setIsLeftCollapsed(false)}
-                    aria-label="Mở rộng panel trái"
-                    title="Mở rộng danh sách vé"
-                    className="grid h-8 w-8 place-items-center rounded-lg text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                  <div className="h-px w-6 bg-[#1f2937]" />
-                  <div
-                    title={`Loại vé của suất (${showTickets.length})`}
-                    className="grid h-8 w-8 place-items-center rounded-lg text-[#38bdf8] bg-[#38bdf8]/15"
-                  >
-                    <Ticket className="h-4 w-4" />
-                  </div>
-                </aside>
-              ) : (
-                <div className="relative flex w-full min-w-0 shrink-0 flex-col lg:w-[280px]">
-                  <button
-                    type="button"
-                    onClick={() => setIsLeftCollapsed(true)}
-                    aria-label="Thu gọn panel trái"
-                    title="Thu gọn panel trái (tăng không gian vẽ)"
-                    className="absolute right-3 top-3.5 z-20 grid h-7 w-7 place-items-center rounded-md text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <ShowTicketsPanel
-                    tickets={showTickets}
-                    zones={zones}
-                    selectedZone={selectedZone}
-                    onCreateTicket={() => setCreateTicketModalOpen(true)}
-                    onEditTicket={(t) => setEditTicketModalTarget(t)}
-                    onDeleteTicket={handleDeleteTicketAction}
-                    onToggleSalesMode={handleToggleSalesModeAction}
-                    onAssignToSelectedZone={(tId) => {
-                      if (selectedZone) {
-                        handleAssignTicketToZoneAction(tId, selectedZone.id || selectedZone.clientId);
-                      }
-                    }}
-                    disabled={saving}
-                  />
-                </div>
-              )}
-
-              {/* Center Canvas */}
-              <div
-                ref={containerCallbackRef}
-                data-testid="map-canvas-container"
-                className={`relative min-h-[420px] min-w-0 flex-1 overflow-hidden ${
-                  tool === 'pan'
-                    ? 'cursor-grab'
-                    : tool === 'draw'
-                    ? 'cursor-crosshair'
-                    : tool === 'addSeat'
-                    ? 'cursor-cell'
-                    : ''
-                }`}
-                style={{ backgroundColor: '#14181f' }}
+          </details>
+        </header>
+        {lockBanner}
+        <ShowSelectorBar
+          shows={shows}
+          selectedShowId={selectedShowId}
+          onSelectShow={handleSelectShow}
+          onCreateShow={() => setCreateShowModalOpen(true)}
+          onEditShow={() => setEditShowModalOpen(true)}
+          onDeleteShow={handleDeleteShowAction}
+          editorMode={editorMode}
+          onChangeMode={changeMode}
+          disabled={pending || mapLocked || drawing}
+          hasUnsavedChanges={unsaved}
+        />
+        {draftCleanupError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+          >
+            <span className="min-w-0 flex-1">
+              Cấu hình suất đã lưu thành công, nhưng chưa đồng bộ xóa bản nháp trên máy chủ (
+              {draftCleanupError}).
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleRetryDraftCleanup()}
+                className="rounded bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/30"
               >
-                {/* Canvas Toolbar at top */}
-                <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#111419]/90 p-1 backdrop-blur">
-                  {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => {
-                        setTool(key);
-                        if (key !== 'draw') cancelDrawing();
-                      }}
-                      disabled={saving}
-                      title={`${label} (${hotkey})`}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold transition ${
-                        tool === key
-                          ? 'bg-[#22c55e] text-black'
-                          : 'text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" /> {label}
-                    </button>
-                  ))}
-                  <span className="mx-1 h-4 w-px bg-[#1f2937]" />
-                  <button
-                    type="button"
-                    aria-label="Thu nhỏ"
-                    onClick={() => setScale((s) => Math.max(ZOOM_MIN, s / 1.2))}
-                    className="grid h-7 w-7 place-items-center rounded text-[#9ca3af] hover:bg-[#2d323f] hover:text-white"
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="min-w-[36px] text-center text-xs font-bold text-[#9ca3af]">
-                    {Math.round(scale * 100)}%
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Phóng to"
-                    onClick={() => setScale((s) => Math.min(ZOOM_MAX, s * 1.2))}
-                    className="grid h-7 w-7 place-items-center rounded text-[#9ca3af] hover:bg-[#2d323f] hover:text-white"
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Vừa khung"
-                    onClick={fitToScreen}
-                    className="grid h-7 w-7 place-items-center rounded text-[#9ca3af] hover:bg-[#2d323f] hover:text-white"
-                  >
-                    <Maximize className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                Thử dọn nháp lại
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftCleanupError(null);
+                  setDraftCleanupTarget(null);
+                }}
+                className="rounded p-1 text-amber-400 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
-                {shouldRenderStage && (
+        {conflictMessage && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span className="min-w-0 flex-1">{conflictMessage}</span>
+            <button
+              type="button"
+              onClick={() => setConflictMessage(null)}
+              className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10"
+            >
+              Đóng
+            </button>
+          </div>
+        )}
+
+        <div className="sm-workspace">
+          <section className="sm-board">
+            {design ? (
+              <CanvasToolbar key={drawing ? 'drawing' : 'design'}>
+                {drawing ? (
+                  <>
+                    <strong style={{ color: draft.color }}>
+                      <PenTool /> Đang vẽ khu {draft.name}
+                    </strong>
+                    <span>{tempPoints.length / 2} đỉnh</span>
+                    <button
+                      type="button"
+                      className="sm-link sm-push"
+                      aria-disabled={!tempPoints.length}
+                      onClick={() => setTempPoints((p) => p.slice(0, -2))}
+                    >
+                      <Undo2 />
+                      Hoàn tác
+                    </button>
+                    <button
+                      type="button"
+                      className="sm-btn"
+                      onClick={() => {
+                        cancelDrawing();
+                        setTool('select');
+                      }}
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      className="sm-btn sm-primary"
+                      aria-disabled={tempPoints.length < 6}
+                      onClick={() => {
+                        if (tempPoints.length >= 6) finishPolygon();
+                      }}
+                    >
+                      <Check /> Hoàn tất
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div role="group" aria-label="Chế độ thao tác">
+                      {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className="sm-link"
+                          title={label + ' (' + hotkey + ')'}
+                          aria-pressed={tool === key}
+                          aria-disabled={pending || mapLocked}
+                          onClick={() => {
+                            if (!pending && !mapLocked) {
+                              if (key === 'draw') beginDraw();
+                              else setTool(key);
+                            }
+                          }}
+                        >
+                          <Icon />
+                          {key === 'draw' ? 'Vẽ khu' : key === 'select' ? 'Chọn' : label}
+                        </button>
+                      ))}
+                    </div>
+                    <span role="separator" aria-orientation="vertical" />
+                    <div role="group" aria-label="Lịch sử bố cục">
+                      <button
+                        type="button"
+                        className="sm-link"
+                        title="Hoàn tác"
+                        aria-label="Hoàn tác"
+                        aria-disabled={!history.past.length || pending}
+                        onClick={() => {
+                          if (!pending) restoreZones();
+                        }}
+                      >
+                        <Undo2 />
+                      </button>
+                      <button
+                        type="button"
+                        className="sm-link"
+                        title="Làm lại"
+                        aria-label="Làm lại"
+                        aria-disabled={!history.future.length || pending}
+                        onClick={() => {
+                          if (!pending) restoreZones(true);
+                        }}
+                      >
+                        <Redo2 />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="sm-link sm-push"
+                      aria-pressed={backgroundOpen}
+                      onClick={() => {
+                        setIsRightCollapsed(false);
+                        setBackgroundOpen(!backgroundOpen);
+                      }}
+                    >
+                      <ImagePlus />
+                      Ảnh mặt bằng
+                    </button>
+                  </>
+                )}
+              </CanvasToolbar>
+            ) : (
+              <div className="sm-venue sm-desktop">
+                <span>
+                  <MapPin />
+                  {venueName}
+                </span>
+                <span>
+                  <Layers />
+                  Bố cục suất {date}
+                </span>
+              </div>
+            )}
+            <div
+              key={preview ? 'preview' : 'edit'}
+              className={'sm-canvas overflow-hidden sm-tool-' + tool}
+              ref={containerCallbackRef}
+              data-testid={preview ? 'show-map-preview' : 'map-canvas-container'}
+            >
+              {shouldRenderStage && (
                 <Stage
                   ref={stageRef}
                   width={containerSize.width}
@@ -4136,8 +5239,1055 @@ export default function MapEditorPage() {
                   scaleY={scale}
                   x={stagePos.x}
                   y={stagePos.y}
-                  draggable={!saving && tool === 'pan'}
+                  draggable={!saving && (tool === 'pan' || !design)}
                   listening={!saving}
+                  onDragEnd={(e) =>
+                    e.target === e.currentTarget &&
+                    setStagePos({ x: e.target.x(), y: e.target.y() })
+                  }
+                  onClick={design ? handleStageClick : undefined}
+                  onTap={design ? handleStageClick : undefined}
+                  onMouseMove={handleStageMouseMove}
+                  onWheel={handleWheel}
+                >
+                  {/* Background Layer */}
+                  <Layer listening={false}>
+                    {bgImageObj ? (
+                      (() => {
+                        const rawW = bgImageObj.width;
+                        const rawH = bgImageObj.height;
+                        const eff = rotatedSize(rawW, rawH, bgRotation);
+                        return (
+                          <KonvaImage
+                            image={bgImageObj}
+                            data-role="bg-image"
+                            width={rawW}
+                            height={rawH}
+                            rotation={bgRotation}
+                            offsetX={rawW / 2}
+                            offsetY={rawH / 2}
+                            x={eff.width / 2}
+                            y={eff.height / 2}
+                          />
+                        );
+                      })()
+                    ) : (
+                      <>
+                        <Line
+                          points={[
+                            stageCenter - stageWidth / 2,
+                            stageTop,
+                            stageCenter + stageWidth / 2,
+                            stageTop,
+                          ]}
+                          stroke="#343b3e"
+                          strokeWidth={36 / fitScale}
+                          lineCap="round"
+                        />
+                        <KonvaText
+                          text="SÂN KHẤU"
+                          x={stageCenter - stageWidth / 2}
+                          y={stageTop - 7 / fitScale}
+                          width={stageWidth}
+                          fontSize={13 / fitScale}
+                          fontStyle="bold"
+                          letterSpacing={2 / fitScale}
+                          align="center"
+                          fill="#f1f4f6"
+                        />
+                      </>
+                    )}
+                  </Layer>
+
+                  {/* Zones Layer */}
+                  <Layer>
+                    {zones.map((zone) => {
+                      const isSelected = zone.clientId === selectedClientId;
+                      return (
+                        <Line
+                          key={zone.clientId}
+                          points={zone.points}
+                          closed
+                          fill={hexToRgba(zone.color, isSelected && design ? 0.21 : 0.14)}
+                          stroke={isSelected && design ? '#ffffff' : zone.color}
+                          strokeWidth={(isSelected && design ? 2 : 1) / fitScale}
+                          lineJoin="round"
+                          listening={tool !== 'draw' && tool !== 'addSeat' && !preview}
+                          onClick={(e) => {
+                            e.cancelBubble = true;
+                            if (tool === 'select') setSelectedClientId(zone.clientId);
+                          }}
+                          onTap={(e) => {
+                            e.cancelBubble = true;
+                            if (tool === 'select') setSelectedClientId(zone.clientId);
+                          }}
+                          onMouseEnter={(e) => {
+                            if (tool === 'select')
+                              e.target
+                                .getStage()
+                                ?.container()
+                                .style.setProperty('cursor', 'pointer');
+                          }}
+                          onMouseLeave={(e) => {
+                            e.target.getStage()?.container().style.removeProperty('cursor');
+                          }}
+                        />
+                      );
+                    })}
+
+                    {/* Zone name & mapped ticket labels on centroid */}
+                    {zones.map((zone) => {
+                      const linkedTicket = ticketForZone(zone, showTickets);
+                      const b = polygonBBox(zone.points);
+                      const width = b.maxX - b.minX;
+                      const height = b.maxY - b.minY;
+                      const seated = zone.type === 1;
+                      const count = seated
+                        ? zoneSeatCapacity(zone)
+                        : (linkedTicket?.capacity ?? zone.gaCapacity);
+                      const caption =
+                        zone.name +
+                        (seated
+                          ? '   ·   ' + count + ' ghế'
+                          : '   ·   GA' + (count ? '  ' + count + ' vé' : ''));
+                      const size = Math.min(
+                        (containerSize.width < 500 ? 12 : 16) / fitScale,
+                        (seatLayouts.get(zone.clientId)?.labelRoom ?? height) / 1.1,
+                        width / Math.max(8, caption.length * 0.55)
+                      );
+                      if (width <= 0 || height <= 0 || size * scale < 8) return null;
+                      return (
+                        <KonvaText
+                          key={zone.clientId}
+                          text={caption}
+                          fontSize={size}
+                          x={b.minX}
+                          y={seated ? b.minY + 3 / fitScale : (b.minY + b.maxY - size) / 2}
+                          width={width}
+                          height={size * 1.25}
+                          wrap="none"
+                          ellipsis
+                          align="center"
+                          fill={zone.color}
+                          fontStyle="bold"
+                          listening={false}
+                        />
+                      );
+                    })}
+
+                    {/* Vertex anchors for selected zone */}
+                    {selectedZone &&
+                      design &&
+                      !mapLocked &&
+                      tool === 'select' &&
+                      Array.from({ length: selectedZone.points.length / 2 }, (_, i) => (
+                        <Circle
+                          key={`${selectedZone.clientId}-anchor-${i}`}
+                          x={selectedZone.points[i * 2]}
+                          y={selectedZone.points[i * 2 + 1]}
+                          radius={6}
+                          fill="#ffffff"
+                          stroke={selectedZone.color}
+                          strokeWidth={2}
+                          draggable={!saving}
+                          hitStrokeWidth={12}
+                          onDragStart={() => {
+                            movingAnchor.current = true;
+                            anchorDragRef.current = {
+                              clientId: selectedZone.clientId,
+                              vertexIndex: i,
+                            };
+                          }}
+                          onDragMove={(e) =>
+                            handleAnchorDragMove(selectedZone.clientId, i, e.target)
+                          }
+                          onDragEnd={() =>
+                            handleAnchorDragEnd(
+                              anchorDragRef.current?.clientId ?? selectedZone.clientId
+                            )
+                          }
+                        />
+                      ))}
+                  </Layer>
+
+                  <Layer>
+                    {zones.flatMap((zone) => {
+                      const layout = seatLayouts.get(zone.clientId);
+                      if (!layout) return [];
+                      const { rows, radius: r } = layout;
+                      const interactive =
+                        design &&
+                        exactSeatMode &&
+                        zone === selectedZone &&
+                        tool === 'select' &&
+                        !mapLocked &&
+                        !saving;
+                      const box = polygonBBox(zone.points);
+                      const nodes = rows.flatMap((row) =>
+                        row.seats
+                          .filter((seat) => seat.positioned !== false)
+                          .flatMap((seat) => {
+                            const key = zone.clientId + ':' + row.label + ':' + seat.n;
+                            const { x, y } = seat;
+                            const color = seat.active ? zone.color : '#fb7185';
+                            const toggle = () => toggleSeat(zone.clientId, row.label, seat.n);
+                            const shape = (
+                              <Line
+                                key={key}
+                                closed
+                                points={[
+                                  x - r * 0.74,
+                                  y - r * 0.74,
+                                  x + r * 0.74,
+                                  y - r * 0.74,
+                                  x + r * 0.74,
+                                  y + r * 0.74,
+                                  x - r * 0.74,
+                                  y + r * 0.74,
+                                ]}
+                                lineJoin="round"
+                                fill={color}
+                                stroke={color}
+                                strokeWidth={r * 0.42}
+                                listening={interactive}
+                                onClick={toggle}
+                                onTap={toggle}
+                              />
+                            );
+                            if (r * scale < 4.5) return [shape];
+                            const font = Math.min(13 / fitScale, r * 1.02);
+                            return [
+                              shape,
+                              <KonvaText
+                                key={key + ':n'}
+                                x={x - r}
+                                y={y - font / 2}
+                                width={r * 2}
+                                height={font * 1.15}
+                                text={seat.active ? seat.n : '×'}
+                                fontSize={font}
+                                fontStyle="bold"
+                                align="center"
+                                fill="#111416"
+                                listening={false}
+                              />,
+                            ];
+                          })
+                      );
+                      if (scale * r >= 4.5)
+                        for (const row of rows) {
+                          const seats = row.seats.filter((seat) => seat.positioned !== false);
+                          if (!seats.length) continue;
+                          const y = seats.reduce((sum, seat) => sum + seat.y, 0) / seats.length;
+                          const font = Math.min(13 / fitScale, r);
+                          for (const edge of [box.minX + font, box.maxX - font])
+                            nodes.push(
+                              <KonvaText
+                                key={zone.clientId + row.label + edge}
+                                x={edge - font}
+                                y={y - font / 2}
+                                text={row.label}
+                                width={font * 2}
+                                fontSize={font}
+                                fontStyle="bold"
+                                fill={zone.color}
+                                align="center"
+                                listening={false}
+                              />
+                            );
+                        }
+                      return nodes;
+                    })}
+                  </Layer>
+                  {/* Drawing overlay */}
+                  <Layer listening={false}>
+                    {tempPoints.length > 0 && (
+                      <>
+                        <Line
+                          points={tempPoints}
+                          stroke={draft.color}
+                          closed={tempPoints.length >= 6}
+                          fill={hexToRgba(draft.color, 0.12)}
+                          strokeWidth={2}
+                          dash={[6, 4]}
+                          lineJoin="round"
+                        />
+                        {tempPoints.length >= 6 &&
+                          (() => {
+                            const box = polygonBBox(tempPoints);
+                            const width = box.maxX - box.minX;
+                            const fontSize = Math.min(
+                              14 / fitScale,
+                              width / Math.max(12, draft.name.length)
+                            );
+                            if (fontSize * scale < 8) return null;
+                            const seats =
+                              draft.type === 1
+                                ? zoneSeatCapacity(draft) + ' ghế'
+                                : 'GA' + (draft.gaCapacity ? '  ' + draft.gaCapacity + ' vé' : '');
+                            return (
+                              <KonvaText
+                                x={box.minX}
+                                y={(box.minY + box.maxY - fontSize) / 2}
+                                width={width}
+                                fontSize={fontSize}
+                                align="center"
+                                text={draft.name + '  ·  ' + seats}
+                                fill={draft.color}
+                                fontStyle="bold"
+                                listening={false}
+                              />
+                            );
+                          })()}
+                        {cursorPos && tempPoints.length >= 2 && (
+                          <Line
+                            points={[
+                              tempPoints[tempPoints.length - 2],
+                              tempPoints[tempPoints.length - 1],
+                              cursorPos.x,
+                              cursorPos.y,
+                            ]}
+                            stroke="#10b981"
+                            strokeWidth={1.5}
+                            dash={[4, 4]}
+                          />
+                        )}
+                        {Array.from({ length: tempPoints.length / 2 }, (_, i) => (
+                          <Circle
+                            key={`temp-${i}`}
+                            x={tempPoints[i * 2]}
+                            y={tempPoints[i * 2 + 1]}
+                            radius={5 / fitScale}
+                            fill={draft.color}
+                            stroke="#ffffff"
+                            strokeWidth={2}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </Layer>
+                </Stage>
+              )}
+
+              {!zones.length && !drawing && !bgImageObj && (
+                <p className="sm-empty">
+                  {design
+                    ? 'Chọn Vẽ khu rồi chạm vào các góc của khu vực.'
+                    : 'Chưa có khu vực trên sơ đồ.'}
+                </p>
+              )}
+            </div>
+            <div className="sm-zoom">
+              <button
+                type="button"
+                aria-label="Thu nhỏ"
+                className="sm-link"
+                onClick={() => zoom(1 / 1.2)}
+              >
+                <Minus />
+              </button>
+              <span>{Math.round((scale / fitScale) * 100)}%</span>
+              <button
+                type="button"
+                aria-label="Phóng to"
+                className="sm-link"
+                onClick={() => zoom(1.2)}
+              >
+                <Plus />
+              </button>
+              <span role="separator" aria-orientation="vertical" />
+              <button type="button" className="sm-link" onClick={fitToScreen}>
+                <Maximize /> Vừa khung
+              </button>
+              <span className="sm-push sm-desktop">
+                {design ? <Layers /> : <Users />}
+                {design ? zones.length + ' khu vực' : config.ga + ' chỗ đứng'} ·{' '}
+                {drawing ? '1 khu đang vẽ' : totalSeats + ' ghế đánh số'}
+              </span>
+            </div>
+          </section>
+          {isRightCollapsed && !preview && !drawing ? (
+            <button
+              type="button"
+              className="sm-link"
+              aria-label="Mở bảng thuộc tính"
+              onClick={() => setIsRightCollapsed(false)}
+            >
+              <ChevronLeft />
+            </button>
+          ) : (
+            <aside className="sm-panel" key={editorMode + selectedShowId}>
+              {preview && selectedShow ? (
+                <>
+                  <MapReview
+                    show={selectedShow}
+                    summary={config}
+                    preview={previewData?.showId === selectedShowId ? previewData : null}
+                    pending={previewLoading}
+                    isDraft={eventStatus === 0}
+                    saved={saved}
+                    remaining={remaining}
+                    onEdit={() => changeMode('tickets')}
+                    onSelect={(zone) => {
+                      selectZone(zone);
+                      changeMode('tickets');
+                    }}
+                  />
+                  <details
+                    className="sm-more"
+                    ref={reviewRef}
+                    onToggle={(e) => setShowDetails(e.currentTarget.open)}
+                  >
+                    <summary>Chi tiết và điều kiện mở bán</summary>
+                    <ShowPreviewView
+                      preview={previewData ? { ...previewData, validationIssues: [] } : null}
+                      map={
+                        !showDetails
+                          ? null
+                          : showHasDraft
+                            ? previewMap
+                            : (previewData?.map ?? previewMap)
+                      }
+                      onExit={() => changeMode('tickets')}
+                      loading={previewLoading}
+                      isDraftPreview={showHasDraft}
+                    />
+                  </details>
+                </>
+              ) : (
+                <fieldset disabled={pending || mapLocked}>
+                  {design ? (
+                    <>
+                      {!drawing && (
+                        <>
+                          <div hidden={!backgroundOpen}>
+                            <BackgroundCard
+                              resolvedUrl={
+                                bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)
+                              }
+                              loadError={backgroundError}
+                              disabled={saving}
+                              uploading={uploadingBg}
+                              bgRotation={bgRotation}
+                              onRotate={rotateBackground}
+                              onPick={() => fileInputRef.current?.click()}
+                              onRemove={() => {
+                                if (saving) return;
+                                setBgImageObj(null);
+                                setBgImageUrl(undefined);
+                                setBgRotation(0);
+                                setBackgroundError(null);
+                                markDirty();
+                              }}
+                            />
+                            <input
+                              ref={fileInputRef}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) void handleBgFile(file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </div>
+                          {selectedShow &&
+                          !hasShowMap(selectedShow) &&
+                          !showHasDraft &&
+                          venueTemplateMap?.sections.length ? (
+                            <p>
+                              Sơ đồ mẫu của {venueName || 'địa điểm'}. Khi lưu, chỉ suất {date} sẽ
+                              dùng bố cục này.
+                            </p>
+                          ) : null}
+                          <ZoneList
+                            zones={zones}
+                            tickets={showTickets}
+                            selected={selectedZone}
+                            onDraw={beginDraw}
+                            onSelect={selectZone}
+                          />
+                        </>
+                      )}
+                      {drawing ? (
+                        <ZoneSetup
+                          drawing
+                          zone={draft}
+                          patch={(patch) => setDrawingZone({ ...draft, ...patch })}
+                          onDelete={cancelDrawing}
+                          exactSeatMode={false}
+                          setExactSeatMode={setExactSeatMode}
+                        />
+                      ) : (
+                        selectedZone && (
+                          <ZoneSetup
+                            key={selectedZone.clientId}
+                            drawing={false}
+                            zone={selectedZone}
+                            patch={patchSelectedZone}
+                            onDelete={() => deleteZone(selectedZone.clientId)}
+                            exactSeatMode={exactSeatMode}
+                            setExactSeatMode={(next) => {
+                              setExactSeatMode(next);
+                              if (!next && tool === 'addSeat') setTool('select');
+                            }}
+                            ticket={ticketForZone(selectedZone, showTickets)}
+                          >
+                            <ZoneFormCard
+                              rowsOnly
+                              zone={selectedZone}
+                              onPatch={patchSelectedZone}
+                              onAddRow={addRow}
+                              onPatchRow={patchRow}
+                              onRemoveRow={removeRow}
+                              onDelete={() => deleteZone(selectedZone.clientId)}
+                              addSeatActive={tool === 'addSeat'}
+                              onToggleAddSeat={() =>
+                                setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))
+                              }
+                            />
+                          </ZoneSetup>
+                        )
+                      )}
+                    </>
+                  ) : (
+                    <TicketAssignments
+                      summary={config}
+                      zones={zones}
+                      onAssign={handleAssignTicketToZoneAction}
+                      onUnassign={handleUnassignTicketAction}
+                      onSelect={setSelectedClientId}
+                    />
+                  )}
+                  {!drawing && (
+                    <details className="sm-more" open={!config.active.length && !design}>
+                      <summary>Quản lý hạng vé ({showTickets.length})</summary>
+                      <ShowTicketsPanel
+                        tickets={showTickets}
+                        zones={zones}
+                        selectedZone={selectedZone}
+                        onCreateTicket={() => setCreateTicketModalOpen(true)}
+                        onEditTicket={(t) => setEditTicketModalTarget(t)}
+                        onDeleteTicket={handleDeleteTicketAction}
+                        onToggleSalesMode={handleToggleSalesModeAction}
+                        onAssignToSelectedZone={(tId) => {
+                          if (selectedZone) {
+                            handleAssignTicketToZoneAction(
+                              tId,
+                              selectedZone.id || selectedZone.clientId
+                            );
+                          }
+                        }}
+                        disabled={pending || mapLocked}
+                      />
+                    </details>
+                  )}
+                </fieldset>
+              )}
+            </aside>
+          )}
+        </div>
+        <footer className="sm-footer">
+          {drawing ? (
+            <>
+              <span>
+                <Calendar /> Suất {date} · {showTime(selectedShow?.startAt)}
+              </span>
+              <span className="sm-push">Hoàn tất khu {draft.name} để tiếp tục gắn vé.</span>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="sm-link"
+                disabled={pending}
+                onClick={() => {
+                  if (!design && !preview) changeMode('design');
+                  else void goBack();
+                }}
+              >
+                <ArrowLeft />
+                {!design && !preview ? 'Chỉnh bố cục' : backText}
+              </button>
+              <span className="sm-push sm-desktop">
+                {design
+                  ? 'Đã tạo ' + zones.length + ' khu vực cho suất ' + date
+                  : !preview
+                    ? 'Chỉ lưu thay đổi cho suất ' + date
+                    : remaining
+                      ? 'Còn ' + remaining + ' suất chưa có sơ đồ'
+                      : 'Đã lưu ' +
+                        openShows.length +
+                        '/' +
+                        openShows.length +
+                        ' sơ đồ  ·  ' +
+                        total +
+                        ' vé'}
+              </span>
+              {design ? (
+                <button
+                  type="button"
+                  className="sm-btn sm-primary"
+                  disabled={pending || !selectedShowId}
+                  aria-label="Tiếp tục gắn hạng vé"
+                  onClick={() => {
+                    setIsRightCollapsed(false);
+                    changeMode('tickets');
+                  }}
+                >
+                  Tiếp tục gắn vé <ArrowRight />
+                </button>
+              ) : !preview ? (
+                <button
+                  type="button"
+                  className="sm-btn sm-primary"
+                  disabled={pending || !selectedShowId || mapLocked || config.issues.length > 0}
+                  onClick={() => {
+                    if (saved) changeMode('preview');
+                    else void handleSaveShowConfiguration(true);
+                  }}
+                  aria-label="Lưu và kiểm tra sơ đồ"
+                >
+                  Lưu và xem trước <ArrowRight />
+                </button>
+              ) : !saved && !mapLocked ? (
+                <button
+                  type="button"
+                  className="sm-btn sm-primary"
+                  disabled={pending}
+                  onClick={() => changeMode('tickets')}
+                >
+                  Kiểm tra cách gắn vé <ArrowRight />
+                </button>
+              ) : canCopy && remaining ? (
+                <button
+                  type="button"
+                  className="sm-btn sm-primary"
+                  disabled={pending}
+                  onClick={() => setCopyOpen(true)}
+                >
+                  Sao chép sang suất khác <Copy />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="sm-btn sm-primary"
+                  disabled={pending}
+                  onClick={() => void goBack()}
+                >
+                  {returnStep === '4' ? 'Về kiểm tra bản nháp' : backText} <ArrowRight />
+                </button>
+              )}
+            </>
+          )}
+        </footer>
+        {copyOpen && eventId && selectedShowId && canCopy && (
+          <CopyShowMapDialog
+            eventId={eventId}
+            sourceShowId={selectedShowId}
+            draftShowIds={[...perShowDraftsRef.current.keys()]}
+            onClose={() => setCopyOpen(false)}
+            onSaved={(results) => {
+              for (const result of results) perShowDraftsRef.current.delete(result.showId);
+              setShows((prev) =>
+                prev.map((show) => {
+                  const result = results.find((r) => r.showId === show.showId);
+                  return result ? { ...committedShow(show, result), showMap: undefined } : show;
+                })
+              );
+            }}
+          />
+        )}
+        {/* Unified Modals */}
+        <CreateShowModal
+          isOpen={createShowModalOpen}
+          onClose={() => setCreateShowModalOpen(false)}
+          onSubmit={handleCreateShowSubmit}
+          loading={saving}
+        />
+        <EditShowModal
+          isOpen={editShowModalOpen}
+          show={selectedShow ?? null}
+          onClose={() => setEditShowModalOpen(false)}
+          onSubmit={handleUpdateShowScheduleSubmit}
+          loading={saving}
+        />
+        <CreateTicketModal
+          isOpen={createTicketModalOpen}
+          onClose={() => setCreateTicketModalOpen(false)}
+          onSubmit={handleCreateTicketSubmit}
+          loading={saving}
+        />
+        <EditTicketModal
+          isOpen={Boolean(editTicketModalTarget)}
+          ticket={editTicketModalTarget}
+          onClose={() => setEditTicketModalTarget(null)}
+          onSubmit={handleUpdateTicketSubmit}
+          loading={saving}
+        />
+        <ShowSwitchConfirmModal
+          isOpen={Boolean(switchConfirmTargetShowId)}
+          onSaveDraftAndSwitch={async () => {
+            const success = await handleSaveDraft();
+            if (success && switchConfirmTargetShowId) {
+              void applyShow(switchConfirmTargetShowId, false);
+              setSwitchConfirmTargetShowId(null);
+            }
+          }}
+          onDiscardAndSwitch={() => {
+            if (switchConfirmTargetShowId) {
+              void applyShow(switchConfirmTargetShowId, true);
+            }
+            setSwitchConfirmTargetShowId(null);
+          }}
+          onStay={() => setSwitchConfirmTargetShowId(null)}
+        />
+      </main>
+    );
+  }
+
+  return (
+    <OrganizerLayout
+      activeItem={isDirectVenueMode ? 'venues' : 'events'}
+      hideSidebar={true}
+      title={
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate(isDirectVenueMode ? '/admin/venues' : '/my-events')}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] hover:border-[#374151] hover:text-white transition"
+            title="Thoát về danh sách"
+            aria-label="Thoát về danh sách"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <span className="block truncate text-sm font-bold text-white">
+            {isDirectVenueMode
+              ? `Sơ đồ mẫu — ${venueName || 'Địa điểm'}`
+              : `Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
+            {dirty && (
+              <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+                Chưa lưu
+              </span>
+            )}
+            {versionSyncPending && (
+              <span className="ml-1 text-[10px] text-amber-300">Đang đồng bộ version</span>
+            )}
+          </span>
+        </div>
+      }
+      headerActions={headerActions}
+      onCreateEvent={() => undefined}
+      onNavigateAccount={() => navigate('/admin')}
+      onLogout={() => navigate('/')}
+    >
+      <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
+        {lockBanner}
+        {backgroundError && (
+          <div
+            role="alert"
+            className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200"
+          >
+            {backgroundError}
+          </div>
+        )}
+        {draftStorageWarning && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>{draftStorageWarning}</span>
+          </div>
+        )}
+        {conflictMessage && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+          >
+            <span className="min-w-0 flex-1">{conflictMessage}</span>
+            {isDirectVenueMode && (
+              <button
+                type="button"
+                onClick={refreshRevisionAndKeepEdits}
+                disabled={mapLocked || saving}
+                className="rounded border border-emerald-400/50 px-2 py-1 font-semibold text-emerald-300 hover:bg-emerald-400/10"
+              >
+                Cập nhật revision & giữ bản sửa
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={rebaseFromLive}
+              disabled={mapLocked || saving}
+              className="rounded border border-sky-400/50 px-2 py-1 font-semibold hover:bg-sky-400/10"
+            >
+              Rebase từ live
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(0)}
+              disabled={tokenConflict}
+              className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10"
+            >
+              Tải lại
+            </button>
+            <button
+              type="button"
+              onClick={discardConflictDraft}
+              className="rounded border border-red-400/50 px-2 py-1 font-semibold hover:bg-red-400/10"
+            >
+              {tokenConflict ? 'Tải bản mới & bỏ nháp' : 'Bỏ bản nháp'}
+            </button>
+          </div>
+        )}
+        {/* Toolbar */}
+        {!previewMode && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#1f2937] bg-[#111419] px-5 py-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                isDirectVenueMode
+                  ? navigate(`/my-events/venues/${routeVenueId}`)
+                  : navigate(`/edit/${eventId}`)
+              }
+              className="mr-1 inline-flex items-center gap-1 text-xs text-[#6b7280] transition hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4" /> {isDirectVenueMode ? 'Địa điểm' : 'Sự kiện'}
+            </button>
+
+            {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  if (mapLocked) return;
+                  setTool(key);
+                  if (key !== 'draw') cancelDrawing();
+                }}
+                disabled={mapLocked || saving}
+                title={`${label} (${hotkey})`}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                  tool === key
+                    ? 'bg-[#22c55e] text-black'
+                    : 'text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+
+            <span className="mx-2 h-5 w-px bg-[#1f2937]" />
+
+            <button
+              type="button"
+              aria-label="Thu nhỏ"
+              onClick={() => setScale((s) => Math.max(ZOOM_MIN, s / 1.2))}
+              className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
+            <span className="min-w-[44px] text-center text-xs font-bold text-[#9ca3af]">
+              {Math.round(scale * 100)}%
+            </span>
+            <button
+              type="button"
+              aria-label="Phóng to"
+              onClick={() => setScale((s) => Math.min(ZOOM_MAX, s * 1.2))}
+              className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Vừa khung"
+              onClick={fitToScreen}
+              className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white"
+            >
+              <Maximize className="h-4 w-4" />
+            </button>
+            {bgImageObj && (
+              <button
+                type="button"
+                aria-label={`Xoay ảnh nền (${bgRotation}° → ${(bgRotation + 90) % 360}°)`}
+                onClick={rotateBackground}
+                title={`Xoay ảnh nền 90° (hiện tại ${bgRotation}°)`}
+                disabled={mapLocked}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-bold text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RotateCw className="h-4 w-4" /> {bgRotation}°
+              </button>
+            )}
+
+            <span className="mx-2 h-5 w-px bg-[#1f2937]" />
+
+            <div
+              className="hidden items-center gap-3 text-[11px] text-[#9ca3af] md:flex"
+              aria-label="Chú giải trạng thái ghế"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 rounded-full border border-black bg-white"
+                />{' '}
+                Ghế bật
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ff3b4d]" /> Ghế
+                tắt
+              </span>
+            </div>
+
+            <span className="ml-auto hidden text-[11px] text-[#4b5563] lg:inline">
+              {tool === 'draw'
+                ? 'Click để thêm đỉnh · Enter hoàn tất · Esc hủy'
+                : tool === 'addSeat'
+                  ? `Click để thêm ghế vào "${selectedZone?.name ?? ''}" · Esc thoát`
+                  : 'Cuộn để zoom · kéo để di chuyển khi ở chế độ Di chuyển'}
+            </span>
+          </div>
+        )}
+
+        {/* Main area */}
+        {previewMode ? (
+          <div className="min-w-0 flex-1 overflow-auto p-5">
+            <PreviewPanel
+              venueName={venueName}
+              map={previewMap}
+              onExit={() => setPreviewMode(false)}
+              selectedSectionId={previewSectionId}
+              onSelectSection={(secId) => {
+                setPreviewSectionId(secId);
+                if (!secId) {
+                  setPreviewTicketId(null);
+                  setAssignedSeatIds([]);
+                  return;
+                }
+                const matchingTicket =
+                  eventTickets.find((t) => effectiveSectionOf(t) === secId) ??
+                  eventTickets[0] ??
+                  null;
+                const nextTicketId =
+                  previewTicketId && eventTickets.some((t) => t.id === previewTicketId)
+                    ? previewTicketId
+                    : (matchingTicket?.id ?? null);
+                setPreviewTicketId(nextTicketId);
+                const activeTicket = eventTickets.find((t) => t.id === nextTicketId);
+                const pending = nextTicketId
+                  ? pendingRelinksRef.current.get(nextTicketId)
+                  : undefined;
+                const ticketEffectiveSection = activeTicket
+                  ? effectiveSectionOf(activeTicket)
+                  : undefined;
+                const sectionSeatSet = new Set(
+                  (previewMap?.sections.find((s) => s.id === secId)?.rows ?? []).flatMap((row) =>
+                    (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)
+                  )
+                );
+                const rawSeatIds =
+                  ticketEffectiveSection === secId
+                    ? pending?.seatDefinitionIdsSpecified
+                      ? (pending.seatDefinitionIds ?? [])
+                      : (activeTicket?.seatDefinitionIds ?? [])
+                    : [];
+                setAssignedSeatIds(
+                  sectionSeatSet.size > 0
+                    ? rawSeatIds.filter((seatId) => sectionSeatSet.has(seatId))
+                    : rawSeatIds
+                );
+              }}
+              tickets={isDirectVenueMode ? [] : eventTickets}
+              selectedTicketId={previewTicketId}
+              onSelectTicket={(ticketId) => {
+                setPreviewTicketId(ticketId);
+                const activeTicket = eventTickets.find((t) => t.id === ticketId);
+                const pending = ticketId ? pendingRelinksRef.current.get(ticketId) : undefined;
+                const ticketEffectiveSection = activeTicket
+                  ? effectiveSectionOf(activeTicket)
+                  : undefined;
+                const sectionSeatSet = previewSectionId
+                  ? new Set(
+                      (
+                        previewMap?.sections.find((s) => s.id === previewSectionId)?.rows ?? []
+                      ).flatMap((row) =>
+                        (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)
+                      )
+                    )
+                  : new Set<string>();
+                const rawSeatIds =
+                  previewSectionId && ticketEffectiveSection === previewSectionId
+                    ? pending?.seatDefinitionIdsSpecified
+                      ? (pending.seatDefinitionIds ?? [])
+                      : (activeTicket?.seatDefinitionIds ?? [])
+                    : [];
+                setAssignedSeatIds(
+                  sectionSeatSet.size > 0
+                    ? rawSeatIds.filter((seatId) => sectionSeatSet.has(seatId))
+                    : rawSeatIds
+                );
+              }}
+              seatAssignment={
+                previewSectionId
+                  ? { sectionId: previewSectionId, selectedSeatIds: assignedSeatIds }
+                  : undefined
+              }
+              onSeatAssignmentChange={(nextSeatIds) => {
+                if (isDirectVenueMode || !previewSectionId) {
+                  setAssignedSeatIds(nextSeatIds);
+                  return;
+                }
+                const sectionSeatSet = new Set(
+                  (previewMap?.sections.find((s) => s.id === previewSectionId)?.rows ?? []).flatMap(
+                    (row) =>
+                      (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)
+                  )
+                );
+                const scopedSeatIds =
+                  sectionSeatSet.size > 0
+                    ? nextSeatIds.filter((seatId) => sectionSeatSet.has(seatId))
+                    : nextSeatIds;
+                setAssignedSeatIds(scopedSeatIds);
+                const targetTicketId =
+                  previewTicketId ??
+                  eventTickets.find((t) => effectiveSectionOf(t) === previewSectionId)?.id ??
+                  eventTickets[0]?.id;
+                if (!targetTicketId) return;
+                if (!previewTicketId) setPreviewTicketId(targetTicketId);
+                const zone = zones.find(
+                  (z) => z.id === previewSectionId || z.clientId === previewSectionId
+                );
+                relinkTicket(
+                  targetTicketId,
+                  zone?.id || undefined,
+                  zone?.clientId,
+                  zone?.name,
+                  scopedSeatIds,
+                  true
+                );
+              }}
+            />
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+            {/* Canvas */}
+            <div
+              ref={containerCallbackRef}
+              data-testid="map-canvas-container"
+              className={`relative min-h-[420px] min-w-0 flex-1 overflow-hidden ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
+              style={{ backgroundColor: '#14181f' }}
+            >
+              {shouldRenderStage && (
+                <Stage
+                  ref={stageRef}
+                  width={containerSize.width}
+                  height={containerSize.height}
+                  scaleX={scale}
+                  scaleY={scale}
+                  x={stagePos.x}
+                  y={stagePos.y}
+                  draggable={!mapLocked && !saving && tool === 'pan'}
+                  listening={!mapLocked && !saving}
                   onDragEnd={(e) =>
                     e.target === e.currentTarget &&
                     setStagePos({ x: e.target.x(), y: e.target.y() })
@@ -4147,10 +6297,12 @@ export default function MapEditorPage() {
                   onMouseMove={handleStageMouseMove}
                   onWheel={handleWheel}
                 >
-                  {/* Background Layer */}
+                  {/* Background */}
                   <Layer listening={false}>
                     {bgImageObj ? (
                       (() => {
+                        // Vẽ ảnh với góc xoay quanh tâm; tâm được đặt sao cho
+                        // bounding box xoay khớp [0..W']×[0..H'] của canvas.
                         const rawW = bgImageObj.width;
                         const rawH = bgImageObj.height;
                         const eff = rotatedSize(rawW, rawH, bgRotation);
@@ -4180,7 +6332,7 @@ export default function MapEditorPage() {
                     )}
                   </Layer>
 
-                  {/* Zones Layer */}
+                  {/* Zones */}
                   <Layer>
                     {zones.map((zone) => {
                       const isSelected = zone.clientId === selectedClientId;
@@ -4204,7 +6356,10 @@ export default function MapEditorPage() {
                           }}
                           onMouseEnter={(e) => {
                             if (tool === 'select')
-                              e.target.getStage()?.container().style.setProperty('cursor', 'pointer');
+                              e.target
+                                .getStage()
+                                ?.container()
+                                .style.setProperty('cursor', 'pointer');
                           }}
                           onMouseLeave={(e) => {
                             e.target.getStage()?.container().style.removeProperty('cursor');
@@ -4213,39 +6368,7 @@ export default function MapEditorPage() {
                       );
                     })}
 
-                    {/* Zone name & mapped ticket labels on centroid */}
-                    {zones.map((zone) => {
-                      const zKey = zone.id || zone.clientId;
-                      const linkedTicket = showTickets.find(
-                        (t) => isMappedMode(t.salesMode) && (t.seatMapSectionId === zKey || t.seatMapSectionId === zone.id || (zone.clientId && t.seatMapSectionId === zone.clientId)),
-                      );
-                      const bbox = polygonBBox(zone.points);
-                      const cx = (bbox.minX + bbox.maxX) / 2;
-                      const cy = (bbox.minY + bbox.maxY) / 2;
-                      const labelText = linkedTicket
-                        ? `${zone.name}\n[${linkedTicket.name}]`
-                        : `${zone.name}\n(Chưa gắn vé)`;
-                      return (
-                        <KonvaText
-                          key={`label-${zone.clientId}`}
-                          x={cx - 70}
-                          y={cy - 14}
-                          width={140}
-                          text={labelText}
-                          fontSize={11 / fitScale}
-                          fontStyle="bold"
-                          align="center"
-                          verticalAlign="middle"
-                          fill="#ffffff"
-                          shadowColor="#000000"
-                          shadowBlur={4}
-                          shadowOpacity={0.9}
-                          listening={false}
-                        />
-                      );
-                    })}
-
-                    {/* Vertex anchors for selected zone */}
+                    {/* Vertex anchors cho zone được chọn */}
                     {selectedZone &&
                       tool === 'select' &&
                       Array.from({ length: selectedZone.points.length / 2 }, (_, i) => (
@@ -4257,7 +6380,7 @@ export default function MapEditorPage() {
                           fill="#ffffff"
                           stroke={selectedZone.color}
                           strokeWidth={2}
-                          draggable={!saving}
+                          draggable={!mapLocked}
                           hitStrokeWidth={12}
                           onMouseDown={() => {
                             anchorDragRef.current = {
@@ -4270,24 +6393,28 @@ export default function MapEditorPage() {
                           }
                           onDragEnd={() =>
                             handleAnchorDragEnd(
-                              anchorDragRef.current?.clientId ?? selectedZone.clientId,
+                              anchorDragRef.current?.clientId ?? selectedZone.clientId
                             )
                           }
                         />
                       ))}
                   </Layer>
 
-                  {/* Seat grid */}
+                  {/* Seat grid — hiển thị ghế theo chuẩn booking:
+                    ghế trắng (#f8fafc) còn trống/bật, đỏ (#ff3b4d) tắt/vô hiệu hóa, viền #0f172a */}
                   <Layer>
                     {zones.flatMap((zone) => {
                       if (zone.type !== 1) return [];
                       const interactive =
-                        zone.clientId === selectedClientId && tool === 'select' && !saving;
+                        zone.clientId === selectedClientId &&
+                        tool === 'select' &&
+                        !previewMode &&
+                        !mapLocked;
                       const rows = displaySeatRows(zone);
                       const seatRadius = computeSeatRadius(rows, fitScale);
                       const seatStrokeWidth = Math.min(
                         1 / fitScale,
-                        Math.max(0.5, seatRadius * 0.2),
+                        Math.max(0.5, seatRadius * 0.2)
                       );
                       return rows.flatMap((row) =>
                         row.seats
@@ -4300,14 +6427,11 @@ export default function MapEditorPage() {
                               radius={seatRadius}
                               fill={seat.active ? '#f8fafc' : '#ff3b4d'}
                               stroke={
-                                interactive && seat.active
-                                  ? zone.color || '#22c55e'
-                                  : '#0f172a'
+                                interactive && seat.active ? zone.color || '#22c55e' : '#0f172a'
                               }
                               strokeWidth={seatStrokeWidth}
                               opacity={
-                                selectedClientId === null ||
-                                zone.clientId === selectedClientId
+                                selectedClientId === null || zone.clientId === selectedClientId
                                   ? 0.95
                                   : 0.55
                               }
@@ -4321,13 +6445,13 @@ export default function MapEditorPage() {
                                 toggleSeat(zone.clientId, row.label, seat.n);
                               }}
                             />
-                          )),
+                          ))
                       );
                     })}
                   </Layer>
 
-                  {/* Seat labels & row markers */}
                   <Layer listening={false}>
+                    {/* Số ghế hiển thị khi phóng to (chuẩn booking: chữ trắng viền đen) */}
                     {seatedZoneLabels.flatMap(({ clientId, seats, seatRadius }) => {
                       if (scale * seatRadius < 4.5) return [];
                       const fontSize = Math.min(7 / fitScale, seatRadius * 1.05);
@@ -4335,7 +6459,7 @@ export default function MapEditorPage() {
                       return seats.map(({ rowLabel, seatNumber, x, y }) => {
                         const labelWidth = Math.max(
                           seatRadius * 2,
-                          seatNumber.length * fontSize * 0.75 + 4,
+                          seatNumber.length * fontSize * 0.75 + 4
                         );
                         const labelHeight = Math.max(seatRadius * 1.6, fontSize * 1.3);
                         return (
@@ -4360,13 +6484,12 @@ export default function MapEditorPage() {
                       });
                     })}
 
+                    {/* Nhãn hàng ghế bên cạnh khu vực (chuẩn booking: chữ trắng bóng đen) */}
                     {seatedZoneLabels.flatMap(({ clientId, rowMarkers, rightEdge }) => {
                       if (rowMarkers.length === 0) return [];
                       const labelWidth =
-                        Math.max(
-                          24,
-                          ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4),
-                        ) / fitScale;
+                        Math.max(24, ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4)) /
+                        fitScale;
                       const columnX = rightEdge + 10 / fitScale;
                       return rowMarkers.map(({ rowLabel, y }) => (
                         <KonvaText
@@ -4390,7 +6513,7 @@ export default function MapEditorPage() {
                     })}
                   </Layer>
 
-                  {/* Drawing overlay */}
+                  {/* Draw overlay */}
                   <Layer listening={false}>
                     {tempPoints.length > 0 && (
                       <>
@@ -4429,709 +6552,6 @@ export default function MapEditorPage() {
                     )}
                   </Layer>
                 </Stage>
-                )}
-
-                {/* Draw helper */}
-                {tool === 'draw' && (
-                  <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-xs text-white shadow-lg">
-                    <span>{tempPoints.length / 2} đỉnh</span>
-                    <button
-                      type="button"
-                      disabled={tempPoints.length < 6}
-                      onClick={finishPolygon}
-                      className="rounded-full bg-[#22c55e] px-3 py-1 text-[11px] font-bold text-black disabled:opacity-40"
-                    >
-                      Hoàn tất (Enter)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        cancelDrawing();
-                        setTool('select');
-                      }}
-                      className="rounded-full border border-white/30 px-3 py-1 text-[11px] font-bold text-white/90"
-                    >
-                      Hủy (Esc)
-                    </button>
-                  </div>
-                )}
-
-                {/* Canvas Bottom Legend */}
-                <div className="absolute bottom-2 left-3 right-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#1f2937]/80 bg-[#111419]/90 px-3 py-1.5 text-[11px] backdrop-blur">
-                  <span className="font-bold text-[#6b7280]">Chú thích:</span>
-                  <span className="inline-flex items-center gap-1.5 text-white">
-                    <span className="h-2.5 w-2.5 rounded-full border border-black bg-white" /> Ghế hoạt động
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[#9ca3af]">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#ff3b4d]" /> Ghế tắt
-                  </span>
-                  <span className="h-3 w-px bg-[#1f2937]" />
-                  {zones.map((z) => {
-                    const zKey = z.id || z.clientId;
-                    const lTicket = showTickets.find(
-                      (t) => isMappedMode(t.salesMode) && (t.seatMapSectionId === zKey || t.seatMapSectionId === z.id || (z.clientId && t.seatMapSectionId === z.clientId)),
-                    );
-                    return (
-                      <span key={z.clientId} className="inline-flex items-center gap-1 text-[#9ca3af]">
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: z.color }} />
-                        <span className="text-white font-medium">{z.name}</span>
-                        {lTicket ? (
-                          <span className="text-[#38bdf8]">({lTicket.name})</span>
-                        ) : (
-                          <span className="text-amber-400/80">(Chưa gắn)</span>
-                        )}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Right panel: Collapsible (Ticket binding in tickets mode, Zone editing in design mode) */}
-              {isRightCollapsed ? (
-                <aside
-                  data-testid="right-sidebar-rail"
-                  className="flex w-11 shrink-0 flex-col items-center border-l border-[#1f2937] bg-[#111419] py-3 gap-3 z-10"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setIsRightCollapsed(false)}
-                    aria-label="Mở rộng panel phải"
-                    title="Mở rộng bảng thuộc tính"
-                    className="grid h-8 w-8 place-items-center rounded-lg text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                </aside>
-              ) : (
-                <aside className="w-full min-w-0 shrink-0 overflow-y-auto border-l border-[#1f2937] bg-[#111419] p-4 lg:w-[320px]">
-                  <div className="mb-3 flex items-center justify-between border-b border-[#1f2937] pb-2">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-[#9ca3af]">
-                      {editorMode === 'tickets' ? 'Gắn vé khu vực' : 'Bảng thuộc tính'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsRightCollapsed(true)}
-                      aria-label="Thu gọn panel phải"
-                      title="Thu gọn bảng thuộc tính (tăng không gian vẽ)"
-                      className="grid h-7 w-7 place-items-center rounded-md text-[#9ca3af] hover:bg-[#1f2937] hover:text-white transition"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  {editorMode === 'tickets' ? (
-                    <ZoneTicketPanel
-                      zone={selectedZone}
-                      tickets={showTickets}
-                      allZones={zones}
-                      venueTemplateSection={
-                        selectedZone && venueTemplateMap
-                          ? venueTemplateMap.sections.find(
-                              (s) =>
-                                s.id === selectedZone.id ||
-                                s.name.trim().toLowerCase() === selectedZone.name.trim().toLowerCase(),
-                            )
-                          : null
-                      }
-                      onAssignTicket={(ticketId) => {
-                        if (selectedZone) {
-                          handleAssignTicketToZoneAction(ticketId, selectedZone.id || selectedZone.clientId);
-                        }
-                      }}
-                      onUnassignTicket={handleUnassignTicketAction}
-                      onSwitchModeToDesign={() => setEditorMode('design')}
-                      disabled={saving}
-                    />
-                  ) : (
-                    <>
-                      {/* 1. Zone Properties - Prominently at Top */}
-                      <fieldset disabled={saving} className="min-w-0 border-0 p-0">
-                        <ZoneFormCard
-                          zone={selectedZone}
-                          onPatch={patchSelectedZone}
-                          onAddRow={addRow}
-                          onPatchRow={patchRow}
-                          onRemoveRow={removeRow}
-                          onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                          tickets={isDirectVenueMode ? [] : eventTickets}
-                          effectiveSectionOf={effectiveSectionOf}
-                          capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
-                          onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
-                          addSeatActive={tool === 'addSeat'}
-                          onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
-                          hideGaCapacity={true}
-                        />
-                      </fieldset>
-
-                      {/* 2. Background Floorplan - Collapsible Accordion */}
-                      <BackgroundCard
-                        resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
-                        loadError={backgroundError}
-                        disabled={saving}
-                        uploading={uploadingBg}
-                        bgRotation={bgRotation}
-                        onRotate={rotateBackground}
-                        onPick={() => fileInputRef.current?.click()}
-                        onRemove={() => {
-                          if (saving) return;
-                          setBgImageObj(null);
-                          setBgImageUrl(undefined);
-                          setBgRotation(0);
-                          setBackgroundError(null);
-                          markDirty();
-                        }}
-                      />
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void handleBgFile(file);
-                          e.target.value = '';
-                        }}
-                      />
-
-                      {/* 3. Zone List Card - Bottom secondary list */}
-                      <fieldset disabled={saving} className="min-w-0 border-0 p-0">
-                        <ZoneListCard
-                          zones={zones}
-                          selectedClientId={selectedClientId}
-                          onSelect={setSelectedClientId}
-                          onFocus={(zone) => {
-                            setSelectedClientId(zone.clientId);
-                            const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
-                            if (position) setStagePos(position);
-                          }}
-                          onDelete={deleteZone}
-                        />
-                      </fieldset>
-                    </>
-                  )}
-                </aside>
-              )}
-            </div>
-          )}
-
-          {/* Unified Modals */}
-          <CreateShowModal
-            isOpen={createShowModalOpen}
-            onClose={() => setCreateShowModalOpen(false)}
-            onSubmit={handleCreateShowSubmit}
-            loading={saving}
-          />
-          <EditShowModal
-            isOpen={editShowModalOpen}
-            show={selectedShow ?? null}
-            onClose={() => setEditShowModalOpen(false)}
-            onSubmit={handleUpdateShowScheduleSubmit}
-            loading={saving}
-          />
-          <CreateTicketModal
-            isOpen={createTicketModalOpen}
-            onClose={() => setCreateTicketModalOpen(false)}
-            onSubmit={handleCreateTicketSubmit}
-            loading={saving}
-          />
-          <EditTicketModal
-            isOpen={Boolean(editTicketModalTarget)}
-            ticket={editTicketModalTarget}
-            onClose={() => setEditTicketModalTarget(null)}
-            onSubmit={handleUpdateTicketSubmit}
-            loading={saving}
-          />
-          <ShowSwitchConfirmModal
-            isOpen={Boolean(switchConfirmTargetShowId)}
-            onSaveDraftAndSwitch={async () => {
-              const success = await handleSaveDraft();
-              if (success && switchConfirmTargetShowId) {
-                void applyShow(switchConfirmTargetShowId, false);
-                setSwitchConfirmTargetShowId(null);
-              }
-            }}
-            onDiscardAndSwitch={() => {
-              if (switchConfirmTargetShowId) {
-                void applyShow(switchConfirmTargetShowId, true);
-              }
-              setSwitchConfirmTargetShowId(null);
-            }}
-            onStay={() => setSwitchConfirmTargetShowId(null)}
-          />
-        </div>
-      </OrganizerLayout>
-    );
-  }
-
-  return (
-    <OrganizerLayout
-      activeItem={isDirectVenueMode ? 'venues' : 'events'}
-      hideSidebar={true}
-      title={
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate(isDirectVenueMode ? '/admin/venues' : '/my-events')}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] hover:border-[#374151] hover:text-white transition"
-            title="Thoát về danh sách"
-            aria-label="Thoát về danh sách"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <span className="block truncate text-sm font-bold text-white">
-            {isDirectVenueMode ? `Sơ đồ mẫu — ${venueName || 'Địa điểm'}` : `Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
-          {dirty && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">Chưa lưu</span>}
-          {versionSyncPending && <span className="ml-1 text-[10px] text-amber-300">Đang đồng bộ version</span>}
-        </span>
-        </div>
-      }
-      headerActions={headerActions}
-      onCreateEvent={() => undefined}
-      onNavigateAccount={() => navigate('/admin')}
-      onLogout={() => navigate('/')}
-    >
-      <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
-        {lockBanner}
-        {backgroundError && (
-          <div role="alert" className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200">
-            {backgroundError}
-          </div>
-        )}
-        {draftStorageWarning && (
-          <div role="alert" className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-            <span>{draftStorageWarning}</span>
-          </div>
-        )}
-        {conflictMessage && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
-            <span className="min-w-0 flex-1">{conflictMessage}</span>
-            {isDirectVenueMode && (
-              <button
-                type="button"
-                onClick={refreshRevisionAndKeepEdits}
-                disabled={mapLocked || saving}
-                className="rounded border border-emerald-400/50 px-2 py-1 font-semibold text-emerald-300 hover:bg-emerald-400/10"
-              >
-                Cập nhật revision & giữ bản sửa
-              </button>
-            )}
-            <button type="button" onClick={rebaseFromLive} disabled={mapLocked || saving} className="rounded border border-sky-400/50 px-2 py-1 font-semibold hover:bg-sky-400/10">
-              Rebase từ live
-            </button>
-            <button type="button" onClick={() => navigate(0)} disabled={tokenConflict} className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10">
-              Tải lại
-            </button>
-            <button type="button" onClick={discardConflictDraft} className="rounded border border-red-400/50 px-2 py-1 font-semibold hover:bg-red-400/10">
-              {tokenConflict ? 'Tải bản mới & bỏ nháp' : 'Bỏ bản nháp'}
-            </button>
-          </div>
-        )}
-        {/* Toolbar */}
-        {!previewMode && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#1f2937] bg-[#111419] px-5 py-2.5">
-            <button
-              type="button"
-              onClick={() => isDirectVenueMode ? navigate(`/my-events/venues/${routeVenueId}`) : navigate(`/edit/${eventId}`)}
-              className="mr-1 inline-flex items-center gap-1 text-xs text-[#6b7280] transition hover:text-white"
-            >
-              <ArrowLeft className="h-4 w-4" /> {isDirectVenueMode ? 'Địa điểm' : 'Sự kiện'}
-            </button>
-
-            {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  if (mapLocked) return;
-                  setTool(key);
-                  if (key !== 'draw') cancelDrawing();
-                }}
-                disabled={mapLocked || saving}
-                title={`${label} (${hotkey})`}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
-                  tool === key ? 'bg-[#22c55e] text-black' : 'text-[#9ca3af] hover:bg-[#2d323f] hover:text-white'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" /> {label}
-              </button>
-            ))}
-
-            <span className="mx-2 h-5 w-px bg-[#1f2937]" />
-
-            <button type="button" aria-label="Thu nhỏ" onClick={() => setScale((s) => Math.max(ZOOM_MIN, s / 1.2))}
-              className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white">
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <span className="min-w-[44px] text-center text-xs font-bold text-[#9ca3af]">{Math.round(scale * 100)}%</span>
-            <button type="button" aria-label="Phóng to" onClick={() => setScale((s) => Math.min(ZOOM_MAX, s * 1.2))}
-              className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white">
-              <ZoomIn className="h-4 w-4" />
-            </button>
-            <button type="button" aria-label="Vừa khung" onClick={fitToScreen}
-              className="grid h-8 w-8 place-items-center rounded-md text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white">
-              <Maximize className="h-4 w-4" />
-            </button>
-            {bgImageObj && (
-              <button type="button" aria-label={`Xoay ảnh nền (${bgRotation}° → ${(bgRotation + 90) % 360}°)`}
-                onClick={rotateBackground} title={`Xoay ảnh nền 90° (hiện tại ${bgRotation}°)`}
-                disabled={mapLocked}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-bold text-[#9ca3af] transition hover:bg-[#2d323f] hover:text-white disabled:cursor-not-allowed disabled:opacity-40">
-                <RotateCw className="h-4 w-4" /> {bgRotation}°
-              </button>
-            )}
-
-            <span className="mx-2 h-5 w-px bg-[#1f2937]" />
-
-            <div className="hidden items-center gap-3 text-[11px] text-[#9ca3af] md:flex" aria-label="Chú giải trạng thái ghế">
-              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-black bg-white" /> Ghế bật</span>
-              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ff3b4d]" /> Ghế tắt</span>
-            </div>
-
-            <span className="ml-auto hidden text-[11px] text-[#4b5563] lg:inline">
-              {tool === 'draw'
-                ? 'Click để thêm đỉnh · Enter hoàn tất · Esc hủy'
-                : tool === 'addSeat'
-                  ? `Click để thêm ghế vào "${selectedZone?.name ?? ''}" · Esc thoát`
-                  : 'Cuộn để zoom · kéo để di chuyển khi ở chế độ Di chuyển'}
-            </span>
-          </div>
-        )}
-
-        {/* Main area */}
-        {previewMode ? (
-          <div className="min-w-0 flex-1 overflow-auto p-5">
-            <PreviewPanel
-              venueName={venueName}
-              map={previewMap}
-              onExit={() => setPreviewMode(false)}
-              selectedSectionId={previewSectionId}
-              onSelectSection={(secId) => {
-                setPreviewSectionId(secId);
-                if (!secId) {
-                  setPreviewTicketId(null);
-                  setAssignedSeatIds([]);
-                  return;
-                }
-                const matchingTicket = eventTickets.find((t) => effectiveSectionOf(t) === secId)
-                  ?? eventTickets[0]
-                  ?? null;
-                const nextTicketId = previewTicketId && eventTickets.some((t) => t.id === previewTicketId)
-                  ? previewTicketId
-                  : (matchingTicket?.id ?? null);
-                setPreviewTicketId(nextTicketId);
-                const activeTicket = eventTickets.find((t) => t.id === nextTicketId);
-                const pending = nextTicketId ? pendingRelinksRef.current.get(nextTicketId) : undefined;
-                const ticketEffectiveSection = activeTicket ? effectiveSectionOf(activeTicket) : undefined;
-                const sectionSeatSet = new Set(
-                  (previewMap?.sections.find((s) => s.id === secId)?.rows ?? [])
-                    .flatMap((row) => (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)),
-                );
-                const rawSeatIds = ticketEffectiveSection === secId
-                  ? (pending?.seatDefinitionIdsSpecified ? (pending.seatDefinitionIds ?? []) : (activeTicket?.seatDefinitionIds ?? []))
-                  : [];
-                setAssignedSeatIds(
-                  sectionSeatSet.size > 0 ? rawSeatIds.filter((seatId) => sectionSeatSet.has(seatId)) : rawSeatIds,
-                );
-              }}
-              tickets={isDirectVenueMode ? [] : eventTickets}
-              selectedTicketId={previewTicketId}
-              onSelectTicket={(ticketId) => {
-                setPreviewTicketId(ticketId);
-                const activeTicket = eventTickets.find((t) => t.id === ticketId);
-                const pending = ticketId ? pendingRelinksRef.current.get(ticketId) : undefined;
-                const ticketEffectiveSection = activeTicket ? effectiveSectionOf(activeTicket) : undefined;
-                const sectionSeatSet = previewSectionId
-                  ? new Set(
-                      (previewMap?.sections.find((s) => s.id === previewSectionId)?.rows ?? [])
-                        .flatMap((row) => (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)),
-                    )
-                  : new Set<string>();
-                const rawSeatIds = previewSectionId && ticketEffectiveSection === previewSectionId
-                  ? (pending?.seatDefinitionIdsSpecified ? (pending.seatDefinitionIds ?? []) : (activeTicket?.seatDefinitionIds ?? []))
-                  : [];
-                setAssignedSeatIds(
-                  sectionSeatSet.size > 0 ? rawSeatIds.filter((seatId) => sectionSeatSet.has(seatId)) : rawSeatIds,
-                );
-              }}
-              seatAssignment={previewSectionId ? { sectionId: previewSectionId, selectedSeatIds: assignedSeatIds } : undefined}
-              onSeatAssignmentChange={(nextSeatIds) => {
-                if (isDirectVenueMode || !previewSectionId) {
-                  setAssignedSeatIds(nextSeatIds);
-                  return;
-                }
-                const sectionSeatSet = new Set(
-                  (previewMap?.sections.find((s) => s.id === previewSectionId)?.rows ?? [])
-                    .flatMap((row) => (row.seats ?? []).filter((seat) => seat.isActive).map((seat) => seat.id)),
-                );
-                const scopedSeatIds = sectionSeatSet.size > 0
-                  ? nextSeatIds.filter((seatId) => sectionSeatSet.has(seatId))
-                  : nextSeatIds;
-                setAssignedSeatIds(scopedSeatIds);
-                const targetTicketId = previewTicketId
-                  ?? eventTickets.find((t) => effectiveSectionOf(t) === previewSectionId)?.id
-                  ?? eventTickets[0]?.id;
-                if (!targetTicketId) return;
-                if (!previewTicketId) setPreviewTicketId(targetTicketId);
-                const zone = zones.find((z) => z.id === previewSectionId || z.clientId === previewSectionId);
-                relinkTicket(
-                  targetTicketId,
-                  zone?.id || undefined,
-                  zone?.clientId,
-                  zone?.name,
-                  scopedSeatIds,
-                  true,
-                );
-              }}
-            />
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
-            {/* Canvas */}
-            <div
-              ref={containerCallbackRef}
-              data-testid="map-canvas-container"
-              className={`relative min-h-[420px] min-w-0 flex-1 overflow-hidden ${tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : tool === 'addSeat' ? 'cursor-cell' : ''}`}
-              style={{ backgroundColor: '#14181f' }}
-            >
-              {shouldRenderStage && (
-              <Stage
-                ref={stageRef}
-                width={containerSize.width}
-                height={containerSize.height}
-                scaleX={scale}
-                scaleY={scale}
-                x={stagePos.x}
-                y={stagePos.y}
-                draggable={!mapLocked && !saving && tool === 'pan'}
-                listening={!mapLocked && !saving}
-                onDragEnd={(e) => e.target === e.currentTarget && setStagePos({ x: e.target.x(), y: e.target.y() })}
-                onClick={handleStageClick}
-                onTap={handleStageClick}
-                onMouseMove={handleStageMouseMove}
-                onWheel={handleWheel}
-              >
-                {/* Background */}
-                <Layer listening={false}>
-                  {bgImageObj ? (
-                    (() => {
-                      // Vẽ ảnh với góc xoay quanh tâm; tâm được đặt sao cho
-                      // bounding box xoay khớp [0..W']×[0..H'] của canvas.
-                      const rawW = bgImageObj.width;
-                      const rawH = bgImageObj.height;
-                      const eff = rotatedSize(rawW, rawH, bgRotation);
-                      return (
-                        <KonvaImage
-                          image={bgImageObj}
-                          data-role="bg-image"
-                          width={rawW}
-                          height={rawH}
-                          rotation={bgRotation}
-                          offsetX={rawW / 2}
-                          offsetY={rawH / 2}
-                          x={eff.width / 2}
-                          y={eff.height / 2}
-                        />
-                      );
-                    })()
-                  ) : (
-                    <>
-                      <Line points={[0, 24, canvasSize.width, 24]} stroke="#1f2937" strokeWidth={1} />
-                      <KonvaStagePlaceholder width={canvasSize.width} />
-                    </>
-                  )}
-                </Layer>
-
-                {/* Zones */}
-                <Layer>
-                  {zones.map((zone) => {
-                    const isSelected = zone.clientId === selectedClientId;
-                    return (
-                      <Line
-                        key={zone.clientId}
-                        points={zone.points}
-                        closed
-                        fill={hexToRgba(zone.color, isSelected ? 0.55 : 0.35)}
-                        stroke={isSelected ? '#ffffff' : zone.color}
-                        strokeWidth={isSelected ? 3 : 2}
-                        shadowColor={isSelected ? zone.color : undefined}
-                        shadowBlur={isSelected ? 12 : 0}
-                        onClick={(e) => {
-                          e.cancelBubble = true;
-                          if (tool === 'select') setSelectedClientId(zone.clientId);
-                        }}
-                        onTap={(e) => {
-                          e.cancelBubble = true;
-                          if (tool === 'select') setSelectedClientId(zone.clientId);
-                        }}
-                        onMouseEnter={(e) => {
-                          if (tool === 'select') e.target.getStage()?.container().style.setProperty('cursor', 'pointer');
-                        }}
-                        onMouseLeave={(e) => {
-                          e.target.getStage()?.container().style.removeProperty('cursor');
-                        }}
-                      />
-                    );
-                  })}
-
-                  {/* Vertex anchors cho zone được chọn */}
-                  {selectedZone &&
-                    tool === 'select' &&
-                    Array.from({ length: selectedZone.points.length / 2 }, (_, i) => (
-                      <Circle
-                        key={`${selectedZone.clientId}-anchor-${i}`}
-                        x={selectedZone.points[i * 2]}
-                        y={selectedZone.points[i * 2 + 1]}
-                        radius={6}
-                        fill="#ffffff"
-                        stroke={selectedZone.color}
-                        strokeWidth={2}
-                        draggable={!mapLocked}
-                        hitStrokeWidth={12}
-                        onMouseDown={() => {
-                          anchorDragRef.current = { clientId: selectedZone.clientId, vertexIndex: i };
-                        }}
-                        onDragMove={(e) => handleAnchorDragMove(selectedZone.clientId, i, e.target)}
-                        onDragEnd={() => handleAnchorDragEnd(anchorDragRef.current?.clientId ?? selectedZone.clientId)}
-                      />
-                    ))}
-                </Layer>
-
-                {/* Seat grid — hiển thị ghế theo chuẩn booking:
-                    ghế trắng (#f8fafc) còn trống/bật, đỏ (#ff3b4d) tắt/vô hiệu hóa, viền #0f172a */}
-                <Layer>
-                  {zones.flatMap((zone) => {
-                    if (zone.type !== 1) return [];
-                    const interactive =
-                      zone.clientId === selectedClientId && tool === 'select' && !previewMode && !mapLocked;
-                    const rows = displaySeatRows(zone);
-                    const seatRadius = computeSeatRadius(rows, fitScale);
-                    const seatStrokeWidth = Math.min(1 / fitScale, Math.max(0.5, seatRadius * 0.2));
-                    return rows.flatMap((row) =>
-                      row.seats.filter((seat) => seat.positioned !== false).map((seat) => (
-                        <Circle
-                          key={`${zone.clientId}:${row.label}:${seat.n}`}
-                          x={seat.x}
-                          y={seat.y}
-                          radius={seatRadius}
-                          fill={seat.active ? '#f8fafc' : '#ff3b4d'}
-                          stroke={interactive && seat.active ? (zone.color || '#22c55e') : '#0f172a'}
-                          strokeWidth={seatStrokeWidth}
-                          opacity={
-                            selectedClientId === null || zone.clientId === selectedClientId ? 0.95 : 0.55
-                          }
-                          listening={interactive}
-                          onClick={(e) => {
-                            e.cancelBubble = true;
-                            toggleSeat(zone.clientId, row.label, seat.n);
-                          }}
-                          onTap={(e) => {
-                            e.cancelBubble = true;
-                            toggleSeat(zone.clientId, row.label, seat.n);
-                          }}
-                        />
-                      )),
-                    );
-                  })}
-                </Layer>
-
-                <Layer listening={false}>
-                  {/* Số ghế hiển thị khi phóng to (chuẩn booking: chữ trắng viền đen) */}
-                  {seatedZoneLabels.flatMap(({ clientId, seats, seatRadius }) => {
-                    if (scale * seatRadius < 4.5) return [];
-                    const fontSize = Math.min(7 / fitScale, seatRadius * 1.05);
-                    const strokeWidth = Math.min(0.6 / fitScale, fontSize * 0.12);
-                    return seats.map(({ rowLabel, seatNumber, x, y }) => {
-                      const labelWidth = Math.max(seatRadius * 2, seatNumber.length * fontSize * 0.75 + 4);
-                      const labelHeight = Math.max(seatRadius * 1.6, fontSize * 1.3);
-                      return (
-                        <KonvaText
-                          key={`${clientId}:${rowLabel}:${seatNumber}:label`}
-                          x={x - labelWidth / 2}
-                          y={y - labelHeight / 2}
-                          width={labelWidth}
-                          height={labelHeight}
-                          text={seatNumber}
-                          fontSize={fontSize}
-                          fontStyle="bold"
-                          align="center"
-                          verticalAlign="middle"
-                          fill="#ffffff"
-                          stroke="#111827"
-                          strokeWidth={strokeWidth}
-                          lineJoin="round"
-                          listening={false}
-                        />
-                      );
-                    });
-                  })}
-
-                  {/* Nhãn hàng ghế bên cạnh khu vực (chuẩn booking: chữ trắng bóng đen) */}
-                  {seatedZoneLabels.flatMap(({ clientId, rowMarkers, rightEdge }) => {
-                    if (rowMarkers.length === 0) return [];
-                    const labelWidth = Math.max(24, ...rowMarkers.map(({ rowLabel }) => rowLabel.length * 7 + 4)) / fitScale;
-                    const columnX = rightEdge + 10 / fitScale;
-                    return rowMarkers.map(({ rowLabel, y }) => (
-                      <KonvaText
-                        key={`${clientId}:row:${rowLabel}`}
-                        x={columnX}
-                        y={y - 7 / fitScale}
-                        width={labelWidth}
-                        height={14 / fitScale}
-                        text={rowLabel}
-                        fontSize={10 / fitScale}
-                        fontStyle="bold"
-                        align="left"
-                        verticalAlign="middle"
-                        fill="#ffffff"
-                        shadowColor="#000000"
-                        shadowBlur={2 / fitScale}
-                        shadowOpacity={0.9}
-                        listening={false}
-                      />
-                    ));
-                  })}
-                </Layer>
-
-                {/* Draw overlay */}
-                <Layer listening={false}>
-                  {tempPoints.length > 0 && (
-                    <>
-                      <Line
-                        points={tempPoints}
-                        stroke="#6366f1"
-                        strokeWidth={2}
-                        dash={[6, 4]}
-                        lineJoin="round"
-                      />
-                      {cursorPos && tempPoints.length >= 2 && (
-                        <Line
-                          points={[
-                            tempPoints[tempPoints.length - 2],
-                            tempPoints[tempPoints.length - 1],
-                            cursorPos.x,
-                            cursorPos.y,
-                          ]}
-                          stroke="#10b981"
-                          strokeWidth={1.5}
-                          dash={[4, 4]}
-                        />
-                      )}
-                      {Array.from({ length: tempPoints.length / 2 }, (_, i) => (
-                        <Circle
-                          key={`temp-${i}`}
-                          x={tempPoints[i * 2]}
-                          y={tempPoints[i * 2 + 1]}
-                          radius={5}
-                          fill="#6366f1"
-                          stroke="#ffffff"
-                          strokeWidth={2}
-                        />
-                      ))}
-                    </>
-                  )}
-                </Layer>
-              </Stage>
               )}
 
               {/* Draw helper box */}
@@ -5193,75 +6613,77 @@ export default function MapEditorPage() {
                   </button>
                 </div>
 
-              {/* 1. Zone Properties - Prominent at Top */}
-              <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
-                <ZoneFormCard
-                  zone={selectedZone}
-                  onPatch={patchSelectedZone}
-                  onAddRow={addRow}
-                  onPatchRow={patchRow}
-                  onRemoveRow={removeRow}
-                  onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                  tickets={isDirectVenueMode ? [] : eventTickets}
-                  effectiveSectionOf={effectiveSectionOf}
-                  capacityValidationUnavailable={isDirectVenueMode ? false : mixedAssignedVersions}
-                  onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
-                  addSeatActive={tool === 'addSeat'}
-                  onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
-                />
-              </fieldset>
+                {/* 1. Zone Properties - Prominent at Top */}
+                <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
+                  <ZoneFormCard
+                    zone={selectedZone}
+                    onPatch={patchSelectedZone}
+                    onAddRow={addRow}
+                    onPatchRow={patchRow}
+                    onRemoveRow={removeRow}
+                    onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
+                    tickets={isDirectVenueMode ? [] : eventTickets}
+                    effectiveSectionOf={effectiveSectionOf}
+                    capacityValidationUnavailable={
+                      isDirectVenueMode ? false : mixedAssignedVersions
+                    }
+                    onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
+                    addSeatActive={tool === 'addSeat'}
+                    onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
+                  />
+                </fieldset>
 
-              {/* 2. Background Floorplan - Collapsible Accordion */}
-              <BackgroundCard
-                resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
-                loadError={backgroundError}
-                disabled={mapLocked || saving}
-                uploading={uploadingBg}
-                bgRotation={bgRotation}
-                onRotate={rotateBackground}
-                onPick={() => fileInputRef.current?.click()}
-                onRemove={() => {
-                  if (mapLocked || saving) return;
-                  setBgImageObj(null);
-                  setBgImageUrl(undefined);
-                  setBgRotation(0);
-                  setBackgroundError(null);
-                  markDirty();
-                }}
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleBgFile(file);
-                  e.target.value = '';
-                }}
-              />
-
-              {/* 3. Zone List Card - Bottom secondary list */}
-              <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
-                <ZoneListCard
-                  zones={zones}
-                  selectedClientId={selectedClientId}
-                  onSelect={setSelectedClientId}
-                  onFocus={(zone) => {
-                    setSelectedClientId(zone.clientId);
-                    const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
-                    if (position) setStagePos(position);
+                {/* 2. Background Floorplan - Collapsible Accordion */}
+                <BackgroundCard
+                  resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
+                  loadError={backgroundError}
+                  disabled={mapLocked || saving}
+                  uploading={uploadingBg}
+                  bgRotation={bgRotation}
+                  onRotate={rotateBackground}
+                  onPick={() => fileInputRef.current?.click()}
+                  onRemove={() => {
+                    if (mapLocked || saving) return;
+                    setBgImageObj(null);
+                    setBgImageUrl(undefined);
+                    setBgRotation(0);
+                    setBackgroundError(null);
+                    markDirty();
                   }}
-                  onDelete={deleteZone}
                 />
-              </fieldset>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleBgFile(file);
+                    e.target.value = '';
+                  }}
+                />
 
-              <p className="mt-4 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2.5 text-[11px] leading-relaxed text-[#9ca3af]">
-                {isDirectVenueMode
-                  ? 'Đây là sơ đồ mẫu của địa điểm. Các sự kiện tổ chức tại địa điểm này có thể kế thừa sơ đồ mẫu và gắn loại vé theo từng suất diễn.'
-                  : 'Sau khi lưu, dùng ID khu vực làm Seat map section khi tạo hạng vé Reserved Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.'}
-              </p>
-            </aside>
+                {/* 3. Zone List Card - Bottom secondary list */}
+                <fieldset disabled={mapLocked || saving} className="min-w-0 border-0 p-0">
+                  <ZoneListCard
+                    zones={zones}
+                    selectedClientId={selectedClientId}
+                    onSelect={setSelectedClientId}
+                    onFocus={(zone) => {
+                      setSelectedClientId(zone.clientId);
+                      const position = focusOnPolygon(stageRef.current, zone.points, containerSize);
+                      if (position) setStagePos(position);
+                    }}
+                    onDelete={deleteZone}
+                  />
+                </fieldset>
+
+                <p className="mt-4 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2.5 text-[11px] leading-relaxed text-[#9ca3af]">
+                  {isDirectVenueMode
+                    ? 'Đây là sơ đồ mẫu của địa điểm. Các sự kiện tổ chức tại địa điểm này có thể kế thừa sơ đồ mẫu và gắn loại vé theo từng suất diễn.'
+                    : 'Sau khi lưu, dùng ID khu vực làm Seat map section khi tạo hạng vé Reserved Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.'}
+                </p>
+              </aside>
             )}
           </div>
         )}
@@ -5322,18 +6744,14 @@ function BackgroundCard({
           </h2>
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-              resolved
-                ? 'bg-[#22c55e]/15 text-[#22c55e]'
-                : 'bg-[#1f2937] text-[#6b7280]'
+              resolved ? 'bg-[#22c55e]/15 text-[#22c55e]' : 'bg-[#1f2937] text-[#6b7280]'
             }`}
           >
             {resolved ? 'Đã có ảnh' : 'Chưa có'}
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <span className="text-[10px] text-[#6b7280]">
-            {isOpen ? 'Thu gọn' : 'Mở rộng'}
-          </span>
+          <span className="text-[10px] text-[#6b7280]">{isOpen ? 'Thu gọn' : 'Mở rộng'}</span>
           <div className="grid h-6 w-6 place-items-center rounded text-[#9ca3af]">
             {isOpen ? (
               <ChevronUp className="h-3.5 w-3.5" />
@@ -5345,7 +6763,10 @@ function BackgroundCard({
       </div>
 
       {loadError && (
-        <p role="alert" className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-200">
+        <p
+          role="alert"
+          className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-200"
+        >
           {loadError}
         </p>
       )}
@@ -5384,7 +6805,9 @@ function BackgroundCard({
                   <span className="inline-flex items-center gap-1">
                     <RotateCw className="h-3.5 w-3.5" /> Xoay ảnh nền
                   </span>
-                  <span className="rounded bg-[#262c38] px-1.5 py-0.5 text-[10px] tabular-nums">{bgRotation ?? 0}°</span>
+                  <span className="rounded bg-[#262c38] px-1.5 py-0.5 text-[10px] tabular-nums">
+                    {bgRotation ?? 0}°
+                  </span>
                 </button>
               </div>
             </div>
@@ -5425,8 +6848,10 @@ function ZoneFormCard({
   addSeatActive = false,
   onToggleAddSeat,
   hideGaCapacity = false,
+  rowsOnly = false,
 }: {
   hideGaCapacity?: boolean;
+  rowsOnly?: boolean;
   zone: EditorZone | null;
   onPatch: (patch: Partial<EditorZone>) => void;
   onAddRow: () => void;
@@ -5437,7 +6862,12 @@ function ZoneFormCard({
   tickets?: EventTicketLink[];
   effectiveSectionOf?: (ticket: EventTicketLink) => string | undefined;
   capacityValidationUnavailable?: boolean;
-  onRelinkTicket?: (ticketId: string, sectionId: string | undefined, sectionClientId?: string, sectionName?: string) => void;
+  onRelinkTicket?: (
+    ticketId: string,
+    sectionId: string | undefined,
+    sectionClientId?: string,
+    sectionName?: string
+  ) => void;
   addSeatActive?: boolean;
   onToggleAddSeat?: () => void;
 }) {
@@ -5445,7 +6875,8 @@ function ZoneFormCard({
     return (
       <section className="mb-4 rounded-xl border border-dashed border-[#1f2937] bg-[#1c212b] px-4 py-6 text-center">
         <p className="text-xs text-[#6b7280]">
-          Chọn một khu vực trên canvas hoặc bấm <strong className="text-[#9ca3af]">D</strong> để vẽ khu vực mới.
+          Chọn một khu vực trên canvas hoặc bấm <strong className="text-[#9ca3af]">D</strong> để vẽ
+          khu vực mới.
         </p>
       </section>
     );
@@ -5456,9 +6887,8 @@ function ZoneFormCard({
   // Loại bỏ ticket trùng id để phép tính sức chứa không bị cộng lặp.
   const uniqueTickets = [...new Map((tickets ?? []).map((t) => [t.id, t] as const)).values()];
   const linkedTickets = uniqueTickets.filter((t) => effectiveSectionOf?.(t) === zoneKey);
-  const availableTickets = zone.type === 0
-    ? uniqueTickets.filter((t) => effectiveSectionOf?.(t) !== zoneKey)
-    : [];
+  const availableTickets =
+    zone.type === 0 ? uniqueTickets.filter((t) => effectiveSectionOf?.(t) !== zoneKey) : [];
   const linkedByShow = new Map<string, number>();
   for (const ticket of linkedTickets) {
     linkedByShow.set(ticket.showId, (linkedByShow.get(ticket.showId) ?? 0) + ticket.capacity);
@@ -5466,75 +6896,107 @@ function ZoneFormCard({
   // A section can be shared by different shows; capacity is consumed once per
   // show, so the largest show total is the meaningful limit.
   const linkedCapacity = Math.max(0, ...linkedByShow.values());
-  const zoneCap = zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
+  const zoneCap =
+    zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
 
   const renumberRow = (index: number, pattern: 'sequential' | 'descending' | 'odd' | 'even') => {
     const row = zone.rows[index];
     if (!row) return;
     const seats = row.seats ?? displaySeatRows(zone)[index]?.seats ?? [];
-    const descendingOrder = pattern === 'descending'
-      ? new Map([...seats.keys()]
-        .sort((left, right) => seats[left].x - seats[right].x)
-        .map((seatIndex, rank) => [seatIndex, rank] as const))
-      : new Map<number, number>();
+    const descendingOrder =
+      pattern === 'descending'
+        ? new Map(
+            [...seats.keys()]
+              .sort((left, right) => seats[left].x - seats[right].x)
+              .map((seatIndex, rank) => [seatIndex, rank] as const)
+          )
+        : new Map<number, number>();
     const numberedSeats = seats.map((seat, seatIndex) => ({
       ...seat,
-      n: pattern === 'descending'
-        ? String(seats.length - (descendingOrder.get(seatIndex) ?? seatIndex))
-        : pattern === 'odd'
-        ? String((seats.length - seatIndex) * 2 - 1)
-        : pattern === 'even' ? String((seatIndex + 1) * 2) : String(seatIndex + 1),
+      n:
+        pattern === 'descending'
+          ? String(seats.length - (descendingOrder.get(seatIndex) ?? seatIndex))
+          : pattern === 'odd'
+            ? String((seats.length - seatIndex) * 2 - 1)
+            : pattern === 'even'
+              ? String((seatIndex + 1) * 2)
+              : String(seatIndex + 1),
     }));
-    onPatchRow(index, { seatCount: numberedSeats.filter((seat) => seat.active).length, seats: numberedSeats });
+    onPatchRow(index, {
+      seatCount: numberedSeats.filter((seat) => seat.active).length,
+      seats: numberedSeats,
+    });
   };
   const hasGaSafetyLimit = zone.type === 0 && zoneCap > 0;
   const overBy = hasGaSafetyLimit || zone.type === 1 ? linkedCapacity - zoneCap : 0;
 
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#1c212b] p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-[11px] font-black uppercase tracking-wider text-[#6b7280]">Thuộc tính khu vực</h2>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="grid h-7 w-7 place-items-center rounded-md text-red-400 transition hover:bg-red-500/10"
-          aria-label="Xóa khu vực"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
+      {!rowsOnly && (
+        <>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-[11px] font-black uppercase tracking-wider text-[#6b7280]">
+              Thuộc tính khu vực
+            </h2>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="grid h-7 w-7 place-items-center rounded-md text-red-400 transition hover:bg-red-500/10"
+              aria-label="Xóa khu vực"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-      <label htmlFor="zone-name" className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Tên</label>
-      <input
-        id="zone-name"
-        value={zone.name}
-        onChange={(e) => onPatch({ name: e.target.value })}
-        className="mb-3 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white outline-none transition focus:border-[#22c55e]"
-      />
-
-      <label className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Loại</label>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        {([
-          { value: 1, label: 'Ghế cố định' },
-          { value: 0, label: 'Tự do (GA)' },
-        ] as const).map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => onPatch(value === 0
-              ? { type: 0, rows: [] }
-              : { type: 1, rows: zone.rows.length > 0 ? zone.rows : [{ label: defaultRowLabel(0), seatCount: 0 }] })}
-            className={`rounded-lg border px-2 py-2 text-[11px] font-bold transition ${
-              zone.type === value
-                ? 'border-[#22c55e] bg-[#22c55e]/10 text-[#22c55e]'
-                : 'border-[#1f2937] text-[#9ca3af] hover:border-[#22c55e]/40'
-            }`}
+          <label
+            htmlFor="zone-name"
+            className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]"
           >
-            {label}
-          </button>
-        ))}
-      </div>
+            Tên
+          </label>
+          <input
+            id="zone-name"
+            value={zone.name}
+            onChange={(e) => onPatch({ name: e.target.value })}
+            className="mb-3 w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-3 py-2 text-xs text-white outline-none transition focus:border-[#22c55e]"
+          />
 
+          <label className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Loại</label>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            {(
+              [
+                { value: 1, label: 'Ghế cố định' },
+                { value: 0, label: 'Tự do (GA)' },
+              ] as const
+            ).map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() =>
+                  onPatch(
+                    value === 0
+                      ? { type: 0, rows: [] }
+                      : {
+                          type: 1,
+                          rows:
+                            zone.rows.length > 0
+                              ? zone.rows
+                              : [{ label: defaultRowLabel(0), seatCount: 0 }],
+                        }
+                  )
+                }
+                className={`rounded-lg border px-2 py-2 text-[11px] font-bold transition ${
+                  zone.type === value
+                    ? 'border-[#22c55e] bg-[#22c55e]/10 text-[#22c55e]'
+                    : 'border-[#1f2937] text-[#9ca3af] hover:border-[#22c55e]/40'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {zone.type === 0 ? (
         hideGaCapacity ? (
           <div className="rounded-lg border border-[#1f2937] bg-[#14181f] p-2.5 text-[11px] text-[#9ca3af]">
@@ -5542,7 +7004,12 @@ function ZoneFormCard({
           </div>
         ) : (
           <>
-            <label htmlFor="zone-ga-capacity" className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]">Sức chứa (GA)</label>
+            <label
+              htmlFor="zone-ga-capacity"
+              className="mb-1 block text-[10px] font-bold uppercase text-[#6b7280]"
+            >
+              Sức chứa (GA)
+            </label>
             <input
               id="zone-ga-capacity"
               type="number"
@@ -5589,9 +7056,17 @@ function ZoneFormCard({
                     min={0}
                     max={200}
                     value={row.seatCount}
-                    onChange={(e) => onPatchRow(index, { seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
+                    onChange={(e) =>
+                      onPatchRow(index, {
+                        seatCount: Math.max(0, Math.min(200, Number(e.target.value) || 0)),
+                      })
+                    }
                     disabled={row.seats != null}
-                    title={row.seats != null ? 'Số ghế được tính từ layout chi tiết; dùng Tạo lại lưới để đổi số lượng.' : undefined}
+                    title={
+                      row.seats != null
+                        ? 'Số ghế được tính từ layout chi tiết; dùng Tạo lại lưới để đổi số lượng.'
+                        : undefined
+                    }
                     className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e] disabled:cursor-not-allowed disabled:opacity-60"
                   />
                   <button
@@ -5605,11 +7080,43 @@ function ZoneFormCard({
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   <span className="mr-1 text-[10px] text-[#6b7280]">Đánh số:</span>
-                  <button type="button" onClick={() => renumberRow(index, 'sequential')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">1, 2, 3…</button>
-                  <button type="button" onClick={() => renumberRow(index, 'descending')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">N, N−1, N−2…</button>
-                  <button type="button" onClick={() => renumberRow(index, 'odd')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">Lẻ · ngoài vào giữa</button>
-                  <button type="button" onClick={() => renumberRow(index, 'even')} className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">Chẵn · giữa ra ngoài</button>
-                  {row.seats != null && <button type="button" onClick={() => onPatchRow(index, { seats: undefined })} className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-amber-300 hover:bg-amber-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]">Tạo lại lưới</button>}
+                  <button
+                    type="button"
+                    onClick={() => renumberRow(index, 'sequential')}
+                    className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                  >
+                    1, 2, 3…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => renumberRow(index, 'descending')}
+                    className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                  >
+                    N, N−1, N−2…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => renumberRow(index, 'odd')}
+                    className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                  >
+                    Lẻ · ngoài vào giữa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => renumberRow(index, 'even')}
+                    className="min-h-8 rounded-md border border-[#1f2937] px-2 text-[10px] font-semibold text-[#9ca3af] hover:border-[#22c55e]/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                  >
+                    Chẵn · giữa ra ngoài
+                  </button>
+                  {row.seats != null && (
+                    <button
+                      type="button"
+                      onClick={() => onPatchRow(index, { seats: undefined })}
+                      className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-amber-300 hover:bg-amber-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]"
+                    >
+                      Tạo lại lưới
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -5621,7 +7128,9 @@ function ZoneFormCard({
       {zone.type === 1 && (
         <div className="mt-3 rounded-lg border border-[#1f2937] bg-[#14181f] p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6b7280]">Ghế lẻ</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6b7280]">
+              Ghế lẻ
+            </span>
             {onToggleAddSeat && (
               <button
                 type="button"
@@ -5637,8 +7146,8 @@ function ZoneFormCard({
             )}
           </div>
           <p className="mt-1 text-[10px] leading-relaxed text-[#6b7280]">
-            Click lên ghế để <strong className="text-[#9ca3af]">tắt/bật</strong> (ghế xám = ngừng bán).
-            &quot;Thêm ghế&quot; đặt ghế mới tại điểm click, vào hàng gần nhất.
+            Click lên ghế để <strong className="text-[#9ca3af]">tắt/bật</strong> (ghế xám = ngừng
+            bán). &quot;Thêm ghế&quot; đặt ghế mới tại điểm click, vào hàng gần nhất.
           </p>
         </div>
       )}
@@ -5680,7 +7189,8 @@ function ZoneFormCard({
 
           {zone.type === 1 && (
             <p className="mb-2 text-[10px] leading-relaxed text-[#94a3b8]">
-              Với khu ghế cố định, hãy chọn khu vực và ghế trong phần Lịch suất diễn. Tại đây chỉ có thể gắn hạng vé GA.
+              Với khu ghế cố định, hãy chọn khu vực và ghế trong phần Lịch suất diễn. Tại đây chỉ có
+              thể gắn hạng vé GA.
             </p>
           )}
 
@@ -5688,7 +7198,8 @@ function ZoneFormCard({
             <select
               value=""
               onChange={(e) => {
-                if (e.target.value) onRelinkTicket(e.target.value, zone.id || undefined, zone.clientId, zone.name);
+                if (e.target.value)
+                  onRelinkTicket(e.target.value, zone.id || undefined, zone.clientId, zone.name);
               }}
               className="w-full rounded-md border border-[#1f2937] bg-[#0c0f12] px-2 py-1.5 text-[11px] text-white outline-none focus:border-[#38bdf8] [color-scheme:dark]"
             >
@@ -5703,12 +7214,17 @@ function ZoneFormCard({
 
           {capacityValidationUnavailable ? (
             <p className="mt-1.5 text-[10px] font-bold text-amber-400">
-              ⚠ Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau khi đồng bộ.
+              ⚠ Các suất đang dùng nhiều map version; kiểm tra sức chứa sẽ do Catalog thực hiện sau
+              khi đồng bộ.
             </p>
           ) : (
             <p
               className={`mt-1.5 text-[10px] font-bold ${
-                overBy > 0 ? 'text-red-400' : linkedCapacity > 0 ? 'text-emerald-400' : 'text-[#64748b]'
+                overBy > 0
+                  ? 'text-red-400'
+                  : linkedCapacity > 0
+                    ? 'text-emerald-400'
+                    : 'text-[#64748b]'
               }`}
             >
               {overBy > 0
@@ -5721,30 +7237,38 @@ function ZoneFormCard({
         </div>
       )}
 
-      <label className="mb-1 mt-3 block text-[10px] font-bold uppercase text-[#6b7280]">Màu</label>
-      <div className="flex items-center gap-2">
-        <div className="flex gap-1.5">
-          {PRESET_COLORS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              aria-label={`Chọn màu ${color}`}
-              onClick={() => onPatch({ color })}
-              className={`h-6 w-6 rounded-full border-2 transition ${
-                zone.color.toLowerCase() === color.toLowerCase() ? 'border-white' : 'border-transparent'
-              }`}
-              style={{ backgroundColor: color }}
+      {!rowsOnly && (
+        <>
+          <label className="mb-1 mt-3 block text-[10px] font-bold uppercase text-[#6b7280]">
+            Màu
+          </label>
+          <div className="flex items-center gap-2">
+            <div className="flex gap-1.5">
+              {PRESET_COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  aria-label={`Chọn màu ${color}`}
+                  onClick={() => onPatch({ color })}
+                  className={`h-6 w-6 rounded-full border-2 transition ${
+                    zone.color.toLowerCase() === color.toLowerCase()
+                      ? 'border-white'
+                      : 'border-transparent'
+                  }`}
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+            <input
+              type="color"
+              value={/^#[0-9a-fA-F]{6}$/.test(zone.color) ? zone.color : '#3b82f6'}
+              onChange={(e) => onPatch({ color: e.target.value })}
+              className="ml-auto h-7 w-9 cursor-pointer rounded border border-[#1f2937] bg-transparent"
+              aria-label="Màu tùy chỉnh"
             />
-          ))}
-        </div>
-        <input
-          type="color"
-          value={/^#[0-9a-fA-F]{6}$/.test(zone.color) ? zone.color : '#3b82f6'}
-          onChange={(e) => onPatch({ color: e.target.value })}
-          className="ml-auto h-7 w-9 cursor-pointer rounded border border-[#1f2937] bg-transparent"
-          aria-label="Màu tùy chỉnh"
-        />
-      </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -5855,7 +7379,9 @@ function PreviewPanel({
   onSeatAssignmentChange?: (seatDefinitionIds: string[]) => void;
 }) {
   if (!map) return null;
-  const selectedSection = selectedSectionId ? map.sections.find((s) => s.id === selectedSectionId) : undefined;
+  const selectedSection = selectedSectionId
+    ? map.sections.find((s) => s.id === selectedSectionId)
+    : undefined;
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -5910,7 +7436,10 @@ function PreviewPanel({
 function hexToRgba(hex: string, alpha = 0.4): string {
   let value = hex.replace('#', '');
   if (value.length === 3) {
-    value = value.split('').map((c) => c + c).join('');
+    value = value
+      .split('')
+      .map((c) => c + c)
+      .join('');
   }
   const r = parseInt(value.substring(0, 2), 16);
   const g = parseInt(value.substring(2, 4), 16);
@@ -5922,9 +7451,10 @@ function hexToRgba(hex: string, alpha = 0.4): string {
 function focusOnPolygon(
   stage: Konva.Stage | null,
   points: number[],
-  containerSize: { width: number; height: number },
+  containerSize: { width: number; height: number }
 ): { x: number; y: number } | null {
-  if (!stage || points.length < 2 || containerSize.width <= 0 || containerSize.height <= 0) return null;
+  if (!stage || points.length < 2 || containerSize.width <= 0 || containerSize.height <= 0)
+    return null;
   const bbox = polygonBBox(points);
   const centerX = (bbox.minX + bbox.maxX) / 2;
   const centerY = (bbox.minY + bbox.maxY) / 2;

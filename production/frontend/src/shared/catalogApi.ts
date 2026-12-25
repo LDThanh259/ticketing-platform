@@ -142,6 +142,8 @@ export interface EventEditorDto {
 
 export interface ShowEditorDto {
   showId: string;
+  showMap?: VenueMapDto | null;
+  showMapRevision?: number | null;
   startAt: string;
   endAt: string;
   status: ShowStatusNumber;
@@ -194,6 +196,7 @@ export interface TicketConfigurationResultDto {
 
 export interface SaveShowConfigurationResult {
   showId: string;
+  showMapRevision?: number | null;
   mapVersionId?: string | null;
   configRevision: number;
   updatedAt: string;
@@ -202,6 +205,7 @@ export interface SaveShowConfigurationResult {
 
 export interface ShowPreviewDto {
   showId: string;
+  showMapRevision?: number | null;
   startAt: string;
   endAt: string;
   status: ShowStatusNumber;

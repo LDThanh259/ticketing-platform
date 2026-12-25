@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CreateEventPage from './CreateEventPage';
+import { plannedSeatType } from '../map/plannedSeatType';
 import { setCurrentOrganizationId } from '../shared/organizationContext';
 import { ToastProvider } from '../components/ui/Toast';
 
@@ -126,6 +127,13 @@ function problemResponse(status: number, message: string) {
   );
 }
 
+async function uploadCover() {
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:cover') });
+  setCurrentOrganizationId('org-1');
+  fireEvent.change(screen.getByLabelText('Ảnh bìa ngang'), { target: { files: [new File(['cover'], 'cover.png', { type: 'image/png' })] } });
+  await screen.findByText(/Đã tải ảnh bìa ngang/);
+}
+
 function renderEditPage(eventId = 'event-123') {
   return render(
     <ToastProvider>
@@ -166,6 +174,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
   it('requires choosing a saved venue or clicking create, then saves edited selected details as a snapshot on a new event', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/media') || url.endsWith('/api/media/cover')) return jsonResponse({ id: 'cover', ownerModule: 'Catalog', status: 3 });
       if (url.endsWith('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
       if (url.includes('/api/map/venues/')) return jsonResponse(null, 404);
       if (url.endsWith('/api/catalog/events') && init?.method === 'POST') {
@@ -177,16 +186,17 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderCreatePage();
     fireEvent.change(screen.getByPlaceholderText('Nhập tên sự kiện...'), { target: { value: 'New concert' } });
     expect(screen.getByPlaceholderText('Tên địa điểm tổ chức...')).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
     expect((await screen.findAllByText(/Vui lòng chọn địa điểm đã lưu hoặc bấm/)).length).toBeGreaterThan(0);
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 
     await screen.findByRole('option', { name: new RegExp(mockVenue.name) });
+    await uploadCover();
     fireEvent.change(screen.getByLabelText('Địa điểm đã lưu'), { target: { value: mockVenue.id } });
     const venueName = await screen.findByDisplayValue(mockVenue.name);
     expect(venueName).not.toBeDisabled();
     fireEvent.change(venueName, { target: { value: 'Venue snapshot for new concert' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url.endsWith('/api/catalog/events') && init?.method === 'POST')).toBe(true));
     const write = fetchMock.mock.calls.find(([url, init]) => url.endsWith('/api/catalog/events') && init?.method === 'POST');
     expect(JSON.parse(write![1]!.body as string).venueSnapshot).toMatchObject({ id: mockVenue.id, name: 'Venue snapshot for new concert' });
@@ -261,6 +271,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     renderEditPage();
+    fireEvent.click(await screen.findByRole('button', {name: 'Đổi địa điểm'}));
     await screen.findByDisplayValue(mockVenue.name);
     fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' }));
     const popup = await screen.findByRole('dialog', { name: 'Tạo địa điểm mới' });
@@ -271,9 +282,9 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(screen.getByRole('option', { name: new RegExp(newVenue.name) })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Tên địa điểm tổ chức...')).toHaveValue(newVenue.name);
     expect(writes).toBe(0);
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
     await screen.findAllByText(/Event save failed/);
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
     await waitFor(() => expect(writes).toBe(2));
     expect(fetchMock.mock.calls.filter(([url, init]) => url.endsWith('/api/catalog/venues') && init?.method === 'POST')).toHaveLength(1);
     const eventWrites = fetchMock.mock.calls.filter(([url, init]) => url.includes('/api/catalog/events/event-123') && init?.method === 'PUT');
@@ -295,6 +306,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     renderEditPage();
+    fireEvent.click(await screen.findByRole('button', {name: 'Đổi địa điểm'}));
     await screen.findByDisplayValue('Sự kiện nhân bản');
     await screen.findByRole('option', { name: /Nhà hát mới/ });
     const selection = screen.getByLabelText('Địa điểm đã lưu');
@@ -332,7 +344,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(venueName).not.toBeDisabled();
     fireEvent.change(venueName, { target: { value: 'Địa điểm bản sao' } });
     fireEvent.change(screen.getByDisplayValue(mockVenue.addressDetail), { target: { value: 'Địa chỉ bản sao' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/ }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) =>
       url.includes('/api/catalog/events/event-123') && init?.method === 'PUT')).toBe(true));
     const eventWrite = fetchMock.mock.calls.find(([url, init]) =>
@@ -368,7 +380,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(screen.queryByText(/LƯU Ý KHI ĐĂNG TẢI SỰ KIỆN/i)).not.toBeInTheDocument();
 
     // Verify status banner displays Draft status
-    expect(screen.getByText(/Trạng thái: Bản nháp \(Draft\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Đã lưu nháp')).toBeInTheDocument();
   });
 
   it('dùng snapshot đã gán cho dropdown khu vực thay vì live map', async () => {
@@ -402,7 +414,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/versions/snapshot-1'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/map/venues/'))).toBe(false);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
     fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
     expect(await screen.findByRole('option', { name: /Snapshot Zone · Tự do · 7 chỗ/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Live Zone/ })).not.toBeInTheDocument();
@@ -484,8 +496,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     );
 
     const file = new File(['banner'], 'banner.png', { type: 'image/png' });
-    const fileInputs = document.querySelectorAll<HTMLInputElement>('input[type="file"]');
-    fireEvent.change(fileInputs[1], { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Ảnh bìa ngang'), { target: { files: [file] } });
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/media'))).toBe(true));
     const uploadCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/media'));
     expect(new Headers(uploadCall?.[1]?.headers).get('X-Organization-Id')).toBe('org-1');
@@ -509,8 +520,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     const file = new File(['banner'], 'banner.png', { type: 'image/png' });
     Object.defineProperty(file, 'size', { value: 11 * 1024 * 1024 });
-    const fileInputs = document.querySelectorAll<HTMLInputElement>('input[type="file"]');
-    fireEvent.change(fileInputs[1], { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Ảnh bìa ngang'), { target: { files: [file] } });
 
     expect(await screen.findByAltText('PC banner')).toBeInTheDocument();
     const calledMediaUpload = fetchMock.mock.calls.some((call) => JSON.stringify(call).includes('/api/media"'));
@@ -529,17 +539,13 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderEditPage();
 
     // Move to Step 2 (Thời gian & Loại vé)
-    const nextBtn = await screen.findByRole('button', { name: /Tiếp theo →/i });
+    const nextBtn = await screen.findByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i });
     fireEvent.click(nextBtn);
 
-    // Show times should be disabled because show-1 has backendId
-    const lockedLabels = await screen.findAllByText(/Đã lưu — không thể sửa/i);
-    expect(lockedLabels.length).toBeGreaterThanOrEqual(1);
-    // Verify the datetime-local inputs for the backend show are disabled (timezone-agnostic)
-    const timeInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
-    expect(timeInputs.length).toBeGreaterThanOrEqual(2);
-    expect(timeInputs[0]).toBeDisabled();
-    expect(timeInputs[1]).toBeDisabled();
+    // Đã lưu thì chỉ hiển thị giờ đọc, có lối sang quản lý suất.
+    expect(await screen.findByText(/Giờ diễn đã lưu/i)).toBeInTheDocument();
+    expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Quản lý suất' })).toBeEnabled();
 
     // Delete show button should be disabled
     const deleteShowBtn = screen.getByTitle(/Suất diễn đã lưu trên hệ thống không thể xóa/i);
@@ -550,7 +556,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(mockEventDraft);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
-      if (url.includes('/api/map/venues/')) return jsonResponse({ sections: [{ id: 'sec-1', name: 'VIP Zone', type: 0, gaCapacity: 100 }] });
+      if (url.includes('/api/catalog/events/event-123/editor')) return jsonResponse({
+        shows: [{ showId: 'show-1', showMap: null, ticketTypes: [] }],
+        venueTemplateMap: { sections: [{ id: 'sec-1', name: 'VIP Zone', type: 0, gaCapacity: 100, rows: [] }] },
+      });
       return jsonResponse(null, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -558,15 +567,14 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderEditPage();
 
     // Move to Step 2
-    fireEvent.click(await screen.findByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
     // Click edit ticket
     const editTicketBtn = await screen.findByTitle('Chỉnh sửa vé');
     fireEvent.click(editTicketBtn);
 
     // Modal opens with existing ticket notice
-    expect(await screen.findByText(/Lưu ý về hạng vé đã lưu:/i)).toBeInTheDocument();
-    expect(screen.getByText(/chỉ được chỉnh sửa khi sự kiện còn nháp/i)).toBeInTheDocument();
+    expect(await screen.findByText(/chỉ được chỉnh sửa khi sự kiện còn nháp/i)).toBeInTheDocument();
 
     // The backend accepts ticket details while the event remains a draft.
     const nameInput = screen.getByDisplayValue('Vé VIP');
@@ -575,8 +583,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const priceInput = screen.getByDisplayValue('500000');
     expect(priceInput).toBeEnabled();
 
-    const saleStart = screen.getByText('Thời gian bắt đầu bán vé').parentElement?.querySelector('input');
-    const saleEnd = screen.getByText('Thời gian kết thúc bán vé').parentElement?.querySelector('input');
+    const saleStart = screen.getByLabelText('Mở bán');
+    const saleEnd = screen.getByLabelText('Đóng bán');
     expect(saleStart).toBeEnabled();
     expect(saleEnd).toBeEnabled();
 
@@ -584,8 +592,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const capacityInput = screen.getByDisplayValue('100');
     expect(capacityInput).not.toBeDisabled();
 
-    // Sự kiện mẫu không có sơ đồ ghế nên không có ô chọn khu vực. Bản cũ lấy "combobox đầu
-    // tiên" và vô tình kiểm tra ô chọn ngôn ngữ ở sidebar, ô này đã bị gỡ.
+    // Địa điểm có mẫu nhưng chưa có sơ đồ riêng cho suất nên chưa thể gắn khu.
     expect(document.getElementById('ticket-map-section')).toBeNull();
   });
 
@@ -601,15 +608,15 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     renderEditPage();
 
     // Move to Step 2
-    fireEvent.click(await screen.findByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
-    // Click "Tạo loại vé mới"
-    const addTicketBtn = await screen.findByRole('button', { name: /Tạo loại vé mới/i });
+    // Click "Thêm hạng vé"
+    const addTicketBtn = await screen.findByRole('button', { name: /Thêm hạng vé/i });
     fireEvent.click(addTicketBtn);
 
-    // Modal title is "Tạo loại vé mới" and no existing-ticket locked notice
-    expect(await screen.findByRole('heading', { name: /Tạo loại vé mới/i })).toBeInTheDocument();
-    expect(screen.queryByText(/Lưu ý về hạng vé đã lưu:/i)).not.toBeInTheDocument();
+    // Modal title is "Thêm hạng vé" and no existing-ticket locked notice
+    expect(await screen.findByRole('heading', { name: /Thêm hạng vé/i })).toBeInTheDocument();
+    expect(screen.queryByText(/chỉ được chỉnh sửa khi sự kiện còn nháp/i)).not.toBeInTheDocument();
 
     // All fields are editable for new tickets
     const nameInput = screen.getByPlaceholderText(/Nhập tên loại vé/i);
@@ -646,15 +653,15 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     expect(titleInput.closest('fieldset')).toBeDisabled();
 
     // Header Save & Submit buttons are disabled
-    const saveBtn = screen.getByRole('button', { name: /^Lưu$/ });
+    const saveBtn = screen.getByRole('button', { name: /^Lưu nháp$/ });
     expect(saveBtn).toBeDisabled();
 
     // Navigate to Step 2
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
     // Adding shows and tickets are disabled
-    expect(screen.getByRole('button', { name: /Tạo suất diễn/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Tạo loại vé mới/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Thêm suất diễn/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Thêm hạng vé/i })).toBeDisabled();
   });
 
   it('khóa chọn địa điểm và đổi hình thức khi sự kiện đang chờ duyệt (status = 1)', async () => {
@@ -679,6 +686,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     renderEditPage();
+    fireEvent.click(await screen.findByRole('button', {name: 'Đổi địa điểm'}));
 
     // Banner PendingReview
     expect(await screen.findByText(/Trạng thái: Chờ duyệt/i)).toBeInTheDocument();
@@ -690,11 +698,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     // "Tạo mới" venue button is disabled
     expect(screen.getByRole('button', { name: /Tạo mới/i })).toBeDisabled();
 
-    // Mode buttons (Offline/Online) are disabled
-    const offlineBtn = screen.getByRole('button', { name: /^Offline$/i });
-    const onlineBtn = screen.getByRole('button', { name: /^Online$/i });
-    expect(offlineBtn).toBeDisabled();
-    expect(onlineBtn).toBeDisabled();
+    expect(screen.getByLabelText('Hình thức')).toBeDisabled();
   });
 
   it('khi backend trả 409 Conflict: hiển thị banner cảnh báo xung đột rõ ràng, không nuốt lỗi, và có nút tải lại', async () => {
@@ -714,7 +718,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
 
     // Click "Lưu" to trigger update
-    const saveBtn = screen.getByRole('button', { name: /^Lưu$/ });
+    const saveBtn = screen.getByRole('button', { name: /^Lưu nháp$/ });
     fireEvent.click(saveBtn);
 
     // Conflict banner should appear with 409 details
@@ -751,7 +755,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    const saveBtn = screen.getByRole('button', { name: /^Lưu$/ });
+    const saveBtn = screen.getByRole('button', { name: /^Lưu nháp$/ });
     fireEvent.click(saveBtn);
     fireEvent.click(saveBtn);
 
@@ -812,8 +816,8 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu nháp$/i })[0]!);
 
     await waitFor(() => {
       expect(createdTicketPayloads).toHaveLength(1);
@@ -867,10 +871,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^Lưu$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu nháp$/i }));
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([url, init]) =>
@@ -897,15 +901,13 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
     expect(await screen.findByText('Vé VIP')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Gửi duyệt sự kiện/i }));
-
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) =>
-      String(url).includes('/api/map/venues/venue-456'))).toBe(true));
-    expect((await screen.findAllByText(/Sự kiện offline cần sơ đồ venue trước khi gửi duyệt/i)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
+    expect(screen.queryByRole('button', { name: /^Gửi duyệt/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tạo sơ đồ suất/ })).toBeEnabled();
+    expect(screen.getByText('Chưa có sơ đồ')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url, init]) =>
       String(url).includes('/api/catalog/events/event-123/submit') && init?.method === 'POST')).toBe(false);
   });
@@ -1097,7 +1099,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
     // Edit ticket on show-1: should only see Khu Chung (50 chỗ), NOT Khu Riêng Suất 2 or 120 chỗ
     const editButtons = await screen.findAllByTitle('Chỉnh sửa vé');
@@ -1152,9 +1154,9 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
-    fireEvent.click(await screen.findByRole('button', { name: /Tạo loại vé mới/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Thêm hạng vé/i }));
     fireEvent.change(screen.getByPlaceholderText(/Nhập tên loại vé/i), { target: { value: 'Vé Hàng A' } });
     fireEvent.change(screen.getByLabelText(/Khu vực sơ đồ ghế/i), { target: { value: 'sec-seated' } });
 
@@ -1163,11 +1165,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     fireEvent.click(seatA2);
 
     // Save ticket in modal
-    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
-    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hạng vé' }));
 
     // Click top header Save to persist draft
-    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu nháp$/ })[0]!);
 
     await waitFor(() => {
       const postCall = fetchMock.mock.calls.find(
@@ -1207,6 +1208,10 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const ticketPutPayloads: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/catalog/events/mine/event-123')) return jsonResponse(draftWithLinkedTicket);
+      if (url.includes('/api/catalog/events/event-123/editor')) return jsonResponse({
+        eventId: 'event-123',
+        shows: [{ showId: 'show-1', showMap: newVenueMap, ticketTypes: draftWithLinkedTicket.shows[0].ticketTypes }],
+      });
       if (url.includes('/api/catalog/venues/mine')) return jsonResponse([oldVenue, newVenue]);
       if (url.includes('/api/catalog/venues/venue-new')) return jsonResponse(newVenue);
       if (url.includes('/api/map/venues/venue-new/versions') && init?.method === 'POST') {
@@ -1243,15 +1248,14 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
 
     // Step 2: select new section 'sec-new' for existing ticket-1 (which was persisted with 'sec-old')
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
     fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
     fireEvent.change(await screen.findByLabelText(/Khu vực sơ đồ ghế/i), { target: { value: 'sec-new' } });
 
-    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
-    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hạng vé' }));
 
     // Click header Save
-    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu nháp$/ })[0]!);
 
     await waitFor(() => {
       expect(ticketPutPayloads).toHaveLength(1);
@@ -1263,13 +1267,14 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
   });
 });
 
-  it('TC-01: Tạo sự kiện với suất và vé chưa có map, bấm "Lưu nháp và mở map" lưu vé Unconfigured và điều hướng', async () => {
+  it('TC-01: Tạo sự kiện với suất và vé chưa có map, bấm "Tạo sơ đồ" lưu vé Unconfigured và điều hướng', async () => {
     let createdEventPayload: Record<string, unknown> | null = null;
     let createdShowPayload: Record<string, unknown> | null = null;
     const createdTicketPayloads: Array<Record<string, unknown>> = [];
     const eventId = 'new-event-tc01';
 
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/media') || url.endsWith('/api/media/cover')) return jsonResponse({ id: 'cover', ownerModule: 'Catalog', status: 3 });
       if (url.includes('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
       if (url.includes('/api/map/venues/venue-456')) return jsonResponse({ venueId: 'venue-456', version: 1, sections: [] });
@@ -1327,15 +1332,16 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       target: { value: 'Sự kiện Chưa Map' },
     });
     await screen.findByRole('option', { name: new RegExp(mockVenue.name) });
+    await uploadCover();
     fireEvent.change(screen.getByLabelText('Địa điểm đã lưu'), {
       target: { value: mockVenue.id },
     });
 
-    // Step 2: Tạo suất diễn và vé
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    // Step 2: Thêm suất diễn và vé
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
-    // Bấm Tạo suất diễn
-    fireEvent.click(await screen.findByRole('button', { name: /Tạo suất diễn/i }));
+    // Bấm Thêm suất diễn
+    fireEvent.click(await screen.findByRole('button', { name: /Thêm suất diễn/i }));
     const showInputs = screen.getAllByDisplayValue('');
     const startInput = showInputs.find((el) => el.getAttribute('type') === 'datetime-local');
     if (startInput) {
@@ -1347,15 +1353,15 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     }
 
     // Tạo loại vé
-    fireEvent.click(await screen.findByRole('button', { name: /Tạo loại vé mới/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Thêm hạng vé/i }));
     fireEvent.change(screen.getByPlaceholderText(/Nhập tên loại vé/i), { target: { value: 'Vé Sớm' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Khu đứng GA' }));
 
     // Lưu vé trong modal
-    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
-    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hạng vé' }));
 
-    // Bấm nút "Lưu nháp và mở map"
-    const openMapButtons = await screen.findAllByRole('button', { name: /Lưu nháp và mở map/i });
+    // Bấm nút "Tạo sơ đồ"
+    const openMapButtons = await screen.findAllByRole('button', { name: /Tạo sơ đồ/i });
     fireEvent.click(openMapButtons[0]!);
 
     // Đợi lưu và điều hướng đến Map Editor
@@ -1369,6 +1375,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     // Vé chưa gán sơ đồ được lưu ở chế độ Unconfigured (0), không tự ép về GA
     expect(createdTicketPayloads[0].salesMode).toBe(0);
     expect(createdTicketPayloads[0].seatMapSectionId).toBeUndefined();
+    expect(plannedSeatType({ id: 'ticket-tc01-1', revision: 1, salesMode: 0 })).toBe('ga');
   });
 
   it('lưu thay đổi chế độ bán salesMode khi các trường khác giữ nguyên', async () => {
@@ -1411,21 +1418,19 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
     // Mở modal sửa vé
     fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
 
-    // Chỉ đổi sang GA tự do (__ga__), giữ nguyên tên, giá, số lượng
-    const sectionSelect = await screen.findByLabelText(/Khu vực sơ đồ ghế/i);
-    fireEvent.change(sectionSelect, { target: { value: '__ga__' } });
+    // Chỉ đổi sang GA tự do, giữ nguyên tên, giá và số lượng
+    fireEvent.click(screen.getByRole('radio', { name: 'Tự do, không gắn khu' }));
 
     // Lưu trong modal
-    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
-    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hạng vé' }));
 
     // Bấm Lưu ở header
-    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu nháp$/i })[0]!);
 
     await waitFor(() => {
       expect(ticketPutPayloads).toHaveLength(1);
@@ -1441,6 +1446,7 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     const show2BackendId = 'show-guid-backend-2';
 
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/media') || url.endsWith('/api/media/cover')) return jsonResponse({ id: 'cover', ownerModule: 'Catalog', status: 3 });
       if (url.includes('/api/catalog/venues/mine')) return jsonResponse([mockVenue]);
       if (url.includes('/api/catalog/venues/venue-456')) return jsonResponse(mockVenue);
       if (url.includes('/api/map/venues/venue-456')) return jsonResponse({ venueId: 'venue-456', version: 1, sections: [] });
@@ -1493,15 +1499,16 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
       target: { value: 'Sự kiện 2 suất' },
     });
     await screen.findByRole('option', { name: new RegExp(mockVenue.name) });
+    await uploadCover();
     fireEvent.change(screen.getByLabelText('Địa điểm đã lưu'), {
       target: { value: mockVenue.id },
     });
 
     // Step 2: Tạo 2 suất diễn
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
     // Suất 1
-    fireEvent.click(await screen.findByRole('button', { name: /Tạo suất diễn/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Thêm suất diễn/i }));
     const inputs1 = screen.getAllByDisplayValue('');
     const start1 = inputs1.find((el) => el.getAttribute('type') === 'datetime-local');
     if (start1) fireEvent.change(start1, { target: { value: '2026-11-20T19:00' } });
@@ -1509,17 +1516,15 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
     if (end1) fireEvent.change(end1, { target: { value: '2026-11-20T22:00' } });
 
     // Suất 2
-    fireEvent.click(screen.getByRole('button', { name: /Tạo suất diễn/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Thêm suất diễn/i }));
     const inputs2 = screen.getAllByDisplayValue('');
     const start2 = inputs2.find((el) => el.getAttribute('type') === 'datetime-local');
     if (start2) fireEvent.change(start2, { target: { value: '2026-11-21T19:00' } });
     const end2 = screen.getAllByDisplayValue('').find((el) => el.getAttribute('type') === 'datetime-local');
     if (end2) fireEvent.change(end2, { target: { value: '2026-11-21T22:00' } });
 
-    // Click nút "Cấu hình map cho suất này" của suất 2
-    const configMapButtons = await screen.findAllByRole('button', { name: /Cấu hình map cho suất này/i });
-    expect(configMapButtons.length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(configMapButtons[configMapButtons.length - 1]!);
+    // Chỉ có một lối vào sơ đồ của suất đang chọn.
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo sơ đồ' }));
 
     // Chờ màn hình Map Editor xuất hiện
     const probe = await screen.findByTestId('map-editor-screen');
@@ -1576,28 +1581,27 @@ describe('CreateEventPage (Task C: Edit Existing Event)', () => {
 
     renderEditPage();
     await screen.findByDisplayValue('Hòa Nhạc Mùa Thu');
-    fireEvent.click(screen.getByRole('button', { name: /Tiếp theo →/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Tiếp tục đến|Kiểm tra bản nháp)/i }));
 
     // Mở modal sửa vé GA
     fireEvent.click(await screen.findByTitle('Chỉnh sửa vé'));
 
     // Kiểm tra ô capacity KHÔNG bị disabled (không bị khóa bởi giả giá trị __ga__)
-    const capacityInput = screen.getByLabelText(/Tổng số lượng vé/i) as HTMLInputElement;
+    const capacityInput = screen.getByLabelText(/Số vé dự kiến/i) as HTMLInputElement;
     expect(capacityInput).not.toBeDisabled();
     fireEvent.change(capacityInput, { target: { value: '120' } });
 
-    // Khi địa điểm không có map, checkbox GA xuất hiện. Bỏ chọn GA để chuyển sang Unconfigured (0)
-    const gaCheckbox = screen.getByRole('checkbox', { name: /Mở bán vé tự do/i });
-    expect(gaCheckbox).toBeChecked();
-    fireEvent.click(gaCheckbox);
-    expect(gaCheckbox).not.toBeChecked();
+    // Chọn khu GA để gắn sau, hạng sẽ về Chưa cấu hình.
+    const gaRadio = screen.getByRole('radio', { name: 'Tự do, không gắn khu' });
+    expect(gaRadio).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Khu đứng GA' }));
+    expect(gaRadio).not.toBeChecked();
 
     // Lưu trong modal
-    const modalSaveButtons = screen.getAllByRole('button', { name: /^Lưu$/ });
-    fireEvent.click(modalSaveButtons[modalSaveButtons.length - 1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hạng vé' }));
 
     // Bấm Lưu ở header
-    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu$/i })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Lưu nháp$/i })[0]!);
 
     await waitFor(() => {
       expect(ticketPutPayloads).toHaveLength(1);
