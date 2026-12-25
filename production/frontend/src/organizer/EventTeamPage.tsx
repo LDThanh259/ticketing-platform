@@ -224,6 +224,15 @@ function MemberRow({ eventId, member, busy, onSaved, onRevoke, onError }: {
   );
 }
 
+function isStaffDisabled(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && String(error.problem?.code ?? '') === '3040';
+}
+
+function OrganizationMembersRedirect({ orgId }: { orgId?: string }) {
+  if (orgId) setCurrentOrganizationId(orgId);
+  return <Navigate to="/my-events/members" replace />;
+}
+
 /** Nhân sự của một sự kiện (Đợt 1: thành viên BTC). Flag tắt thì giữ trang thành viên BTC cũ. */
 export default function EventTeamPage() {
   const { orgId, eventId = '' } = useParams();
@@ -237,6 +246,9 @@ export default function EventTeamPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // GET /members trả 404 (code 3040) khi flag EventMembershipV1 tắt. /access thì vẫn trả quyền
+  // của người tạo nên không dùng được để biết flag.
+  const [staffDisabled, setStaffDisabled] = useState(false);
 
   const canManage = access?.status === 'ready' && access.has('event.staff.manage');
 
@@ -253,7 +265,11 @@ export default function EventTeamPage() {
         setList(members);
         setCandidates(people);
       })
-      .catch((caught: unknown) => { if (!controller.signal.aborted) setLoadError(errorMessage(caught)); });
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        if (isStaffDisabled(caught)) setStaffDisabled(true);
+        else setLoadError(errorMessage(caught));
+      });
     return () => controller.abort();
   }, [canManage, eventId, reloadKey]);
 
@@ -285,12 +301,12 @@ export default function EventTeamPage() {
   const needle = query.trim().toLowerCase();
   const members = (list?.members ?? []).filter((member) => !needle || personName(member).toLowerCase().includes(needle) || member.email?.toLowerCase().includes(needle));
 
-  // Flag tắt: /access trả 404. Giữ hành vi cũ, mở trang thành viên BTC của tổ chức.
-  if (access?.status === 'disabled') {
-    if (orgId) setCurrentOrganizationId(orgId);
-    return <Navigate to="/my-events/members" replace />;
-  }
-  if (access?.status === 'ready' && !canManage) return <ForbiddenPage />;
+  // Không quản lý được nhân sự sự kiện (flag tắt, hoặc chỉ có quyền thành viên cấp tổ chức):
+  // giữ hành vi cũ, mở trang thành viên BTC. Route guard đã bảo đảm có quyền tổ chức
+  // hoặc event.staff.manage, nên thiếu event.staff.manage ở đây nghĩa là có quyền tổ chức.
+  const fallback = staffDisabled || access?.status === 'disabled' || (access?.status === 'ready' && !canManage);
+  if (fallback) return <OrganizationMembersRedirect orgId={orgId} />;
+  if (access?.status === 'error') return <ForbiddenPage />;
 
   return (
     <EventWorkspace
