@@ -44,21 +44,23 @@ function formatDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(date);
 }
 
 function formatShort(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(date);
+  // vi-VN bỏ năm sẽ ra "05-12"; giữ năm để cùng một dạng "12:00 05/12/2026" với mọi trang.
+  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
 }
 
 type SaleState = 'selling' | 'soldOut' | 'notOpen' | 'closed' | 'pending';
 const SALE_TONE: Record<SaleState, BadgeTone> = { selling: 'success', soldOut: 'neutral', notOpen: 'warning', closed: 'neutral', pending: 'neutral' };
 
 function saleState(item: OrganizerInventoryReport['ticketTypes'][number], now: number): SaleState {
-  if (!item.inventoryProvisioned) return 'pending';
+  // Hết thời gian mở bán thì là "Đã đóng" dù chưa từng cấp tồn kho (ví dụ early bird đã qua).
+  if (!item.inventoryProvisioned) return Date.parse(item.saleEndAt) < now ? 'closed' : 'pending';
   if ((item.available ?? 0) <= 0) return 'soldOut';
   if (Date.parse(item.saleStartAt) > now) return 'notOpen';
   if (Date.parse(item.saleEndAt) < now) return 'closed';
@@ -110,7 +112,7 @@ export default function EventTicketsPage() {
       eventId={eventId}
       activeTab="tickets"
       title={title}
-      subtitle={t.title}
+      subtitle={t.note}
       onLogout={() => { window.location.href = '/'; }}
       onNavigateAccount={() => navigate('/admin')}
     >
@@ -179,7 +181,6 @@ export default function EventTicketsPage() {
                 })}</tbody>
               </table>
             </div>
-            <p className="text-xs text-[var(--tbx-muted)]">{t.note}</p>
           </section>
         ))}
       </WorkspaceState>

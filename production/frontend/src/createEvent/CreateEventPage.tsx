@@ -785,7 +785,7 @@ export default function CreateEventPage() {
     switch (eventStatus) {
       case 0:
         return {
-          title: 'Trạng thái: Bản nháp (Draft)',
+          title: 'Trạng thái: Bản nháp',
           description:
             'Sự kiện chưa gửi duyệt. Bạn có thể tự do chỉnh sửa thông tin hoặc thêm suất diễn / hạng vé mới.',
           badge: 'Bản nháp',
@@ -793,7 +793,7 @@ export default function CreateEventPage() {
         };
       case 1:
         return {
-          title: 'Trạng thái: Chờ duyệt (Pending Review)',
+          title: 'Trạng thái: Chờ duyệt',
           description:
             'Sự kiện đang chờ phê duyệt. Thông tin sự kiện và lịch diễn đã khóa; bạn chỉ có thể điều chỉnh số lượng vé và khu vực sơ đồ ghế.',
           badge: 'Chờ duyệt',
@@ -801,7 +801,7 @@ export default function CreateEventPage() {
         };
       case 2:
         return {
-          title: 'Trạng thái: Đã xuất bản (Published)',
+          title: 'Trạng thái: Đã xuất bản',
           description:
             'Sự kiện đã được duyệt và công bố công khai. Toàn bộ thông tin sự kiện, suất diễn và hạng vé đã được khóa.',
           badge: 'Đã xuất bản',
@@ -809,14 +809,14 @@ export default function CreateEventPage() {
         };
       case 3:
         return {
-          title: 'Trạng thái: Đã kết thúc (Completed)',
+          title: 'Trạng thái: Đã kết thúc',
           description: 'Sự kiện đã diễn ra hoàn tất. Chế độ chỉ xem.',
           badge: 'Đã kết thúc',
           badgeClass: 'bg-gray-500/10 text-gray-300 border-gray-500/30',
         };
       case 4:
         return {
-          title: 'Trạng thái: Đã hủy (Cancelled)',
+          title: 'Trạng thái: Đã hủy',
           description: 'Sự kiện đã bị hủy. Chế độ chỉ xem.',
           badge: 'Đã hủy',
           badgeClass: 'bg-red-500/10 text-red-300 border-red-500/30',

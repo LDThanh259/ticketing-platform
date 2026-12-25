@@ -1906,8 +1906,8 @@ export default function MapEditorPage() {
     return rotatedSize(CANVAS_FALLBACK_WIDTH, CANVAS_FALLBACK_HEIGHT, bgRotation);
   }, [bgImageObj, bgRotation]);
 
-  const fitCanvas = useCallback(
-    (_reserveSpace: boolean) => {
+  const fitToScreen = useCallback(
+    () => {
       const cw = containerSize.width;
       const ch = containerSize.height;
       if (cw <= 0 || ch <= 0) return;
@@ -1957,9 +1957,8 @@ export default function MapEditorPage() {
         y: (ch + stageSpace - targetH * fittedScale) / 2 - targetOffsetY * fittedScale,
       });
     },
-    [canvasSize, containerSize, bgImageObj, zones, isUnifiedMode, editorMode, showTickets]
+    [canvasSize, containerSize, bgImageObj, zones, isUnifiedMode]
   );
-  const fitToScreen = () => fitCanvas(false);
 
   const hasInitialFitRef = useRef(false);
 
@@ -1971,9 +1970,9 @@ export default function MapEditorPage() {
     if (loading || containerSize.width <= 0 || containerSize.height <= 0) return;
     if (!hasInitialFitRef.current) {
       hasInitialFitRef.current = true;
-      fitCanvas(true);
+      fitToScreen();
     }
-  }, [loading, containerSize.width, containerSize.height, fitCanvas]);
+  }, [loading, containerSize.width, containerSize.height, selectedShowId, editorMode, fitToScreen]);
 
   // ============================================================
   // Zone CRUD helpers
@@ -4854,9 +4853,6 @@ export default function MapEditorPage() {
       <span className="min-w-0 font-semibold">
         {mapLockReason ?? 'Sơ đồ đang ở trạng thái bất biến theo server.'}
       </span>
-      {eventStatus !== null && (
-        <span className="text-amber-200/70">Trạng thái event: {eventStatus}</span>
-      )}
     </div>
   ) : null;
 

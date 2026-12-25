@@ -8,17 +8,15 @@ import { useAuth } from '../shared/auth';
 import { ApiError } from '../shared/apiTypes';
 import { eventStaffApi } from '../shared/eventStaffApi';
 import EventCheckInStats from './EventCheckInStats';
+import { catalogApi } from '../shared/catalogApi';
+import { DEFAULT_EVENT_TIME_ZONE, formatEventStart, formatInEventZone, zoneLabel } from '../shared/eventTime';
 import type { AdmissionGate, AdmissionShow, AdmissionStaffMember, GateAssignment } from '../shared/admissionApi';
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString('vi-VN', {
-    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
-  });
-}
+const SHOW_STATUS_LABELS: Record<number, string> = { 0: 'Sắp diễn', 1: 'Đang diễn', 2: 'Đã kết thúc' };
 
-/** Giờ ca theo múi giờ của máy, khớp ô nhập datetime-local. */
-function formatLocal(iso: string): string {
-  return new Date(iso).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+/** Suất chưa kết thúc gần nhất; hết suất thì suất đầu tiên. Danh sách đã sắp theo giờ bắt đầu. */
+function defaultShowId(shows: AdmissionShow[]): string {
+  return (shows.find((show) => show.status === 0 || show.status === 1) ?? shows[0])?.showId ?? '';
 }
 
 function errorMessage(error: unknown): string {
@@ -39,6 +37,9 @@ export default function OrganizerGatesPage() {
   // Thống kê check-in dùng API báo cáo: chỉ hiện khi có quyền đó, tránh 403 cho người chỉ quản lý cổng.
   const canReadStats = useAuth().hasPermission('catalog.events.reports.read');
   const [eventTitle, setEventTitle] = useState('Đang tải sự kiện…');
+  // Mốc từ API là UTC; hiển thị theo múi giờ của sự kiện như mọi trang khác. Không đọc được
+  // sự kiện (thiếu quyền catalog) thì dùng múi giờ mặc định chứ không chặn trang.
+  const [timeZone, setTimeZone] = useState(DEFAULT_EVENT_TIME_ZONE);
   const [shows, setShows] = useState<AdmissionShow[]>([]);
   const [staff, setStaff] = useState<AdmissionStaffMember[]>([]);
   const [selectedShowId, setSelectedShowId] = useState('');
@@ -75,12 +76,13 @@ export default function OrganizerGatesPage() {
     ]).then(([showList, { eventStaff, members }]) => {
       if (controller.signal.aborted) return;
       setEventStaffMode(eventStaff);
+      const sorted = [...showList.items].sort((a, b) => a.startAt.localeCompare(b.startAt));
       setEventTitle(showList.eventTitle);
-      setShows(showList.items);
+      setShows(sorted);
       setStaff(members);
-      setSelectedShowId((current) => showList.items.some((show) => show.showId === current)
+      setSelectedShowId((current) => sorted.some((show) => show.showId === current)
         ? current
-        : showList.items[0]?.showId ?? '');
+        : defaultShowId(sorted));
     }).catch((err: unknown) => {
       if (!controller.signal.aborted) setError(errorMessage(err));
     }).finally(() => {
@@ -140,6 +142,16 @@ export default function OrganizerGatesPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!eventId) return;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => catalogApi.getMyEvent(eventId, controller.signal))
+      .then((event) => { if (!controller.signal.aborted && event.timeZone) setTimeZone(event.timeZone); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [eventId]);
+
   const selectedShow = shows.find((show) => show.showId === selectedShowId);
   const gateById = useMemo(() => new Map(gates.map((gate) => [gate.id, gate])), [gates]);
   const staffById = useMemo(() => new Map(staff.map((member) => [member.userId, member])), [staff]);
@@ -175,15 +187,15 @@ export default function OrganizerGatesPage() {
               <PrefixSelect id="gate-show" prefix="Suất" aria-label="Suất diễn" value={selectedShowId} onChange={(event) => setSelectedShowId(event.target.value)}>
                 {shows.map((show) => (
                   <option key={show.showId} value={show.showId}>
-                    {formatDate(show.startAt)} · {show.status === 0 ? 'Sắp diễn' : show.status === 1 ? 'Đang diễn' : show.status === 2 ? 'Đã kết thúc' : 'Đã hủy'}
+                    {formatEventStart(show.startAt, timeZone)} · {SHOW_STATUS_LABELS[show.status] ?? 'Đã hủy'}
                   </option>
                 ))}
               </PrefixSelect>
-              {selectedShow && <span className="text-xs text-[var(--tbx-muted)]">Kết thúc {formatDate(selectedShow.endAt)}</span>}
+              {selectedShow && <span className="text-xs text-[var(--tbx-muted)]">Kết thúc {formatInEventZone(selectedShow.endAt, timeZone)} · {zoneLabel(timeZone, selectedShow.endAt)}</span>}
             </div>
           )}
 
-          {canReadStats && <EventCheckInStats eventId={eventId} />}
+          {canReadStats && <EventCheckInStats eventId={eventId} timeZone={timeZone} />}
 
           {selectedShowId && (
             <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -332,8 +344,8 @@ export default function OrganizerGatesPage() {
                               <p className="truncate text-sm font-medium text-[var(--tbx-ink)]">{name}</p>
                               <p className="truncate text-xs text-[var(--tbx-muted)]">
                                 {gate ? `${gate.code} · ${gate.name}` : 'Cổng đã ngừng sử dụng'}
-                                {` · ${formatLocal(assignment.validFrom)} – ${assignment.validUntil ? formatLocal(assignment.validUntil) : 'hết suất'}`}
-                                {revoked && ` · đã thu hồi ${formatLocal(assignment.revokedAt!)}`}
+                                {` · ${formatInEventZone(assignment.validFrom, timeZone)} – ${assignment.validUntil ? formatInEventZone(assignment.validUntil, timeZone) : 'hết suất'}`}
+                                {revoked && ` · đã thu hồi ${formatInEventZone(assignment.revokedAt, timeZone)}`}
                               </p>
                             </div>
                             {revoked ? <StatusBadge tone="neutral">Đã thu hồi</StatusBadge> : (

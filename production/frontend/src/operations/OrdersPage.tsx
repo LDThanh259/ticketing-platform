@@ -10,6 +10,7 @@ import { requireOrganizationHeaders } from '../shared/organizationContext';
 import { formatMinor, fromMinor, minorUnitDigits, toMinor } from '../shared/money';
 import { formatDateTime } from '../admin/catalogLabels';
 import { formatEventStart } from '../shared/eventTime';
+import { ORDER_STATUS_LABELS, orderStatusLabel } from '../shared/orderStatus';
 import { catalogApi } from '../shared/catalogApi';
 import { DataState, Modal, PageHeader, Pagination, StatusBadge as AdminStatusBadge, type Tone } from '../admin/ui';
 import { OcButton, PageHeader as OcPageHeader, StatusBadge as OcStatusBadge } from '../organizer/ui';
@@ -24,14 +25,7 @@ const field =
   'min-h-11 w-full rounded-lg border border-border bg-base px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
 const button =
   'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-ink hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
-const statuses: Record<string, string> = {
-  PendingPayment: 'Chờ thanh toán',
-  Paid: 'Đã thanh toán',
-  Expired: 'Hết hạn',
-  LateSuccessRefundPending: 'Tiền đến muộn, chờ hoàn',
-  RefundPending: 'Chờ hoàn tiền',
-  Refunded: 'Đã hoàn tiền',
-};
+const statuses = ORDER_STATUS_LABELS;
 type OrderRow = components['schemas']['OperatorOrder'];
 /** `facets` chỉ có khi gửi `include=facets`: số đơn theo trạng thái hiệu lực, khóa camelCase + `all`. */
 type OrderPage = components['schemas']['OperatorOrderPage'] & { facets?: Record<string, number> | null };
@@ -91,9 +85,6 @@ const paymentStatuses: Record<string, string> = {
   UnknownPendingReconciliation: 'Chờ đối soát',
 };
 
-function orderStatusLabel(value: string) {
-  return statuses[value] ?? (value ? `Không nhận diện (${value})` : 'Chưa có dữ liệu');
-}
 
 function orderStatusTone(value: string): Tone {
   if (value === 'Paid' || value === 'Refunded') return 'success';
@@ -579,14 +570,14 @@ export function OrdersPage({
         </p>
       )}
       <form
-        className={`grid gap-3 rounded-xl border border-border bg-surface p-4 ${isPortfolio ? 'sm:grid-cols-2 lg:grid-cols-[1fr_13rem_10rem_10rem_10rem_auto]' : 'sm:grid-cols-[1fr_15rem_auto]'}`}
+        className={`grid gap-3 rounded-xl border border-border bg-surface p-4 ${isPortfolio ? 'sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[minmax(14rem,1fr)_13rem_10rem_10rem_10rem_auto]' : 'sm:grid-cols-[1fr_15rem_auto]'}`}
         onSubmit={(e) => {
           e.preventDefault();
           filter({ q: search.trim() });
         }}
       >
         <label className="grid gap-1 text-sm">
-          Tìm mã đơn hoặc tên sự kiện
+          {eventId ? 'Tìm mã đơn' : 'Tìm mã đơn hoặc tên sự kiện'}
           <input
             className={field}
             value={search}

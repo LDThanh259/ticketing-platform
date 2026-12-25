@@ -150,16 +150,16 @@ const STATUS_TONES: Record<EventStatusLabel, BadgeTone> = {
 
 /** Vé đã phát hành / sức chứa, kèm doanh thu thuần. Số lấy từ `/mine/metrics`, không ước lượng. */
 function SalesCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
-  if (!metrics) return <p className="col-start-2 text-[13px] text-[var(--tbx-muted)] md:col-start-auto md:text-right" aria-label="Chưa có số liệu bán">—</p>;
+  if (!metrics) return <p className="col-start-2 text-[13px] text-[var(--tbx-muted)] xl:col-start-auto xl:text-right" aria-label="Chưa có số liệu bán">—</p>;
   const capacity = metrics.capacity ?? 0;
   const ratio = capacity > 0 ? Math.min(1, metrics.ticketsIssued / capacity) : 0;
   return (
-    <div className="col-start-2 min-w-0 md:col-start-auto md:text-right">
+    <div className="col-start-2 min-w-0 xl:col-start-auto xl:text-right">
       <p className="oc-mono text-[13px] text-[var(--tbx-ink)]">
         {metrics.ticketsIssued.toLocaleString('vi-VN')}
         <span className="text-[var(--tbx-muted)]"> / {capacity > 0 ? capacity.toLocaleString('vi-VN') : '—'}</span>
       </p>
-      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--tbx-surface-muted)] md:ml-auto md:w-36" aria-hidden="true">
+      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--tbx-surface-muted)] xl:ml-auto xl:w-36" aria-hidden="true">
         <div className="h-full rounded-full bg-[var(--tbx-accent)]" style={{ width: `${Math.round(ratio * 100)}%` }} />
       </div>
     </div>
@@ -168,12 +168,11 @@ function SalesCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
 
 /** Doanh thu ròng (sau hoàn) của sự kiện, cột riêng như design A. */
 function RevenueCell({ metrics }: { metrics?: OrganizerPortfolioEvent }) {
-  if (!metrics) return <p className="hidden text-right text-[13px] text-[var(--tbx-muted)] md:block" aria-label="Chưa có doanh thu">—</p>;
-  const locale = metrics.currency === 'VND' ? 'vi-VN' : 'en-US';
+  if (!metrics) return <p className="hidden text-right text-[13px] text-[var(--tbx-muted)] xl:block" aria-label="Chưa có doanh thu">—</p>;
   return (
-    <p className="oc-mono col-start-2 text-[13px] text-[var(--tbx-ink)] md:col-start-auto md:text-right">
-      <span className="text-[var(--tbx-muted)] md:hidden">Doanh thu ròng: </span>
-      {formatCompactAmount(fromMinor(metrics.netRevenueMinor, metrics.currency), metrics.currency, locale)}
+    <p className="oc-mono col-start-2 text-[13px] text-[var(--tbx-ink)] xl:col-start-auto xl:text-right">
+      <span className="text-[var(--tbx-muted)] xl:hidden">Doanh thu ròng: </span>
+      {formatCompactAmount(fromMinor(metrics.netRevenueMinor, metrics.currency), metrics.currency)}
     </p>
   );
 }
@@ -221,7 +220,7 @@ function EventRow({
   ];
 
   return (
-    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] md:grid-cols-[64px_minmax(0,1fr)_180px_130px_160px_120px_40px]">
+    <li className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 border-t border-[var(--tbx-border)] px-4 py-3 first:border-t-0 transition-colors hover:bg-[var(--tbx-surface-elevated)] xl:grid-cols-[64px_minmax(0,1fr)_180px_130px_160px_120px_40px]">
       <div className="h-10 w-16 overflow-hidden rounded-md bg-[var(--tbx-surface-muted)]">
         {event.bannerMediaId && <ScopedMediaImage mediaId={event.bannerMediaId} alt="" className="h-full w-full object-cover" />}
       </div>
@@ -237,19 +236,19 @@ function EventRow({
         </p>
       </div>
 
-      <div className="col-start-2 md:col-start-auto">
+      <div className="col-start-2 xl:col-start-auto">
         <p className="oc-mono text-[13px] text-[var(--tbx-ink)]">{formatEventStart(event.startAt, event.timeZone)}</p>
         <p className="mt-0.5 text-xs text-[var(--tbx-muted)]">{Math.max(event.shows?.length ?? 0, 1)} suất{event.timeZone ? ` · ${zoneLabel(event.timeZone, event.startAt)}` : ''}</p>
       </div>
 
-      <div className="col-start-2 md:col-start-auto">
+      <div className="col-start-2 xl:col-start-auto">
         <StatusBadge tone={STATUS_TONES[event.status]}>{STATUS_LABELS[event.status]}</StatusBadge>
       </div>
 
       <SalesCell metrics={metrics} />
       <RevenueCell metrics={metrics} />
 
-      <div className="col-span-2 flex items-center justify-end md:col-span-1">
+      <div className="col-span-2 flex items-center justify-end xl:col-span-1">
         <RowMenu label={`Thao tác khác cho ${event.title}`} items={menuItems} />
       </div>
     </li>
@@ -296,7 +295,6 @@ function CancelEventDialog({ event, onClose, onConfirm }: {
 
   const reset = () => { setReason(''); setNotifyBuyers(true); setStaleNotice(false); };
   const close = () => { if (busy) return; reset(); onClose(); };
-  const locale = preview?.currency === 'VND' ? 'vi-VN' : 'en-US';
   const ready = preview !== null && preview.canCancel;
 
   return (
@@ -330,7 +328,7 @@ function CancelEventDialog({ event, onClose, onConfirm }: {
                 <dt className="text-[var(--tbx-muted)]">Vé đã phát hành</dt>
                 <dd className="oc-mono text-right text-[var(--tbx-ink)]">{preview.ticketsIssued.toLocaleString('vi-VN')}</dd>
                 <dt className="text-[var(--tbx-muted)]">Tiền sẽ hoàn cho người mua</dt>
-                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{formatMinor(preview.refundTotalMinor, preview.currency, locale)}</dd>
+                <dd className="oc-mono text-right text-[var(--tbx-ink)]">{formatMinor(preview.refundTotalMinor, preview.currency)}</dd>
                 {preview.pendingPaymentOrders > 0 && (
                   <p className="col-span-2 text-xs text-[var(--tbx-text-secondary)]">
                     {preview.pendingPaymentOrders.toLocaleString('vi-VN')} đơn đang chờ thanh toán; nếu khách vẫn trả sau khi hủy, khoản đó được hoàn tự động.
@@ -620,7 +618,7 @@ export default function MyEventsPage({
           />
         ) : (
           <div className="oc-panel overflow-hidden">
-            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] md:grid md:grid-cols-[64px_minmax(0,1fr)_180px_130px_160px_120px_40px]" aria-hidden="true">
+            <div className="hidden h-10 items-center gap-x-4 border-b border-[var(--tbx-border)] bg-[var(--tbx-surface-elevated)] px-4 text-[13px] text-[var(--tbx-muted)] xl:grid xl:grid-cols-[64px_minmax(0,1fr)_180px_130px_160px_120px_40px]" aria-hidden="true">
               <span />
               <span>Sự kiện</span>
               <span>Thời gian (giờ sự kiện)</span>

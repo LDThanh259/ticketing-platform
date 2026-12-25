@@ -56,6 +56,7 @@ const SECTIONS: { key: EventSection; group: EventGroup; icon: LucideIcon; label:
   { key: 'reports', group: 'results', icon: ChartColumn, label: 'Báo cáo', permission: 'catalog.events.reports.read' },
   { key: 'finance', group: 'results', icon: Wallet, label: 'Tài chính & đối soát', permission: 'catalog.events.reports.read' },
   { key: 'settings', group: 'setup', icon: Settings2, label: 'Thông tin sự kiện', permission: 'catalog.events.update', eventPermission: 'event.update' },
+  // Trang nhân sự riêng của sự kiện; flag tắt thì trang tự mở Thành viên tổ chức như cũ.
   { key: 'team', group: 'setup', icon: IdCard, label: 'Nhân sự sự kiện', permission: ['identity.users.read.org', 'identity.roles.manage.org', 'identity.organizations.read.global', 'identity.organizations.manage.global'], eventPermission: 'event.staff.manage' },
 ];
 
