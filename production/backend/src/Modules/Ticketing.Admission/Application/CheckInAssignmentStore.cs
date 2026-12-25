@@ -14,7 +14,8 @@ public sealed record AssignmentGrantRequest(
     string Permission,
     DateTime ValidFrom,
     DateTime? ValidUntil,
-    string? OverrideReason = null);
+    string? OverrideReason = null,
+    Guid? EventMemberId = null);
 
 public sealed record ActiveCheckInScope(
     Guid AssignmentId,
@@ -129,6 +130,7 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
             existing.ValidFrom = request.ValidFrom;
             existing.ValidUntil = request.ValidUntil;
             existing.GrantedBy = request.GrantedBy;
+            existing.EventMemberId = request.EventMemberId;
             existing.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             return existing;
@@ -145,6 +147,7 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
             ValidFrom = request.ValidFrom,
             ValidUntil = request.ValidUntil,
             GrantedBy = request.GrantedBy,
+            EventMemberId = request.EventMemberId,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -161,6 +164,32 @@ public sealed class CheckInAssignmentStore(AdmissionDbContext db)
     /// chức A thu hồi phân công của tổ chức B phải nhận 404 y hệt "không tồn tại", vừa chặn
     /// được vượt scope vừa không lộ ra sự tồn tại của phân công ngoài phạm vi.</para>
     /// </summary>
+    /// <summary>
+    /// Áp thay đổi quyền soát vé của một lần tham gia sự kiện lên các ca còn mở trỏ tới nó: thu hồi
+    /// từ <paramref name="occurredAt"/> hoặc kẹp hạn. Chạy lại không đổi thêm gì.
+    /// </summary>
+    public async Task<int> ApplyEventMemberChangeAsync(
+        Guid eventMemberId, bool scannerActive, DateTime? validUntil, DateTime occurredAt, DateTime now, CancellationToken ct)
+    {
+        var open = await db.Assignments
+            .Where(a => a.EventMemberId == eventMemberId && a.RevokedAt == null)
+            .ToListAsync(ct);
+        var changed = 0;
+        foreach (var assignment in open)
+        {
+            if (!scannerActive)
+                assignment.RevokedAt = occurredAt;
+            else if (validUntil is DateTime until && (assignment.ValidUntil is null || assignment.ValidUntil > until))
+                assignment.ValidUntil = until;
+            else
+                continue;
+            assignment.UpdatedAt = now;
+            changed++;
+        }
+        if (changed > 0) await db.SaveChangesAsync(ct);
+        return changed;
+    }
+
     public async Task<CheckInAssignment?> RevokeAsync(
         Guid assignmentId, Guid organizationId, DateTime now, CancellationToken ct)
     {

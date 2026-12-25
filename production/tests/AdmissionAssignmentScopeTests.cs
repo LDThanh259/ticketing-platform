@@ -1,3 +1,5 @@
+using Ticketing.Core.Contracts.IntegrationEvents;
+using Ticketing.Core.Contracts.EventAccess;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -61,7 +63,7 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
     /// </param>
     private WebApplicationFactory<Program> CreateFactory(
         Guid? authorizedOrganization, IReadOnlyDictionary<Guid, Guid>? showOwners,
-        bool allowAssignmentScheduleOverride = false)
+        bool allowAssignmentScheduleOverride = false, EventStaffStubs? eventStaff = null)
     {
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -71,9 +73,19 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
             builder.UseSetting("ConnectionStrings:Postgres", "");
             // Bộ test này kiểm ràng buộc TỔ CHỨC, không kiểm MFA (MFA có test riêng ở Identity).
             builder.UseSetting("Identity:Mfa:Enabled", "false");
+            if (eventStaff is not null) builder.UseSetting("Features:EventMembershipV1", "true");
 
             builder.ConfigureServices(services =>
             {
+                if (eventStaff is not null)
+                {
+                    services.RemoveAll<IEventAccessEvaluator>();
+                    services.AddSingleton<IEventAccessEvaluator>(eventStaff);
+                    services.RemoveAll<IEventRouteResolver>();
+                    services.AddSingleton<IEventRouteResolver>(eventStaff);
+                    services.RemoveAll<IEventStaffDirectory>();
+                    services.AddSingleton<IEventStaffDirectory>(eventStaff);
+                }
                 // Không được chạm Postgres thật trong bộ test này. Phải bỏ cả
                 // IDbContextOptionsConfiguration chứ không chỉ DbContextOptions, nếu không
                 // provider Npgsql của app vẫn còn trong container và EF chết vì
@@ -216,6 +228,119 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AdmissionDbContext>();
         return await db.Assignments.SingleOrDefaultAsync();
+    }
+
+    [Fact]
+    public async Task EventGateManager_GrantsShift_ForEligibleScanner_ClampedToMembership()
+    {
+        var eventId = Guid.NewGuid();
+        var memberId = Guid.NewGuid();
+        var memberUntil = DateTime.UtcNow.AddMinutes(30);
+        var owners = new Dictionary<Guid, Guid>();
+        using var factory = CreateFactory(null, owners, eventStaff: new EventStaffStubs(eventId, gatesManage: true,
+            new ScannerEligibility(true, memberId, eventId, OrganizationA, memberUntil, null)));
+        var client = await ClientAsync(factory);
+        var body = await GrantBodyWithRealGateAsync(factory, OrganizationA);
+        owners[body.ShowId] = OrganizationA;
+
+        var response = await PostAsync(client, Assignments, body, OrganizationA);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = await OnlyAssignmentAsync(factory);
+        Assert.NotNull(stored);
+        Assert.Equal(memberId, stored.EventMemberId);
+        Assert.Equal(memberUntil, stored.ValidUntil!.Value, TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task EventGateManager_CannotGrantShift_ToStaffWithoutScannerRole()
+    {
+        var eventId = Guid.NewGuid();
+        using var factory = CreateFactory(OrganizationA, null, eventStaff: new EventStaffStubs(eventId, gatesManage: false,
+            ScannerEligibility.Denied("no_scanner_role", eventId, OrganizationA)));
+        var client = await ClientAsync(factory);
+        var body = await GrantBodyWithRealGateAsync(factory, OrganizationA);
+
+        var response = await PostAsync(client, Assignments, body, OrganizationA);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("STAFF_NOT_EVENT_SCANNER", await response.Content.ReadAsStringAsync());
+        Assert.Null(await OnlyAssignmentAsync(factory));
+    }
+
+    [Fact]
+    public async Task WithoutGatePermission_GrantIsForbidden_EvenWhenFlagIsOn()
+    {
+        var eventId = Guid.NewGuid();
+        var owners = new Dictionary<Guid, Guid>();
+        using var factory = CreateFactory(null, owners, eventStaff: new EventStaffStubs(eventId, gatesManage: false,
+            new ScannerEligibility(true, Guid.NewGuid(), eventId, OrganizationA, null, null)));
+        var client = await ClientAsync(factory);
+        var body = await GrantBodyWithRealGateAsync(factory, OrganizationA);
+        owners[body.ShowId] = OrganizationA;
+
+        var response = await PostAsync(client, Assignments, body, OrganizationA);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null(await OnlyAssignmentAsync(factory));
+    }
+
+    [Fact]
+    public async Task ScannerAccessChanged_RevokesOrClampsShiftsOfThatMembership()
+    {
+        using var factory = CreateFactory(OrganizationA);
+        var memberId = Guid.NewGuid();
+        var other = await SeedAsync(factory, OrganizationA);
+        Guid clamped, revoked;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AdmissionDbContext>();
+            var store = new CheckInAssignmentStore(db);
+            async Task<Guid> Shift()
+            {
+                var show = Guid.NewGuid();
+                var gate = await SeedGateAsync(factory, show);
+                var a = await store.GrantAsync(new AssignmentGrantRequest(Guid.NewGuid(), show, gate, OrganizationA, Guid.NewGuid(),
+                    AdmissionPermissions.CheckInExecute, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddDays(2),
+                    EventMemberId: memberId), DateTime.UtcNow, CancellationToken.None);
+                return a!.Id;
+            }
+            clamped = await Shift();
+            revoked = await Shift();
+        }
+
+        var until = DateTime.UtcNow.AddHours(3);
+        await ConsumeAsync(factory, new EventMemberScannerAccessChangedIntegrationEvent(
+            memberId, Guid.NewGuid(), Guid.NewGuid(), true, until, "expiry_changed", DateTimeOffset.UtcNow));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AdmissionDbContext>();
+            Assert.All(await db.Assignments.Where(a => a.EventMemberId == memberId).ToListAsync(),
+                a => Assert.Equal(until, a.ValidUntil!.Value, TimeSpan.FromSeconds(1)));
+        }
+
+        var at = DateTimeOffset.UtcNow;
+        await ConsumeAsync(factory, new EventMemberScannerAccessChangedIntegrationEvent(
+            memberId, Guid.NewGuid(), Guid.NewGuid(), false, null, "revoked", at));
+        await ConsumeAsync(factory, new EventMemberScannerAccessChangedIntegrationEvent(
+            memberId, Guid.NewGuid(), Guid.NewGuid(), false, null, "revoked", at.AddMinutes(5)));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AdmissionDbContext>();
+            foreach (var id in new[] { clamped, revoked })
+                Assert.Equal(at.UtcDateTime, (await db.Assignments.SingleAsync(a => a.Id == id)).RevokedAt!.Value, TimeSpan.FromSeconds(1));
+            Assert.Null((await db.Assignments.SingleAsync(a => a.Id == other)).RevokedAt);
+        }
+    }
+
+    private static async Task ConsumeAsync(WebApplicationFactory<Program> factory, EventMemberScannerAccessChangedIntegrationEvent evt)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var consumer = scope.ServiceProvider.GetServices<global::Ticketing.Infrastructure.Outbox.IOutboxMessageConsumer>()
+            .OfType<EventMemberScannerAccessConsumer>().Single();
+        await consumer.HandleAsync(new global::Ticketing.Infrastructure.Outbox.OutboxMessage(
+            Guid.NewGuid(), "event_member", evt.EventMemberId.ToString(), global::Ticketing.Core.Contracts.IntegrationEvents.EventMembershipEventTypes.ScannerAccessChanged,
+            System.Text.Json.JsonSerializer.Serialize(evt), evt.OccurredAt, null, 0, evt.OccurredAt, null, null), CancellationToken.None);
     }
 
     [Fact]
@@ -775,6 +900,32 @@ public sealed class AdmissionAssignmentScopeTests : IDisposable
 
             return Task.FromResult<Guid?>(fallback);
         }
+    }
+
+    /// <summary>Nhân sự sự kiện giả: một sự kiện, quyền cổng và tư cách soát vé điều khiển được.</summary>
+    private sealed class EventStaffStubs(Guid eventId, bool gatesManage, ScannerEligibility eligibility)
+        : IEventAccessEvaluator, IEventRouteResolver, IEventStaffDirectory
+    {
+        public Task<bool> CanAsync(Guid userId, Guid id, string eventPermission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(id == eventId && gatesManage && eventPermission == EventPermissions.GatesManage);
+
+        public Task<EventAccessDto?> GetAccessAsync(Guid userId, Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<EventAccessDto?>(null);
+
+        public Task<IReadOnlyCollection<Guid>> AccessibleEventIdsAsync(
+            Guid userId, Guid? organizationId, string eventPermission, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<Guid>>([]);
+
+        public Task<Guid?> ResolveEventIdAsync(EventRouteKind kind, Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Guid?>(eventId);
+
+        public Task<ScannerEligibility> GetScannerEligibilityAsync(
+            Guid userId, Guid showId, DateTime at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(eligibility);
+
+        public Task<IReadOnlyList<EventStaffMemberDto>> ListEligibleScannersAsync(
+            Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<EventStaffMemberDto>>([]);
     }
 
     private sealed class StubShowScheduleReader : ICatalogShowScheduleReader
