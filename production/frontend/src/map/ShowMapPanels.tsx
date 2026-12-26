@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Check,
   ChevronDown,
@@ -12,7 +12,13 @@ import {
   CircleAlert,
 } from 'lucide-react';
 import type { TicketTypeDto, ShowEditorDto, ShowPreviewDto } from '../shared/catalogApi';
-import { defaultRowLabel, displaySeatRows, zoneSeatCapacity, type EditorZone } from './mapModel';
+import {
+  defaultRowLabel,
+  displaySeatRows,
+  zoneSeatCapacity,
+  type EditorSeat,
+  type EditorZone,
+} from './mapModel';
 import { formatCurrency } from './MapEditorUnifiedComponents';
 import { MAP_LIMITS } from './mapValidation';
 import {
@@ -34,41 +40,54 @@ export function ZoneList({
   onDraw,
 }: {
   zones: EditorZone[];
-  tickets: TicketTypeDto[];
+  tickets?: TicketTypeDto[];
   selected: EditorZone | null;
   onSelect: (zone: EditorZone) => void;
-  onDraw: () => void;
+  onDraw?: () => void;
 }) {
   return (
     <>
       <div className="sm-row">
         <h2>{zones.length} khu vực</h2>
-        <button className="sm-btn" type="button" onClick={onDraw}>
-          <Plus /> Thêm khu
-        </button>
+        {onDraw && (
+          <button className="sm-btn" type="button" onClick={onDraw}>
+            <Plus /> Thêm khu
+          </button>
+        )}
       </div>
       <ul className="sm-zones">
         {zones.map((z) => (
           <li key={z.clientId}>
             <button
               type="button"
-              aria-label={'Thu nhỏ về khu vực ' + z.name}
+              aria-label={(onDraw ? 'Thu nhỏ về khu vực ' : 'Chỉnh khu vực ') + z.name}
               className="sm-zone"
-              aria-pressed={selected === z}
+              aria-pressed={onDraw ? selected === z : undefined}
               style={{ '--zone': z.color } as CSSProperties}
               onClick={() => onSelect(z)}
             >
               <i className="sm-dot" />
               <strong>{z.name}</strong>
-              <span>{zoneCaption(z, ticketForZone(z, tickets))}</span>
+              <span>
+                {!tickets && z.type === 0 && !z.gaCapacity
+                  ? 'Đứng tự do (GA)'
+                  : zoneCaption(z, tickets && ticketForZone(z, tickets))}
+              </span>
               {selected === z ? <ChevronDown /> : <ChevronRight />}
             </button>
           </li>
         ))}
       </ul>
-      {!selected && (
+      {!onDraw && zones.length > 0 && <p>Chọn khu vực để quay lại chỉnh bố cục.</p>}
+      {onDraw && !selected && zones.length > 0 && (
         <p>
           Chọn một khu vực trên canvas hoặc bấm <kbd>D</kbd> để vẽ khu vực mới.
+        </p>
+      )}
+      {onDraw && zones.length === 0 && (
+        <p>
+          Chọn <strong>Vẽ khu</strong> rồi đánh dấu ít nhất ba góc trên sơ đồ. Bạn có thể tạo khu
+          đứng tự do hoặc thêm hàng ghế đánh số.
         </p>
       )}
     </>
@@ -99,16 +118,49 @@ function RowSize({
         disabled={disabled}
         value={draft ?? (value || '')}
         placeholder="Khác nhau"
-        onChange={(e) => {
-          const text = e.target.value;
-          setDraft(text);
-          const n = Number(text);
-          if (Number.isInteger(n) && n > 0 && n <= max) onSave(n);
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => {
+          // Resizing on each digit would discard existing rows while typing e.g. 12 → 13.
+          const next = e.currentTarget.valueAsNumber;
+          setDraft(null);
+          if (Number.isInteger(next) && next > 0 && next <= max && next !== value) onSave(next);
         }}
-        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.blur();
+        }}
       />
     </label>
   );
+}
+
+function seatsByX(seats?: EditorSeat[]) {
+  // Never drop or renumber a partially positioned row using placeholder coordinates.
+  if (
+    !seats ||
+    seats.length < 2 ||
+    seats.some(
+      (seat) => seat.positioned === false || !Number.isFinite(seat.x) || !Number.isFinite(seat.y)
+    )
+  )
+    return null;
+  const sorted = [...seats].sort((a, b) => a.x - b.x);
+  return sorted[0].x === sorted[sorted.length - 1].x ? null : sorted;
+}
+
+function seatOrder(zone: EditorZone) {
+  // The API may return seats in number order, independent of their positions on the map.
+  for (const row of zone.rows) {
+    if (!row.seats) {
+      if (zone.points.length >= 6 && row.seatCount > 1) return 'normal';
+      continue;
+    }
+    const seats = seatsByX(row.seats);
+    if (seats) return Number(seats[0].n) > Number(seats[seats.length - 1].n) ? 'reverse' : 'normal';
+  }
+  return null;
 }
 
 export function ZoneSetup({
@@ -116,6 +168,8 @@ export function ZoneSetup({
   patch,
   onDelete,
   drawing,
+  template = false,
+  onFinish,
   children,
   exactSeatMode,
   setExactSeatMode,
@@ -125,12 +179,16 @@ export function ZoneSetup({
   patch: (patch: Partial<EditorZone>) => void;
   onDelete: () => void;
   drawing: boolean;
+  template?: boolean;
+  onFinish?: () => void;
   children?: ReactNode;
   exactSeatMode: boolean;
   setExactSeatMode: (next: boolean) => void;
   ticket?: TicketTypeDto;
 }) {
   const nameRef = useRef<HTMLInputElement>(null);
+  const orderHintId = useId();
+  const order = !drawing && zone.type === 1 ? seatOrder(zone) : null;
   const rows = zone.rows;
   const uniform = rows.every((row) => row.seatCount === rows[0]?.seatCount);
   const manual = rows.some((row) => row.seats != null);
@@ -147,11 +205,6 @@ export function ZoneSetup({
         : { type, rows: [{ label: 'A', seatCount: 10 }], gaCapacity: 0 }
     );
   };
-  const sequence = rows[0]?.seats;
-  const order =
-    sequence && sequence.length > 1 && Number(sequence[0].n) > Number(sequence[1].n)
-      ? 'reverse'
-      : 'normal';
   return (
     <section className="sm-setup">
       <div className="sm-row">
@@ -219,9 +272,11 @@ export function ZoneSetup({
               max={MAP_LIMITS.gaCapacity}
               value={zone.gaCapacity || ''}
               placeholder={
-                ticket
-                  ? ticket.capacity.toLocaleString('vi-VN') + ' vé theo hạng vé'
-                  : 'Theo hạng vé khi gắn'
+                template
+                  ? 'Chưa đặt sức chứa'
+                  : ticket
+                    ? ticket.capacity.toLocaleString('vi-VN') + ' vé theo hạng vé'
+                    : 'Theo hạng vé khi gắn'
               }
               onChange={(e) =>
                 patch({
@@ -234,8 +289,9 @@ export function ZoneSetup({
             />
           </label>
           <p>
-            Vé GA cho phép đứng ở bất kỳ vị trí nào trong khu đã chọn. Để trống nếu chỉ dùng số vé
-            của hạng vé.
+            {template
+              ? 'Nhập sức chứa tối đa của khu đứng hoặc để trống để đặt sau.'
+              : 'Vé GA cho phép đứng ở bất kỳ vị trí nào trong khu đã chọn. Để trống nếu chỉ dùng số vé của hạng vé.'}
           </p>
           {ticket && (
             <p>
@@ -290,7 +346,7 @@ export function ZoneSetup({
               onSave={(n) => patch({ rows: rows.map((row) => ({ ...row, seatCount: n })) })}
             />
           </div>
-          {manual && !drawing && (
+          {manual && !drawing && zone.points.length >= 6 && (
             <p>
               Khu có bố cục ghế chi tiết.{' '}
               <button
@@ -315,21 +371,26 @@ export function ZoneSetup({
             <label className="sm-row">
               Đánh số ghế
               <select
-                value={order}
+                value={order ?? 'normal'}
+                disabled={!order}
+                aria-describedby={order ? undefined : orderHintId}
                 onChange={(e) => {
+                  if (!order) return;
                   const reverse = e.target.value === 'reverse';
                   const layout = displaySeatRows(zone);
                   patch({
-                    rows: rows.map((row, i) => ({
-                      ...row,
-                      seats: layout[i].seats
-                        .slice()
-                        .sort((a, b) => a.x - b.x)
-                        .map((seat, j) => ({
+                    rows: rows.map((row, i) => {
+                      // Imported maps may have explicit seats but no polygon to generate a grid.
+                      const seats = seatsByX(row.seats ?? layout[i]?.seats);
+                      if (!seats) return row;
+                      return {
+                        ...row,
+                        seats: seats.map((seat, j) => ({
                           ...seat,
-                          n: String(reverse ? layout[i].seats.length - j : j + 1),
+                          n: String(reverse ? seats.length - j : j + 1),
                         })),
-                    })),
+                      };
+                    }),
                   });
                 }}
               >
@@ -337,6 +398,12 @@ export function ZoneSetup({
                 <option value="reverse">Từ phải sang trái</option>
               </select>
             </label>
+          )}
+          {!drawing && !order && (
+            <p id={orderHintId}>
+              Để đổi chiều đánh số, hãy vẽ khu vực hoặc đặt vị trí cho ít nhất hai ghế cạnh nhau
+              trong cùng một hàng.
+            </p>
           )}
           <div className="sm-row sm-total">
             <span>
@@ -383,7 +450,19 @@ export function ZoneSetup({
         </div>
       </details>
       {drawing && (
-        <p>Chạm ít nhất ba điểm để vẽ. Chạm lại điểm đầu hoặc chọn Hoàn tất để khép kín khu vực.</p>
+        <>
+          <button
+            className="sm-btn sm-primary sm-edit"
+            type="button"
+            disabled={!onFinish}
+            onClick={onFinish}
+          >
+            <Check /> Hoàn tất khu vực
+          </button>
+          <p>
+            Chạm ít nhất ba điểm để vẽ. Chạm lại điểm đầu hoặc chọn Hoàn tất để khép kín khu vực.
+          </p>
+        </>
       )}
       <p className="sm-footnote">
         <Keyboard />

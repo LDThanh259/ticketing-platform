@@ -40,7 +40,15 @@ import {
   X,
 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Image as KonvaImage, Layer, Line, Circle, Stage, Text as KonvaText } from 'react-konva';
+import {
+  Image as KonvaImage,
+  Layer,
+  Line,
+  Circle,
+  Rect,
+  Stage,
+  Text as KonvaText,
+} from 'react-konva';
 import type Konva from 'konva';
 import { useToast } from '../components/ui/Toast';
 import { useConfirm } from '../components/ui/ConfirmDialog';
@@ -96,10 +104,17 @@ import {
   summarizeMap,
   ticketMapped,
 } from './showMapLayout';
+import {
+  editorSeatLayout,
+  editorZoneBounds,
+  editorZoneTitle,
+  zoneRectangle,
+} from './editorCanvasLayout';
 import { CopyShowMapDialog } from './CopyShowMapDialog';
 import { hasShowMap } from './showMapCopy';
 import './showMap.css';
 import {
+  mapIdKey,
   validateEditorZones,
   validationMessage,
   validatePolygon,
@@ -114,6 +129,7 @@ import {
 import { MAP_LIMITS, MapImportError, parseMapImport } from './mapImportExport';
 import OrganizerLayout from '../organizer/OrganizerLayout';
 import {
+  MapEditorSteps,
   ShowSelectorBar,
   ShowTicketsPanel,
   ShowPreviewView,
@@ -506,6 +522,21 @@ export interface PersistedMapDraft {
   retiredZones?: EditorZone[];
 }
 
+// UUID casing can change on JSON import. Retire and restore by identity while
+// leaving the IDs on the zones intact for serialization.
+function updateRetiredZones(
+  retired: Map<string, EditorZone>,
+  candidates: EditorZone[],
+  active: EditorZone[]
+) {
+  for (const zone of candidates) {
+    if (zone.id) retired.set(mapIdKey(zone.id), zone);
+  }
+  for (const zone of active) {
+    if (zone.id) retired.delete(mapIdKey(zone.id));
+  }
+}
+
 interface MapDraftEnvelope extends PersistedMapDraft {
   eventId?: string;
   venueId: string;
@@ -538,6 +569,13 @@ function isStoredRow(value: unknown): boolean {
   )
     return false;
   if (row.id != null && typeof row.id !== 'string') return false;
+  if (
+    row.seatIds != null &&
+    (!Array.isArray(row.seatIds) ||
+      row.seatIds.length > MAP_LIMITS.seatsPerRow ||
+      row.seatIds.some((id) => typeof id !== 'string' || !id.trim()))
+  )
+    return false;
   if (
     row.seats != null &&
     (!Array.isArray(row.seats) ||
@@ -804,6 +842,12 @@ function newMapVersionResourceId(): string {
   return `00000000-0000-4000-8000-${suffix}`;
 }
 
+interface EditorLayout {
+  zones: EditorZone[];
+  bgImageUrl?: string;
+  bgRotation: number;
+}
+
 interface AnchorDragState {
   clientId: string;
   vertexIndex: number;
@@ -827,7 +871,7 @@ export default function MapEditorPage() {
   const { eventId, venueId: routeVenueId } = useParams<{ eventId?: string; venueId?: string }>();
   const [searchParams] = useSearchParams();
   // ── Unified Mode State (A3 / A4) ──
-  const [isUnifiedMode, setIsUnifiedMode] = useState(false);
+  const [hasShowEditor, setHasShowEditor] = useState(false);
   const [editorMode, setEditorMode] = useState<'design' | 'tickets' | 'preview'>('design');
   // ── Studio Panel Ergonomics State (Level 2) ──
   const [copyOpen, setCopyOpen] = useState(false);
@@ -838,11 +882,11 @@ export default function MapEditorPage() {
   const [showDetails, setShowDetails] = useState(false);
   const reviewRef = useRef<HTMLDetailsElement>(null);
   const showRequest = useRef(0);
-  const [history, setHistory] = useState<{ past: EditorZone[][]; future: EditorZone[][] }>({
+  const [history, setHistory] = useState<{ past: EditorLayout[]; future: EditorLayout[] }>({
     past: [],
     future: [],
   });
-  const trackedZones = useRef<EditorZone[] | null>(null);
+  const trackedLayout = useRef<EditorLayout | null>(null);
   const movingAnchor = useRef(false);
   const returnStep = searchParams.get('returnStep');
   const [isRightCollapsed, setIsRightCollapsed] = useState(false);
@@ -851,10 +895,7 @@ export default function MapEditorPage() {
   const [showTickets, setShowTickets] = useState<TicketTypeDto[]>([]);
   const [serverDraftRevision, setServerDraftRevision] = useState(0);
   const [venueTemplateMap, setVenueTemplateMap] = useState<VenueMapDto | null>(null);
-  interface ShowDraftCache {
-    zones: EditorZone[];
-    bgImageUrl?: string;
-    bgRotation: number;
+  interface ShowDraftCache extends EditorLayout {
     tickets?: TicketTypeDto[];
     showConfigRevision?: number;
     draftGeneration?: number;
@@ -894,6 +935,8 @@ export default function MapEditorPage() {
   useEffect(() => setShowDetails(false), [selectedShowId, editorMode]);
 
   const isDirectVenueMode = !eventId && Boolean(routeVenueId);
+  // Venue templates share the drawing tools, but have no show or ticket configuration.
+  const isUnifiedMode = isDirectVenueMode || hasShowEditor;
   const navigate = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
@@ -926,6 +969,27 @@ export default function MapEditorPage() {
   const knownRowIdsRef = useRef<Set<string>>(new Set());
   const knownSeatIdsRef = useRef<Set<string>>(new Set());
   const stableSectionNamesRef = useRef<Map<string, string>>(new Map());
+  const indexMapIds = useCallback((loadedZones: EditorZone[]) => {
+    knownSectionIdsRef.current.clear();
+    knownRowIdsRef.current.clear();
+    knownSeatIdsRef.current.clear();
+    stableSectionNamesRef.current.clear();
+    for (const zone of loadedZones) {
+      if (zone.id) {
+        knownSectionIdsRef.current.add(mapIdKey(zone.id));
+        stableSectionNamesRef.current.set(zone.name.trim().toLocaleLowerCase('vi-VN'), zone.id);
+      }
+      for (const row of zone.rows) {
+        if (row.id) knownRowIdsRef.current.add(mapIdKey(row.id));
+        for (const id of row.seatIds ?? []) {
+          if (id) knownSeatIdsRef.current.add(mapIdKey(id));
+        }
+        for (const seat of row.seats ?? []) {
+          if (seat.id) knownSeatIdsRef.current.add(mapIdKey(seat.id));
+        }
+      }
+    }
+  }, []);
   const [expectedVersion, setExpectedVersion] = useState<string | number | undefined>();
   const [mapVersionId, setMapVersionId] = useState<string | undefined>();
   const [versionSyncPending, setVersionSyncPending] = useState(false);
@@ -1004,8 +1068,12 @@ export default function MapEditorPage() {
   const [bgRotation, setBgRotation] = useState(0);
   // Latest editor state for async callbacks: edits made while a request is in
   // flight must be merged, not overwritten by a stale closure.
-  const latestEditRef = useRef({ zones, bgImageUrl, bgRotation });
-  latestEditRef.current = { zones, bgImageUrl, bgRotation };
+  const currentLayout = useMemo(
+    () => ({ zones, bgImageUrl, bgRotation }),
+    [zones, bgImageUrl, bgRotation]
+  );
+  const latestEditRef = useRef<EditorLayout>(currentLayout);
+  latestEditRef.current = currentLayout;
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [dirty, setDirty] = useState(false);
@@ -1045,9 +1113,18 @@ export default function MapEditorPage() {
 
   // ── Misc UI ──
   const [previewMode, setPreviewMode] = useState(false);
-  const [uploadingBg, setUploadingBg] = useState(false);
+  const [pendingFile, setPendingFile] = useState<'image' | 'json' | null>(null);
+  const fileRequest = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  // A file selected for a previous map must never update the current draft.
+  useEffect(() => {
+    setPendingFile(null);
+    return () => {
+      fileRequest.current += 1;
+    };
+  }, [eventId, routeVenueId, organizationId, selectedShowId]);
 
   const selectedZone = useMemo(
     () => zones.find((z) => z.clientId === selectedClientId) ?? null,
@@ -1089,27 +1166,16 @@ export default function MapEditorPage() {
         return { clientId: zone.clientId, seats, rowMarkers, rightEdge, seatRadius };
       });
   }, [zones, fitScale, isUnifiedMode]);
+  const bounds = useMemo(
+    () => zones.map(editorZoneBounds).filter((box) => box !== undefined),
+    [zones]
+  );
   const seatLayouts = useMemo(() => {
-    const layouts = new Map<
-      string,
-      { rows: ReturnType<typeof displaySeatRows>; radius: number; labelRoom: number }
-    >();
+    const layouts = new Map<string, ReturnType<typeof editorSeatLayout>>();
     if (isUnifiedMode)
       for (const zone of zones) {
         if (zone.type !== 1) continue;
-        const rows = displaySeatRows(zone);
-        const { minY } = polygonBBox(zone.points);
-        const firstY = rows.reduce(
-          (top, row) =>
-            row.seats.reduce((n, s) => (s.positioned === false ? n : Math.min(n, s.y)), top),
-          Infinity
-        );
-        const radius = computeSeatRadius(rows, fitScale, containerSize.width < 500 ? 9 : 15);
-        layouts.set(zone.clientId, {
-          rows,
-          radius,
-          labelRoom: firstY - minY - radius - 3 / fitScale,
-        });
+        layouts.set(zone.clientId, editorSeatLayout(zone, fitScale, containerSize.width < 500));
       }
     return layouts;
   }, [zones, fitScale, containerSize.width, isUnifiedMode]);
@@ -1171,13 +1237,18 @@ export default function MapEditorPage() {
       setDirty(false);
       setMapDirty(false);
       pendingRelinksRef.current.clear();
-      knownSectionIdsRef.current.clear();
-      knownRowIdsRef.current.clear();
-      knownSeatIdsRef.current.clear();
-      stableSectionNamesRef.current.clear();
+      indexMapIds([]);
       showRequest.current++;
       setSwitching(false);
-      setIsUnifiedMode(false);
+      setHasShowEditor(false);
+      setCreateShowModalOpen(false);
+      setEditShowModalOpen(false);
+      setCreateTicketModalOpen(false);
+      setEditTicketModalTarget(null);
+      setSwitchConfirmTargetShowId(null);
+      setIsRightCollapsed(false);
+      setPreviewMode(false);
+      setDraftStorageWarning(null);
       setCopyOpen(false);
       setTool('select');
       setSelectedClientId(null);
@@ -1238,6 +1309,7 @@ export default function MapEditorPage() {
               } catch {
                 liveForBase = null;
               }
+              if (cancelled) return;
               if (
                 liveForBase &&
                 sameRevision(
@@ -1252,10 +1324,8 @@ export default function MapEditorPage() {
                 baselineUnknownRef.current = true;
               }
             }
-            if (cancelled) return;
-            for (const zone of draft.retiredZones ?? []) {
-              if (zone.id) retiredZonesRef.current.set(zone.id, zone);
-            }
+            updateRetiredZones(retiredZonesRef.current, draft.retiredZones ?? [], draft.zones);
+            indexMapIds(baselineUnknownRef.current ? draft.zones : baselineZonesRef.current);
             setZones(draft.zones);
             setMapDirty(draft.mapDirty);
             setDirty(true);
@@ -1272,6 +1342,7 @@ export default function MapEditorPage() {
                 baselineZonesRef.current = initialZones;
                 baselineBgImageUrlRef.current = map.mapImageUrl;
                 baselineBgRotationRef.current = map.mapImageRotation ?? 0;
+                indexMapIds(initialZones);
                 setZones(initialZones);
               }
               draftHydratedRef.current = true;
@@ -1294,7 +1365,7 @@ export default function MapEditorPage() {
 
         if (editorData) {
           if (cancelled) return;
-          setIsUnifiedMode(true);
+          setHasShowEditor(true);
           setEventTitle(editorData.eventTitle);
           // EventEditorDto trả status dạng chuỗi (Draft/PendingReview/Published/...).
           // Map chỉ sửa được ở Draft + PendingReview; các trạng thái còn lại phải khoá
@@ -1549,7 +1620,7 @@ export default function MapEditorPage() {
             if (!serverPending.has(ticketId)) pendingRelinksRef.current.set(ticketId, target);
           }
           for (const zone of restoredDraft.retiredZones ?? []) {
-            if (zone.id) retiredZonesRef.current.set(zone.id, zone);
+            if (zone.id) retiredZonesRef.current.set(mapIdKey(zone.id), zone);
           }
         }
         if (pendingRelinksRef.current.size > 0) {
@@ -1671,21 +1742,7 @@ export default function MapEditorPage() {
             restoredDraft?.mapImageRotation ??
               (((Math.round((map?.mapImageRotation ?? 0) / 90) * 90) % 360) + 360) % 360
           );
-          for (const zone of loadedZones) {
-            if (zone.id) {
-              knownSectionIdsRef.current.add(zone.id.toLowerCase());
-              stableSectionNamesRef.current.set(
-                zone.name.trim().toLocaleLowerCase('vi-VN'),
-                zone.id
-              );
-            }
-            for (const row of zone.rows) {
-              if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
-              for (const seat of row.seats ?? []) {
-                if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
-              }
-            }
-          }
+          indexMapIds(loadedZones);
           const liveToken = liveMap?.expectedVersion ?? liveMap?.version ?? liveMap?.etag;
           const snapshotToken = map?.version ?? map?.expectedVersion ?? map?.etag;
           setExpectedVersion(restoredDraft?.expectedVersion ?? snapshotToken ?? liveToken);
@@ -1748,7 +1805,15 @@ export default function MapEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId, routeVenueId, isDirectVenueMode, organizationId, searchParams, setVersionSyncStage]);
+  }, [
+    eventId,
+    routeVenueId,
+    isDirectVenueMode,
+    organizationId,
+    searchParams,
+    setVersionSyncStage,
+    indexMapIds,
+  ]);
 
   // Persist the complete unsaved aggregate, not only the Catalog retry queue.
   // A remount can therefore restore geometry/background and still fail safely
@@ -1864,20 +1929,15 @@ export default function MapEditorPage() {
 
   useEffect(() => {
     const url = bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl);
+    setBgImageObj(null);
     if (bgImageMediaId && backgroundResource.status === 'error') {
       setBackgroundError(backgroundResource.error ?? 'Ảnh nền không khả dụng.');
-      setBgImageObj(null);
-      return;
-    }
-    if (!url) {
-      setBgImageObj(null);
       return;
     }
     setBackgroundError(null);
+    if (!url) return;
     let cancelled = false;
     const img = new window.Image();
-    // Không đặt crossOrigin — xem ghi chú ở VenueSeatingMapView.
-    img.src = url;
     img.onload = () => {
       if (!cancelled) setBgImageObj(img);
     };
@@ -1887,6 +1947,8 @@ export default function MapEditorPage() {
         setBackgroundError('Ảnh nền không tải được hoặc URL đã hết hạn (404).');
       }
     };
+    // Không đặt crossOrigin — xem ghi chú ở VenueSeatingMapView.
+    img.src = url;
     return () => {
       cancelled = true;
     };
@@ -1906,65 +1968,67 @@ export default function MapEditorPage() {
     return rotatedSize(CANVAS_FALLBACK_WIDTH, CANVAS_FALLBACK_HEIGHT, bgRotation);
   }, [bgImageObj, bgRotation]);
 
-  const fitToScreen = useCallback(
-    () => {
-      const cw = containerSize.width;
-      const ch = containerSize.height;
-      if (cw <= 0 || ch <= 0) return;
+  const fitToScreen = useCallback(() => {
+    const cw = containerSize.width;
+    const ch = containerSize.height;
+    if (cw <= 0 || ch <= 0) return;
 
-      let targetW = canvasSize.width;
-      let targetH = canvasSize.height;
-      let targetOffsetX = 0;
-      let targetOffsetY = 0;
+    let targetW = canvasSize.width;
+    let targetH = canvasSize.height;
+    let targetOffsetX = 0;
+    let targetOffsetY = 0;
 
-      // Khi chưa có ảnh nền nhưng đã có các khu vực được vẽ,
-      // tự động căn chỉnh và zoom theo bounding box của các khu vực thay vì khung rỗng 1200x800.
-      if (!bgImageObj && zones.length > 0) {
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        for (const z of zones) {
-          if (z.points && z.points.length >= 4) {
-            const b = polygonBBox(z.points);
-            minX = Math.min(minX, b.minX);
-            minY = Math.min(minY, b.minY);
-            maxX = Math.max(maxX, b.maxX);
-            maxY = Math.max(maxY, b.maxY);
-          }
-        }
-        if (minX < maxX && minY < maxY) {
-          const padding = isUnifiedMode ? 0 : 100;
-          targetW = maxX - minX + padding * 2;
-          targetH = maxY - minY + padding * 2;
-          targetOffsetX = minX - padding;
-          targetOffsetY = minY - padding;
-        }
+    // Khi chưa có ảnh nền nhưng đã có các khu vực được vẽ,
+    // tự động căn chỉnh và zoom theo bounding box của các khu vực thay vì khung rỗng 1200x800.
+    if (!bgImageObj && bounds.length > 0) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const b of bounds) {
+        minX = Math.min(minX, b.minX);
+        minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX);
+        maxY = Math.max(maxY, b.maxY);
       }
+      if (minX < maxX && minY < maxY) {
+        const padding = isUnifiedMode ? 0 : 100;
+        targetW = maxX - minX + padding * 2;
+        targetH = maxY - minY + padding * 2;
+        targetOffsetX = minX - padding;
+        targetOffsetY = minY - padding;
+      }
+    }
 
-      const stageSpace = isUnifiedMode && !bgImageObj ? 64 : 0;
-      const inset = isUnifiedMode ? (cw < 500 ? 24 : 64) : 48;
-      const s = Math.min(
-        (cw - (isUnifiedMode ? inset : 96)) / targetW,
-        (ch - stageSpace - inset) / targetH,
-        isUnifiedMode ? ZOOM_MAX : 2.0
-      );
-      const fittedScale = Math.max(ZOOM_MIN, s);
-      setScale(fittedScale);
-      setFitScale(fittedScale);
-      setStagePos({
-        x: (cw - targetW * fittedScale) / 2 - targetOffsetX * fittedScale,
-        y: (ch + stageSpace - targetH * fittedScale) / 2 - targetOffsetY * fittedScale,
-      });
-    },
-    [canvasSize, containerSize, bgImageObj, zones, isUnifiedMode]
-  );
+    const stageSpace = isUnifiedMode && !bgImageObj ? 64 : 0;
+    const inset = isUnifiedMode ? (cw < 500 || ch < 450 ? 24 : 64) : 48;
+    const s = Math.min(
+      (cw - (isUnifiedMode ? inset : 96)) / targetW,
+      (ch - stageSpace - inset) / targetH,
+      isUnifiedMode ? ZOOM_MAX : 2.0
+    );
+    const fittedScale = Math.max(ZOOM_MIN, s);
+    setScale(fittedScale);
+    setFitScale(fittedScale);
+    setStagePos({
+      x: (cw - targetW * fittedScale) / 2 - targetOffsetX * fittedScale,
+      y: (ch + stageSpace - targetH * fittedScale) / 2 - targetOffsetY * fittedScale,
+    });
+  }, [canvasSize, containerSize, bgImageObj, bounds, isUnifiedMode]);
 
   const hasInitialFitRef = useRef(false);
 
   useEffect(() => {
     hasInitialFitRef.current = false;
-  }, [selectedShowId, editorMode, containerSize.width, containerSize.height, bgImageObj]);
+  }, [
+    venueId,
+    selectedShowId,
+    editorMode,
+    containerSize.width,
+    containerSize.height,
+    bgImageObj,
+    bgRotation,
+  ]);
 
   useEffect(() => {
     if (loading || containerSize.width <= 0 || containerSize.height <= 0) return;
@@ -1994,34 +2058,56 @@ export default function MapEditorPage() {
   }, [mapLocked, saving, setVersionSyncStage]);
 
   useEffect(() => {
-    trackedZones.current = null;
+    trackedLayout.current = null;
     movingAnchor.current = false;
     setHistory({ past: [], future: [] });
     setExactSeatMode(false);
     setDrawingZone(null);
-  }, [selectedShowId, bgImageUrl, bgRotation]);
-  useEffect(() => setBackgroundOpen(false), [selectedShowId]);
+    setBackgroundOpen(false);
+  }, [venueId, selectedShowId]);
   useEffect(() => {
-    if (!isUnifiedMode || movingAnchor.current) return;
-    const prev = trackedZones.current;
-    trackedZones.current = zones;
+    if (!isUnifiedMode || loading || movingAnchor.current) return;
+    const prev = trackedLayout.current;
+    trackedLayout.current = currentLayout;
     if (!dirty) {
       setHistory({ past: [], future: [] });
       return;
     }
-    if (prev && prev !== zones && !saving)
+    if (prev && prev !== currentLayout && !saving)
       setHistory((h) => ({ past: [...h.past.slice(-29), prev], future: [] }));
-  }, [isUnifiedMode, zones, dirty, saving]);
-  const restoreZones = (redo = false) => {
+  }, [isUnifiedMode, loading, currentLayout, dirty, saving]);
+  const restoreLayout = (redo = false) => {
     const next = redo ? history.future[0] : history.past[history.past.length - 1];
     if (!next || mapLocked || saving) return;
     setHistory(
       redo
-        ? { past: [...history.past, zones], future: history.future.slice(1) }
-        : { past: history.past.slice(0, -1), future: [zones, ...history.future] }
+        ? { past: [...history.past, currentLayout], future: history.future.slice(1) }
+        : { past: history.past.slice(0, -1), future: [currentLayout, ...history.future] }
     );
-    trackedZones.current = next;
-    setZones(next);
+    // The effect will track the restored snapshot without creating a new edit.
+    trackedLayout.current = null;
+    if (isDirectVenueMode) {
+      updateRetiredZones(retiredZonesRef.current, zones, next.zones);
+    }
+    if (bgImageUrl !== next.bgImageUrl) {
+      setBgImageObj(null);
+      setBackgroundError(null);
+    }
+    // An imported layout can sit entirely outside the previous viewport.
+    if (
+      next.zones.length !== zones.length ||
+      next.zones.some((zone, i) => zone.points !== zones[i]?.points)
+    ) {
+      hasInitialFitRef.current = false;
+    }
+    setBgImageUrl(next.bgImageUrl);
+    setBgRotation(next.bgRotation);
+    setZones(next.zones);
+    if (!next.zones.some((zone) => zone.clientId === selectedClientId)) {
+      setSelectedClientId(null);
+      setExactSeatMode(false);
+      if (tool === 'addSeat') setTool('select');
+    }
     markDirty();
   };
   const patchSelectedZone = useCallback(
@@ -2038,7 +2124,7 @@ export default function MapEditorPage() {
       if (mapLocked || saving) return;
       setZones((zs) => {
         const removed = zs.find((zone) => zone.clientId === clientId);
-        if (removed?.id) retiredZonesRef.current.set(removed.id, removed);
+        if (removed?.id) retiredZonesRef.current.set(mapIdKey(removed.id), removed);
         return zs.filter((z) => z.clientId !== clientId);
       });
       setSelectedClientId((id) => (id === clientId ? null : id));
@@ -2113,7 +2199,7 @@ export default function MapEditorPage() {
    * hệ tọa độ mới có kích thước hoán đổi (90°/270°).
    */
   const rotateBackground = useCallback(() => {
-    if (mapLocked || saving) return;
+    if (mapLocked || saving || !bgImageObj) return;
     cancelDrawing();
     setTool((t) => (t === 'draw' || t === 'addSeat' ? 'select' : t));
     // Use the CURRENT effective frame height. Using the raw image height on
@@ -2133,7 +2219,7 @@ export default function MapEditorPage() {
     setBgRotation((r) => (r + 90) % 360);
     setSelectedClientId(null);
     markDirty();
-  }, [mapLocked, saving, canvasSize.height, cancelDrawing, markDirty]);
+  }, [mapLocked, saving, bgImageObj, canvasSize.height, cancelDrawing, markDirty]);
 
   /** Bật/tắt (xóa/khôi phục) một ghế — tự materialize layout trước khi sửa. */
   const toggleSeat = useCallback(
@@ -2163,7 +2249,14 @@ export default function MapEditorPage() {
   /** Thêm ghế ngoài lưới vào hàng gần điểm click nhất (chế độ addSeat). */
   const addSeatAtPointer = useCallback(
     (pos: { x: number; y: number }) => {
-      if (mapLocked || saving || !selectedZone || selectedZone.type !== 1) return;
+      if (
+        mapLocked ||
+        saving ||
+        !selectedZone ||
+        selectedZone.type !== 1 ||
+        selectedZone.points.length < 6
+      )
+        return;
       const rows = materializeSeatLayout(selectedZone);
       const targetRows =
         rows.length > 0 ? rows : [{ label: defaultRowLabel(0), seatCount: 0, seats: [] }];
@@ -2300,20 +2393,23 @@ export default function MapEditorPage() {
         toast.error(mapLockReason ?? 'Sơ đồ đang bất biến, không thể đổi ảnh nền.');
         return;
       }
-      setUploadingBg(true);
+      const request = ++fileRequest.current;
+      setPendingFile('image');
       setBackgroundError(null);
       try {
         const asset = await uploadMediaFile(file, 'MapDefinition', venueId ?? undefined, eventId);
+        if (request !== fileRequest.current) return;
         setBgImageObj(null);
         setBgImageUrl(`/api/media/${asset.id}/download`);
         markDirty();
         toast.success('Tải ảnh mặt bằng thành công!');
       } catch (err) {
+        if (request !== fileRequest.current) return;
         const message = err instanceof Error ? err.message : 'Upload ảnh thất bại!';
         setBackgroundError(message);
         toast.error(message);
       } finally {
-        setUploadingBg(false);
+        if (request === fileRequest.current) setPendingFile(null);
       }
     },
     [mapLocked, mapLockReason, saving, toast, markDirty, venueId, eventId]
@@ -2558,11 +2654,11 @@ export default function MapEditorPage() {
         const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
         const baselineZones = baselineZonesRef.current;
         const baseById = new Map(
-          baselineZones.flatMap((z) => (z.id ? [[z.id.toLowerCase(), z] as const] : []))
+          baselineZones.flatMap((z) => (z.id ? [[mapIdKey(z.id), z] as const] : []))
         );
         const baseByName = new Map(baselineZones.map((z) => [normalizeName(z.name), z] as const));
         const liveById = new Map(
-          liveZones.flatMap((z) => (z.id ? [[z.id.toLowerCase(), z] as const] : []))
+          liveZones.flatMap((z) => (z.id ? [[mapIdKey(z.id), z] as const] : []))
         );
         const liveByName = new Map(liveZones.map((z) => [normalizeName(z.name), z] as const));
 
@@ -2582,13 +2678,11 @@ export default function MapEditorPage() {
           (localImgChanged && serverImgChanged && localImg !== liveImg) ||
           (localRotChanged && serverRotChanged && localRot !== liveRot);
 
-        const retiredIds = new Set(
-          [...retiredZonesRef.current.keys()].map((id) => id.toLowerCase())
-        );
+        const retiredIds = new Set(retiredZonesRef.current.keys());
         const mergedLocalZones: EditorZone[] = [];
 
         for (const localZone of zones) {
-          const idKey = localZone.id?.toLowerCase();
+          const idKey = localZone.id && mapIdKey(localZone.id);
           const nameKey = normalizeName(localZone.name);
           const baseZone = idKey ? baseById.get(idKey) : baseByName.get(nameKey);
           const serverZone = idKey ? liveById.get(idKey) : liveByName.get(nameKey);
@@ -2631,12 +2725,10 @@ export default function MapEditorPage() {
           }
         }
 
-        const mergedIds = new Set(
-          mergedLocalZones.flatMap((z) => (z.id ? [z.id.toLowerCase()] : []))
-        );
+        const mergedIds = new Set(mergedLocalZones.flatMap((z) => (z.id ? [mapIdKey(z.id)] : [])));
         const mergedNames = new Set(mergedLocalZones.map((z) => normalizeName(z.name)));
         const concurrentServerZones = liveZones.filter((lz) => {
-          const idKey = lz.id?.toLowerCase();
+          const idKey = lz.id && mapIdKey(lz.id);
           const nameKey = normalizeName(lz.name);
           if (idKey) {
             if (mergedIds.has(idKey) || retiredIds.has(idKey) || baseById.has(idKey)) return false;
@@ -2666,6 +2758,10 @@ export default function MapEditorPage() {
         const nextBgImageUrl = localImgChanged ? localImg : liveImg;
         const nextBgRotation = localRotChanged ? localRot : liveRot;
 
+        indexMapIds(liveZones);
+        // Undo cannot restore a snapshot from before a server-side merge.
+        trackedLayout.current = null;
+        setHistory({ past: [], future: [] });
         setZones(nextZones);
         setBgImageUrl(nextBgImageUrl);
         setBgRotation(nextBgRotation);
@@ -2688,7 +2784,7 @@ export default function MapEditorPage() {
       if (refreshAbortControllerRef.current === controller)
         refreshAbortControllerRef.current = null;
     }
-  }, [venueId, toast]);
+  }, [venueId, toast, indexMapIds]);
 
   // ── Unified Editor Handlers (A4) ──
   const applyShow = useCallback(
@@ -3568,7 +3664,7 @@ export default function MapEditorPage() {
   );
 
   useEffect(() => {
-    if (editorMode === 'preview' && selectedShowId && isUnifiedMode) {
+    if (editorMode === 'preview' && selectedShowId && hasShowEditor) {
       if (showHasDraft) {
         // Draft preview: compute local preview DTO from live editor state
         const currentShow = shows.find((s) => s.showId === selectedShowId);
@@ -3690,7 +3786,7 @@ export default function MapEditorPage() {
   }, [
     editorMode,
     selectedShowId,
-    isUnifiedMode,
+    hasShowEditor,
     showHasDraft,
     shows,
     showTickets,
@@ -3701,13 +3797,18 @@ export default function MapEditorPage() {
   ]);
 
   const saveMap = useCallback(async () => {
-    if (!venueId || mapLocked || tokenConflict || uploadingBg || saving) return;
+    if (!venueId || mapLocked || tokenConflict || pendingFile || saving) return;
 
     if (isDirectVenueMode) {
       const targetVenueId = venueId;
-      const invalid = zones.find((z) => !z.name.trim() || z.points.length < 6);
+      // A saved or imported section can contain explicit seats without an outline.
+      // Do not accept an incomplete polygon or create an unplaced section.
+      const invalid = zones.find(
+        (z) =>
+          !z.name.trim() || (z.points.length < 6 && (z.points.length > 0 || !editorZoneBounds(z)))
+      );
       if (invalid) {
-        toast.error('Mỗi khu vực cần có tên và ít nhất 3 điểm.');
+        toast.error('Mỗi khu vực cần có tên và đường bao ít nhất 3 đỉnh hoặc ghế đã đặt vị trí.');
         return;
       }
       const generation = ++saveGenerationRef.current;
@@ -3724,6 +3825,7 @@ export default function MapEditorPage() {
       try {
         const payload: SaveVenueMapRequest = {
           mapImageUrl: bgImageUrl ?? null,
+          removeMapImage: !!baselineBgImageUrlRef.current && !bgImageUrl,
           mapImageRotation: bgRotation,
           sections: zones.map(editorZoneToRequest),
         };
@@ -3739,6 +3841,9 @@ export default function MapEditorPage() {
         baselineUnknownRef.current = false;
         baselineBgImageUrlRef.current = bgImageUrl;
         baselineBgRotationRef.current = bgRotation;
+        indexMapIds(savedZones);
+        retiredZonesRef.current.clear();
+        setSelectedClientId(null);
         setZones(savedZones);
         setDirty(false);
         setMapDirty(false);
@@ -3921,21 +4026,18 @@ export default function MapEditorPage() {
       return;
     }
 
-    const removedExistingIds = new Set(
-      [...retiredZonesRef.current.keys()]
-        .filter((id) => !zones.some((zone) => zone.id?.toLowerCase() === id.toLowerCase()))
-        .map((id) => id.toLowerCase())
-    );
-    const retiredSectionIds = new Set(
-      [...retiredZonesRef.current.keys()].map((id) => id.toLowerCase())
-    );
+    const retiredSectionIds = new Set(retiredZonesRef.current.keys());
+    const removedExistingIds = new Set(retiredSectionIds);
+    for (const zone of zones) {
+      if (zone.id) removedExistingIds.delete(mapIdKey(zone.id));
+    }
     const needsTwoPhase =
       versionSyncStageRef.current === 'second-put' ||
       versionSyncStageRef.current === 'second-sync' ||
       (retiredSectionIds.size > 0 &&
         [...pendingRelinksRef.current.entries()].some(
           ([, target]) =>
-            target.fromSectionId && retiredSectionIds.has(target.fromSectionId.toLowerCase())
+            target.fromSectionId && retiredSectionIds.has(mapIdKey(target.fromSectionId))
         )) ||
       (removedExistingIds.size > 0 &&
         [...pendingRelinksRef.current.entries()].some(([ticketId, target]) => {
@@ -3943,7 +4045,7 @@ export default function MapEditorPage() {
           const fromSectionId = target.fromSectionId ?? ticket?.seatMapSectionId;
           return (
             !!fromSectionId &&
-            removedExistingIds.has(fromSectionId.toLowerCase()) &&
+            removedExistingIds.has(mapIdKey(fromSectionId)) &&
             (target.sectionId !== undefined ||
               target.sectionClientId !== undefined ||
               target.sectionName !== undefined)
@@ -3961,7 +4063,7 @@ export default function MapEditorPage() {
       );
       return (
         !!ticket.seatMapSectionId &&
-        removedExistingIds.has(ticket.seatMapSectionId.toLowerCase()) &&
+        removedExistingIds.has(mapIdKey(ticket.seatMapSectionId)) &&
         !hasResolvableTarget
       );
     });
@@ -3975,12 +4077,12 @@ export default function MapEditorPage() {
       ? [
           ...zones,
           ...[...retiredZonesRef.current.values()].filter(
-            (zone) => zone.id && removedExistingIds.has(zone.id.toLowerCase())
+            (zone) => zone.id && removedExistingIds.has(mapIdKey(zone.id))
           ),
         ]
       : zones;
     const secondPhaseZones = zones.filter(
-      (zone) => !zone.id || !retiredSectionIds.has(zone.id.toLowerCase())
+      (zone) => !zone.id || !retiredSectionIds.has(mapIdKey(zone.id))
     );
 
     const normalizeName = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
@@ -3996,21 +4098,7 @@ export default function MapEditorPage() {
       baselineBgRotationRef.current = bgRotation;
       setSelectedClientId(null);
       setExpectedVersion(saved.expectedVersion ?? saved.version ?? saved.etag ?? token);
-      knownSectionIdsRef.current.clear();
-      knownRowIdsRef.current.clear();
-      knownSeatIdsRef.current.clear();
-      stableSectionNamesRef.current.clear();
-      for (const zone of savedZones) {
-        if (zone.id) {
-          knownSectionIdsRef.current.add(zone.id.toLowerCase());
-          stableSectionNamesRef.current.set(normalizeName(zone.name), zone.id);
-        }
-        for (const row of zone.rows) {
-          if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
-          for (const seat of row.seats ?? [])
-            if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
-        }
-      }
+      indexMapIds(savedZones);
     };
     const committedMapState: {
       current: { zones: EditorZone[]; token: string | number | undefined } | null;
@@ -4087,23 +4175,9 @@ export default function MapEditorPage() {
         );
         return submitted ? { ...converted, clientId: submitted.clientId } : converted;
       });
-      const responseIssues = validateEditorZones(savedZones, {
-        knownSectionIds: new Set(
-          savedZones.flatMap((zone) => (zone.id ? [zone.id.toLowerCase()] : []))
-        ),
-        knownRowIds: new Set(
-          savedZones.flatMap((zone) =>
-            zone.rows.flatMap((row) => (row.id ? [row.id.toLowerCase()] : []))
-          )
-        ),
-        knownSeatIds: new Set(
-          savedZones.flatMap((zone) =>
-            zone.rows.flatMap((row) =>
-              (row.seats ?? []).flatMap((seat) => (seat.id ? [seat.id.toLowerCase()] : []))
-            )
-          )
-        ),
-      });
+      // The server assigns new IDs during this PUT. Validate the returned layout
+      // before indexing its generated and detailed seats for subsequent edits.
+      const responseIssues = validateEditorZones(savedZones);
       if (responseIssues.length > 0)
         throw new Error(`Phản hồi lưu không hợp lệ: ${validationMessage(responseIssues)}`);
       const committedToken = saved.expectedVersion ?? saved.version ?? saved.etag ?? token;
@@ -4301,9 +4375,10 @@ export default function MapEditorPage() {
     storageScope,
     venueId,
     isDirectVenueMode,
+    indexMapIds,
     mapLocked,
     tokenConflict,
-    uploadingBg,
+    pendingFile,
     saving,
     dirty,
     mapDirty,
@@ -4379,6 +4454,8 @@ export default function MapEditorPage() {
         toast.error(mapLockReason ?? 'Sơ đồ đang bất biến hoặc đang lưu, không thể nhập.');
         return;
       }
+      const request = ++fileRequest.current;
+      setPendingFile('json');
       try {
         if (file.size > MAP_LIMITS.importBytes) {
           throw new MapImportError(
@@ -4386,6 +4463,7 @@ export default function MapEditorPage() {
           );
         }
         const text = await file.text();
+        if (request !== fileRequest.current) return;
         const parsed = parseMapImport(text, {
           venueId: venueId ?? undefined,
           knownSectionIds: knownSectionIdsRef.current,
@@ -4396,37 +4474,56 @@ export default function MapEditorPage() {
         });
         const importedIds = new Set(
           parsed.zones
-            .flatMap((zone) => [zone.id?.toLowerCase(), zone.name.trim().toLowerCase()])
+            .flatMap((zone) => [zone.id && mapIdKey(zone.id), zone.name.trim().toLowerCase()])
             .filter((value): value is string => !!value)
         );
         const retirementCandidates = new Map<string, EditorZone>();
         for (const zone of [...retiredZonesRef.current.values(), ...zones]) {
-          if (zone.id) retirementCandidates.set(zone.id.toLowerCase(), zone);
+          if (zone.id) retirementCandidates.set(mapIdKey(zone.id), zone);
         }
         const preservedRetired = [...retirementCandidates.values()].filter(
           (zone) =>
-            !importedIds.has(zone.id?.toLowerCase() ?? '') &&
+            !importedIds.has(mapIdKey(zone.id ?? '')) &&
             !importedIds.has(zone.name.trim().toLowerCase())
         );
-        setZones([...parsed.zones, ...preservedRetired]);
+        const importedZones = [...parsed.zones, ...preservedRetired];
+        if (isDirectVenueMode) {
+          updateRetiredZones(retiredZonesRef.current, [], importedZones);
+        }
+        hasInitialFitRef.current = false;
+        setZones(importedZones);
         if (preservedRetired.length > 0) {
           toast.info(`Đã giữ ${preservedRetired.length} khu vực đã nghỉ trong map khi nhập.`);
         }
-        setBgImageObj(null);
+        if (bgImageUrl !== parsed.mapImageUrl) {
+          setBgImageObj(null);
+          setBackgroundError(null);
+        }
         setBgImageUrl(parsed.mapImageUrl);
         setBgRotation(parsed.mapImageRotation);
-        setBackgroundError(null);
         setSelectedClientId(null);
         markDirty();
         toast.success('Đã nhập dữ liệu từ file JSON; hãy kiểm tra và bấm Lưu.');
       } catch (err) {
+        if (request !== fileRequest.current) return;
         const message = err instanceof MapImportError ? err.message : 'File JSON không hợp lệ!';
         toast.error(message);
       } finally {
-        if (importInputRef.current) importInputRef.current.value = '';
+        if (request === fileRequest.current) setPendingFile(null);
       }
     },
-    [mapLocked, mapLockReason, saving, venueId, zones, expectedVersion, toast, markDirty]
+    [
+      mapLocked,
+      mapLockReason,
+      saving,
+      venueId,
+      bgImageUrl,
+      zones,
+      expectedVersion,
+      toast,
+      markDirty,
+      isDirectVenueMode,
+    ]
   );
 
   // ============================================================
@@ -4519,10 +4616,10 @@ export default function MapEditorPage() {
     anchorDragRef.current = null;
     if (movingAnchor.current) {
       movingAnchor.current = false;
-      const prev = trackedZones.current;
-      if (prev && prev !== zones)
+      const prev = trackedLayout.current;
+      if (prev && prev !== currentLayout)
         setHistory((h) => ({ past: [...h.past.slice(-29), prev], future: [] }));
-      trackedZones.current = zones;
+      trackedLayout.current = currentLayout;
     }
     if (mapLocked || saving) return;
     markDirty();
@@ -4545,6 +4642,7 @@ export default function MapEditorPage() {
         isTypingTarget() ||
         previewMode ||
         saving ||
+        pendingFile ||
         (mapLocked && e.code !== 'Escape') ||
         e.ctrlKey ||
         e.metaKey ||
@@ -4580,6 +4678,11 @@ export default function MapEditorPage() {
           setTool('select');
           break;
         case 'KeyD':
+          if (isUnifiedMode && tool !== 'draw') {
+            setIsRightCollapsed(false);
+            setSelectedClientId(null);
+            setExactSeatMode(false);
+          }
           setTool('draw');
           break;
         case 'KeyP':
@@ -4632,6 +4735,7 @@ export default function MapEditorPage() {
     editorMode,
     copyOpen,
     switching,
+    pendingFile,
     createShowModalOpen,
     editShowModalOpen,
     createTicketModalOpen,
@@ -4676,22 +4780,10 @@ export default function MapEditorPage() {
       if (!isCurrentRebase() || currentVenueIdRef.current !== targetVenueId) return;
       if (!live) throw new Error('Venue chưa có bản live để rebase.');
       const liveZones = live.sections.map(sectionToEditorZone);
-      knownSectionIdsRef.current.clear();
-      knownRowIdsRef.current.clear();
-      knownSeatIdsRef.current.clear();
-      stableSectionNamesRef.current.clear();
-      for (const zone of liveZones) {
-        if (zone.id) {
-          knownSectionIdsRef.current.add(zone.id.toLowerCase());
-          stableSectionNamesRef.current.set(zone.name.trim().toLowerCase(), zone.id);
-        }
-        for (const row of zone.rows) {
-          if (row.id) knownRowIdsRef.current.add(row.id.toLowerCase());
-          for (const seat of row.seats ?? []) {
-            if (seat.id) knownSeatIdsRef.current.add(seat.id.toLowerCase());
-          }
-        }
-      }
+      indexMapIds(liveZones);
+      trackedLayout.current = null;
+      setHistory({ past: [], future: [] });
+      retiredZonesRef.current.clear();
       setZones(liveZones);
       baselineZonesRef.current = liveZones;
       baselineUnknownRef.current = false;
@@ -4721,7 +4813,7 @@ export default function MapEditorPage() {
         rebaseAbortControllerRef.current = null;
       }
     }
-  }, [venueId, toast]);
+  }, [venueId, toast, indexMapIds]);
 
   const discardConflictDraft = useCallback(() => {
     persistMapDraft(eventId, storageScope, null, venueId);
@@ -4782,8 +4874,8 @@ export default function MapEditorPage() {
     { key: 'pan', icon: Hand, label: 'Di chuyển', hotkey: 'P' },
   ];
 
-  const headerActions = (
-    <div className="flex min-w-0 max-w-full flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+  const jsonActions = (
+    <>
       <input
         ref={importInputRef}
         type="file"
@@ -4798,7 +4890,13 @@ export default function MapEditorPage() {
       <button
         type="button"
         onClick={() => importInputRef.current?.click()}
-        disabled={mapLocked || uploadingBg || saving}
+        disabled={
+          mapLocked ||
+          pendingFile !== null ||
+          switching ||
+          saving ||
+          (isDirectVenueMode && (tool === 'draw' || editorMode !== 'design'))
+        }
         className="inline-flex items-center gap-1.5 rounded-lg border border-[#1f2937] px-3 py-2 text-xs font-bold text-[#9ca3af] transition hover:border-[#22c55e] hover:text-[#22c55e] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Download className="h-3.5 w-3.5" /> Nhập JSON
@@ -4810,6 +4908,12 @@ export default function MapEditorPage() {
       >
         <Upload className="h-3.5 w-3.5" /> Xuất JSON
       </button>
+    </>
+  );
+
+  const headerActions = (
+    <div className="flex min-w-0 max-w-full flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
+      {jsonActions}
       <button
         type="button"
         onClick={() => setPreviewMode((v) => !v)}
@@ -4824,7 +4928,7 @@ export default function MapEditorPage() {
       <button
         type="button"
         onClick={() => void saveMap()}
-        disabled={saving || mapLocked || tokenConflict || uploadingBg}
+        disabled={saving || mapLocked || tokenConflict || pendingFile !== null}
         className="inline-flex items-center gap-1.5 rounded-lg bg-[#22c55e] px-4 py-2 text-xs font-bold text-black transition hover:brightness-110 disabled:opacity-50"
       >
         {saving ? (
@@ -4856,6 +4960,69 @@ export default function MapEditorPage() {
     </div>
   ) : null;
 
+  const mapAlerts = (
+    <>
+      {backgroundError && (
+        <div
+          role="alert"
+          className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200"
+        >
+          {backgroundError}
+        </div>
+      )}
+      {draftStorageWarning && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>{draftStorageWarning}</span>
+        </div>
+      )}
+      {conflictMessage && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
+        >
+          <span className="min-w-0 flex-1">{conflictMessage}</span>
+          {isDirectVenueMode && (
+            <button
+              type="button"
+              onClick={refreshRevisionAndKeepEdits}
+              disabled={mapLocked || saving}
+              className="rounded border border-emerald-400/50 px-2 py-1 font-semibold text-emerald-300 hover:bg-emerald-400/10"
+            >
+              Cập nhật revision & giữ bản sửa
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={rebaseFromLive}
+            disabled={mapLocked || saving}
+            className="rounded border border-sky-400/50 px-2 py-1 font-semibold hover:bg-sky-400/10"
+          >
+            Rebase từ live
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(0)}
+            disabled={tokenConflict}
+            className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10"
+          >
+            Tải lại
+          </button>
+          <button
+            type="button"
+            onClick={discardConflictDraft}
+            className="rounded border border-red-400/50 px-2 py-1 font-semibold hover:bg-red-400/10"
+          >
+            {tokenConflict ? 'Tải bản mới & bỏ nháp' : 'Bỏ bản nháp'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+
   if (isUnifiedMode) {
     const selectedShow = shows.find((s) => s.showId === selectedShowId);
     const design = editorMode === 'design';
@@ -4863,9 +5030,11 @@ export default function MapEditorPage() {
     const drawing = design && tool === 'draw';
     const date = showDate(selectedShow?.startAt);
     const draft = drawingZone ?? zoneDraft(zones, showTickets);
-    const pending = saving || switching || uploadingBg;
+    const pending = saving || switching || pendingFile !== null;
     const unsaved = dirty || showDirty;
-    const saved = !!selectedShow && hasShowMap(selectedShow) && !showHasDraft;
+    const saved = isDirectVenueMode
+      ? !unsaved && !!expectedVersion
+      : !!selectedShow && hasShowMap(selectedShow) && !showHasDraft;
     const openShows = shows.filter((s) => s.status !== 2 && s.status !== 3);
     const remaining = openShows.filter((s) => !hasShowMap(s)).length;
     const config = summarizeMap(zones, showTickets);
@@ -4874,8 +5043,24 @@ export default function MapEditorPage() {
       ready && openShows.length > 1 && !mapLocked && eventStatus === 0 && zones.length > 0;
     const total = openShows.reduce((n, s) => n + ticketCount(s.ticketTypes), 0);
     const totalSeats = zones.reduce((n, z) => n + zoneSeatCapacity(z), 0);
+    const needsSave = unsaved || (isDirectVenueMode && !saved);
     const goBack = async () => {
       if (pending || drawing) return;
+      if (isDirectVenueMode) {
+        if (
+          unsaved &&
+          draftStorageWarning &&
+          !(await confirm({
+            title: 'Rời sơ đồ mẫu?',
+            description: 'Trình duyệt không lưu được bản nháp. Nếu rời đi, bạn sẽ mất thay đổi.',
+            confirmLabel: 'Rời đi',
+            cancelLabel: 'Ở lại',
+          }))
+        )
+          return;
+        navigate('/my-events/venues');
+        return;
+      }
       if (unsaved && !(await handleSaveDraft())) return;
       if (eventId && (returnStep === '2' || returnStep === '4')) {
         navigate(
@@ -4887,10 +5072,17 @@ export default function MapEditorPage() {
         );
       } else navigate('/my-events');
     };
-    const backText =
-      returnStep === '4' ? 'Về kiểm tra' : returnStep === '2' ? 'Về suất diễn' : 'Về sự kiện';
+    const backText = isDirectVenueMode
+      ? 'Về địa điểm'
+      : returnStep === '4'
+        ? 'Về kiểm tra'
+        : returnStep === '2'
+          ? 'Về suất diễn'
+          : 'Về sự kiện';
     const beginDraw = () => {
       if (pending || mapLocked || drawing) return;
+      setIsRightCollapsed(false);
+      setExactSeatMode(false);
       setDrawingZone(zoneDraft(zones, showTickets));
       setSelectedClientId(null);
       setTool('draw');
@@ -4907,14 +5099,11 @@ export default function MapEditorPage() {
         setExactSeatMode(false);
       }
     };
-    const bounds = zones.filter((z) => z.points.length >= 6).map((z) => polygonBBox(z.points));
     const stageCenter = bounds.length
       ? (Math.min(...bounds.map((b) => b.minX)) + Math.max(...bounds.map((b) => b.maxX))) / 2
       : canvasSize.width / 2;
-    const stageTop = bounds.length
-      ? Math.min(...bounds.map((b) => b.minY)) - 38 / fitScale
-      : 12 / fitScale;
-    const stageWidth = Math.min(366, containerSize.width * 0.5) / fitScale;
+    const stageTop = (bounds.length ? Math.min(...bounds.map((b) => b.minY)) : 0) - 58 / fitScale;
+    const stageWidth = Math.min(402, containerSize.width * 0.6) / fitScale;
     const zoom = (factor: number) => {
       const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, scale * factor));
       const cx = containerSize.width / 2,
@@ -4925,7 +5114,17 @@ export default function MapEditorPage() {
       }));
       setScale(next);
     };
-    const saveButton = (
+    const saveButton = isDirectVenueMode ? (
+      <button
+        type="button"
+        className="sm-btn sm-primary"
+        onClick={() => void saveMap()}
+        disabled={pending || drawing || mapLocked || tokenConflict}
+      >
+        {saving ? <Loader2 className="animate-spin" /> : <Save />}
+        {saving ? 'Đang lưu…' : 'Lưu sơ đồ'}
+      </button>
+    ) : (
       <button
         type="button"
         onClick={() => void handleSaveDraft()}
@@ -4936,7 +5135,25 @@ export default function MapEditorPage() {
       </button>
     );
     return (
-      <main className={'show-map sm-' + editorMode + (drawing ? ' sm-drawing' : '')}>
+      <main
+        className={
+          'show-map sm-' +
+          editorMode +
+          (drawing ? ' sm-drawing' : '') +
+          (isDirectVenueMode ? ' sm-template' : '')
+        }
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void handleBgFile(file);
+            e.target.value = '';
+          }}
+        />
         <header className="sm-header">
           <button
             type="button"
@@ -4949,28 +5166,36 @@ export default function MapEditorPage() {
             <span className="sm-desktop">{backText}</span>
           </button>
           <div className="sm-title">
-            <h1>
-              <span className="sm-desktop">Sơ đồ sự kiện</span>
-              <span className="sm-mobile">Sơ đồ suất diễn</span>
-            </h1>
-            <p>
-              {eventTitle}
-              {eventStatus === 0 && <span className="sm-mobile"> · Bản nháp</span>}
-            </p>
+            {isDirectVenueMode ? (
+              <h1 title={venueName}>Sơ đồ mẫu — {venueName}</h1>
+            ) : (
+              <>
+                <h1>
+                  <span className="sm-desktop">Sơ đồ sự kiện</span>
+                  <span className="sm-mobile">Sơ đồ suất diễn</span>
+                </h1>
+                <p>
+                  {eventTitle}
+                  {eventStatus === 0 && <span className="sm-mobile"> · Bản nháp</span>}
+                </p>
+              </>
+            )}
           </div>
-          <span role="status" className={'sm-desktop ' + (unsaved ? 'sm-warn' : 'sm-success')}>
-            {unsaved ? <CloudUpload /> : <CloudCheck />}
+          <span role="status" className={'sm-desktop ' + (needsSave ? 'sm-warn' : 'sm-success')}>
+            {needsSave ? <CloudUpload /> : <CloudCheck />}
             {pending
               ? 'Đang xử lý…'
               : unsaved
                 ? 'Chưa lưu thay đổi'
                 : saved
-                  ? 'Đã lưu suất ' + date
+                  ? isDirectVenueMode
+                    ? 'Đã lưu sơ đồ mẫu'
+                    : 'Đã lưu suất ' + date
                   : showHasDraft
                     ? 'Đã lưu bản nháp'
                     : 'Chưa lưu sơ đồ'}
           </span>
-          {!preview && saveButton}
+          {hasShowEditor && !preview && saveButton}
           <details
             className="sm-menu"
             onBlur={(e) => {
@@ -4989,8 +5214,9 @@ export default function MapEditorPage() {
                 if (menu) menu.open = false;
               }}
             >
-              {preview && saveButton}
-              {preview && (
+              {isDirectVenueMode && jsonActions}
+              {hasShowEditor && preview && saveButton}
+              {hasShowEditor && preview && (
                 <button
                   type="button"
                   onClick={() => {
@@ -5005,14 +5231,16 @@ export default function MapEditorPage() {
                   Chi tiết vé
                 </button>
               )}
-              <button
-                type="button"
-                disabled={pending || drawing || !selectedShowId || mapLocked}
-                onClick={() => void handleSaveShowConfiguration()}
-              >
-                <Save /> Lưu cấu hình suất
-              </button>
-              {preview && (
+              {hasShowEditor && (
+                <button
+                  type="button"
+                  disabled={pending || drawing || !selectedShowId || mapLocked}
+                  onClick={() => void handleSaveShowConfiguration()}
+                >
+                  <Save /> Lưu cấu hình suất
+                </button>
+              )}
+              {hasShowEditor && preview && (
                 <button
                   type="button"
                   disabled={pending || mapLocked}
@@ -5044,18 +5272,33 @@ export default function MapEditorPage() {
           </details>
         </header>
         {lockBanner}
-        <ShowSelectorBar
-          shows={shows}
-          selectedShowId={selectedShowId}
-          onSelectShow={handleSelectShow}
-          onCreateShow={() => setCreateShowModalOpen(true)}
-          onEditShow={() => setEditShowModalOpen(true)}
-          onDeleteShow={handleDeleteShowAction}
-          editorMode={editorMode}
-          onChangeMode={changeMode}
-          disabled={pending || mapLocked || drawing}
-          hasUnsavedChanges={unsaved}
-        />
+        {isDirectVenueMode ? (
+          <div className="sm-switch">
+            <MapEditorSteps
+              template
+              editorMode={editorMode}
+              onChangeMode={changeMode}
+              disabled={pending || drawing}
+              hasMap={zones.length > 0}
+            />
+            <span className="sm-desktop sm-template-hint">
+              <MapPin /> Mẫu dùng chung cho địa điểm
+            </span>
+          </div>
+        ) : (
+          <ShowSelectorBar
+            shows={shows}
+            selectedShowId={selectedShowId}
+            onSelectShow={handleSelectShow}
+            onCreateShow={() => setCreateShowModalOpen(true)}
+            onEditShow={() => setEditShowModalOpen(true)}
+            onDeleteShow={handleDeleteShowAction}
+            editorMode={editorMode}
+            onChangeMode={changeMode}
+            disabled={pending || mapLocked || drawing}
+            hasUnsavedChanges={unsaved}
+          />
+        )}
         {draftCleanupError && (
           <div
             role="alert"
@@ -5087,7 +5330,8 @@ export default function MapEditorPage() {
           </div>
         )}
 
-        {conflictMessage && (
+        {isDirectVenueMode && mapAlerts}
+        {hasShowEditor && conflictMessage && (
           <div
             role="alert"
             className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
@@ -5111,7 +5355,7 @@ export default function MapEditorPage() {
                 {drawing ? (
                   <>
                     <strong style={{ color: draft.color }}>
-                      <PenTool /> Đang vẽ khu {draft.name}
+                      <PenTool /> Đang vẽ {draft.name}
                     </strong>
                     <span>{tempPoints.length / 2} đỉnh</span>
                     <button
@@ -5176,7 +5420,7 @@ export default function MapEditorPage() {
                         aria-label="Hoàn tác"
                         aria-disabled={!history.past.length || pending}
                         onClick={() => {
-                          if (!pending) restoreZones();
+                          if (!pending) restoreLayout();
                         }}
                       >
                         <Undo2 />
@@ -5188,7 +5432,7 @@ export default function MapEditorPage() {
                         aria-label="Làm lại"
                         aria-disabled={!history.future.length || pending}
                         onClick={() => {
-                          if (!pending) restoreZones(true);
+                          if (!pending) restoreLayout(true);
                         }}
                       >
                         <Redo2 />
@@ -5217,7 +5461,7 @@ export default function MapEditorPage() {
                 </span>
                 <span>
                   <Layers />
-                  Bố cục suất {date}
+                  {isDirectVenueMode ? 'Sơ đồ mẫu' : 'Bố cục suất ' + date}
                 </span>
               </div>
             )}
@@ -5236,14 +5480,14 @@ export default function MapEditorPage() {
                   scaleY={scale}
                   x={stagePos.x}
                   y={stagePos.y}
-                  draggable={!saving && (tool === 'pan' || !design)}
-                  listening={!saving}
+                  draggable={!pending && (tool === 'pan' || !design)}
+                  listening={!pending}
                   onDragEnd={(e) =>
                     e.target === e.currentTarget &&
                     setStagePos({ x: e.target.x(), y: e.target.y() })
                   }
-                  onClick={design ? handleStageClick : undefined}
-                  onTap={design ? handleStageClick : undefined}
+                  onClick={design && !pending ? handleStageClick : undefined}
+                  onTap={design && !pending ? handleStageClick : undefined}
                   onMouseMove={handleStageMouseMove}
                   onWheel={handleWheel}
                 >
@@ -5270,23 +5514,22 @@ export default function MapEditorPage() {
                       })()
                     ) : (
                       <>
-                        <Line
-                          points={[
-                            stageCenter - stageWidth / 2,
-                            stageTop,
-                            stageCenter + stageWidth / 2,
-                            stageTop,
-                          ]}
-                          stroke="#343b3e"
-                          strokeWidth={36 / fitScale}
-                          lineCap="round"
+                        <Rect
+                          x={stageCenter - stageWidth / 2}
+                          y={stageTop}
+                          width={stageWidth}
+                          height={44 / fitScale}
+                          cornerRadius={[6, 6, 24, 24].map((radius) => radius / fitScale)}
+                          fill="#333a3e"
                         />
                         <KonvaText
                           text="SÂN KHẤU"
                           x={stageCenter - stageWidth / 2}
-                          y={stageTop - 7 / fitScale}
+                          y={stageTop}
                           width={stageWidth}
-                          fontSize={13 / fitScale}
+                          height={44 / fitScale}
+                          verticalAlign="middle"
+                          fontSize={14 / fitScale}
                           fontStyle="bold"
                           letterSpacing={2 / fitScale}
                           align="center"
@@ -5300,11 +5543,12 @@ export default function MapEditorPage() {
                   <Layer>
                     {zones.map((zone) => {
                       const isSelected = zone.clientId === selectedClientId;
+                      const rect = zoneRectangle(zone.points, fitScale);
+                      const ZoneShape = rect ? Rect : Line;
                       return (
-                        <Line
+                        <ZoneShape
                           key={zone.clientId}
-                          points={zone.points}
-                          closed
+                          {...(rect ?? { points: zone.points, closed: true })}
                           fill={hexToRgba(zone.color, isSelected && design ? 0.21 : 0.14)}
                           stroke={isSelected && design ? '#ffffff' : zone.color}
                           strokeWidth={(isSelected && design ? 2 : 1) / fitScale}
@@ -5332,7 +5576,7 @@ export default function MapEditorPage() {
                       );
                     })}
 
-                    {/* Zone name & mapped ticket labels on centroid */}
+                    {/* Keep the title clear of saved or generated seats. */}
                     {zones.map((zone) => {
                       const linkedTicket = ticketForZone(zone, showTickets);
                       const b = polygonBBox(zone.points);
@@ -5347,24 +5591,31 @@ export default function MapEditorPage() {
                         (seated
                           ? '   ·   ' + count + ' ghế'
                           : '   ·   GA' + (count ? '  ' + count + ' vé' : ''));
-                      const size = Math.min(
-                        (containerSize.width < 500 ? 12 : 16) / fitScale,
-                        (seatLayouts.get(zone.clientId)?.labelRoom ?? height) / 1.1,
-                        width / Math.max(8, caption.length * 0.55)
+                      const { size, y } = editorZoneTitle(
+                        b,
+                        bounds,
+                        seatLayouts.get(zone.clientId)?.firstSeatTop,
+                        fitScale,
+                        containerSize.width < 500
                       );
                       if (width <= 0 || height <= 0 || size * scale < 8) return null;
+                      const crossesBorder = y - size / 2 < b.minY + 1 / fitScale;
                       return (
                         <KonvaText
                           key={zone.clientId}
-                          text={caption}
+                          text={width > caption.length * size * 0.55 ? caption : zone.name}
                           fontSize={size}
-                          x={b.minX}
-                          y={seated ? b.minY + 3 / fitScale : (b.minY + b.maxY - size) / 2}
-                          width={width}
+                          x={b.minX + size / 2}
+                          y={y - size * 0.625}
+                          width={width - size}
                           height={size * 1.25}
                           wrap="none"
                           ellipsis
                           align="center"
+                          verticalAlign="middle"
+                          stroke={crossesBorder ? '#111415' : undefined}
+                          strokeWidth={crossesBorder ? 4 / fitScale : 0}
+                          fillAfterStrokeEnabled
                           fill={zone.color}
                           fontStyle="bold"
                           listening={false}
@@ -5382,12 +5633,12 @@ export default function MapEditorPage() {
                           key={`${selectedZone.clientId}-anchor-${i}`}
                           x={selectedZone.points[i * 2]}
                           y={selectedZone.points[i * 2 + 1]}
-                          radius={6}
+                          radius={6 / fitScale}
                           fill="#ffffff"
                           stroke={selectedZone.color}
-                          strokeWidth={2}
-                          draggable={!saving}
-                          hitStrokeWidth={12}
+                          strokeWidth={2 / fitScale}
+                          draggable={!pending}
+                          hitStrokeWidth={12 / fitScale}
                           onDragStart={() => {
                             movingAnchor.current = true;
                             anchorDragRef.current = {
@@ -5418,81 +5669,68 @@ export default function MapEditorPage() {
                         zone === selectedZone &&
                         tool === 'select' &&
                         !mapLocked &&
-                        !saving;
-                      const box = polygonBBox(zone.points);
+                        !pending;
                       const nodes = rows.flatMap((row) =>
-                        row.seats
-                          .filter((seat) => seat.positioned !== false)
-                          .flatMap((seat) => {
-                            const key = zone.clientId + ':' + row.label + ':' + seat.n;
-                            const { x, y } = seat;
-                            const color = seat.active ? zone.color : '#fb7185';
-                            const toggle = () => toggleSeat(zone.clientId, row.label, seat.n);
-                            const shape = (
-                              <Line
-                                key={key}
-                                closed
-                                points={[
-                                  x - r * 0.74,
-                                  y - r * 0.74,
-                                  x + r * 0.74,
-                                  y - r * 0.74,
-                                  x + r * 0.74,
-                                  y + r * 0.74,
-                                  x - r * 0.74,
-                                  y + r * 0.74,
-                                ]}
-                                lineJoin="round"
-                                fill={color}
-                                stroke={color}
-                                strokeWidth={r * 0.42}
-                                listening={interactive}
-                                onClick={toggle}
-                                onTap={toggle}
-                              />
-                            );
-                            if (r * scale < 4.5) return [shape];
-                            const font = Math.min(13 / fitScale, r * 1.02);
-                            return [
-                              shape,
-                              <KonvaText
-                                key={key + ':n'}
-                                x={x - r}
-                                y={y - font / 2}
-                                width={r * 2}
-                                height={font * 1.15}
-                                text={seat.active ? seat.n : '×'}
-                                fontSize={font}
-                                fontStyle="bold"
-                                align="center"
-                                fill="#111416"
-                                listening={false}
-                              />,
-                            ];
-                          })
+                        row.seats.flatMap((seat) => {
+                          const key = zone.clientId + ':' + row.label + ':' + seat.n;
+                          const { x, y } = seat;
+                          const color = seat.active ? zone.color : '#fb7185';
+                          const toggle = () => toggleSeat(zone.clientId, row.label, seat.n);
+                          const shape = (
+                            <Rect
+                              key={key}
+                              x={x - r}
+                              y={y - r}
+                              width={r * 2}
+                              height={r * 2}
+                              cornerRadius={[(r * 8) / 15, (r * 8) / 15, r / 3, r / 3]}
+                              fill={color}
+                              listening={interactive}
+                              onClick={toggle}
+                              onTap={toggle}
+                            />
+                          );
+                          const number = seat.active ? seat.n : '×';
+                          const font = Math.min(14 / fitScale, r * 1.1, (r * 2.8) / number.length);
+                          if (font * scale < 6) return [shape];
+                          return [
+                            shape,
+                            <KonvaText
+                              key={key + ':n'}
+                              x={x - r}
+                              y={y - r}
+                              width={r * 2}
+                              height={r * 2}
+                              text={number}
+                              fontSize={font}
+                              fontStyle="bold"
+                              align="center"
+                              verticalAlign="middle"
+                              wrap="none"
+                              fill="#111416"
+                              listening={false}
+                            />,
+                          ];
+                        })
                       );
-                      if (scale * r >= 4.5)
-                        for (const row of rows) {
-                          const seats = row.seats.filter((seat) => seat.positioned !== false);
-                          if (!seats.length) continue;
-                          const y = seats.reduce((sum, seat) => sum + seat.y, 0) / seats.length;
-                          const font = Math.min(13 / fitScale, r);
-                          for (const edge of [box.minX + font, box.maxX - font])
-                            nodes.push(
-                              <KonvaText
-                                key={zone.clientId + row.label + edge}
-                                x={edge - font}
-                                y={y - font / 2}
-                                text={row.label}
-                                width={font * 2}
-                                fontSize={font}
-                                fontStyle="bold"
-                                fill={zone.color}
-                                align="center"
-                                listening={false}
-                              />
-                            );
-                        }
+                      for (const { label, x, y, width, size } of layout.markers) {
+                        if (size * scale < 6) continue;
+                        nodes.push(
+                          <KonvaText
+                            key={zone.clientId + label + x}
+                            x={x}
+                            y={y - size / 2}
+                            text={label}
+                            width={width}
+                            fontSize={size}
+                            fontStyle="bold"
+                            fill={zone.color}
+                            align="center"
+                            wrap="none"
+                            listening={false}
+                          />
+                        );
+                      }
                       return nodes;
                     })}
                   </Layer>
@@ -5505,8 +5743,8 @@ export default function MapEditorPage() {
                           stroke={draft.color}
                           closed={tempPoints.length >= 6}
                           fill={hexToRgba(draft.color, 0.12)}
-                          strokeWidth={2}
-                          dash={[6, 4]}
+                          strokeWidth={2 / fitScale}
+                          dash={[6 / fitScale, 4 / fitScale]}
                           lineJoin="round"
                         />
                         {tempPoints.length >= 6 &&
@@ -5544,9 +5782,9 @@ export default function MapEditorPage() {
                               cursorPos.x,
                               cursorPos.y,
                             ]}
-                            stroke="#10b981"
-                            strokeWidth={1.5}
-                            dash={[4, 4]}
+                            stroke={draft.color}
+                            strokeWidth={1.5 / fitScale}
+                            dash={[4 / fitScale, 4 / fitScale]}
                           />
                         )}
                         {Array.from({ length: tempPoints.length / 2 }, (_, i) => (
@@ -5557,7 +5795,7 @@ export default function MapEditorPage() {
                             radius={5 / fitScale}
                             fill={draft.color}
                             stroke="#ffffff"
-                            strokeWidth={2}
+                            strokeWidth={2 / fitScale}
                           />
                         ))}
                       </>
@@ -5566,12 +5804,30 @@ export default function MapEditorPage() {
                 </Stage>
               )}
 
-              {!zones.length && !drawing && !bgImageObj && (
-                <p className="sm-empty">
-                  {design
-                    ? 'Chọn Vẽ khu rồi chạm vào các góc của khu vực.'
-                    : 'Chưa có khu vực trên sơ đồ.'}
-                </p>
+              {!zones.length && !drawing && !bgImageUrl && (
+                <div className="sm-empty">
+                  <strong>Chưa có khu vực trên sơ đồ</strong>
+                  {design && !mapLocked && (
+                    <div>
+                      <button
+                        type="button"
+                        className="sm-btn sm-primary"
+                        disabled={pending}
+                        onClick={beginDraw}
+                      >
+                        <PenTool /> Vẽ khu đầu tiên
+                      </button>
+                      <button
+                        type="button"
+                        className="sm-btn"
+                        disabled={pending}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <ImagePlus /> Tải ảnh nền
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
             <div className="sm-zoom">
@@ -5597,9 +5853,11 @@ export default function MapEditorPage() {
                 <Maximize /> Vừa khung
               </button>
               <span className="sm-push sm-desktop">
-                {design ? <Layers /> : <Users />}
-                {design ? zones.length + ' khu vực' : config.ga + ' chỗ đứng'} ·{' '}
-                {drawing ? '1 khu đang vẽ' : totalSeats + ' ghế đánh số'}
+                {design || isDirectVenueMode ? <Layers /> : <Users />}
+                {design || isDirectVenueMode
+                  ? zones.length + ' khu vực'
+                  : config.ga + ' chỗ đứng'}{' '}
+                · {drawing ? '1 khu đang vẽ' : totalSeats + ' ghế đánh số'}
               </span>
             </div>
           </section>
@@ -5614,7 +5872,17 @@ export default function MapEditorPage() {
             </button>
           ) : (
             <aside className="sm-panel" key={editorMode + selectedShowId}>
-              {preview && selectedShow ? (
+              {preview && isDirectVenueMode ? (
+                <ZoneList
+                  zones={zones}
+                  selected={null}
+                  onSelect={(zone) => {
+                    changeMode('design');
+                    selectZone(zone);
+                    setIsRightCollapsed(false);
+                  }}
+                />
+              ) : preview && selectedShow ? (
                 <>
                   <MapReview
                     show={selectedShow}
@@ -5659,14 +5927,15 @@ export default function MapEditorPage() {
                         <>
                           <div hidden={!backgroundOpen}>
                             <BackgroundCard
+                              initiallyOpen
                               resolvedUrl={
                                 bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)
                               }
                               loadError={backgroundError}
                               disabled={saving}
-                              uploading={uploadingBg}
+                              uploading={pendingFile === 'image'}
                               bgRotation={bgRotation}
-                              onRotate={rotateBackground}
+                              onRotate={bgImageObj ? rotateBackground : undefined}
                               onPick={() => fileInputRef.current?.click()}
                               onRemove={() => {
                                 if (saving) return;
@@ -5675,17 +5944,6 @@ export default function MapEditorPage() {
                                 setBgRotation(0);
                                 setBackgroundError(null);
                                 markDirty();
-                              }}
-                            />
-                            <input
-                              ref={fileInputRef}
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) void handleBgFile(file);
-                                e.target.value = '';
                               }}
                             />
                           </div>
@@ -5700,7 +5958,7 @@ export default function MapEditorPage() {
                           ) : null}
                           <ZoneList
                             zones={zones}
-                            tickets={showTickets}
+                            tickets={isDirectVenueMode ? undefined : showTickets}
                             selected={selectedZone}
                             onDraw={beginDraw}
                             onSelect={selectZone}
@@ -5710,6 +5968,8 @@ export default function MapEditorPage() {
                       {drawing ? (
                         <ZoneSetup
                           drawing
+                          template={isDirectVenueMode}
+                          onFinish={tempPoints.length >= 6 ? finishPolygon : undefined}
                           zone={draft}
                           patch={(patch) => setDrawingZone({ ...draft, ...patch })}
                           onDelete={cancelDrawing}
@@ -5721,6 +5981,7 @@ export default function MapEditorPage() {
                           <ZoneSetup
                             key={selectedZone.clientId}
                             drawing={false}
+                            template={isDirectVenueMode}
                             zone={selectedZone}
                             patch={patchSelectedZone}
                             onDelete={() => deleteZone(selectedZone.clientId)}
@@ -5757,7 +6018,7 @@ export default function MapEditorPage() {
                       onSelect={setSelectedClientId}
                     />
                   )}
-                  {!drawing && (
+                  {hasShowEditor && !drawing && (
                     <details className="sm-more" open={!config.active.length && !design}>
                       <summary>Quản lý hạng vé ({showTickets.length})</summary>
                       <ShowTicketsPanel
@@ -5786,7 +6047,28 @@ export default function MapEditorPage() {
           )}
         </div>
         <footer className="sm-footer">
-          {drawing ? (
+          {isDirectVenueMode ? (
+            <>
+              {drawing ? (
+                <span>Hoàn tất {draft.name} để lưu sơ đồ.</span>
+              ) : (
+                <button
+                  type="button"
+                  className="sm-link"
+                  disabled={pending}
+                  onClick={() => (preview ? changeMode('design') : void goBack())}
+                >
+                  <ArrowLeft /> {preview ? 'Chỉnh bố cục' : backText}
+                </button>
+              )}
+              <span className="sm-push sm-desktop">
+                {drawing
+                  ? 'Enter để hoàn tất · Esc để hủy'
+                  : 'Lưu mẫu sẽ không thay đổi sơ đồ của các suất đã tạo.'}
+              </span>
+              {saveButton}
+            </>
+          ) : drawing ? (
             <>
               <span>
                 <Calendar /> Suất {date} · {showTime(selectedShow?.startAt)}
@@ -5897,62 +6179,66 @@ export default function MapEditorPage() {
           />
         )}
         {/* Unified Modals */}
-        <CreateShowModal
-          isOpen={createShowModalOpen}
-          onClose={() => setCreateShowModalOpen(false)}
-          onSubmit={handleCreateShowSubmit}
-          loading={saving}
-        />
-        <EditShowModal
-          isOpen={editShowModalOpen}
-          show={selectedShow ?? null}
-          onClose={() => setEditShowModalOpen(false)}
-          onSubmit={handleUpdateShowScheduleSubmit}
-          loading={saving}
-        />
-        <CreateTicketModal
-          isOpen={createTicketModalOpen}
-          onClose={() => setCreateTicketModalOpen(false)}
-          onSubmit={handleCreateTicketSubmit}
-          loading={saving}
-        />
-        <EditTicketModal
-          isOpen={Boolean(editTicketModalTarget)}
-          ticket={editTicketModalTarget}
-          onClose={() => setEditTicketModalTarget(null)}
-          onSubmit={handleUpdateTicketSubmit}
-          loading={saving}
-        />
-        <ShowSwitchConfirmModal
-          isOpen={Boolean(switchConfirmTargetShowId)}
-          onSaveDraftAndSwitch={async () => {
-            const success = await handleSaveDraft();
-            if (success && switchConfirmTargetShowId) {
-              void applyShow(switchConfirmTargetShowId, false);
-              setSwitchConfirmTargetShowId(null);
-            }
-          }}
-          onDiscardAndSwitch={() => {
-            if (switchConfirmTargetShowId) {
-              void applyShow(switchConfirmTargetShowId, true);
-            }
-            setSwitchConfirmTargetShowId(null);
-          }}
-          onStay={() => setSwitchConfirmTargetShowId(null)}
-        />
+        {hasShowEditor && (
+          <>
+            <CreateShowModal
+              isOpen={createShowModalOpen}
+              onClose={() => setCreateShowModalOpen(false)}
+              onSubmit={handleCreateShowSubmit}
+              loading={saving}
+            />
+            <EditShowModal
+              isOpen={editShowModalOpen}
+              show={selectedShow ?? null}
+              onClose={() => setEditShowModalOpen(false)}
+              onSubmit={handleUpdateShowScheduleSubmit}
+              loading={saving}
+            />
+            <CreateTicketModal
+              isOpen={createTicketModalOpen}
+              onClose={() => setCreateTicketModalOpen(false)}
+              onSubmit={handleCreateTicketSubmit}
+              loading={saving}
+            />
+            <EditTicketModal
+              isOpen={Boolean(editTicketModalTarget)}
+              ticket={editTicketModalTarget}
+              onClose={() => setEditTicketModalTarget(null)}
+              onSubmit={handleUpdateTicketSubmit}
+              loading={saving}
+            />
+            <ShowSwitchConfirmModal
+              isOpen={Boolean(switchConfirmTargetShowId)}
+              onSaveDraftAndSwitch={async () => {
+                const success = await handleSaveDraft();
+                if (success && switchConfirmTargetShowId) {
+                  void applyShow(switchConfirmTargetShowId, false);
+                  setSwitchConfirmTargetShowId(null);
+                }
+              }}
+              onDiscardAndSwitch={() => {
+                if (switchConfirmTargetShowId) {
+                  void applyShow(switchConfirmTargetShowId, true);
+                }
+                setSwitchConfirmTargetShowId(null);
+              }}
+              onStay={() => setSwitchConfirmTargetShowId(null)}
+            />
+          </>
+        )}
       </main>
     );
   }
 
   return (
     <OrganizerLayout
-      activeItem={isDirectVenueMode ? 'venues' : 'events'}
+      activeItem="events"
       hideSidebar={true}
       title={
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => navigate(isDirectVenueMode ? '/admin/venues' : '/my-events')}
+            onClick={() => navigate('/my-events')}
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#1f2937] text-[#9ca3af] hover:border-[#374151] hover:text-white transition"
             title="Thoát về danh sách"
             aria-label="Thoát về danh sách"
@@ -5960,9 +6246,7 @@ export default function MapEditorPage() {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <span className="block truncate text-sm font-bold text-white">
-            {isDirectVenueMode
-              ? `Sơ đồ mẫu — ${venueName || 'Địa điểm'}`
-              : `Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
+            {`Sơ đồ chỗ ngồi${eventTitle ? ` — ${eventTitle}` : ''}`}
             {dirty && (
               <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
                 Chưa lưu
@@ -5981,77 +6265,16 @@ export default function MapEditorPage() {
     >
       <div className="flex min-h-[calc(100vh-64px)] flex-col bg-[#0c0f12]">
         {lockBanner}
-        {backgroundError && (
-          <div
-            role="alert"
-            className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-200"
-          >
-            {backgroundError}
-          </div>
-        )}
-        {draftStorageWarning && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-            <span>{draftStorageWarning}</span>
-          </div>
-        )}
-        {conflictMessage && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200"
-          >
-            <span className="min-w-0 flex-1">{conflictMessage}</span>
-            {isDirectVenueMode && (
-              <button
-                type="button"
-                onClick={refreshRevisionAndKeepEdits}
-                disabled={mapLocked || saving}
-                className="rounded border border-emerald-400/50 px-2 py-1 font-semibold text-emerald-300 hover:bg-emerald-400/10"
-              >
-                Cập nhật revision & giữ bản sửa
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={rebaseFromLive}
-              disabled={mapLocked || saving}
-              className="rounded border border-sky-400/50 px-2 py-1 font-semibold hover:bg-sky-400/10"
-            >
-              Rebase từ live
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(0)}
-              disabled={tokenConflict}
-              className="rounded border border-amber-400/50 px-2 py-1 font-semibold hover:bg-amber-400/10"
-            >
-              Tải lại
-            </button>
-            <button
-              type="button"
-              onClick={discardConflictDraft}
-              className="rounded border border-red-400/50 px-2 py-1 font-semibold hover:bg-red-400/10"
-            >
-              {tokenConflict ? 'Tải bản mới & bỏ nháp' : 'Bỏ bản nháp'}
-            </button>
-          </div>
-        )}
+        {mapAlerts}
         {/* Toolbar */}
         {!previewMode && (
           <div className="flex flex-wrap items-center gap-2 border-b border-[#1f2937] bg-[#111419] px-5 py-2.5">
             <button
               type="button"
-              onClick={() =>
-                isDirectVenueMode
-                  ? navigate(`/my-events/venues/${routeVenueId}`)
-                  : navigate(`/edit/${eventId}`)
-              }
+              onClick={() => navigate(`/edit/${eventId}`)}
               className="mr-1 inline-flex items-center gap-1 text-xs text-[#6b7280] transition hover:text-white"
             >
-              <ArrowLeft className="h-4 w-4" /> {isDirectVenueMode ? 'Địa điểm' : 'Sự kiện'}
+              <ArrowLeft className="h-4 w-4" /> Sự kiện
             </button>
 
             {toolButtons.map(({ key, icon: Icon, label, hotkey }) => (
@@ -6194,7 +6417,7 @@ export default function MapEditorPage() {
                     : rawSeatIds
                 );
               }}
-              tickets={isDirectVenueMode ? [] : eventTickets}
+              tickets={eventTickets}
               selectedTicketId={previewTicketId}
               onSelectTicket={(ticketId) => {
                 setPreviewTicketId(ticketId);
@@ -6230,7 +6453,7 @@ export default function MapEditorPage() {
                   : undefined
               }
               onSeatAssignmentChange={(nextSeatIds) => {
-                if (isDirectVenueMode || !previewSectionId) {
+                if (!previewSectionId) {
                   setAssignedSeatIds(nextSeatIds);
                   return;
                 }
@@ -6619,12 +6842,10 @@ export default function MapEditorPage() {
                     onPatchRow={patchRow}
                     onRemoveRow={removeRow}
                     onDelete={() => selectedZone && deleteZone(selectedZone.clientId)}
-                    tickets={isDirectVenueMode ? [] : eventTickets}
+                    tickets={eventTickets}
                     effectiveSectionOf={effectiveSectionOf}
-                    capacityValidationUnavailable={
-                      isDirectVenueMode ? false : mixedAssignedVersions
-                    }
-                    onRelinkTicket={isDirectVenueMode ? undefined : relinkTicket}
+                    capacityValidationUnavailable={mixedAssignedVersions}
+                    onRelinkTicket={relinkTicket}
                     addSeatActive={tool === 'addSeat'}
                     onToggleAddSeat={() => setTool((t) => (t === 'addSeat' ? 'select' : 'addSeat'))}
                   />
@@ -6635,9 +6856,9 @@ export default function MapEditorPage() {
                   resolvedUrl={bgImageMediaId ? scopedBgImageUrl : resolveMapImageUrl(bgImageUrl)}
                   loadError={backgroundError}
                   disabled={mapLocked || saving}
-                  uploading={uploadingBg}
+                  uploading={pendingFile === 'image'}
                   bgRotation={bgRotation}
-                  onRotate={rotateBackground}
+                  onRotate={bgImageObj ? rotateBackground : undefined}
                   onPick={() => fileInputRef.current?.click()}
                   onRemove={() => {
                     if (mapLocked || saving) return;
@@ -6676,9 +6897,8 @@ export default function MapEditorPage() {
                 </fieldset>
 
                 <p className="mt-4 rounded-lg border border-accent/20 bg-accent/5 px-3 py-2.5 text-[11px] leading-relaxed text-[#9ca3af]">
-                  {isDirectVenueMode
-                    ? 'Đây là sơ đồ mẫu của địa điểm. Các sự kiện tổ chức tại địa điểm này có thể kế thừa sơ đồ mẫu và gắn loại vé theo từng suất diễn.'
-                    : 'Sau khi lưu, dùng ID khu vực làm Seat map section khi tạo hạng vé Reserved Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.'}
+                  Sau khi lưu, dùng ID khu vực làm Seat map section khi tạo hạng vé Reserved
+                  Seating. Khách hàng sẽ thấy đúng sơ đồ này ở trang sự kiện.
                 </p>
               </aside>
             )}
@@ -6699,6 +6919,7 @@ function KonvaStagePlaceholder({ width }: { width: number }) {
 }
 
 function BackgroundCard({
+  initiallyOpen = false,
   resolvedUrl,
   loadError,
   disabled,
@@ -6708,6 +6929,7 @@ function BackgroundCard({
   onPick,
   onRemove,
 }: {
+  initiallyOpen?: boolean;
   resolvedUrl?: string;
   loadError?: string | null;
   disabled?: boolean;
@@ -6717,7 +6939,7 @@ function BackgroundCard({
   onPick: () => void;
   onRemove: () => void;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(initiallyOpen);
   const resolved = resolvedUrl;
   return (
     <section className="mb-4 rounded-xl border border-[#1f2937] bg-[#14181f] p-3">
@@ -6795,7 +7017,7 @@ function BackgroundCard({
                 <button
                   type="button"
                   onClick={onRotate}
-                  disabled={disabled}
+                  disabled={disabled || !onRotate}
                   title="Xoay ảnh nền 90° theo chiều kim đồng hồ — các khu vực vẽ sẵn xoay theo ảnh"
                   className="flex w-full items-center justify-between text-[11px] font-bold text-[#9ca3af] transition hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -6896,10 +7118,12 @@ function ZoneFormCard({
   const zoneCap =
     zone.type === 0 ? Math.max(0, Math.floor(zone.gaCapacity || 0)) : zoneSeatCapacity(zone);
 
+  const hasPolygon = zone.points.length >= 6;
   const renumberRow = (index: number, pattern: 'sequential' | 'descending' | 'odd' | 'even') => {
     const row = zone.rows[index];
     if (!row) return;
-    const seats = row.seats ?? displaySeatRows(zone)[index]?.seats ?? [];
+    const seats = row.seats ?? displaySeatRows(zone)[index]?.seats;
+    if (!seats?.length) return;
     const descendingOrder =
       pattern === 'descending'
         ? new Map(
@@ -7061,7 +7285,9 @@ function ZoneFormCard({
                     disabled={row.seats != null}
                     title={
                       row.seats != null
-                        ? 'Số ghế được tính từ layout chi tiết; dùng Tạo lại lưới để đổi số lượng.'
+                        ? hasPolygon
+                          ? 'Số ghế được tính từ layout chi tiết; dùng Tạo lại lưới để đổi số lượng.'
+                          : 'Số ghế được tính từ các ghế đã đặt vị trí.'
                         : undefined
                     }
                     className="w-full rounded-lg border border-[#1f2937] bg-[#14181f] px-2 py-1.5 text-xs text-white outline-none focus:border-[#22c55e] disabled:cursor-not-allowed disabled:opacity-60"
@@ -7075,7 +7301,10 @@ function ZoneFormCard({
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <fieldset
+                  disabled={!hasPolygon && !row.seats?.length}
+                  className="mt-1.5 flex flex-wrap items-center gap-1.5 disabled:opacity-50"
+                >
                   <span className="mr-1 text-[10px] text-[#6b7280]">Đánh số:</span>
                   <button
                     type="button"
@@ -7105,7 +7334,7 @@ function ZoneFormCard({
                   >
                     Chẵn · giữa ra ngoài
                   </button>
-                  {row.seats != null && (
+                  {hasPolygon && row.seats != null && (
                     <button
                       type="button"
                       onClick={() => onPatchRow(index, { seats: undefined })}
@@ -7114,7 +7343,7 @@ function ZoneFormCard({
                       Tạo lại lưới
                     </button>
                   )}
-                </div>
+                </fieldset>
               </div>
             ))}
           </div>
@@ -7122,7 +7351,7 @@ function ZoneFormCard({
       )}
 
       {/* ===== Ghế lẻ: thêm ngoài lưới / tắt-bật bằng click trên canvas ===== */}
-      {zone.type === 1 && (
+      {zone.type === 1 && hasPolygon && (
         <div className="mt-3 rounded-lg border border-[#1f2937] bg-[#14181f] p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#6b7280]">

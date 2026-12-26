@@ -1,11 +1,12 @@
 import { createElement, forwardRef, type ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogApi, type CatalogEventDto } from '../shared/catalogApi';
+import * as catalog from '../shared/catalogApi';
 import { mapApi, type VenueMapDto } from '../shared/mapApi';
 import { ApiError } from '../shared/apiTypes';
-import { sectionToEditorZone } from './mapModel';
+import { buildExportPayload, sectionToEditorZone, type EditorZone } from './mapModel';
 import MapEditorPage, {
   MAP_DRAFT_MAX_BYTES,
   mapDraftStorageKey,
@@ -58,6 +59,7 @@ vi.mock('react-konva', () => {
     Stage: passthrough('div'),
     Layer: passthrough('div'),
     Line: passthrough('div'),
+    Rect: passthrough('div'),
     Circle: passthrough('span'),
     Image: passthrough('img'),
     Text: passthrough('span'),
@@ -144,9 +146,18 @@ function renderEditor() {
 function renderVenueEditor(venueId = 'venue-1') {
   return render(
     <MemoryRouter initialEntries={[`/my-events/venues/${venueId}/map`]}>
-      <Routes><Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} /></Routes>
+      <Routes>
+        <Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} />
+        <Route path="/my-events/venues" element={<div>Danh sách địa điểm</div>} />
+      </Routes>
     </MemoryRouter>,
   );
+}
+
+async function changeTemplateColor(zoneName = 'Premium') {
+  fireEvent.click(await screen.findByRole('button', { name: 'Thu nhỏ về khu vực ' + zoneName }));
+  fireEvent.click(screen.getByText('Màu khu vực'));
+  fireEvent.change(screen.getByLabelText('Màu tùy chỉnh'), { target: { value: '#ef4444' } });
 }
 
 describe('MapEditorPage relink state', () => {
@@ -930,13 +941,53 @@ describe('MapEditorPage relink state', () => {
   });
 
   describe('direct venue map route (/my-events/venues/:venueId/map)', () => {
-    it('loads template map directly when organizer has access to the venue', async () => {
+    it('opens the shared drawing workspace with venue actions only and returns to the venue list', async () => {
       vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'My Grand Hall' }]);
+      const loadEvent = vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue(editorDto('Draft'));
       renderVenueEditor('venue-1');
 
       expect(await screen.findByText(/Sơ đồ mẫu — My Grand Hall/)).toBeInTheDocument();
-      expect(await screen.findByText('Premium')).toBeInTheDocument();
+      expect(screen.getByRole('main')).toHaveClass('show-map', 'sm-design');
+      expect(screen.getByRole('button', { name: 'Thu nhỏ về khu vực Premium' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Lưu sơ đồ' })).toBeEnabled();
       expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Gắn hạng vé/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Quản lý hạng vé/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('Tùy chọn sơ đồ'));
+      expect(screen.getByRole('button', { name: 'Nhập JSON' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Xuất JSON' })).toBeEnabled();
+      expect(screen.queryByText('Lưu cấu hình suất')).not.toBeInTheDocument();
+      expect(loadEvent).not.toHaveBeenCalled();
+      expect(catalogApi.getMyEvent).not.toHaveBeenCalled();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Về địa điểm' })[0]);
+      expect(await screen.findByText('Danh sách địa điểm')).toBeInTheDocument();
+    });
+
+    it('can cancel drawing a template zone and undo or redo edits before previewing locally', async () => {
+      vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'My Grand Hall' }]);
+      const preview = vi.spyOn(catalogApi, 'getShowPreview').mockRejectedValue(new Error('Unexpected show preview'));
+      renderVenueEditor();
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Vẽ khu' }));
+      expect(screen.getByRole('heading', { name: 'Khu vực mới' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Hoàn tất khu vực' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Lưu sơ đồ' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Thu nhỏ về khu vực Premium' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Tên khu vực' }), { target: { value: 'VIP' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }));
+      expect(screen.getByText('Premium')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Làm lại' }));
+      expect(screen.getByText('VIP')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
+      expect(await screen.findByTestId('show-map-preview')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Vẽ khu' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Chi tiết vé')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('Bố cục'));
+      expect(await screen.findByRole('button', { name: 'Thu nhỏ về khu vực VIP' })).toBeEnabled();
+      expect(preview).not.toHaveBeenCalled();
+      expect(mapApi.saveVenueMap).not.toHaveBeenCalled();
     });
 
     it('rejects access with forbidden message when venue is not in organizer venues', async () => {
@@ -949,10 +1000,12 @@ describe('MapEditorPage relink state', () => {
 
     it('saves template map directly via mapApi.saveVenueMap without touching tickets', async () => {
       vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'My Grand Hall' }]);
+      const saveShow = vi.spyOn(catalogApi, 'saveShowConfiguration').mockRejectedValue(new Error('Unexpected show save'));
+      const saveDraft = vi.spyOn(catalogApi, 'saveEventDraft').mockRejectedValue(new Error('Unexpected event draft'));
+      vi.mocked(mapApi.getVenueMap).mockResolvedValue({ ...map, version: 7 });
       renderVenueEditor('venue-1');
 
-      fireEvent.click(await screen.findByText('Premium'));
-      fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+      await changeTemplateColor();
       fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
       await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledWith(
@@ -962,9 +1015,99 @@ describe('MapEditorPage relink state', () => {
             expect.objectContaining({ name: 'Premium', color: '#ef4444' }),
           ]),
         }),
-        expect.objectContaining({ expectedVersion: 0 }),
+        expect.objectContaining({ expectedVersion: 7 }),
       ));
+      expect(saveShow).not.toHaveBeenCalled();
+      expect(saveDraft).not.toHaveBeenCalled();
+      expect(mapApi.createMapVersion).not.toHaveBeenCalled();
+      expect(catalogApi.assignMapVersion).not.toHaveBeenCalled();
       expect(catalogApi.updateTicketType).not.toHaveBeenCalled();
+    });
+
+    it('undoes deletion and background removal independently and saves the restored layout', async () => {
+      vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+      const mapImageUrl = 'https://cdn.example/plan.png';
+      vi.mocked(mapApi.getVenueMap).mockResolvedValue({
+        ...map, version: 5, mapImageUrl, mapImageRotation: 90,
+        sections: [{ ...map.sections[0]!, id: 'sec-1' }],
+      });
+      renderVenueEditor();
+      await changeTemplateColor();
+      fireEvent.click(screen.getByRole('button', { name: 'Ảnh mặt bằng' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Xóa khu vực' }));
+      expect(screen.queryByText('Premium')).not.toBeInTheDocument();
+
+      const undo = screen.getByRole('button', { name: 'Hoàn tác' });
+      const redo = screen.getByRole('button', { name: 'Làm lại' });
+      fireEvent.click(undo);
+      expect(screen.getByText('Premium')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Gỡ ảnh' })).not.toBeInTheDocument();
+      fireEvent.click(undo);
+      expect(screen.getByRole('button', { name: 'Gỡ ảnh' })).toBeEnabled();
+      fireEvent.click(redo);
+      expect(screen.queryByRole('button', { name: 'Gỡ ảnh' })).not.toBeInTheDocument();
+      fireEvent.click(redo);
+      expect(screen.queryByText('Premium')).not.toBeInTheDocument();
+      fireEvent.click(undo);
+      fireEvent.click(undo);
+      fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
+      await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledWith(
+        'venue-1',
+        expect.objectContaining({
+          mapImageUrl, removeMapImage: false, mapImageRotation: 90,
+          sections: [expect.objectContaining({ id: 'sec-1', name: 'Premium', color: '#ef4444' })],
+        }),
+        expect.objectContaining({ expectedVersion: 5 }),
+      ));
+    });
+
+    it('waits for image dimensions before rotating and restores geometry and rotation together', async () => {
+      const image = document.createElement('img');
+      image.width = 600;
+      image.height = 400;
+      vi.stubGlobal('Image', function () { return image; });
+      vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+      vi.mocked(mapApi.getVenueMap).mockResolvedValue({
+        ...map, version: 5, mapImageUrl: 'https://cdn.example/plan.png',
+      });
+      renderVenueEditor();
+      fireEvent.click(await screen.findByRole('button', { name: 'Ảnh mặt bằng' }));
+      const rotate = screen.getByRole('button', { name: /Xoay ảnh nền/ });
+      expect(rotate).toBeDisabled();
+      fireEvent.load(image);
+      expect(rotate).toBeEnabled();
+      fireEvent.click(rotate);
+      expect(rotate).toHaveTextContent('90°');
+      fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }));
+      expect(rotate).toHaveTextContent('0°');
+      fireEvent.click(screen.getByRole('button', { name: 'Làm lại' }));
+      expect(rotate).toHaveTextContent('90°');
+      fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
+      await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledWith(
+        'venue-1',
+        expect.objectContaining({
+          mapImageRotation: 90,
+          sections: [expect.objectContaining({ points: [400, 0, 400, 10, 390, 10, 390, 0] })],
+        }),
+        expect.objectContaining({ expectedVersion: 5 }),
+      ));
+    });
+
+    it('saves an explicit removal when the organizer clears a venue background', async () => {
+      vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+      vi.mocked(mapApi.getVenueMap).mockResolvedValue({
+        ...map, version: 5, mapImageUrl: 'https://cdn.example/plan.png', mapImageRotation: 90,
+      });
+      renderVenueEditor();
+      fireEvent.click(await screen.findByRole('button', { name: 'Ảnh mặt bằng' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
+      await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledWith(
+        'venue-1',
+        expect.objectContaining({ mapImageUrl: null, removeMapImage: true, mapImageRotation: 0 }),
+        expect.objectContaining({ expectedVersion: 5 }),
+      ));
     });
 
     it('preserves edits and displays conflict message on concurrency conflict (409)', async () => {
@@ -972,11 +1115,11 @@ describe('MapEditorPage relink state', () => {
       vi.mocked(mapApi.saveVenueMap).mockRejectedValueOnce(new ApiError(409, 'conflict'));
       renderVenueEditor('venue-1');
 
-      fireEvent.click(await screen.findByText('Premium'));
-      fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+      await changeTemplateColor();
       fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
       expect(await screen.findByText(/Sơ đồ mẫu đã bị thay đổi bởi phiên khác/)).toBeInTheDocument();
+      expect(vi.mocked(mapApi.saveVenueMap).mock.calls[0][2]?.expectedVersion).toBe(0);
       expect(screen.getByText('Premium')).toBeInTheDocument();
     });
 
@@ -996,8 +1139,7 @@ describe('MapEditorPage relink state', () => {
       });
       renderVenueEditor('venue-1');
 
-      fireEvent.click(await screen.findByText('Premium'));
-      fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+      await changeTemplateColor();
       fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
 
       const refreshBtn = await screen.findByRole('button', { name: 'Cập nhật revision & giữ bản sửa' });
@@ -1049,8 +1191,7 @@ describe('MapEditorPage relink state', () => {
         });
 
       renderVenueEditor('venue-1');
-      fireEvent.click(await screen.findByText('Premium'));
-      fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+      await changeTemplateColor();
 
       const saveBtn = screen.getByRole('button', { name: 'Lưu sơ đồ' });
       fireEvent.click(saveBtn);
@@ -1153,8 +1294,7 @@ describe('MapEditorPage relink state', () => {
       });
 
     renderVenueEditor('venue-1');
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+    await changeTemplateColor();
 
     const saveBtn = screen.getByRole('button', { name: 'Lưu sơ đồ' });
     fireEvent.click(saveBtn);
@@ -1212,8 +1352,7 @@ describe('MapEditorPage relink state', () => {
       });
 
     renderVenueEditor('venue-1');
-    fireEvent.click(await screen.findByText('Premium'));
-    fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+    await changeTemplateColor();
 
     const saveBtn = screen.getByRole('button', { name: 'Lưu sơ đồ' });
     fireEvent.click(saveBtn);
@@ -1314,6 +1453,169 @@ describe('MapEditorPage relink state', () => {
       .mockRejectedValueOnce(new ApiError(409, 'conflict', { status: 409, code: 4004, message: 'Revision conflict' }));
   };
 
+  async function importVenueLayout(container: HTMLElement, zones: EditorZone[]) {
+    const file = new File([], 'map.json', { type: 'application/json' });
+    file.text = async () => JSON.stringify(buildExportPayload(undefined, 0, zones, 'venue-1', undefined, 1));
+    fireEvent.click(screen.getByLabelText('Tùy chọn sơ đồ'));
+    await act(async () => {
+      fireEvent.change(container.querySelector('input[accept="application/json"]')!, { target: { files: [file] } });
+    });
+  }
+
+  it('saves a numbering change on positioned seats without inventing a polygon', async () => {
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+    const live = {
+      venueId: 'venue-1', version: 1, sections: [premium({
+        type: 1, points: [], gaCapacity: 0, seatCount: 2,
+        rows: [{
+          id: 'row-1', rowLabel: 'A', displayOrder: 0, seatCount: 2,
+          seats: [30, 60].map((positionX, i) => ({
+            id: 's' + i, seatNumber: String(i + 1), positionX, positionY: 40, isActive: true,
+          })),
+        }],
+      })],
+    };
+    vi.mocked(mapApi.getVenueMap).mockResolvedValue(live);
+    vi.mocked(mapApi.saveVenueMap).mockResolvedValue({ ...live, version: 2 });
+    renderVenueEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thu nhỏ về khu vực Premium' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Đánh số ghế' }), { target: { value: 'reverse' } });
+    expect(screen.queryByText('Tạo lại lưới')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
+    expect(mapApi.saveVenueMap).toHaveBeenCalledOnce();
+    expect(vi.mocked(mapApi.saveVenueMap).mock.calls[0][1].sections[0]).toMatchObject({
+      id: 'sec-1', points: undefined,
+      rows: [{ id: 'row-1', seatCount: 2, seats: [
+        { id: 's0', seatNumber: '2', positionX: 30 },
+        { id: 's1', seatNumber: '1', positionX: 60 },
+      ] }],
+    });
+  });
+
+  it('keeps a generated row without a polygon intact in the individual seat controls', async () => {
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+    vi.mocked(mapApi.getVenueMap).mockResolvedValue({
+      venueId: 'venue-1', version: 1, sections: [premium({
+        type: 1, points: [], gaCapacity: 0, seatCount: 2,
+        rows: [{ id: 'row-1', rowLabel: 'A', displayOrder: 0, seatCount: 2, isGenerated: true }],
+      })],
+    });
+    renderVenueEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thu nhỏ về khu vực Premium' }));
+    fireEvent.click(screen.getByText('Chỉnh từng ghế'));
+    const reverse = screen.getByText('N, N−1, N−2…');
+    fireEvent.click(reverse);
+    expect(screen.getByLabelText('Số ghế hàng A')).toHaveValue(2);
+    expect(reverse).toBeDisabled();
+    expect(screen.queryByText('Thêm ghế')).not.toBeInTheDocument();
+  });
+
+  it('reindexes removed sections, rows and seats from the matching live revision when the draft omits its baseline', async () => {
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+    const balcony = premium({
+      id: 'sec-2', name: 'Balcony', type: 1, gaCapacity: 0, seatCount: 1, rows: [{
+        id: 'row-2', rowLabel: 'A', displayOrder: 0, seatCount: 1, isGenerated: true,
+        seats: [{ id: 's-2', seatNumber: '1', isActive: true, positionX: null, positionY: null }],
+      }],
+    });
+    const live = { venueId: 'venue-1', version: 1, sections: [premium(), balcony] };
+    const original = live.sections.map(sectionToEditorZone);
+    storeVenueDraft({ zones: original.slice(0, 1), retiredZones: original.slice(1) });
+    vi.mocked(mapApi.getVenueMap).mockResolvedValue(live);
+    vi.mocked(mapApi.saveVenueMap).mockResolvedValue({ ...live, version: 2 });
+
+    const { container } = renderVenueEditor();
+    await screen.findByText('Premium');
+    expect(screen.queryByText('Balcony')).not.toBeInTheDocument();
+    await importVenueLayout(container, original);
+    expect(screen.getByText('Balcony')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
+    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledWith(
+      'venue-1',
+      expect.objectContaining({ sections: [
+        expect.objectContaining({ id: 'sec-1' }),
+        expect.objectContaining({ id: 'sec-2', rows: [expect.objectContaining({ id: 'row-2', seatIds: ['s-2'] })] }),
+      ] }),
+      expect.objectContaining({ expectedVersion: 1 }),
+    ));
+  });
+
+  it('does not retire an active section when undoing an import with uppercase UUIDs', async () => {
+    conflictOnFirstSave();
+    const id = '12345678-aaaa-4321-adcb-123456789012';
+    const live = { venueId: 'venue-1', version: 2, sections: [premium({ id, gaCapacity: 60 })] };
+    vi.mocked(mapApi.getVenueMap)
+      .mockResolvedValueOnce({ venueId: 'venue-1', version: 1, sections: [premium({ id })] })
+      .mockResolvedValue(live);
+    vi.mocked(mapApi.saveVenueMap).mockResolvedValue({ ...live, version: 3 });
+    const { container } = renderVenueEditor();
+    await screen.findByText('Premium');
+    await importVenueLayout(container, [sectionToEditorZone(premium({ id: id.toUpperCase(), name: 'Imported' }))]);
+    expect(screen.getByText('Imported')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }));
+    expect(screen.getByText('Premium')).toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: 'Lưu sơ đồ' });
+    fireEvent.click(saveBtn);
+    await screen.findByText(/Sơ đồ mẫu đã bị thay đổi bởi phiên khác/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật revision & giữ bản sửa' }));
+    await waitFor(() => expect(saveBtn).not.toBeDisabled());
+    fireEvent.click(saveBtn);
+    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenLastCalledWith(
+      'venue-1',
+      expect.objectContaining({ sections: [expect.objectContaining({ id, name: 'Premium', gaCapacity: 60 })] }),
+      expect.objectContaining({ expectedVersion: 2 }),
+    ));
+  });
+
+  it('starts undo history at the restored venue draft', async () => {
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+    storeVenueDraft({
+      zones: [{ ...premium({ name: 'VIP' }), clientId: 'c1' }],
+      baselineZones: [{ ...premium(), clientId: 'c1' }],
+    });
+
+    renderVenueEditor();
+    expect(await screen.findByText('VIP')).toBeInTheDocument();
+    const undo = screen.getByRole('button', { name: 'Hoàn tác' });
+    expect(undo).toHaveAttribute('aria-disabled', 'true');
+    await changeTemplateColor('VIP');
+    fireEvent.click(undo);
+    expect(screen.getByText('VIP')).toBeInTheDocument();
+    expect(undo).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('exports the current venue revision with saved section, row and seat IDs', async () => {
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Hall' }]);
+    vi.mocked(mapApi.getVenueMap).mockResolvedValue({
+      venueId: 'venue-1', version: 12, sections: [premium({
+        type: 1, gaCapacity: 0, seatCount: 1, rows: [{
+          id: 'row-1', rowLabel: 'A', displayOrder: 0, seatCount: 1, isGenerated: false,
+          seats: [{ id: 'seat-1', seatNumber: '1', positionX: 5, positionY: 5, isActive: true }],
+        }],
+      })],
+    });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const createObjectURL = vi.fn((_file: Blob) => 'blob:map');
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    });
+
+    renderVenueEditor();
+    fireEvent.click(await screen.findByLabelText('Tùy chọn sơ đồ'));
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất JSON' }));
+    expect(download).toHaveBeenCalledOnce();
+    const file = createObjectURL.mock.calls[0][0];
+    const reader = new FileReader();
+    const content = new Promise<string>((resolve) => { reader.onload = () => resolve(String(reader.result)); });
+    reader.readAsText(file);
+    expect(JSON.parse(await content)).toMatchObject({
+      venueId: 'venue-1', sourceVersion: 12,
+      sections: [{ id: 'sec-1', rows: [{ id: 'row-1', seats: [{ id: 'seat-1' }] }] }],
+    });
+    expect(mapApi.saveVenueMap).not.toHaveBeenCalled();
+  });
+
   it('restores retired zones from the draft so delete-vs-edit is detected after reload', async () => {
     conflictOnFirstSave();
     storeVenueDraft({
@@ -1384,8 +1686,7 @@ describe('MapEditorPage relink state', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cập nhật revision & giữ bản sửa' }));
     // Edit while the revision request is still pending.
-    fireEvent.click(screen.getByText('Premium Draft'));
-    fireEvent.click(screen.getByRole('button', { name: 'Chọn màu #ef4444' }));
+    await changeTemplateColor('Premium Draft');
     resolveLive({ venueId: 'venue-1', version: 2, sections: [premium({ gaCapacity: 60 })] });
     await waitFor(() => expect(saveBtn).not.toBeDisabled());
 
@@ -1733,6 +2034,64 @@ describe('MapEditorPage relink state', () => {
     });
   });
 
+
+  it.each(['image', 'json', 'legacy baseline'])('ignores a late %s when switching venue templates', async (operation) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([
+      { id: 'venue-1', name: 'Venue 1' }, { id: 'venue-2', name: 'Venue 2' },
+    ]);
+    const load = vi.mocked(mapApi.getVenueMap).mockImplementation(async (venueId) => {
+      if (venueId === 'venue-1') {
+        if (operation === 'legacy baseline') await pending;
+        return { ...map, version: 1 };
+      }
+      return {
+        venueId, version: 2, mapImageUrl: 'https://cdn.example/second.png',
+        sections: [premium({ id: 'sec-2', name: 'Second' })],
+      };
+    });
+    if (operation === 'legacy baseline') storeVenueDraft({ zones: [{ ...premium(), clientId: 'c1' }] });
+    const { container } = render(
+      <MemoryRouter initialEntries={['/my-events/venues/venue-1/map']}>
+        <Link to="/my-events/venues/venue-2/map">Switch venue</Link>
+        <Routes><Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(load).toHaveBeenCalledWith('venue-1'));
+    if (operation === 'image') {
+      const upload = vi.spyOn(catalog, 'uploadMediaFile').mockImplementation(async () => {
+        await pending;
+        return { id: 'first-image' } as catalog.MediaAssetResponse;
+      });
+      const file = new File(['png'], 'first.png', { type: 'image/png' });
+      fireEvent.change(container.querySelector('input[accept="image/*"]')!, { target: { files: [file] } });
+      expect(upload).toHaveBeenCalledOnce();
+    } else if (operation === 'json') {
+      fireEvent.click(screen.getByLabelText('Tùy chọn sơ đồ'));
+      const file = new File([], 'first.json', { type: 'application/json' });
+      file.text = vi.fn(async () => {
+        await pending;
+        return JSON.stringify(buildExportPayload(undefined, 0, map.sections.map(sectionToEditorZone), 'venue-1', undefined, 1));
+      });
+      fireEvent.change(container.querySelector('input[accept="application/json"]')!, { target: { files: [file] } });
+      expect(file.text).toHaveBeenCalledOnce();
+    }
+    fireEvent.click(screen.getByRole('link', { name: 'Switch venue' }));
+    await screen.findByText('Second');
+    await act(async () => { finish(); });
+    expect(screen.getByText('Second')).toBeInTheDocument();
+    expect(screen.queryByText('Premium')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hoàn tác' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Ảnh mặt bằng' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu sơ đồ' }));
+    await waitFor(() => expect(mapApi.saveVenueMap).toHaveBeenCalledWith(
+      'venue-2',
+      expect.objectContaining({ mapImageUrl: null, removeMapImage: true }),
+      expect.objectContaining({ expectedVersion: 2 }),
+    ));
+  });
 
   it('ignores revision refresh response if user switched to another venue while pending', async () => {
     let resolveLiveMap!: (value: VenueMapDto) => void;

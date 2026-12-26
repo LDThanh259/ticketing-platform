@@ -27,7 +27,7 @@ vi.mock('react-konva', async () => {
   ));
   Frame.displayName = 'Frame';
   const item = () => null;
-  return { Stage: Frame, Layer: Frame, Line: item, Circle: item, Image: item, Text: item };
+  return { Stage: Frame, Layer: Frame, Line: item, Rect: item, Circle: item, Image: item, Text: item };
 });
 vi.mock('./VenueSeatingMapView', () => ({ default: () => null }));
 const map: VenueMapDto = {

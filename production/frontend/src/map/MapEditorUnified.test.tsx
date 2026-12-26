@@ -89,6 +89,7 @@ vi.mock('react-konva', () => {
     Stage: passthrough('div'),
     Layer: passthrough('div'),
     Line: passthrough('div'),
+    Rect: passthrough('div'),
     Circle: passthrough('span'),
     Image: passthrough('img'),
     Text: passthrough('span'),

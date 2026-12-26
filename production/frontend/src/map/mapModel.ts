@@ -127,7 +127,11 @@ export function generateSeatPositions(
  * hàng thiếu thì sinh lưới chuẩn từ bbox. Trả về theo đúng thứ tự rows.
  */
 export function displaySeatRows(zone: EditorZone): { label: string; seats: EditorSeat[]; generated: boolean }[] {
-  if (zone.type !== 1 || zone.points.length < 6) return [];
+  if (zone.type !== 1) return [];
+  if (zone.points.length < 6) {
+    // Imported sections may have real seat positions but no boundary to generate a grid from.
+    return zone.rows.map((row) => ({ label: row.label, seats: row.seats ?? [], generated: false }));
+  }
   const grid = new Map(
     generateSeatPositions(zone.points, zone.rows).map((r) => [r.rowLabel, r.seats] as const),
   );
@@ -161,6 +165,7 @@ export function zoneSeatCapacity(zone: Pick<EditorZone, 'rows' | 'type'>): numbe
  * Trả về mảng rows MỚI (immutable), chưa thay đổi state.
  */
 export function materializeSeatLayout(zone: EditorZone): EditorZoneRow[] {
+  if (zone.points.length < 6) return [...zone.rows];
   const displayed = displaySeatRows(zone);
   return zone.rows.map((row, index) =>
     row.seats ? row : { ...row, seats: displayed[index]?.seats ?? [] },
@@ -300,7 +305,7 @@ export function editorZoneToRequest(zone: EditorZone): SaveVenueMapRequest['sect
           })),
         };
       }
-      return { ...shared, seatIds: row.seatIds };
+      return { ...shared, seatIds: row.seatIds?.slice(0, active) };
     }),
   };
 }
@@ -369,7 +374,7 @@ export function ensureGuid(id?: string | null): string {
 /**
  * Builds a valid VenueMapDto snapshot conforming to MapSnapshotValidator:
  * - All section, row, and seat IDs are strictly valid GUIDs.
- * - For Seated zones, all rows have fully populated seats list with coordinates and isActive.
+ * - For seated zones, preserve seat positions and leave unplaced seats unpositioned.
  * - For GA zones, rows are strictly empty array, gaCapacity is >= 0, seatCount is 0.
  * Also returns updatedZones with the assigned GUIDs so local editor state stays in sync.
  */
@@ -384,6 +389,8 @@ export function editorZonesToSnapshot(
 
   for (const zone of zones) {
     const sectionId = ensureGuid(zone.id);
+    // The snapshot API accepts an omitted boundary, but rejects an empty polygon.
+    const points = zone.points.length ? [...zone.points] : undefined;
 
     if (zone.type === 0) {
       // General Admission
@@ -392,7 +399,7 @@ export function editorZonesToSnapshot(
         id: sectionId,
         name: zone.name,
         type: 0,
-        points: [...zone.points],
+        points,
         color: zone.color,
         gaCapacity: gaCap,
         seatCount: 0,
@@ -416,6 +423,9 @@ export function editorZonesToSnapshot(
         const rLabel = (row.label || '').trim() || defaultRowLabel(rIdx);
         const renderedRow = renderedRows[rIdx];
         const sourceSeats = row.seats ?? renderedRow?.seats ?? [];
+        if (row.seatCount > 0 && !sourceSeats.length) {
+          throw new Error(`Không thể lưu cấu hình suất diễn vì hàng ${rLabel} trong khu ${zone.name} chưa có vị trí ghế.`);
+        }
 
         const finalSeats: EditorSeat[] = sourceSeats.map((seat, sIdx) => ({
           id: ensureGuid(seat.id),
@@ -423,7 +433,7 @@ export function editorZonesToSnapshot(
           x: Number.isFinite(seat.x) ? seat.x : 0,
           y: Number.isFinite(seat.y) ? seat.y : 0,
           active: seat.active !== false,
-          positioned: true,
+          positioned: seat.positioned !== false && Number.isFinite(seat.x) && Number.isFinite(seat.y),
         }));
 
         const activeCount = finalSeats.filter((s) => s.active).length;
@@ -443,8 +453,8 @@ export function editorZonesToSnapshot(
           seats: finalSeats.map((s) => ({
             id: s.id!,
             seatNumber: s.n,
-            positionX: s.x,
-            positionY: s.y,
+            positionX: s.positioned ? s.x : null,
+            positionY: s.positioned ? s.y : null,
             isActive: s.active,
           })),
         });
@@ -456,7 +466,7 @@ export function editorZonesToSnapshot(
         id: sectionId,
         name: zone.name,
         type: 1,
-        points: [...zone.points],
+        points,
         color: zone.color,
         seatCount: totalActiveSeats,
         rows: sectionRows,
@@ -514,6 +524,8 @@ export interface MapExportRow {
   rowLabel: string;
   displayOrder: number;
   seatCount: number;
+  /** Existing generated seats, in number order. Newly added seats may not have IDs yet. */
+  seatIds?: string[];
   seats?: MapExportSeat[];
 }
 

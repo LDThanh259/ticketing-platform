@@ -773,6 +773,55 @@ public sealed class CatalogPostgresRaceTests
     }
 
     [CatalogPostgresFact]
+    public async Task VenueMap_RenameSectionAndSwapRowLabels_PreservesIdsInOneRevision()
+    {
+        await using var fixture = await PostgresCatalogFixture.CreateAsync();
+        await fixture.SeedAsync(includeTicket: false, offline: true);
+        await using var catalogDb = fixture.CreateContext();
+        await using var mapDb = fixture.CreateMapContext();
+        var service = new VenueMapService(
+            mapDb, new CatalogMapDefinitionVenueScope(catalogDb),
+            new DbMapVersionReader(mapDb), new StubMediaReader());
+        var seated = new SectionRequest(null, "A", 1, null, null, null,
+            [new RowRequest(null, "A", 0, 2), new RowRequest(null, "B", 1, 3)]);
+        var first = await service.SaveVenueMapAsync(fixture.VenueId,
+            new SaveVenueMapRequest(null, 0, [seated], ExpectedVersion: 0), Organizer, Organization);
+        var original = Assert.Single(first.Sections);
+        var a = original.Rows[0];
+        var b = original.Rows[1];
+        mapDb.ChangeTracker.Clear();
+
+        var added = new SectionRequest(null, "A", 0, null, null, 40, null);
+        var renamed = seated with
+        {
+            Id = original.Id,
+            Name = "B",
+            Rows = [new RowRequest(a.Id, "B", 0, a.SeatCount), new RowRequest(b.Id, "A", 1, b.SeatCount)],
+        };
+        var second = await service.SaveVenueMapAsync(fixture.VenueId,
+            new SaveVenueMapRequest(null, 0, [added, renamed], ExpectedVersion: first.Version), Organizer, Organization);
+        Assert.Equal(first.Version + 1, second.Version);
+
+        mapDb.ChangeTracker.Clear();
+        var loaded = await service.GetVenueMapAsync(fixture.VenueId, Organizer, Organization);
+        Assert.NotNull(loaded);
+        Assert.Equal(second.Version, loaded.Version);
+        Assert.Equal(2, loaded.Sections.Count);
+        var ga = loaded.Sections.Single(s => s.Name == "A");
+        Assert.NotEqual(original.Id, ga.Id);
+        Assert.Equal(40, ga.GaCapacity);
+        var updated = loaded.Sections.Single(s => s.Name == "B");
+        Assert.Equal(original.Id, updated.Id);
+        Assert.Equal(2, updated.Rows.Count);
+        var newB = updated.Rows.Single(r => r.RowLabel == "B");
+        var newA = updated.Rows.Single(r => r.RowLabel == "A");
+        Assert.Equal(a.Id, newB.Id);
+        Assert.Equal(a.Seats, newB.Seats);
+        Assert.Equal(b.Id, newA.Id);
+        Assert.Equal(b.Seats, newA.Seats);
+    }
+
+    [CatalogPostgresFact]
     public async Task PutSnapshotAssignRelinkAndSecondPut_PersistTheSameImmutableLayout()
     {
         await using var fixture = await PostgresCatalogFixture.CreateAsync();

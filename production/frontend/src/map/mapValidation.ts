@@ -60,7 +60,7 @@ function key(value: string): string {
   return value.trim().toLocaleLowerCase('vi-VN');
 }
 
-function idKey(value: string): string {
+export function mapIdKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
@@ -191,7 +191,7 @@ function validateId(
     add(issues, 'invalid', path, 'ID phải là chuỗi.');
     return;
   }
-  const normalized = idKey(value);
+  const normalized = mapIdKey(value);
   if (seen.has(normalized)) {
     add(issues, 'duplicate', path, 'ID bị trùng.');
     return;
@@ -289,6 +289,23 @@ export function validateMapRequest(
         add(issues, 'limit', `${rowPath}.seatCount`, 'Số ghế phải là số nguyên 0..200.');
       }
 
+      if (row.seatIds !== undefined) {
+        const path = `${rowPath}.seatIds`;
+        if (!Array.isArray(row.seatIds) || row.seats != null) {
+          add(issues, 'invalid', path, 'seatIds phải là mảng và chỉ dùng cho hàng ghế tự sinh.');
+        } else if (row.seatIds.length > row.seatCount || row.seatIds.length > MAP_LIMITS.seatsPerRow) {
+          add(issues, 'limit', path, 'Số ID ghế vượt quá số ghế trong hàng.');
+        } else {
+          row.seatIds.forEach((id, index) => {
+            const idPath = `${path}[${index}]`;
+            if (!text(id) || !id.trim()) {
+              add(issues, 'invalid', idPath, 'ID ghế phải là chuỗi không rỗng.');
+            } else {
+              validateId(id, idPath, seatIds, options.knownSeatIds, issues);
+            }
+          });
+        }
+      }
       if (row.seats == null) return;
       if (!Array.isArray(row.seats)) {
         add(issues, 'invalid', `${rowPath}.seats`, 'Danh sách ghế phải là mảng.');
@@ -336,7 +353,7 @@ interface SeatWithId {
 
 function knownSet(values: ReadonlySet<string> | undefined): ReadonlySet<string> | undefined {
   if (!values) return undefined;
-  return new Set([...values].map(idKey));
+  return new Set([...values].map(mapIdKey));
 }
 
 /** Validate editor state and protect stable ids before converting it to a
@@ -348,6 +365,9 @@ export function validateEditorZones(
 ): MapValidationIssue[] {
   const issues: MapValidationIssue[] = [];
   const clientIds = new Set<string>();
+  const knownSectionIds = knownSet(options.knownSectionIds);
+  const knownRowIds = knownSet(options.knownRowIds);
+  const knownSeatIds = knownSet(options.knownSeatIds);
   const sectionIds = new Set<string>();
   const rowIds = new Set<string>();
   const seatIds = new Set<string>();
@@ -361,10 +381,10 @@ export function validateEditorZones(
     }
     clientIds.add(zone.clientId);
     if (zone.id) {
-      const id = idKey(zone.id);
+      const id = mapIdKey(zone.id);
       if (sectionIds.has(id)) add(issues, 'duplicate', `zones[${index}].id`, 'ID khu vực bị trùng.');
       sectionIds.add(id);
-      if (options.knownSectionIds && !knownSet(options.knownSectionIds)?.has(id)) {
+      if (knownSectionIds && !knownSectionIds.has(id)) {
         add(issues, 'foreign-id', `zones[${index}].id`, 'ID khu vực không thuộc venue/map hiện tại.');
       }
     }
@@ -414,25 +434,22 @@ export function validateEditorZones(
     } else {
       add(issues, 'invalid', `zones[${index}].type`, 'Loại khu vực phải là GA (0) hoặc Seated (1).');
     }
-    if (stableNames.has(nameKey) && !zone.id) {
-      add(issues, 'stable-id', `zones[${index}].id`, 'Khu vực đã tồn tại phải giữ ID cũ khi cập nhật.');
-    }
     zone.rows.forEach((row, rowIndex) => {
       if (row.id) {
-        const id = idKey(row.id);
+        const id = mapIdKey(row.id);
         if (rowIds.has(id)) add(issues, 'duplicate', `zones[${index}].rows[${rowIndex}].id`, 'ID hàng bị trùng.');
         rowIds.add(id);
-        if (options.knownRowIds && !knownSet(options.knownRowIds)?.has(id)) {
+        if (knownRowIds && !knownRowIds.has(id)) {
           add(issues, 'foreign-id', `zones[${index}].rows[${rowIndex}].id`, 'ID hàng không thuộc venue/map hiện tại.');
         }
       }
       const seatNumbers = new Set<string>();
       (row.seats ?? []).forEach((seat, seatIndex) => {
         if (seat.id) {
-          const id = idKey(seat.id);
+          const id = mapIdKey(seat.id);
           if (seatIds.has(id)) add(issues, 'duplicate', `zones[${index}].rows[${rowIndex}].seats[${seatIndex}].id`, 'ID ghế bị trùng.');
           seatIds.add(id);
-          if (options.knownSeatIds && !knownSet(options.knownSeatIds)?.has(id)) {
+          if (knownSeatIds && !knownSeatIds.has(id)) {
             add(issues, 'foreign-id', `zones[${index}].rows[${rowIndex}].seats[${seatIndex}].id`, 'ID ghế không thuộc venue/map hiện tại.');
           }
         }
@@ -450,14 +467,19 @@ export function validateEditorZones(
       });
     });
   });
+  // A new section may reuse a name once the old ID is accounted for anywhere in the layout.
+  if (stableNames.size) {
+    zones.forEach((zone, index) => {
+      if (zone.id) return;
+      const previousId = stableNames.get(key(zone.name));
+      if (previousId && !sectionIds.has(mapIdKey(previousId))) {
+        add(issues, 'stable-id', `zones[${index}].id`, 'Khu vực đã tồn tại phải giữ ID cũ khi cập nhật.');
+      }
+    });
+  }
   return issues.concat(validateMapRequest(
     { sections: zones.map(editorZoneToRequest) },
-    {
-      ...options,
-      knownSectionIds: knownSet(options.knownSectionIds),
-      knownRowIds: knownSet(options.knownRowIds),
-      knownSeatIds: knownSet(options.knownSeatIds),
-    },
+    { knownSectionIds, knownRowIds, knownSeatIds },
   ));
 }
 
