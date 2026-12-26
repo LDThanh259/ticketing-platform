@@ -516,6 +516,39 @@ public sealed class VenueMapServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Save_RebuildDetailedRowAsGrid_ClearsCoordinatesAndKeepsSeatIds()
+    {
+        var venueId = Guid.NewGuid();
+        var request = DetailedSeatsRequest();
+        var first = await SaveMap(_service, venueId, request);
+        var section = first.Sections.Single();
+        var detailed = section.Rows.Single();
+        Assert.False(detailed.IsGenerated);
+
+        var grid = new RowRequest(detailed.Id, detailed.RowLabel, detailed.DisplayOrder, SeatCount: 5);
+        var saved = await SaveMap(_service, venueId, request with
+        {
+            ExpectedVersion = first.Version,
+            Sections = [request.Sections.Single() with { Id = section.Id, Rows = [grid] }],
+        });
+        Assert.True(saved.Sections.Single().Rows.Single().IsGenerated);
+
+        _db.ChangeTracker.Clear();
+        var row = (await ReadMap(venueId))!.Sections.Single().Rows.Single();
+        Assert.Equal(detailed.Id, row.Id);
+        Assert.True(row.IsGenerated);
+        Assert.Equal(5, row.SeatCount);
+        Assert.Equal(detailed.Seats.Select(s => s.Id), row.Seats.Select(s => s.Id));
+        Assert.Equal(new[] { "1", "2", "3", "4", "5" }, row.Seats.Select(s => s.SeatNumber));
+        Assert.All(row.Seats, seat =>
+        {
+            Assert.True(seat.IsActive);
+            Assert.Null(seat.PositionX);
+            Assert.Null(seat.PositionY);
+        });
+    }
+
+    [Fact]
     public async Task Save_DetailedSeatsAgain_ReusesIdsAndAppliesChanges()
     {
         var venueId = Guid.NewGuid();
@@ -675,6 +708,112 @@ public sealed class VenueMapServiceTests : IDisposable
         var second = await SaveMap(_service, venueId, imported);
 
         Assert.Equal(seated.Id, second.Sections.Single(s => s.Type == 1).Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Save_ReusingRenamedSectionName_CreatesDistinctSection(bool newFirst)
+    {
+        var venueId = Guid.NewGuid();
+        var original = new SectionRequest(null, "A", 0, null, null, 40, null);
+        var first = await SaveMap(_service, venueId, new SaveVenueMapRequest(null, null, [original]));
+        var originalId = first.Sections.Single().Id;
+        var renamed = original with { Id = originalId, Name = "B" };
+        var added = original with { GaCapacity = 60 };
+
+        var saved = await SaveMap(_service, venueId, new SaveVenueMapRequest(null, null,
+            newFirst ? [added, renamed] : [renamed, added], ExpectedVersion: first.Version));
+
+        _db.ChangeTracker.Clear();
+        var loaded = (await ReadMap(venueId))!;
+        foreach (var sections in new[] { saved.Sections, loaded.Sections })
+        {
+            Assert.Equal(2, sections.Count);
+            var a = sections.Single(s => s.Name == "A");
+            var b = sections.Single(s => s.Name == "B");
+            Assert.NotEqual(originalId, a.Id);
+            Assert.Equal(60, a.GaCapacity);
+            Assert.Equal(originalId, b.Id);
+            Assert.Equal(40, b.GaCapacity);
+        }
+    }
+
+    [Theory]
+    [InlineData("B", "C")]
+    [InlineData("B", "A")]
+    public async Task Save_RenameRows_KeepsRowsAndSeatsById(string firstLabel, string secondLabel)
+    {
+        var venueId = Guid.NewGuid();
+        var first = await SaveMap(_service, venueId, SampleRequest());
+        var section = first.Sections.Single(s => s.Type == 1);
+        var rows = section.Rows;
+        var edited = SampleRequest(section.Id).Sections[0] with
+        {
+            Rows =
+            [
+                new RowRequest(rows[0].Id, firstLabel, 0, rows[0].SeatCount),
+                new RowRequest(rows[1].Id, secondLabel, 1, rows[1].SeatCount),
+            ],
+        };
+        await SaveMap(_service, venueId, new SaveVenueMapRequest(null, null, [edited], ExpectedVersion: first.Version));
+
+        _db.ChangeTracker.Clear();
+        var loaded = (await ReadMap(venueId))!.Sections.Single().Rows;
+        Assert.Equal(new[] { firstLabel, secondLabel }, loaded.Select(r => r.RowLabel));
+        Assert.Equal(rows.Select(r => r.Id), loaded.Select(r => r.Id));
+        Assert.Equal(rows[0].Seats, loaded[0].Seats);
+        Assert.Equal(rows[1].Seats, loaded[1].Seats);
+    }
+
+    [Fact]
+    public async Task Save_RenameRowToDeletedLabel_RemovesTheUnrequestedRow()
+    {
+        var venueId = Guid.NewGuid();
+        var first = await SaveMap(_service, venueId, SampleRequest());
+        var section = first.Sections.Single(s => s.Type == 1);
+        var a = section.Rows[0];
+        var edited = SampleRequest(section.Id).Sections[0] with
+        {
+            Rows = [new RowRequest(a.Id, "B", 0, a.SeatCount)],
+        };
+        await SaveMap(_service, venueId, new SaveVenueMapRequest(null, null, [edited], ExpectedVersion: first.Version));
+
+        _db.ChangeTracker.Clear();
+        var row = Assert.Single((await ReadMap(venueId))!.Sections.Single().Rows);
+        Assert.Equal("B", row.RowLabel);
+        Assert.Equal(a.Id, row.Id);
+        Assert.Equal(a.Seats, row.Seats);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Save_MixedRowIds_ReservesRenamedRowAndMatchesUnclaimedLabel(bool newFirst)
+    {
+        var venueId = Guid.NewGuid();
+        var first = await SaveMap(_service, venueId, SampleRequest());
+        var section = first.Sections.Single(s => s.Type == 1);
+        var a = section.Rows[0];
+        var b = section.Rows[1];
+        var renamed = new RowRequest(a.Id, "C", 2, a.SeatCount);
+        var added = new RowRequest(null, "A", 0, 2);
+        var retained = new RowRequest(null, "B", 1, b.SeatCount);
+        var edited = SampleRequest(section.Id).Sections[0] with
+        {
+            Rows = newFirst ? [added, retained, renamed] : [renamed, retained, added],
+        };
+        await SaveMap(_service, venueId, new SaveVenueMapRequest(null, null, [edited], ExpectedVersion: first.Version));
+
+        _db.ChangeTracker.Clear();
+        var loaded = (await ReadMap(venueId))!.Sections.Single().Rows;
+        Assert.Equal(new[] { "A", "B", "C" }, loaded.Select(r => r.RowLabel));
+        Assert.NotEqual(a.Id, loaded[0].Id);
+        Assert.Equal(2, loaded[0].SeatCount);
+        Assert.Equal(b.Id, loaded[1].Id);
+        Assert.Equal(b.Seats, loaded[1].Seats);
+        Assert.Equal(a.Id, loaded[2].Id);
+        Assert.Equal(a.Seats, loaded[2].Seats);
     }
 
     [Fact]

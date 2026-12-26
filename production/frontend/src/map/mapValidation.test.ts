@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAP_LIMITS, validateEditorZones, validateMapRequest } from './mapValidation';
 import type { SaveVenueMapRequest } from '../shared/mapApi';
 import {
@@ -26,6 +26,20 @@ const seatedZone: EditorZone = {
 };
 
 describe('map validation', () => {
+  it('normalizes known IDs once for the whole layout and rejects unknown seats', () => {
+    const seats = Array.from({ length: 100 }, (_, i) => ({
+      id: 'seat-' + i, n: String(i + 1), x: i, y: 20, active: true, positioned: true,
+    }));
+    const knownSeatIds = new Set(seats.slice(0, -1).map((seat) => seat.id.toUpperCase()));
+    const iterations = vi.spyOn(knownSeatIds, Symbol.iterator);
+    const issues = validateEditorZones([{
+      ...seatedZone, rows: [{ ...seatedZone.rows[0]!, seatCount: seats.length, seats }],
+    }], { knownSeatIds });
+    expect(iterations).toHaveBeenCalledTimes(1);
+    expect(issues.length).toBeGreaterThan(0);
+    expect(issues.every((issue) => issue.code === 'foreign-id' && issue.path.endsWith('seats[99].id'))).toBe(true);
+  });
+
   it('rejects duplicate section names and invalid polygons', () => {
     const issues = validateMapRequest({
       mapImageUrl: undefined,
@@ -90,6 +104,16 @@ describe('map validation', () => {
     } as unknown as SaveVenueMapRequest);
     expect(seatIssues.some((issue) => issue.message.includes(`${MAP_LIMITS.seatsTotal} ghế`))).toBe(true);
   });
+  it('allows reusing the old section name when its ID remains on a renamed section in either order', () => {
+    const renamed = { ...seatedZone, name: 'B' };
+    const added: EditorZone = {
+      ...seatedZone, id: undefined, clientId: 'client-2', type: 0, gaCapacity: 10, rows: [],
+    };
+    const stableSectionNames = new Map([['a', 'SECTION-1']]);
+    expect(validateEditorZones([renamed, added], { stableSectionNames })).toEqual([]);
+    expect(validateEditorZones([added, renamed], { stableSectionNames })).toEqual([]);
+  });
+
   it('checks seat identity, positions, and stable section ids', () => {
     const requestIssues = validateMapRequest({
       mapImageUrl: undefined,

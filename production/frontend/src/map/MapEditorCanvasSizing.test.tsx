@@ -10,6 +10,7 @@ import {
   type TicketTypeDto,
 } from '../shared/catalogApi';
 import { mapApi, type VenueMapDto } from '../shared/mapApi';
+import { buildExportPayload, sectionToEditorZone } from './mapModel';
 import MapEditorPage from './MapEditorPage';
 
 const toast = vi.hoisted(() => ({
@@ -49,14 +50,15 @@ vi.mock('../map/VenueSeatingMapView', () => ({
 
 vi.mock('react-konva', () => {
   const passthrough = (name: string, tag = 'div') => {
-    const Component = forwardRef<HTMLDivElement, { children?: ReactNode; onClick?: React.MouseEventHandler<HTMLDivElement>; width?: number; height?: number }>(
-      ({ children, onClick, width, height, ...props }, ref) =>
+    const Component = forwardRef<HTMLDivElement, { children?: ReactNode; onClick?: React.MouseEventHandler<HTMLDivElement>; width?: number; height?: number; listening?: boolean }>(
+      ({ children, onClick, width, height, listening, ...props }, ref) =>
         createElement(
           tag,
           {
             'data-konva': name,
             'data-width': width,
             'data-height': height,
+            'data-listening': listening,
             ref,
             onClick,
             ...props,
@@ -71,6 +73,7 @@ vi.mock('react-konva', () => {
     Stage: passthrough('Stage'),
     Layer: passthrough('Layer'),
     Line: passthrough('Line'),
+    Rect: passthrough('Rect'),
     Circle: passthrough('Circle', 'span'),
     Image: passthrough('Image', 'img'),
     Text: passthrough('Text', 'span'),
@@ -380,6 +383,85 @@ describe('MapEditorPage Canvas Sizing & Lifecycle Regression', () => {
     expect(stage).toBeInTheDocument();
     expect(stage).toHaveAttribute('data-width', '800');
     expect(stage).toHaveAttribute('data-height', '520');
+  });
+
+  it('blocks canvas edits while the next show map is loading', async () => {
+    const secondShow = { ...mockShows[0]!, showId: 'show-2', mapVersionId: 'map-version-2' };
+    vi.spyOn(catalogApi, 'getEventEditor').mockResolvedValue({
+      ...mockEventEditor, shows: [...mockShows, secondShow],
+    });
+    let finish!: (map: VenueMapDto) => void;
+    vi.spyOn(mapApi, 'getMapVersion').mockImplementation(async (id) => {
+      if (id === 'map-version-1') return mockVenueTemplateMap;
+      return new Promise<VenueMapDto>((resolve) => { finish = resolve; });
+    });
+    render(
+      <MemoryRouter initialEntries={['/my-events/event-1/map']}>
+        <Routes>
+          <Route path="/my-events/:eventId/map" element={<MapEditorPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const canvas = await screen.findByTestId('map-canvas-container');
+    const stage = () => canvas.querySelector('[data-konva="Stage"]');
+    expect(stage()).toHaveAttribute('data-listening', 'true');
+    fireEvent.change(screen.getByLabelText('Chọn suất diễn'), { target: { value: 'show-2' } });
+    expect(stage()).toHaveAttribute('data-listening', 'false');
+    await act(async () => { finish(mockVenueTemplateMap); });
+    expect(stage()).toHaveAttribute('data-listening', 'true');
+    expect(screen.getByLabelText('Chọn suất diễn')).toHaveValue('show-2');
+  });
+
+  it('fits the restored geometry when undoing or redoing an import far away from the initial map', async () => {
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Nhà thi đấu A' }]);
+    vi.spyOn(mapApi, 'getVenueMap').mockResolvedValue({ ...mockVenueTemplateMap, version: 1 });
+    const { container } = render(
+      <MemoryRouter initialEntries={['/my-events/venues/venue-1/map']}>
+        <Routes>
+          <Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const canvas = await screen.findByTestId('map-canvas-container');
+    const offsetX = () => canvas.querySelector('[data-konva="Stage"]')!.getAttribute('x');
+    const initial = offsetX();
+    const zones = mockVenueTemplateMap.sections.map(sectionToEditorZone);
+    for (const zone of zones) zone.points = zone.points.map((p) => p + 5000);
+    const file = new File([], 'moved.json', { type: 'application/json' });
+    file.text = async () => JSON.stringify(buildExportPayload(undefined, 0, zones, 'venue-1', undefined, 1));
+    fireEvent.click(screen.getByLabelText('Tùy chọn sơ đồ'));
+    fireEvent.change(container.querySelector('input[accept="application/json"]')!, { target: { files: [file] } });
+    await waitFor(() => expect(Number(offsetX())).toBeLessThan(-1000));
+    const moved = offsetX();
+    fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }));
+    expect(offsetX()).toBe(initial);
+    fireEvent.click(screen.getByRole('button', { name: 'Làm lại' }));
+    expect(offsetX()).toBe(moved);
+  });
+
+  it('zooms and fits the venue preview on a narrow canvas', async () => {
+    setTestContainerSize(390, 350);
+    vi.spyOn(catalogApi, 'getMyVenues').mockResolvedValue([{ id: 'venue-1', name: 'Nhà thi đấu A' }]);
+    vi.spyOn(mapApi, 'getVenueMap').mockResolvedValue(mockVenueTemplateMap);
+    render(
+      <MemoryRouter initialEntries={['/my-events/venues/venue-1/map']}>
+        <Routes>
+          <Route path="/my-events/venues/:venueId/map" element={<MapEditorPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem trước' }));
+    const preview = await screen.findByTestId('show-map-preview');
+    expect(preview.querySelector('[data-konva="Stage"]')).toHaveAttribute('data-width', '390');
+    const zoomIn = screen.getByRole('button', { name: 'Phóng to' });
+    fireEvent.click(zoomIn);
+    expect(screen.getByText('120%')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Thu nhỏ' }));
+    expect(screen.getByText('100%')).toBeVisible();
+    fireEvent.click(zoomIn);
+    fireEvent.click(screen.getByRole('button', { name: 'Vừa khung' }));
+    expect(screen.getByText('100%')).toBeVisible();
   });
 
   it('keeps zone selected when changing to GA or removing a row', async () => {

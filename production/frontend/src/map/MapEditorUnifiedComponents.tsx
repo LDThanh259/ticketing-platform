@@ -85,6 +85,51 @@ interface ShowSelectorBarProps {
   hasUnsavedChanges?: boolean;
 }
 
+export function MapEditorSteps({
+  editorMode,
+  onChangeMode,
+  disabled,
+  hasMap,
+  template = false,
+}: Pick<ShowSelectorBarProps, 'editorMode' | 'onChangeMode' | 'disabled'> & {
+  hasMap: boolean;
+  template?: boolean;
+}) {
+  return (
+    <nav aria-label="Các bước thiết lập sơ đồ">
+      <button
+        type="button"
+        aria-label="Thiết kế map"
+        title="Bố cục"
+        disabled={disabled}
+        aria-current={editorMode === 'design' ? 'step' : undefined}
+        onClick={() => onChangeMode('design')}
+      >
+        {editorMode !== 'design' && hasMap ? <CheckCircle2 /> : <MapIcon />} Bố cục
+      </button>
+      {!template && (
+        <button
+          type="button"
+          aria-label="Gắn hạng vé (Gắn vé)"
+          disabled={disabled}
+          aria-current={editorMode === 'tickets' ? 'step' : undefined}
+          onClick={() => onChangeMode('tickets')}
+        >
+          {editorMode === 'preview' && hasMap ? <CheckCircle2 /> : <Ticket />} Gắn hạng vé
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-current={editorMode === 'preview' ? 'step' : undefined}
+        onClick={() => onChangeMode('preview')}
+      >
+        <Eye /> Xem trước
+      </button>
+    </nav>
+  );
+}
+
 export function ShowSelectorBar({
   shows,
   selectedShowId,
@@ -102,45 +147,12 @@ export function ShowSelectorBar({
   const tiers = currentShow?.ticketTypes.filter((ticket) => ticket.status !== 3) ?? [];
   return (
     <div className="sm-switch">
-      <nav aria-label="Các bước thiết lập sơ đồ">
-        <button
-          type="button"
-          aria-label="Thiết kế map"
-          title="Bố cục"
-          disabled={disabled}
-          aria-current={editorMode === 'design' ? 'step' : undefined}
-          onClick={() => onChangeMode('design')}
-        >
-          {editorMode !== 'design' && (currentShow?.mapVersionId || currentShow?.showMap) ? (
-            <CheckCircle2 />
-          ) : (
-            <MapIcon />
-          )}{' '}
-          Bố cục
-        </button>
-        <button
-          type="button"
-          aria-label="Gắn hạng vé (Gắn vé)"
-          disabled={disabled}
-          aria-current={editorMode === 'tickets' ? 'step' : undefined}
-          onClick={() => onChangeMode('tickets')}
-        >
-          {editorMode === 'preview' && (currentShow?.mapVersionId || currentShow?.showMap) ? (
-            <CheckCircle2 />
-          ) : (
-            <Ticket />
-          )}{' '}
-          Gắn hạng vé
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-current={editorMode === 'preview' ? 'step' : undefined}
-          onClick={() => onChangeMode('preview')}
-        >
-          <Eye /> Xem trước
-        </button>
-      </nav>
+      <MapEditorSteps
+        editorMode={editorMode}
+        onChangeMode={onChangeMode}
+        disabled={disabled}
+        hasMap={Boolean(currentShow?.mapVersionId || currentShow?.showMap)}
+      />
       <div className="sm-shows">
         <span className="sm-show-prefix">Suất diễn</span>
         {!currentShow ? (

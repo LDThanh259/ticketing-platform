@@ -8,8 +8,9 @@ import {
   type EditorZone,
   type EditorZoneRow,
   type MapExportFile,
+  type MapExportRow,
 } from './mapModel';
-import { MAP_LIMITS, validateMapRequest, type MapValidationOptions } from './mapValidation';
+import { MAP_LIMITS, mapIdKey, validateMapRequest, type MapValidationOptions } from './mapValidation';
 
 export { MAP_LIMITS, MAP_EXPORT_FORMAT, MAP_EXPORT_SCHEMA_VERSION };
 
@@ -47,18 +48,29 @@ function normalized(value: string): string {
   return value.trim().toLocaleLowerCase('vi-VN');
 }
 
-function idNormalized(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function hasKnownId(known: ReadonlySet<string> | undefined, id: string): boolean {
-  return !known || known.has(idNormalized(id));
-}
-
-function rejectForeignId(id: unknown, known: ReadonlySet<string> | undefined, label: string): void {
-  if (typeof id === 'string' && id.length > 0 && !hasKnownId(known, id)) {
-    throw new MapImportError(`${label} "${id}" không thuộc venue/map hiện tại.`);
+// Reserve explicit IDs across the whole file before matching any old names or
+// numbers. A renamed item can otherwise lend its ID to another item appearing first.
+function importIds(knownIds?: ReadonlySet<string>) {
+  const known = knownIds && new Set([...knownIds].map(mapIdKey));
+  const reserved = new Set<string>();
+  function reserve(id: unknown) {
+    if (typeof id === 'string' && id) reserved.add(mapIdKey(id));
   }
+  function claim(id: string | undefined) {
+    if (!id) return undefined;
+    const key = mapIdKey(id);
+    if (!key || reserved.has(key) || (known && !known.has(key))) return undefined;
+    reserved.add(key);
+    return id;
+  }
+  function match<T extends { id?: string }>(
+    items: T[] | undefined, id: string | undefined, name: string, getName: (item: T) => string,
+  ) {
+    if (id) return items?.find((item) => item.id && mapIdKey(item.id) === mapIdKey(id));
+    const candidate = items?.find((item) => normalized(getName(item)) === normalized(name));
+    return candidate?.id && !claim(candidate.id) ? undefined : candidate;
+  }
+  return { known, reserve, claim, match };
 }
 
 function normalizeRotation(value: unknown): number {
@@ -126,9 +138,10 @@ export function parseMapImport(text: string, options: MapImportOptions = {}): Pa
 
   // Validate IDs before conversion so an import cannot smuggle a section/row/seat
   // from another venue into the replace-all payload.
-  const knownSectionIds = options.knownSectionIds;
-  const knownRowIds = options.knownRowIds;
-  const knownSeatIds = options.knownSeatIds;
+  const sectionIds = importIds(options.knownSectionIds);
+  const rowIds = importIds(options.knownRowIds);
+  const seatIds = importIds(options.knownSeatIds);
+  const resizedRows = new Map<MapExportRow, number>();
   file.sections.forEach((section, sectionIndex) => {
     if (!isRecord(section)) {
       throw new MapImportError(`Section ${sectionIndex + 1} không có cấu trúc hợp lệ.`);
@@ -139,7 +152,7 @@ export function parseMapImport(text: string, options: MapImportOptions = {}): Pa
     if (section.color !== undefined && typeof section.color !== 'string') {
       throw new MapImportError(`Màu của section ${sectionIndex + 1} không hợp lệ.`);
     }
-    rejectForeignId(section.id, knownSectionIds, `ID section ${sectionIndex + 1}`);
+    sectionIds.reserve(section.id);
     (section.rows ?? []).forEach((row, rowIndex) => {
       if (!isRecord(row)) {
         throw new MapImportError(`Hàng ${rowIndex + 1} của section ${sectionIndex + 1} không hợp lệ.`);
@@ -147,7 +160,17 @@ export function parseMapImport(text: string, options: MapImportOptions = {}): Pa
       if (row.seats != null && !Array.isArray(row.seats)) {
         throw new MapImportError(`Danh sách ghế của hàng ${rowIndex + 1} không hợp lệ.`);
       }
-      rejectForeignId(row.id, knownRowIds, 'ID hàng');
+      rowIds.reserve(row.id);
+      if (Array.isArray(row.seatIds)) {
+        row.seatIds.forEach(seatIds.reserve);
+        // Early schema-1 exports kept the original IDs after shrinking a grid.
+        // Validate the entire original grid, including the unused IDs and limits.
+        if (file.schemaVersion === 1 && row.seats == null && Number.isInteger(row.seatCount)
+          && row.seatCount >= 0 && row.seatCount < row.seatIds.length) {
+          resizedRows.set(row, row.seatCount);
+          row.seatCount = row.seatIds.length;
+        }
+      }
       (row.seats ?? []).forEach((seat, seatIndex) => {
         if (!isRecord(seat)) {
           throw new MapImportError(`Ghế ${seatIndex + 1} của hàng ${rowIndex + 1} không hợp lệ.`);
@@ -162,47 +185,57 @@ export function parseMapImport(text: string, options: MapImportOptions = {}): Pa
         if (seat.isActive !== undefined && typeof seat.isActive !== 'boolean') {
           throw new MapImportError(`isActive của ghế ${seatIndex + 1} không hợp lệ.`);
         }
-        rejectForeignId(seat.id, knownSeatIds, 'ID ghế');
+        seatIds.reserve(seat.id);
       });
     });
   });
 
-  // The request validator sees the same shape that will be sent on save. The
-  // extra seat id is intentionally accepted for export/import only.
-  const request = {
+  const request: SaveVenueMapRequest = {
     mapImageUrl: file.mapImageUrl,
     mapImageRotation: normalizeRotation(file.mapImageRotation),
     sections: file.sections,
-  } as unknown as SaveVenueMapRequest;
+  };
   const issues = validateMapRequest(request, {
-    knownSectionIds: knownSectionIds ? new Set([...knownSectionIds].map(idNormalized)) : undefined,
-    knownRowIds: knownRowIds ? new Set([...knownRowIds].map(idNormalized)) : undefined,
-    knownSeatIds: knownSeatIds ? new Set([...knownSeatIds].map(idNormalized)) : undefined,
+    knownSectionIds: sectionIds.known,
+    knownRowIds: rowIds.known,
+    knownSeatIds: seatIds.known,
   });
   if (issues.length > 0) {
     throw new MapImportError(issues.map((issue) => issue.message).join(' '));
   }
+  for (const [row, count] of resizedRows) {
+    row.seatCount = count;
+    row.seatIds = row.seatIds?.slice(0, count);
+  }
 
+  const usedClientIds = new Set<string>();
   const zones = file.sections.map((section, index) => {
     const incomingId = section.id || undefined;
-    const current = options.currentZones?.find((zone) =>
-      (incomingId && zone.id && idNormalized(zone.id) === idNormalized(incomingId))
-      || normalized(zone.name) === normalized(section.name),
-    );
+    const current = sectionIds.match(options.currentZones, incomingId, section.name, (zone) => zone.name);
+    // Drafts saved by older imports can already contain duplicate client IDs.
+    const clientId = current && !usedClientIds.has(current.clientId) ? current.clientId : nextClientId();
+    usedClientIds.add(clientId);
     const rows = (section.rows ?? []).map((row) => {
-      const currentRow = current?.rows.find((candidate) =>
-        (row.id && candidate.id && idNormalized(candidate.id) === idNormalized(row.id))
-        || normalized(candidate.label) === normalized(row.rowLabel),
-      );
+      const currentRow = rowIds.match(current?.rows, row.id, row.rowLabel, (candidate) => candidate.label);
+      let generatedIds = row.seatIds;
+      if (row.seats == null && generatedIds == null && currentRow?.seatIds) {
+        // Older files omit grid IDs. Restore a contiguous prefix only: skipping
+        // an unavailable ID would shift every following seat to the wrong number.
+        generatedIds = [];
+        for (const id of currentRow.seatIds.slice(0, row.seatCount)) {
+          const claimed = seatIds.claim(id);
+          if (!claimed) break;
+          generatedIds.push(claimed);
+        }
+      }
       const seats = row.seats == null ? undefined : row.seats.map((seat) => {
-        const currentSeat = currentRow?.seats?.find((candidate) =>
-          (seat.id && candidate.id && idNormalized(candidate.id) === idNormalized(seat.id))
-          || candidate.n === seat.seatNumber,
+        const seatId = seat.id || seatIds.claim(
+          currentRow?.seats?.find((candidate) => candidate.n === seat.seatNumber)?.id,
         );
         const positioned = seat.positionX != null && seat.positionY != null
           && Number.isFinite(seat.positionX) && Number.isFinite(seat.positionY);
         return {
-          id: seat.id || currentSeat?.id,
+          id: seatId,
           n: seat.seatNumber,
           x: positioned ? Number(seat.positionX) : 0,
           y: positioned ? Number(seat.positionY) : 0,
@@ -214,12 +247,13 @@ export function parseMapImport(text: string, options: MapImportOptions = {}): Pa
         id: row.id || currentRow?.id,
         label: row.rowLabel,
         seatCount: row.seatCount,
+        seatIds: generatedIds,
         seats,
       } satisfies EditorZoneRow;
     });
     return {
       id: incomingId || current?.id,
-      clientId: current?.clientId ?? nextClientId(),
+      clientId,
       name: section.name,
       type: section.type,
       points: section.points ? [...section.points] : [],

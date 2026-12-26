@@ -18,7 +18,7 @@ namespace Ticketing.MapDefinition.Application;
 ///   - <see cref="GetVenueMapAsync"/>: đọc live map của venue (ảnh nền + sections + rows)
 ///     cho Map Editor; public viewer dùng show snapshot bất biến của show.
 ///   - <see cref="SaveVenueMapAsync"/>: lưu replace-all kiểu PoC MapEditor, nhưng giữ
-///     STABLE ID: section khớp theo Id (hoặc tên), row khớp theo RowLabel, seat tái sử
+///     STABLE ID: section và row khớp theo ID trước, chỉ dùng tên/nhãn nếu thiếu ID. Seat tái sử
 ///     dụng theo vị trí trong row — vì Catalog TicketType và Inventory đã tham chiếu
 ///     các id này, không được phát sinh lại tùy tiện.
 ///
@@ -259,13 +259,14 @@ public sealed class VenueMapService(
             .ThenInclude(r => r.Seats)
             .ToListAsync(ct);
 
-        // Resolve first so import payloads without IDs can retain stable IDs by name.
+        // Reserve explicit IDs before matching by name, even if the new section comes first.
+        var reservedSectionIds = requestSections.Where(s => s.Id.HasValue).Select(s => s.Id!.Value).ToHashSet();
         var resolvedSections = requestSections.Select(req => new
         {
             Request = req,
             Existing = req.Id.HasValue
                 ? existingSections.FirstOrDefault(s => s.Id == req.Id.Value)
-                : existingSections.FirstOrDefault(s =>
+                : existingSections.FirstOrDefault(s => !reservedSectionIds.Contains(s.Id) &&
                     string.Equals(s.Name, req.Name?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase))
         }).ToList();
 
@@ -286,6 +287,7 @@ public sealed class VenueMapService(
         }
 
         // ===== 3. Upsert từng section =====
+        var renamedRows = new List<(Row Row, string Label)>();
         foreach (var item in resolvedSections)
         {
             var req = item.Request;
@@ -319,7 +321,7 @@ public sealed class VenueMapService(
                     Color = NormalizeColor(req.Color),
                     GaCapacity = type == SectionType.Ga ? req.GaCapacity : null,
                 };
-                ApplyRows(section, req.Rows);
+                ApplyRows(section, req.Rows, renamedRows);
                 db.Sections.Add(section);
                 existingSections.Add(section);
             }
@@ -330,7 +332,7 @@ public sealed class VenueMapService(
                 existing.PolygonPointsJson = SerializePoints(req.Points);
                 existing.Color = NormalizeColor(req.Color);
                 existing.GaCapacity = type == SectionType.Ga ? req.GaCapacity : null;
-                ApplyRows(existing, req.Rows);
+                ApplyRows(existing, req.Rows, renamedRows);
             }
         }
 
@@ -353,6 +355,14 @@ public sealed class VenueMapService(
 
         try
         {
+            // Release the original labels before swapping them under the unique
+            // (SectionId, RowLabel) index. Both writes share the venue transaction.
+            if (transaction is not null && renamedRows.Count > 0)
+            {
+                foreach (var (row, _) in renamedRows) row.RowLabel = $"__edit_{Guid.NewGuid():N}";
+                await db.SaveChangesAsync(ct);
+                foreach (var (row, label) in renamedRows) row.RowLabel = label;
+            }
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
@@ -471,7 +481,7 @@ public sealed class VenueMapService(
 
     /// <summary>
     /// Đồng bộ rows/seats của section theo payload, tái sử dụng tối đa id cũ:
-    /// row match theo RowLabel. Seat có 2 chế độ:
+    /// ưu tiên ID hàng, sau đó khớp theo nhãn với các hàng chưa được chỉ định. Seat có 2 chế độ:
     /// <list type="bullet">
     /// <item><see cref="RowRequest.Seats"/> có mặt → đồng bộ CHI TIẾT theo danh sách:
     /// match số ghế để giữ id, cập nhật vị trí/active, thêm mới, xóa phần thừa —
@@ -479,7 +489,8 @@ public sealed class VenueMapService(
     /// <item>Không có Seats → sinh lưới theo <see cref="RowRequest.SeatCount"/> như cũ.</item>
     /// </list>
     /// </summary>
-    private void ApplyRows(Section section, IReadOnlyList<RowRequest>? rowRequests)
+    private void ApplyRows(Section section, IReadOnlyList<RowRequest>? rowRequests,
+        List<(Row Row, string Label)> renamedRows)
     {
         var requests = rowRequests ?? [];
         if (section.Type == SectionType.Ga || requests.Count == 0)
@@ -490,28 +501,35 @@ public sealed class VenueMapService(
             return;
         }
 
+        var reservedRowIds = requests.Where(r => r.Id.HasValue).Select(r => r.Id!.Value).ToHashSet();
+        var existingById = section.Rows.ToDictionary(r => r.Id);
         var usedRowIds = new HashSet<Guid>();
-
-        for (var i = 0; i < requests.Count; i++)
+        foreach (var req in requests)
         {
-            var req = requests[i];
             var label = req.RowLabel!.Trim();
-            if (req.Id is { } requestedRowId && section.Rows.All(r => r.Id != requestedRowId))
-                throw new VenueMapValidationException($"ID hàng không tồn tại trong section: {requestedRowId}.");
-
-            var row = section.Rows.FirstOrDefault(r =>
-                    string.Equals(r.RowLabel, label, StringComparison.OrdinalIgnoreCase)
-                    && usedRowIds.Add(r.Id))
-                ?? (req.Id.HasValue
-                    ? section.Rows.FirstOrDefault(r => r.Id == req.Id!.Value && usedRowIds.Add(r.Id))
-                    : null);
+            Row? row;
+            if (req.Id is { } requestedRowId)
+            {
+                if (!existingById.TryGetValue(requestedRowId, out row))
+                    throw new VenueMapValidationException($"ID hàng không tồn tại trong section: {requestedRowId}.");
+            }
+            else
+            {
+                row = existingById.Values.FirstOrDefault(r =>
+                    !reservedRowIds.Contains(r.Id) && !usedRowIds.Contains(r.Id)
+                    && string.Equals(r.RowLabel, label, StringComparison.OrdinalIgnoreCase));
+            }
 
             if (row is null)
             {
                 row = new Row { Id = Guid.NewGuid(), SectionId = section.Id };
                 section.Rows.Add(row);
             }
-            _ = usedRowIds.Add(row.Id);
+            else if (row.RowLabel != label)
+            {
+                renamedRows.Add((row, label));
+            }
+            usedRowIds.Add(row.Id);
 
             row.RowLabel = label;
             row.DisplayOrder = req.DisplayOrder;
@@ -528,8 +546,7 @@ public sealed class VenueMapService(
         }
 
         // Rows không còn trong payload → xóa
-        var keepLabels = requests.Select(r => r.RowLabel!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var stale in section.Rows.Where(r => !keepLabels.Contains(r.RowLabel)).ToList())
+        foreach (var stale in section.Rows.Where(r => !usedRowIds.Contains(r.Id)).ToList())
         {
             RemoveRow(stale);
             section.Rows.Remove(stale);
@@ -543,11 +560,13 @@ public sealed class VenueMapService(
             .ThenBy(s => s.SeatNumber, StringComparer.Ordinal)
             .ToList();
 
-        // Reuse id theo index
+        // Giữ ID theo thứ tự, bỏ tọa độ thủ công để IsGeneratedRow nhận đúng lưới mới.
         for (var i = 0; i < Math.Min(existing.Count, targetCount); i++)
         {
             existing[i].IsActive = true;
             existing[i].SeatNumber = FormatSeatNumber(i + 1);
+            existing[i].PositionX = null;
+            existing[i].PositionY = null;
         }
 
         if (existing.Count > targetCount)
